@@ -48,7 +48,8 @@ export interface Observation extends Outcome { values: number; misses: Miss[] }
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
  *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C` and `$M` name functions, classes and what
- *  literals and library calls make. */
+ *  literals and library calls make; `$O` looks at the object of such a call first: what another object's `map` gives was
+ *  not made there. */
 const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
@@ -85,7 +86,10 @@ export function $S(q, v) {
 }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, ms[i][0]).value, ms[i][1]); }
+const called = Object.create(null);
+export function $O(at, v) { called[at] = isArray(v); return v; }
 export function $M(kind, at, v, ms) {
+  if (called[at] === false) return v;
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
   // (of two members of one name the later is there)
   if (ms) for (let i = ms.length - 1; i >= 0; i--) { const m = own(v, ms[i][0]).value; if (typeof m === "function" && !hasOf(fns, m)) setOf(fns, m, ms[i][1]); }
@@ -105,12 +109,15 @@ function contents() {
 }
 process.on("exit", () => writeFileSync(file, json([keys(seen), contents()])));
 `;
-const PRELUDE = `import { $S, $F, $C, $M } from "./recorder.mjs";\n`;
-
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
 export function instrument(r: Result): { text: string; spots: string[] } {
   const { valueOf, fnOf, classOf, madeBy } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
+  // (the program may have a `$S` of its own)
+  const own = new Set<string>(), look = (n: ts.Node): void => { if (ts.isIdentifier(n)) own.add(n.text); ts.forEachChild(n, look); };
+  look(r.file);
+  let $ = "$";
+  while ([...own].some((name) => name.startsWith($))) $ += "$";
   const K = ts.SyntaxKind;
   const transform: ts.TransformerFactory<ts.SourceFile> = (ctx) => (file) => {
     const f = ctx.factory;
@@ -121,9 +128,10 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: string, ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier(name), undefined, args);
+    const run = (name: "$S" | "$F" | "$C" | "$M" | "$O", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
+    const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
     /** May the expression stand inside a call without changing what the program does? */
     const wraps = (o: ts.Expression): boolean => {
       const p = o.parent;
@@ -133,14 +141,15 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (ts.isBinaryExpression(p) && p.left === o && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
       if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
       if (ts.isExpressionStatement(p) && ts.isStringLiteral(o)) return false;                  // a directive
-      if (ts.isExpressionStatement(p) && ts.isCallExpression(o) && o.expression.kind === K.SuperKeyword) return false;      // (TypeScript has to know it, see `statements`)
+      if (ts.isExpressionStatement(p) && isSuper(o)) return false;                             // (TypeScript has to know it, see `statements`)
       if (ts.isOptionalChain(o) && (p as { expression?: ts.Node }).expression === o && ts.isOptionalChain(p)) return false;
       return true;
     };
     const inferred = (o: ts.Node): string | undefined => {
       const p = o.parent;
+      if (through(p)) return inferred(p);
       if ((ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isParameter(p)) && p.initializer === o && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return p.name.text;
-      if (ts.isBinaryExpression(p) && p.operatorToken.kind === K.EqualsToken && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
+      if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
       return undefined;
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
@@ -150,21 +159,20 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return k === undefined ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
     }));
     /** At the start of a function: what it was given. */
-    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => {
-      const out: ts.Expression[] = [];
-      if (!ts.isArrowFunction(o)) out.push(run("$S", spot("this", o), f.createThis()));
-      for (const p of o.parameters) if (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken) out.push(run("$S", spot("parameter", p), f.createIdentifier(p.name.text)));
-      return out.map((e) => f.createExpressionStatement(e));
-    };
+    const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken ?
+      [f.createExpressionStatement(run("$S", spot("parameter", p), f.createIdentifier(p.name.text)))] : []));
+    const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), f.createThis());
+    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [f.createExpressionStatement(itself(o))]), ...given(o)];
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
-     *  `block`: the statements that share its scope (the clauses of a `switch` are one block). `entry` goes to the
+     *  `block`: the statements that share its scope (the clauses of a `switch` are one block). What was given goes to the
      *  start, or after a derived constructor's `super(...)`: there is no `this` before it, and TypeScript stores the
-     *  parameter properties there only when nothing stands in front. */
+     *  parameter properties there only when nothing stands in front. (A `super(...)` inside of something else records the
+     *  `this` itself, and TypeScript does not allow it where there is something to store.) */
     const statements = (ss: readonly ts.Statement[], block = ss, entry: ts.Statement[] = []): ts.Statement[] => {
       const first: ts.Statement[] = [], rest: ts.Statement[] = [];
       const c = ss[0]?.parent.parent, derived = c && ts.isConstructorDeclaration(c) && c.parent.heritageClauses?.some((h) => h.token === K.ExtendsKeyword);
-      const made = derived ? ss.find((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : undefined;
-      if (!derived) rest.push(...entry);
+      const made = derived ? ss.find((s) => ts.isExpressionStatement(s) && isSuper(s.expression)) : undefined;
+      if (!derived) rest.push(...entry); else if (!made) rest.push(...given(c));
       for (const s of block) if (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s)) first.push(f.createExpressionStatement(run("$F", at(s), f.createIdentifier(s.name.text))));
       for (const s of ss) {
         const v = ts.visitNode(s, visit) as ts.Statement;
@@ -191,9 +199,19 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (ts.isFunctionExpression(o) || ts.isArrowFunction(o)) return named(o, n as ts.Expression);
       if (!ts.isExpression(o)) return n;
       let e = n as ts.Expression;
+      const maker = ts.isCallExpression(o) && isSuper(o) ? ts.findAncestor(o, ts.isConstructorDeclaration) : undefined;
+      if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
+        return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
       if (!wraps(o)) return e;
       if (madeBy.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
-      return valueOf.has(o) ? run("$S", spot("value", o), e) : e;
+      if (valueOf.has(o)) e = run("$S", spot("value", o), e);
+      // the object of a call that may make an array (the library itself, in `Object.keys(x)`, has no value here)
+      let c: ts.Node = o.parent;
+      if ((ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) && c.expression === o && valueOf.has(o)) {
+        while (through(c.parent)) c = c.parent;
+        if (ts.isCallExpression(c.parent) && c.parent.expression === c && madeBy.has(c.parent)) e = run("$O", at(c.parent), e);
+      }
+      return e;
     };
     const named = (o: ts.Expression, e: ts.Expression): ts.Expression => {
       const name = inferred(o);
@@ -203,7 +221,8 @@ export function instrument(r: Result): { text: string; spots: string[] } {
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  return { text: PRELUDE + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
+  const prelude = `import { ${["S", "F", "C", "M", "O"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
 }
 
 /** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */

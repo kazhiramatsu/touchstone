@@ -1,0 +1,14 @@
+// open:
+// What the comparison with Node must not trip over: the program's own names, and an object of its own with a `map`.
+class A { a: number = 1; }
+const $S: any = 1, $$S: number = 2, \u0024M: string = "m";
+function $F(x: A): number { const $O = x.a, recorder = $S; return $O + recorder + $$S; }
+console.log($F(new A()), $M);
+// a function in parentheses has the name of its variable all the same, and so has one that is only stored there if need be
+const one = (function () { }), two = (((x: any): any => x) as any); let three: any; three ??= () => 1; let four: any = 1; four &&= (() => 2);
+console.log(one.name, two.name, three.name, four.name);
+// what another object's method gives was not made by the array's
+class Box { map(): unknown[] { return JSON.parse("[1, [2]]"); } slice(): any { return JSON.parse("[3]"); } }
+const given: any = new Box().map(), list: any[] = [new A()];
+for (const x of [list, new Box()] as any[]) console.log(x.slice().length, (x.map as any)((y: any) => y).length);
+console.log(given[0], given[1][0], list.map((x) => x.a)[0], Object.keys({ z: 1 })[0]);
