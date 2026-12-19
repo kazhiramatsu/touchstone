@@ -112,6 +112,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (work / "node_modules").symlink_to(HERE / "node_modules")
     env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
     sources = {path: (work / path).read_text() for path in (L, B, T, C, M)}
+    def answer(*command):
+        return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=300)
     for name, path, text, fault in MUTANTS:
         if wanted and not any(w in name for w in wanted):
             continue
@@ -120,22 +122,24 @@ with tempfile.TemporaryDirectory() as tmp:
             sys.exit(f"{path} no longer has the text this mutant changes: {name} ({source.count(text)})")
         (work / path).write_text(source.replace(text, fault))
         by = None
-        if not random_only:
-            run = subprocess.run(["node", "tests/run.ts", "--first"], cwd=work, env=env, capture_output=True, text=True)
-            if run.returncode:
-                by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
-        for grammar in ("flow", "names", "data", "classes"):
-            if by:
-                break
-            run = subprocess.run(["node", "tests/snippets/run.mjs", grammar, "8"], cwd=work, env=env, capture_output=True, text=True)
-            if run.returncode:
-                by = f"random snippets ({grammar})"
-        for first in range(1, 201, 100):
-            if by:
-                break
-            run = subprocess.run(["node", "tests/fuzz.ts", "100", str(first)], cwd=work, env=env, capture_output=True, text=True)
-            if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
-                by = f"random programs {first}-{first + 99}"
+        try:
+            if not random_only:
+                run = answer("node", "tests/run.ts", "--first")
+                if run.returncode:
+                    by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
+            for grammar in ("flow", "names", "data", "classes"):
+                if by:
+                    break
+                if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
+                    by = f"random snippets ({grammar})"
+            for first in range(1, 201, 100):
+                if by:
+                    break
+                run = answer("node", "tests/fuzz.ts", "100", str(first))
+                if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
+                    by = f"random programs {first}-{first + 99}"
+        except subprocess.TimeoutExpired:
+            by = "a checker that does not stop"
         (work / path).write_text(source)
         unseen += by is None
         print(f"{'seen by ' + by if by else 'UNSEEN':40} {name}", flush=True)

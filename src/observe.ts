@@ -96,8 +96,7 @@ export function $O(at, v) { called[at] = isArray(v); return v; }
 export function $M(kind, at, v, ms) {
   if (called[at] === false) return v;
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
-  // (of two members of one name the later is there)
-  if (ms) for (let i = ms.length - 1; i >= 0; i--) { const m = own(v, ms[i][0]).value; if (typeof m === "function" && !hasOf(fns, m)) setOf(fns, m, ms[i][1]); }
+  if (ms) for (let i = 0; i < ms.length; i++) setOf(fns, own(v, ms[i][0]).value, ms[i][1]);
   return v;
 }
 /** What the things that were made hold when the program ends: \`[holder, key or null, value]\`. */
@@ -174,10 +173,10 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return undefined;
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
-    /** The methods among the members, by their names. */
-    const methods = (ms: readonly ts.Node[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m) => {
-      const k = ts.isMethodDeclaration(m) && fnOf.has(m) ? nameOf(m.name) : undefined;
-      return k === undefined ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
+    /** The methods among the members, by their names. (Of two members of one name the later is there.) */
+    const methods = (ms: readonly ts.NamedDeclaration[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m, i) => {
+      const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName), k = ts.isMethodDeclaration(m) && fnOf.has(m) ? name(m) : undefined;
+      return k === undefined || ms.slice(i + 1).some((x) => name(x) === k) ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
     }));
     /** At the start of a function: what it was given. */
     const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken ?
