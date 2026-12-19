@@ -125,7 +125,7 @@ It reads one file that imports nothing, as an ES module, and takes it as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is most programs: 744 of the 941 in the
+A program that uses something without a rule gets "cannot tell", and today that is most programs: 741 of the 941 in the
 conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are accessors, static and
 private members, patterns, rest parameters and spread, generators and `async`, class expressions, classes that extend
 the library's, `super.m()`, `for..in`, `delete`, computed names, namespaces, tagged templates, symbols, and of the

@@ -818,9 +818,12 @@ class Lowering {
       const args = this.given(e);
       const d = this.temp(e), ofArray = k === undefined ? undefined : arrayCalls.get(k);
       if (ofArray) {                                              // what is an array runs the array's method, the rest its own
-        const a = this.temp(e), rest = this.temp(e);
+        const a = this.temp(e), rest = this.temp(e), r = this.temp(e);
+        // (where no array comes nothing of it happens: `x.length !== a` is true of every x, if there is an a)
+        const there = (q: number): number => { const t = this.temp(e); this.emit(["assume", t, q, ["tag", "length", a], false], e); this.emit(["undef", t], e); return t; };
         this.emit(["assume", a, o, ["arr"], true], e);
-        ofArray(this.out(e), a, args, d);
+        ofArray(this.out(e), a, args.map(there), r);
+        this.emit(["copy", d, there(r)], e);
         this.emit(["assume", rest, o, ["arr"], false], e);
         o = rest;
       }
