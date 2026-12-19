@@ -49,7 +49,8 @@ export interface Observation extends Outcome { values: number; misses: Miss[] }
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
  *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C` and `$M` name functions, classes and what
  *  literals and library calls make; `$O` looks at the object of such a call first: what another object's `map` gives was
- *  not made there. */
+ *  not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
+ *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. */
 const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
@@ -86,6 +87,10 @@ export function $S(q, v) {
 }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, ms[i][0]).value, ms[i][1]); }
+const NOTHING = {}, apply = Reflect.apply;
+export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return v; }
+export function $X(chain) { try { return chain(); } catch (e) { if (e === NOTHING) return undefined; throw e; } }
+export function $Z(o, k) { const m = $Q(o[k]); return (...given) => apply(m, o, given); }
 const called = Object.create(null);
 export function $O(at, v) { called[at] = isArray(v); return v; }
 export function $M(kind, at, v, ms) {
@@ -128,7 +133,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: "$S" | "$F" | "$C" | "$M" | "$O", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    const run = (name: "$S" | "$F" | "$C" | "$M" | "$O" | "$Q" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
@@ -142,8 +147,24 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
       if (ts.isExpressionStatement(p) && ts.isStringLiteral(o)) return false;                  // a directive
       if (ts.isExpressionStatement(p) && isSuper(o)) return false;                             // (TypeScript has to know it, see `statements`)
-      if (ts.isOptionalChain(o) && (p as { expression?: ts.Node }).expression === o && ts.isOptionalChain(p)) return false;
-      return true;
+      return !ts.isOptionalChain(o) || outer(o) === o || apart(o);
+    };
+    /** The last link of the optional chain. */
+    const outer = (o: ts.Expression): ts.Expression => (ts.isOptionalChain(o.parent) && o.parent.expression === o ? outer(o.parent) : o);
+    /** Can the chain be taken apart? (`(a?.b)()` takes its `this` from within.) */
+    const apart = (o: ts.Expression): boolean => { let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
+    /** The link without its `?.`; `n` is what has become of it. */
+    const link = (o: ts.Expression, n: ts.Expression): ts.Expression => {
+      const may = (o as ts.CallChain).questionDotToken !== undefined, sure = (e: ts.Expression): ts.Expression => (may ? run("$Q", e) : e);
+      if (ts.isPropertyAccessExpression(n)) return f.createPropertyAccessExpression(sure(n.expression), n.name);
+      if (ts.isElementAccessExpression(n)) return f.createElementAccessExpression(sure(n.expression), n.argumentExpression);
+      if (!ts.isCallExpression(n)) return (n as ts.NonNullExpression).expression;
+      let c: ts.Expression = n.expression;
+      if (may) {
+        while (through(c)) c = c.expression;
+        c = ts.isPropertyAccessExpression(c) ? run("$Z", c.expression, f.createStringLiteral(c.name.text)) : ts.isElementAccessExpression(c) ? run("$Z", c.expression, c.argumentExpression) : sure(c);
+      }
+      return f.createCallExpression(c, undefined, n.arguments);
     };
     const inferred = (o: ts.Node): string | undefined => {
       const p = o.parent;
@@ -187,6 +208,13 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (ts.isBlock(o)) {
         return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
+      // (nobody runs one in a program that is answered, and a chain in it could not be taken apart around an `await`)
+      if (ts.isFunctionLike(o) && (ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async || (o as ts.FunctionLikeDeclaration).asteriskToken)) return ts.isExpression(o) ? named(o, o) : o;
+      if (ts.isCaseBlock(o)) {                       // what the first clause asks for may use a function of a later one
+        const names = o.clauses.flatMap((c) => c.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s) ? [run("$F", at(s), f.createIdentifier(s.name.text))] : [])));
+        const n = ts.visitEachChild(o, visit, ctx), first = n.clauses.find(ts.isCaseClause);
+        return names.length && first ? f.updateCaseBlock(n, n.clauses.map((c) => (c === first ? f.updateCaseClause(first, f.createParenthesizedExpression(f.createCommaListExpression([...names, first.expression])), first.statements) : c))) : n;
+      }
       if (ts.isCaseOrDefaultClause(o)) {
         const ss = statements(o.statements, o.parent.clauses.flatMap((c) => [...c.statements]));
         return ts.isCaseClause(o) ? f.updateCaseClause(o, ts.visitNode(o.expression, visit) as ts.Expression, ss) : f.updateDefaultClause(o, ss);
@@ -199,6 +227,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (ts.isFunctionExpression(o) || ts.isArrowFunction(o)) return named(o, n as ts.Expression);
       if (!ts.isExpression(o)) return n;
       let e = n as ts.Expression;
+      if (ts.isOptionalChain(o) && apart(o)) { e = link(o, e); if (outer(o) === o) e = run("$X", f.createArrowFunction(undefined, undefined, [], undefined, undefined, e)); }
       const maker = ts.isCallExpression(o) && isSuper(o) ? ts.findAncestor(o, ts.isConstructorDeclaration) : undefined;
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
@@ -221,7 +250,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "C", "M", "O"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  const prelude = `import { ${["S", "F", "C", "M", "O", "Q", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
 }
 
