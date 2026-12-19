@@ -152,3 +152,7 @@ npm run mutate                           # the same for every small change to th
 ```
 
 A change to the checker begins with [CLAUDE.md](CLAUDE.md): how a construct is added, and what has gone wrong here.
+
+## License
+
+[MIT](LICENSE)

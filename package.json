@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Asks of every place a TypeScript program types with a class whether something else can stand there at run time.",
+  "license": "MIT",
   "type": "module",
   "bin": { "touchstone": "src/cli.ts" },
   "engines": { "node": ">=23.6" },
