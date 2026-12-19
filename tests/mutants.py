@@ -58,7 +58,7 @@ MUTANTS = [
     ("what a case assigns is not seen by its own switch", L, "this.under(facts, [s.expression, ...cases.map((x) => x.expression)],", "this.under(facts, [s.expression],"),
     ("a class that extends itself is like any other", L, "        if (this.isBelow(p, id)) {", "        if (false) {"),
     ("a class below sees a method that is called `constructor`", T, 'k === "constructor" ? [c] : this.chain(c)', "this.chain(c)"),
-    ("what is open for one copy of a constructor is lost", C, 'first.after = undefined; first.verdict = "open"; }', "first.after = undefined; }"),
+    ("what is open for one copy of a constructor is lost", C, 'verdict: open.length ? "open" : same.some(', 'verdict: same[0]!.verdict === "open" ? "open" : same.some('),
     ("a cast is asked about and given nothing", L, '        this.emit(["copy", d, s], e);\n        return d;\n      }\n      case K.NumericLiteral', '        return d;\n      }\n      case K.NumericLiteral'),
     ("a verdict is taken for the goal before it", C, "    if (verdict.proved[j]) return", "    if (verdict.proved[j + 1] ?? true) return"),
     ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
@@ -99,6 +99,7 @@ MUTANTS = [
     ("`if (a || b)` says both", L, "if ((op === K.AmpersandAmpersandToken) !== truth) return either(l, r);", "if (!truth) return either(l, r);"),
     ("a method's `this` is not its object", L, '      this.emit(k === undefined ? ["call", d, f!, o, args] : ["callm", d, o, k, args], e);',
      '      if (k === undefined) this.emit(["call", d, f!, o, args], e); else { const m = this.temp(e); this.emit(["get", m, o, k], e); this.emit(["call", d, m, this.undef(e), args], e); }'),
+    ("the object of a call is given to nobody", L, "      o = this.givenThis(e, of.expression, o);\n", ""),
     ("an interface that extends a class asks for nothing", L, "both(this.checker.getBaseTypes(of as ts.InterfaceType))", '"anything"'),
     ("what a class says of every name says nothing", L, "const goal = field || (!d && this.goalOf(this.typeOf(t.expression))) ?", "const goal = field ?"),
 ]

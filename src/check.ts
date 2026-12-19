@@ -125,18 +125,20 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
 
 /** What stands in a constructor has a goal in each of its copies: one answer for them all, open when one of them is. */
 function onePerSource(all: GoalResult[]): GoalResult[] {
-  const out = new Map<string, GoalResult>(), of = new Map<number, number>();
+  const out = new Map<string, GoalResult[]>(), of = new Map<number, number>();
   for (const r of all) {
-    const k = `${r.place.kind} ${r.place.name} ${r.place.node.pos} ${r.place.node.end}`;
-    const first = out.get(k);
-    of.set(r.id, first?.id ?? r.id);
-    if (!first) { out.set(k, { ...r, strays: [...r.strays] }); continue; }
-    for (const s of r.strays) if (!first.strays.some((t) => t.name === s.name)) first.strays.push(s);
-    if (r.verdict === "open") { if (first.verdict !== "open") first.after = r.after; else if (r.after === undefined) first.after = undefined; first.verdict = "open"; }
-    else if (first.verdict === "unreached") first.verdict = r.verdict;
+    const k = `${r.place.kind} ${r.place.name} ${r.place.node.pos} ${r.place.node.end}`, same = out.get(k) ?? [];
+    out.set(k, [...same, r]);
+    of.set(r.id, (same[0] ?? r).id);
   }
-  for (const r of out.values()) if (r.after !== undefined) r.after = of.get(r.after) ?? r.after;
-  return [...out.values()];
+  return [...out.values()].map((same): GoalResult => {
+    const open = same.filter((r) => r.verdict === "open"), strays: Stray[] = [];
+    for (const s of open.flatMap((r) => r.strays)) if (!strays.some((t) => t.name === s.name)) strays.push(s);
+    // (it is open because of another goal when every copy is, and because of the same one)
+    const [after, ...others] = open.map((r) => (r.after === undefined ? undefined : of.get(r.after)));
+    return { ...same[0]!, strays, after: others.every((a) => a === after) ? after : undefined,
+      verdict: open.length ? "open" : same.some((r) => r.verdict === "proved") ? "proved" : "unreached" };
+  });
 }
 
 /** The nearest goal before `id` on the value's way that does not let it through either. */

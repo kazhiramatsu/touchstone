@@ -88,6 +88,9 @@ class C56 { [k: string]: F | undefined; } const c56: C56 = new C56(); c56.y = ba
 class C57 { [k: string]: F | undefined; } const c57: C57 = new C57(), k57: string = "z"; c57[k57] = bad;
 function f58<T extends undefined>(o: { v: F | T }): void { const x = o.v; say(58); } f58<undefined>({ v: bad });
 type N59<T> = T extends true ? undefined : null; function f59<T>(o: { v: F | N59<T> }): void { const x = o.v; say(59); } f59<true>({ v: bad });
+const o62: { t(this: F): void; u: number } = { t(this: any): void { say(62); }, u: 1 }; o62.t(); o62["t"]();
+function t63<T>(this: T): void { say(63); } const o63 = { t63, u: 1 }; o63.t63<F>();
+function t64(this: F): void; function t64(this: any): void { say(64); } const o64 = { t64, u: 1 }; (o64.t64)();
 function f60<T extends (F) | string>(o: { v: T & object }): void { const x = o.v; say(60); } f60<any>({ v: bad });
 function f61<T extends (F) | string>(o: { v: T }): void { if (typeof o.v === "object") { const x = o.v; say(61); } } f61<any>({ v: bad });
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;

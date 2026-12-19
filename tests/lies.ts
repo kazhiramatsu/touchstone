@@ -204,7 +204,11 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         const e = o.expression;
         // (`a?.b.c`: a call around `a?.b` would keep it from ending the whole chain)
         if (e.kind === K.SuperKeyword || (ts.isOptionalChain(e) && !o.questionDotToken)) return n;
-        const v = wrap("receiver", e, typeOf(e), (n as ts.PropertyAccessExpression).expression);
+        // (what a function gets for `this` is given to its call as the arguments are)
+        let of: ts.Expression = o;
+        while (ts.isParenthesizedExpression(of.parent) || ts.isNonNullExpression(of.parent)) of = of.parent;
+        const own = ts.isCallExpression(of.parent) && of.parent.expression === of ? (c.getResolvedSignature(of.parent) as { thisParameter?: ts.Symbol } | undefined)?.thisParameter : undefined;
+        const r = wrap("receiver", e, typeOf(e), (n as ts.PropertyAccessExpression).expression), v = own ? wrap("argument", e, c.getTypeOfSymbolAtLocation(own, of.parent), r) : r;
         if (v === (n as ts.PropertyAccessExpression).expression) return n;
         if (ts.isPropertyAccessExpression(o)) return ts.isPropertyAccessChain(o) ? f.updatePropertyAccessChain(n as ts.PropertyAccessChain, v, o.questionDotToken, (n as ts.PropertyAccessChain).name) : f.updatePropertyAccessExpression(n as ts.PropertyAccessExpression, v as ts.LeftHandSideExpression, (n as ts.PropertyAccessExpression).name);
         return ts.isElementAccessChain(o) ? f.updateElementAccessChain(n as ts.ElementAccessChain, v, o.questionDotToken, (n as ts.ElementAccessChain).argumentExpression) : f.updateElementAccessExpression(n as ts.ElementAccessExpression, v as ts.LeftHandSideExpression, (n as ts.ElementAccessExpression).argumentExpression);
@@ -273,6 +277,7 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
     }
     // an argument: the function's own parameter, or what the expression is, is asked for the same
     if (l.kind === "argument") {
+      if (ts.isPropertyAccessExpression(n.parent) || ts.isElementAccessExpression(n.parent)) return !at("receiver", n) && !before(n as ts.Expression);      // (a call's `this`)
       const call = n.parent as ts.CallExpression | ts.NewExpression, i = call.arguments!.indexOf(n as ts.Expression), d = c.getResolvedSignature(call)?.declaration;
       const p = d && "parameters" in d ? (d as ts.SignatureDeclaration).parameters.filter((q) => !(ts.isIdentifier(q.name) && q.name.text === "this"))[i] : undefined;
       return !(p && at("parameter", p)) && !before(n as ts.Expression);

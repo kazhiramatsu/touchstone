@@ -86,7 +86,7 @@ P['10_properties'] = dict(area='the rules for properties, elements and calls by 
   notes='`outside` values refer to nothing of the program. `unknown` means that the analysis gives no answer. The lowering replaces the array\'s common methods before these rules are asked.',
   question='Which entry of a table, or which rule, is not what JavaScript does: a read, a store, an index, an iteration or a call by name that can give or run something that is not listed?')
 P['11_places'] = dict(area='which places it checks',
-  code=ts(part('goalOf', 'asks', 'classesOf', 'receiver', 'variable', 'given', 'runs', 'stored', 'declaredAs', 'thisAt', 'fields') + '\n  // in lowerFunction:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'goal' in l or 'this.place(' in l) + '\n  // for `x as T`:\n    const goal = this.goalOf(this.checker.getTypeFromTypeNode(c.type));'),
+  code=ts(part('goalOf', 'asks', 'classesOf', 'receiver', 'variable', 'given', 'givenThis', 'runs', 'stored', 'declaredAs', 'thisAt', 'fields') + '\n  // in lowerFunction:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'goal' in l or 'this.place(' in l) + '\n  // for `x as T`:\n    const goal = this.goalOf(this.checker.getTypeFromTypeNode(c.type));'),
   notes='A place with a goal is checked: whatever the analysis finds there has to be an instance of one of the goal\'s classes, or undefined or null. A place without a goal is not checked.',
   question='Which place that a program types with a class gets no goal, or a goal that is not the type that is written there, so that a wrong value in it is not reported?')
 P['12_report'] = dict(area='the way from the proved answer to what the user reads',

@@ -43,13 +43,15 @@ Asked are the places where a class type is declared or relied on: a function's p
 the function declares them or the place where it stands; variables; the fields of classes, with those that an interface
 or a generic base class gives them; casts and `satisfies`; and the object of every member access. So is what a call or
 a field is given, where the type asks for a class there and the function or the class itself may not: a generic's, a
-method's, an overload's, a function type's, a class's index signature. An interface that extends a class counts as the
-class.
+method's, an overload's, a function type's, a class's index signature. (The object before the dot is given to a call too,
+where the signature says what its `this` is.) An interface that extends a class counts as the class.
 
 Not asked is a value on its way, which only passes through an expression of the type (`const v: { a: string } = make()`)
 or is put into an array or into an object without a class: it is asked where it is taken out and used. Nor is a type
 that lets something else in besides classes (`A | string`): the member access behind a test is. To TypeScript
-`Readonly<A>` is another type than `A`, and it asks for nothing.
+`Readonly<A>` is another type than `A`, and it asks for nothing. Inside of a generic function or class a type parameter
+asks for what its constraint does, whatever one call makes of it, and the type `this` for its class. So of `f<A>()` with
+`function f<T>(x: T = new B() as T)` only what comes out is asked, where it is used.
 
 Two things that proof does not cover: that those rules are JavaScript's, and that the translation from the syntax tree
 (`src/lower.ts`) says what the program says. Both are tested against Node: `--observe` runs the program with the value

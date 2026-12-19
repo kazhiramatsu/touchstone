@@ -115,7 +115,7 @@ A run shows what happens in it and no more. After 941 fixtures and 1,900 random 
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
 The author found about a third of them, readers who had not written it the rest. Two rounds went over versions that
 their author thought finished: the first found fifteen, ten of them by more than one reader on their own, the second
-seventeen more, three of them twice, and then five when one of its readers went on.
+seventeen more, three of them twice, and then six when one of its readers went on.
 
 - What was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer,
   by a `case` that stands below the `default` it is asked before, by the same function called again in between; or it
@@ -129,11 +129,11 @@ seventeen more, three of them twice, and then five when one of its readers went 
 - Code that runs without a call: `xs.length = object`, what a comparator gives back, `%j`, an enum's statement, a
   method's decorator, an exported `then`.
 - Places that nobody asked about, so that nothing was open: `this` with a type of its own or behind a type guard, two
-  classes at once (`A & B`), a cast that is called or assigned to, `satisfies`, an argument whose signature is not the
-  function's own, a field that a class has from an interface or a generic base class, what is stored under a class's
-  index signature, a function that only its variable's type declares, a class that is only declared itself (`declare
-  class`), an interface that extends a class, and a type that has to be worked out first (`T & object`, or `A | T` where
-  T can only be undefined).
+  classes at once (`A & B`), a cast that is called or assigned to, `satisfies`, an argument (the object before the dot
+  too) whose signature is not the function's own, a field that a class has from an interface or a generic base class,
+  what is stored under a class's index signature, a function that only its variable's type declares, a class that is
+  only declared itself (`declare class`), an interface that extends a class, and a type that has to be worked out first
+  (`T & object`, or `A | T` where T can only be undefined).
 - The way from `x.constructor` to `Object.defineProperty`, `xs["0"]()`, and a method called `constructor`, which no
   class below sees: these were holes in the rules. The proof holds whatever the rules say.
 - Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
@@ -167,10 +167,10 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
 | TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 300, and 600 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 34 ways to write the type, 73 kinds of places | 2,859, all reported |
+| values that their types do not have: 34 ways to write the type, 76 kinds of places | 2,995, all reported |
 | the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
 | the library's 96 functions, an object at every position | 17,500 values seen, none missing |
-| the kernel | 262 lines, its rules and tables 515, the proof 801 |
+| the kernel | 262 lines, its rules and tables 519, the proof 808 |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -185,7 +185,9 @@ believing any type, and slice 4 decides on it.
 1. **The smallest whole.** Done (2026-12-19): one file, the language without most of its classes' features.
 2. **Calls told apart.** A function is looked at once for all its callers, so a method that returns `this`, a generic
    container or a helper mixes their values. The rules get activations and the certificate contexts. This comes before
-   more of the language because it changes the form of every rule.
+   more of the language because it changes the form of every rule. It is also known then what a type parameter stands for
+   in a call, and the places inside of a generic can be asked for that (today only for its constraint): garnet compiles a
+   generic once for each type that it is used with.
 3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
    expressions, `Map` and `Set`, `Object`'s functions, `Proxy`. Measured by "cannot tell" over the fixtures; hardly one
    is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the only thing without a rule).

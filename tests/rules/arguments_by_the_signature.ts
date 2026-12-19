@@ -1,4 +1,4 @@
-// open: 9:11, 12:18, 16:30, 19:103, 25:14, 26:31, 28:128, 28:151, 30:14, 30:52, 31:10, 33:110, 36:34, 38:36, 41:19, 41:73, 41:106, 43:15, 44:7, 44:23, 47:130
+// open: 9:11, 12:18, 16:30, 19:103, 25:14, 26:31, 28:128, 28:151, 30:14, 30:52, 31:10, 33:110, 36:34, 38:36, 41:1, 43:40, 43:79, 43:92, 43:109, 43:108, 44:107, 47:19, 47:73, 47:106, 49:15, 50:7, 50:23, 53:130
 // What a call is given is asked for what its signature says where the function that runs may ask for something else.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -36,6 +36,12 @@ const some: (n: number, b: B, ...xs: A[]) => void = (_n: any, _b: any, x?: any, 
 some(1, bad); some(1, bad, good, bad);
 const parts: (n: number, ...ps: [B, A]) => void = (_n: any, b: any, a: any): void => { console.log(typeof a, typeof b); };
 parts(1, bad, good); parts(1, bad, bad);
+// the object before the dot is given to the call too, where the signature says what its `this` is
+class Low { a: string = "low"; as<T extends Low>(this: T): string { return typeof this.a; } } class Lower extends Low { }
+new Low().as<Lower>(); new Lower().as<Lower>(); new Low().as();
+function tag<T>(this: T, x: T): void { console.log(typeof this, typeof x); } function to(this: A): void; function to(this: any): void { console.log(typeof this); }
+const plain = { a: "plain", tag, to }; plain.tag<A>(good); plain.tag("text"); plain.to(); (plain["to"])(); (plain as A & { to(this: A): void }).to();
+interface Takes { m(this: A): void } const takes: Takes = { m(this: any) { console.log(typeof this); } }; takes.m(); (good as Takes & A).a;
 // not asked a second time: the function that runs asks itself, or the value has been asked where it comes from
 function own(x: A): void { console.log("own", x.a); } own(good);
 const straight = (x: A): void => { void x; }; straight(bad); (function (x: A): void { void x; })(bad); ((x: A): void => { void x; })(bad);

@@ -548,6 +548,14 @@ class Lowering {
       return d;
     });
   }
+  /** The object before the dot, at `o`, is given to the call as well: it is asked for what the signature's `this` is. */
+  private givenThis(e: ts.CallExpression, object: ts.Expression, o: number): number {
+    const p = thisOf(this.checker.getResolvedSignature(e)), goal = p && this.goalOf(this.checker.getTypeOfSymbolAtLocation(p, e));
+    if (!goal || goal.join() === this.places[o]!.goal?.join()) return o;
+    const d = this.place("this", "argument", object, goal);
+    this.emit(["copy", d, o], object);
+    return d;
+  }
   /** Is the function that the checker finds for the call the one that runs? (Else its parameters say nothing of this call:
    *  a method can be another class's, a variable can have another function.) */
   private runs(f: ts.Node, e: ts.CallExpression | ts.NewExpression): boolean {
@@ -804,6 +812,7 @@ class Lowering {
       this.take(of, of.questionDotToken);
       let o = this.receiver(of.expression, k === undefined ? "[...]()" : `.${k}()`), f: number | undefined;
       if (k === undefined) { f = this.temp(of); this.emit(["index", f, o, this.expr(by as ts.Expression)], of); } else this.take(by);
+      o = this.givenThis(e, of.expression, o);
       const args = this.given(e);
       const d = this.temp(e), ofArray = k === undefined ? undefined : arrayCalls.get(k);
       if (ofArray) {                                              // what is an array runs the array's method, the rest its own
