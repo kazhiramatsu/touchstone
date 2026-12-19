@@ -1,0 +1,126 @@
+// The tables of kernel/Touchstone/Tables.lean (by the prover's copy, src/tables.ts) against Node: every sort of value,
+// and every name that any of the library's objects has.    node tests/tables.ts
+//
+// A table may say too much. What is looked for is a value that Node gives and the table leaves out, a call that the table
+// takes to throw and that does not, and a function of the program that runs where the table says none does.
+import { fileURLToPath } from "node:url";
+import type { AVal, Program } from "../src/ir.ts";
+import { Tables, mayArr, mayBig, mayEq, mayStr, plain } from "../src/tables.ts";
+
+/** Runs of the program's own functions. */
+let ran = 0;
+class A { f: unknown = 1; m(): number { ran++; return 1; } }
+class B extends A { override m(): number { ran++; return 2; } n(): number { ran++; return 3; } }
+class C { toString(): string { ran++; return "c"; } valueOf(): number { ran++; return 5; } }
+class D { ["constructor"](): number { ran++; return 6; } }
+class E extends D { }
+function own(this: unknown): number { ran++; return 4; }
+const arrow = (): number => { ran++; return 5; };
+const PROGRAM: Program = {
+  fns: [],
+  classes: [
+    { name: "A", parent: null, methods: [["m", 1]], init: null, ctor: null, once: true },
+    { name: "B", parent: 0, methods: [["m", 2], ["n", 3]], init: null, ctor: null, once: true },
+    { name: "C", parent: null, methods: [["toString", 4], ["valueOf", 5]], init: null, ctor: null, once: true },
+    { name: "D", parent: null, methods: [["constructor", 6]], init: null, ctor: null, once: true },
+    { name: "E", parent: 3, methods: [], init: null, ctor: null, once: true },
+  ],
+};
+const CLASSES = [A, B, C, D, E];
+const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, D.prototype.constructor, own, arrow, A.prototype, B.prototype, C.prototype, A.prototype.m, B.prototype.m, B.prototype.n, C.prototype.toString, C.prototype.valueOf]);
+
+/** Values of every sort, made anew for each question: what is asked may change them. */
+const VALUES: [AVal, () => unknown][] = [
+  [["undef"], () => undefined], [["undef"], () => null],
+  [["const", "num", "5"], () => 5], [["const", "num", "0"], () => -0], [["const", "num", "NaN"], () => NaN], [["prim", "num"], () => 1.5], [["prim", "num"], () => -Infinity],
+  [["const", "str", "abc"], () => "abc"], [["const", "str", ""], () => ""], [["prim", "str"], () => "12"],
+  [["const", "bool", "true"], () => true], [["prim", "bool"], () => false],
+  [["prim", "other"], () => 7n], [["prim", "other"], () => Symbol("s")], [["prim", "other"], () => Symbol.iterator],
+  [["fn", 4], () => own], [["fn", 5], () => arrow], [["fn", 1], () => A.prototype.m],
+  [["cls", 0], () => A], [["cls", 1], () => B],
+  [["inst", 0], () => new A()], [["inst", 1], () => new B()], [["inst", 2], () => new C()], [["inst", 3], () => new D()], [["inst", 4], () => new E()],
+  [["obj", 0, 0], () => ({})], [["obj", 0, 0], () => ({ q: 1 })],
+  [["arr", 0, 0], () => []], [["arr", 0, 0], () => [1, "x"]], [["arr", 0, 0], () => [, 1]],
+  ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => ({}).constructor, () => [].constructor, () => own.constructor, () => "a".constructor,
+    () => (5).constructor, () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
+];
+const protos = [Object, Function, Array, String, Number, Boolean, Symbol, BigInt, Error, RegExp, Map, Set, Date, Promise].flatMap((c) => [c.prototype as object, c]);
+const NAMES = [...new Set([...protos.flatMap((o) => Object.getOwnPropertyNames(o)), "a", "b", "q", "f", "m", "n", "foo", "0", "1", "-1", "1.5", "NaN", "Infinity", "undefined", "null", "true", "then", "index", "input", "groups", "stack", "message", "next", "", " ", "toJSON", "callee", "lastIndex", "raw"])];
+const ARGS: (() => unknown[])[] = [() => [], () => [0], () => ["a"], () => [undefined], () => [JSON.parse("[3]")], () => [1, 2, 3], () => ["a", "b"], () => [/b/], () => [JSON.parse("{}"), "q"]];
+
+const t = new Tables(PROGRAM), bad = new Map<string, string>();
+let asked = 0;
+const text = (v: unknown): string => (typeof v === "string" ? JSON.stringify(v) : typeof v === "function" ? `the function ${v.name}` : typeof v === "symbol" ? "a symbol" : Array.isArray(v) ? "an array" : typeof v === "object" && v !== null ? "an object" : String(v));
+const say = (what: string, said: string, v: unknown): void => { const k = `${what}: the table says ${said}`; if (!bad.has(k)) bad.set(k, v === THREW ? "it throws" : text(v)); };
+const THREW = Symbol("threw");
+const tried = (f: () => unknown): unknown => { try { return f(); } catch { return THREW; } };
+/** Something of the library's or a primitive, with nothing of the program's in it. */
+const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.some((c) => v instanceof c) &&
+  (typeof v !== "object" || v === null || depth > 3 || Object.values(v).every((x) => foreign(x, depth + 1)));
+const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
+const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" ? t.method(a[1], k) : undefined);
+const FNS = new Map<number, unknown>([[1, A.prototype.m], [2, B.prototype.m], [3, B.prototype.n], [4, C.prototype.toString], [5, C.prototype.valueOf], [6, D.prototype.constructor]]);
+
+for (const [a, make] of VALUES) {
+  const of = a.join(" ") + ` (${text(make())})`;
+  for (const k of NAMES) {
+    // reading and calling by name
+    const read = t.read(a, k), v = tried(() => (make() as any)[k]), m = method(a, k);
+    asked++;
+    const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" ? foreign(v) :
+      read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] :
+      read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[k] && isPrim(v) && ["f", "q"].includes(k) : false);
+    if (!fine) say(`reading .${k} of ${of}`, read, v);
+    const call = t.invoke(a, k);
+    if (call !== "unknown" && m === undefined) for (const args of ARGS) {
+      const o = make(), before = ran, r = tried(() => (o as any)[k](...args()));
+      asked++;
+      // (an object's method may be asked with plain arguments only, where the table does not say that it throws)
+      const ok = r === THREW || (call === "prim" ? isPrim(r) : call === "self" ? r === o : call === "plain" ? foreign(r) : false);
+      if (!ok) say(`calling .${k}() of ${of}`, call, r);
+      if (ran !== before) say(`calling .${k}() of ${of}`, `${call}, nothing of the program's runs`, "a function of the program's ran");
+    }
+    // storing
+    const store = t.store(a, k), o = make() as any;
+    if (store !== "unknown") {
+      const kept = {}, w = tried(() => { o[k] = kept; return o[k]; });
+      asked++;
+      // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word)
+      const ok = store === "field" ? w === kept : store === "length" ? w === THREW : w !== kept;
+      if (!ok) say(`storing .${k} on ${of}`, store, w);
+    }
+    const here = tried(() => k in (make() as object));
+    if (here !== THREW && !t.mayHave(a, k, here as boolean) && !(here === true && Object.hasOwn(make() as object, k))) say(`"${k}" in ${of}`, "the other answer", here);
+  }
+  for (const [b, index] of VALUES) {
+    if (typeof index() === "symbol") continue;
+    const how = t.index(a, b), i = index(), before = ran, v = tried(() => (make() as any)[i as string]);
+    asked++;
+    if (b[0] === "outside" && !isPrim(i)) continue;
+    const ok = v === THREW || how === "unknown" || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "plain" ? foreign(v) : how === "key" ? true : false);
+    if (!ok) say(`${of}[${text(i)}]`, how, v);
+    if (how !== "unknown" && ran !== before) say(`${of}[${text(i)}]`, `${how}, nothing of the program's runs`, "a function of the program's ran");
+    // tests
+    const e = index(), inst = tried(() => (make() as any) instanceof (e as any));
+    if (inst !== THREW && !t.mayInst(a, b, inst as boolean)) say(`${of} instanceof ${text(e)}`, "the other answer", inst);
+    for (const same of [make() === index(), (() => { const x = make(); return a === b && x === x; })()]) if (!mayEq(a, b, same)) say(`${of} === ${text(i)}`, "the other answer", same);
+    // what an operator gives
+    for (const [op, f] of [["+", (x: any, y: any) => x + y], ["-", (x: any, y: any) => x - y], ["*", (x: any, y: any) => x * y], ["&", (x: any, y: any) => x & y], [">>>", (x: any, y: any) => x >>> y]] as [string, (x: any, y: any) => unknown][]) {
+      const r = tried(() => f(make(), index()));
+      if (r === THREW || typeof r === "number") continue;
+      const big = mayBig(a) || mayBig(b), str = op === "+" && (mayStr(a) || mayStr(b));
+      if (typeof r === "bigint" ? !big : typeof r === "string" ? !str : true) say(`${of} ${op} ${text(index())}`, "no value of this kind", r);
+    }
+  }
+  const each = t.iterate(a), xs = tried(() => [...(make() as any)]);
+  if (each === "throws" ? xs !== THREW : each === "chars" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "string") : each === "plain" ? xs !== THREW && !foreign(xs) : false) say(`iterating over ${of}`, each, xs);
+  if (!mayArr(a, Array.isArray(make()))) say(`Array.isArray(${of})`, "the other answer", Array.isArray(make()));
+  if (plain(a) && !foreign(make())) say(of, "plain", make());
+}
+/** How many questions, and where the table leaves something out. */
+export const answer = { asked, bad: [...bad].map(([k, v]) => `${k}; in Node: ${v}`) };
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  for (const b of answer.bad.slice(0, 60)) console.log(b);
+  console.log(`${asked} questions, ${bad.size} where the table leaves something out`);
+  process.exitCode = bad.size ? 1 : 0;
+}

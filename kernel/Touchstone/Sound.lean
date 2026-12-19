@@ -334,6 +334,13 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       rw [mayEq_names hnw hne hm] at h
       exact contains_in (by simpa using h) hna
     · simp at h
+  | assumeTagUnknown _ hin _ hu ihr ihs =>
+    have := hi ihr hin
+    simp only [instrOk, assumeOk, List.all_eq_true] at this
+    obtain ⟨a, ha, hna⟩ := ihs
+    have h := this a ha
+    rw [← hna.sort] at hu
+    simp [readSet, hu] at h
   | assumeHas _ hin _ hm ihr ihs =>
     have := hi ihr hin
     simp only [instrOk, assumeOk, List.all_eq_true] at this

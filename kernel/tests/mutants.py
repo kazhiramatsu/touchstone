@@ -15,6 +15,7 @@ MUTANTS = [
     ("a store into something without a rule is passed over", "  | .throws => true\n  | .unknown => false\n\n/-- The call of function", "  | .throws => true\n  | .unknown => true\n\n/-- The call of function"),
     ("an object stored as an array's length runs nothing", "  | .length => coerceOk c s", "  | .length => true"),
     ("a method without a rule is passed over", "  | .plain => args.all (fun x => allPlain (c.stands x)) && gives c plainVals d\n  | .unknown => false", "  | .plain => args.all (fun x => allPlain (c.stands x)) && gives c plainVals d\n  | .unknown => true"),
+    ("a tag that cannot be read lets nobody through", "      | some S => S.all fun w => (c.stands q).all fun e => !w.mayEq e b || (c.stands d).contains a\n      | none => false", "      | some S => S.all fun w => (c.stands q).all fun e => !w.mayEq e b || (c.stands d).contains a\n      | none => true"),
     ("a construct without a rule is passed over", "  | .norule _ => false", "  | .norule _ => true"),
     ("a missing argument is forgotten", "      | (q, none) => (c.stands q).contains .undef) &&", "      | (q, none) => true || (c.stands q).contains .undef) &&"),
     ("a call's `this` is forgotten", "    c.isRun h && (c.stands fn.self).contains a &&", "    c.isRun h &&"),

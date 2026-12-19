@@ -1,11 +1,13 @@
-// Thousands of small random programs, many in one file.    node tests/snippets/run.mjs GRAMMAR [BATCHES] [SEED] [PER_BATCH]
+// Thousands of small random programs, many in one file.
+//     node tests/snippets/run.mjs GRAMMAR [BATCHES] [SEED] [PER_BATCH] [WHERE]
 //
 // What `see(N, e)` is given when the file runs is held against what the prover says can stand at e. Every object comes
 // from a class of its own, so that one that is missing shows: in a certificate of few classes the same class from
 // elsewhere hides it. (The kernel is not asked. The prover's answer is the least set that it would accept.)
 //
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
-// conversions) or classes.
+// conversions) or classes. WHERE says in what each snippet is written, where that is not a function of its own: one of
+// `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +35,25 @@ class B extends P { t: any = "b"; }
 class D extends A { }
 enum E { a = "a", b = "b" }
 `;
+/** The function `s<i>`, whose text ends in the body `b`, as something else that `s<i>(1)` calls. */
+const WHERE = {
+  function: (i, b) => `function s${i}(n: number): any { ${b} }`,
+  constructor: (i, b) => `class Z${i} { r: any; constructor(n: number) { const run = (): any => { ${b} }; this.r = run(); } } class Y${i} extends Z${i} { } class X${i} extends Z${i} { constructor(n: number) { super(n); } } function s${i}(n: number): any { if (n < 0) return; const r = new Z${i}(n).r; new Y${i}(n); new X${i}(n); return r; }`,
+  hoisted: (i, b) => `class Z${i} { r: any; constructor(n: number) { function run(): any { ${b} } this.r = run(); } } class Y${i} extends Z${i} { constructor(n: number, m: any = (() => super(n))()) { void m; } } function s${i}(n: number): any { if (n < 0) return; new Y${i}(n); return new Z${i}(n).r; }`,
+  method: (i, b) => `class Z${i} { run(n: number): any { ${b} } } function s${i}(n: number): any { return new Z${i}().run(n); }`,
+  literal: (i, b) => `const z${i}: any = { run(n: number): any { ${b} } }; function s${i}(n: number): any { return z${i}.run(n); }`,
+  field: (i, b) => `class Z${i} { run = (n: number): any => { ${b} }; } function s${i}(n: number): any { return new Z${i}().run(n); }`,
+  parameter: (i, b) => `function s${i}(n: number, run = (): any => { ${b} }): any { return run(); }`,
+  initializer: (i, b) => `let n${i} = 0; class Z${i} { r = ((n: number): any => { ${b} })(n${i}); } function s${i}(n: number): any { const was = n${i}; n${i} = n; try { return new Z${i}().r; } finally { n${i} = was; } }`,
+  block: (i, b) => `function s${i}(n: number): any { const o = ((k: number): any => { if (k < 0) return; const n = k; { ${b} } }); return o(n); }`,
+  target: (i, b) => `function s${i}(n: number): any { const h: any = { q: 0 }; (((): any => { const run = (): any => { ${b} }; h.r = run(); return h; })()).q += 1; return h.r; }`,
+};
+const where = process.argv[6] ?? "function";
+function moved(s, i, to) {
+  if (to === "function") return s;
+  const start = `function s${i}(n: number): any { `, at = s.text.indexOf(start);
+  return { ...s, text: s.text.slice(0, at) + WHERE[to](i, s.text.slice(at + start.length, -1)) };
+}
 const dir = mkdtempSync(join(tmpdir(), "touchstone-snippets-")), file = join(dir, "snippets.ts");
 
 /** The snippets with what each `see` saw that the certificate lacks; undefined for a batch that is refused. */
@@ -70,12 +91,14 @@ function run(snippets) {
 }
 
 function main() {
-  const batches = Number(process.argv[3] ?? 5), first = Number(process.argv[4] ?? 1);
+  const batches = Number(process.argv[3] ?? 5), first = Number(process.argv[4] ?? 1), places = Object.keys(WHERE);
+  if (where !== "all" && !WHERE[where]) throw new Error(`no such place: ${where} (${places.join(", ")})`);
   let seen = 0, snips = 0, ran = 0, sees = 0, bad = 0;
   const refused = new Map();
   for (let b = first; b < first + batches; b++) {
     const r = new Random(b * 7919), m = new Maker(r);
-    let ss = Array.from({ length: per }, (_, i) => m.snippet(i));
+    const to = where === "all" ? places[b % places.length] : where;
+    let ss = Array.from({ length: per }, (_, i) => moved(m.snippet(i), i, to));
     for (let round = 0; round < 2; round++) {
       let got = run(ss);
       // a batch that is refused is cut in halves until only what is refused is left out
@@ -99,7 +122,7 @@ function main() {
     }
     if (bad > Number(process.env.BAD ?? 4)) break;
   }
-  console.log(`${grammar}: ${snips} snippets, ${ran} of ${sees} places ran, ${seen} values, ${bad} snippets with a miss`);
+  console.log(`${grammar}${where === "function" ? "" : ` (in ${where === "all" ? "every place" : `a ${where}`})`}: ${snips} snippets, ${ran} of ${sees} places ran, ${seen} values, ${bad} snippets with a miss`);
   if (refused.size) console.log([...refused].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `  ${n} refused: ${k}`).join("\n"));
   rmSync(dir, { recursive: true, force: true });
   process.exitCode = bad ? 1 : 0;

@@ -128,6 +128,9 @@ inductive May (p : Program) : Fact → Prop where
       May p (stands q e) → mayInst p v.sort e.sort b = true → May p (stands d v)
   | assumeTag {f n d s k q b v w e} : May p (runs f) → p.instr f n = some (.assume d s (.tag k q) b) →
       May p (stands s v) → May p (read v k w) → May p (stands q e) → w.mayEq e b = true → May p (stands d v)
+  /-- what the tag is cannot be said, so neither who passes the test -/
+  | assumeTagUnknown {f n d s k q b v} : May p (runs f) → p.instr f n = some (.assume d s (.tag k q) b) →
+      May p (stands s v) → readOf p v.sort k = .unknown → May p unknown
   | assumeHas {f n d s k b v} : May p (runs f) → p.instr f n = some (.assume d s (.has k) b) → May p (stands s v) →
       mayHave p v.sort k b = true → May p (stands d v)
   | assumeHasOwn {f n d s k v w} : May p (runs f) → p.instr f n = some (.assume d s (.has k) true) →

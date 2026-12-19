@@ -49,7 +49,7 @@ export class Tables {
   chain(c: number): number[] { return this.chains[c] ?? []; }
   isSub(c: number, of: number): boolean { return this.chain(c).includes(of); }
   method(c: number, k: string): number | undefined {
-    for (const q of this.chain(c)) { const m = this.p.classes[q]!.methods.find(([n]) => n === k); if (m) return m[1]; }
+    for (const q of k === "constructor" ? [c] : this.chain(c)) { const m = this.p.classes[q]!.methods.find(([n]) => n === k); if (m) return m[1]; }
     return undefined;
   }
 

@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { checkSource, load, position } from "../../src/check.ts";
 import { observe } from "../../src/observe.ts";
+import { nodes } from "../../src/translations.ts";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "judge-"));
@@ -30,7 +31,9 @@ for (const f of files) {
   } catch (e) { answer = "STOPPED " + (e as Error).message.slice(0, 80); }
   const js = join(dir, "p.mjs");
   writeFileSync(js, ts.transpileModule(readFileSync(f, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText);
-  const node = run("--experimental-transform-types", f), tsc = run(js);
-  console.log(`${(basename(dirname(f)) + "/" + basename(f)).padEnd(36)} ${answer.padEnd(44)} ${faults.padEnd(10)} node: ${node}${node === tsc ? "" : `   <> typescript: ${tsc}`}`);
+  const own = nodes(readFileSync(f, "utf8"), "strip"), stripped = join(dir, "s.mjs");
+  if (own !== undefined) writeFileSync(stripped, own);
+  const node = run("--experimental-transform-types", f), tsc = run(js), blank = own === undefined ? tsc : run(stripped);
+  console.log(`${(basename(dirname(f)) + "/" + basename(f)).padEnd(36)} ${answer.padEnd(44)} ${faults.padEnd(10)} node: ${node}${node === tsc ? "" : `   <> typescript: ${tsc}`}${blank === tsc ? "" : `   <> without its types: ${blank}`}`);
 }
 rmSync(dir, { recursive: true, force: true });

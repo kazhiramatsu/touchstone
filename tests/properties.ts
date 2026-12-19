@@ -1,0 +1,189 @@
+// What has to hold of every program, whatever it does.    node tests/properties.ts [COUNT] [SEED]
+//
+// tests/fuzz.ts holds random programs to Node, and sees what one run shows. These hold the checker to itself, over every
+// path at once:
+//  - Types are never evidence: with `any` for every type each expression can have the same values.
+//  - More program never takes a value away: what can stand at an expression can stand there with more statements after it.
+//  - Writing the same thing in another way changes nothing: other names, parentheses, `x["k"]` for `x.k`, `!!t` for `t`,
+//    `"a" === x.k` for `x.k === "a"`.
+//  - The search and the kernel agree (on random programs of the IR, which reach what no lowering writes): the kernel accepts
+//    the certificate exactly where the search has no gap, and no longer when any one value is taken out of it. So it has
+//    all that the rules ask for and nothing more, and the two copies of the tables say the same.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import ts from "typescript";
+import { load } from "../src/check.ts";
+import { spell, type AVal, type Cert, type Instr, type PKind, type Program, type Test } from "../src/ir.ts";
+import { ask, echo, type Goal } from "../src/kernel.ts";
+import { lower } from "../src/lower.ts";
+import { prove } from "../src/prove.ts";
+import { Maker, Random } from "./programs.ts";
+
+const K = ts.SyntaxKind, dir = mkdtempSync(join(tmpdir(), "touchstone-properties-")), file = join(dir, "program.ts");
+let failures = 0;
+function fail(what: string, text: string): void {
+  if (++failures <= 3) console.log(`\nFAIL  ${what}\n${text}\n`);
+}
+
+// ----- programs -----
+
+/** The expressions that the lowering has written, in the order of the text, and what can stand at each; and all nodes. */
+interface Answer { seen: ts.Node[]; at: Map<ts.Node, Set<string>>; nodes: ts.Node[] }
+const around = (n: ts.Node): boolean => ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n);
+const literal = (n: ts.Node): boolean => ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) || n.kind === K.TrueKeyword || n.kind === K.FalseKeyword;
+const isNot = (n: ts.Node): boolean => ts.isPrefixUnaryExpression(n) && n.operator === K.ExclamationToken;
+
+/** What can stand at every expression, or undefined where something has no rule. What other ways to write a program add or
+ *  move (parentheses, casts, literals, `!`) is left out of `seen`, types are nowhere. */
+function values(text: string): Answer | undefined {
+  writeFileSync(file, text);
+  const { program, source } = load(file);
+  if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
+  const l = lower(program, source), proof = prove(l.program, l.places.length);
+  if (proof.gaps.length) return undefined;
+  const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
+  const walk = (n: ts.Node): void => {
+    if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
+    nodes.push(n);
+    if (ts.isFunctionLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n)) order.set(n, order.size);
+    if (!around(n) && !literal(n) && !isNot(n) && l.valueOf.has(n)) seen.push(n);
+    ts.forEachChild(n, walk);
+  };
+  walk(source);
+  // (a function, an object and an array are known by which of them they are in the text: a call makes arrays too)
+  const fns = new Map<number, ts.Node>();
+  for (const [n, fs] of l.fnOf) for (const f of fs) if (!ts.isPropertyDeclaration(n)) fns.set(f, n);
+  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${order.get(fns.get(v[1])!)}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(l.at[v[1]]![v[2]]!)}` : v.join(" "));
+  // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
+  const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p)); return l.fnOf.get(f ?? source)!.some((g) => proof.cert.runs[g]); };
+  return { seen, nodes, at: new Map([...l.valueOf].map(([n, qs]) => [n, new Set(runs(n) ? qs.flatMap((q) => proof.cert.place[q]!.map((i) => name(proof.cert.vals[i]!))) : [])])) };
+}
+/** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
+ *  round. */
+function lacks(a: Answer, b: Answer, of: "seen" | "nodes", same: boolean): string | undefined {
+  if (same && a[of].length !== b[of].length) return `${a[of].length} expressions and ${b[of].length}`;
+  for (const [i, n] of a[of].entries()) {
+    const x = a.at.get(n) ?? new Set(), y = b.at.get(b[of][i]!) ?? new Set(), gone = [...x].filter((v) => !y.has(v)), more = same ? [...y].filter((v) => !x.has(v)) : [];
+    if (gone.length || more.length) return `\`${n.getText().slice(0, 60)}\`${gone.length ? ` no longer has ${gone.join(", ")}` : ""}${more.length ? ` also has ${more.join(", ")}` : ""}`;
+  }
+  return undefined;
+}
+
+const parse = (text: string): ts.SourceFile => ts.createSourceFile("program.ts", text, ts.ScriptTarget.ES2022, true);
+const printed = (f: ts.SourceFile, t: ts.TransformerFactory<ts.SourceFile>): string => ts.createPrinter().printFile(ts.transform(f, [t]).transformed[0]!);
+/** The program with `any` for every type. */
+const erased = (text: string): string => printed(parse(text), (ctx) => (root) => {
+  const visit = (n: ts.Node): ts.Node => (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n) ? ctx.factory.createKeywordTypeNode(K.AnyKeyword) : ts.visitEachChild(n, visit, ctx));
+  return ts.visitNode(root, visit) as ts.SourceFile;
+});
+/** The program written in another way that means the same. */
+function rewritten(text: string, r: Random): string {
+  const other = text.replace(/\b([vpgCxekh])(\d+)\b/g, "$1_$2");
+  return printed(parse(other), (ctx) => (root) => {
+    const f = ctx.factory;
+    const visit = (o: ts.Node): ts.Node => {
+      if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o)) return o;
+      let n = ts.visitEachChild(o, visit, ctx);
+      const p = o.parent, chain = ts.isOptionalChain(o) && (p as { expression?: ts.Node }).expression === o;
+      if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(o) && !ts.isOptionalChain(o) && !/^(console|Array)$/.test(o.expression.getText()) && r.chance(0.3)) n = f.createElementAccessExpression(n.expression, f.createStringLiteral(o.name.text));
+      if (ts.isBinaryExpression(n) && (n.operatorToken.kind === K.EqualsEqualsEqualsToken || n.operatorToken.kind === K.ExclamationEqualsEqualsToken) && ts.isStringLiteral(n.right) && r.chance(0.5)) n = f.createBinaryExpression(n.right, n.operatorToken, n.left);
+      const isTest = (ts.isIfStatement(p ?? root) || ts.isWhileStatement(p ?? root)) && (p as ts.IfStatement).expression === o;
+      if (isTest && r.chance(0.4)) return f.createPrefixUnaryExpression(K.ExclamationToken, f.createPrefixUnaryExpression(K.ExclamationToken, f.createParenthesizedExpression(n as ts.Expression)));
+      // (around what has a value of its own: not a name in a declaration, a library's, `super` or a directive)
+      const plain = ts.isExpression(o) && !ts.isSpreadElement(o) && !ts.isOmittedExpression(o) && o.kind !== K.SuperKeyword && !chain && !ts.isExpressionWithTypeArguments(o) && !ts.isStringLiteral(o) &&
+        !(ts.isIdentifier(o) && (!/_\d+$/.test(o.text) || ts.isPropertyAccessExpression(p) && p.name === o || "name" in p && p.name === o || ts.isExpressionWithTypeArguments(p)));
+      return plain && r.chance(0.15) ? f.createParenthesizedExpression(n as ts.Expression) : n;
+    };
+    return ts.visitNode(root, visit) as ts.SourceFile;
+  });
+}
+const tally = { programs: 0, answered: 0, expressions: 0 };
+function ofPrograms(seed: number): void {
+  const r = new Random(seed * 7 + 3), text = new Maker(new Random(seed)).program();
+  tally.programs++;
+  const plain = printed(parse(text), () => (root) => root), all = values(plain);
+  // (a program with a gap says nothing of the first and the last; its beginning may still be answered for)
+  if (all) {
+    tally.answered++;
+    tally.expressions += all.seen.length;
+    const none = erased(text), bare = values(none), e = bare ? lacks(all, bare, "nodes", true) : "something has no rule";
+    if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);
+    const other = rewritten(text, r), again = values(other), w = again ? lacks(all, again, "seen", true) : "something has no rule";
+    if (w) fail(`seed ${seed}: written in another way ${w}`, `${plain}\n// ----- and the other way:\n${other}`);
+    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), less = values(first), m = less ? lacks(less, all, "seen", false) : "something has no rule";
+    if (m) fail(`seed ${seed}: with more statements after it ${m}`, `${first}\n// ----- and then:\n${lines.slice(first.split("\n").length - 1).join("\n")}`);
+  }
+}
+
+// ----- the IR -----
+
+const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none"].map(spell);
+const KINDS: PKind[] = ["num", "str", "bool", "other"];
+function ir(r: Random): { program: Program; places: number } {
+  const classes = r.below(4), fns = 1 + r.below(5), per = 5, places = fns * per + 4;
+  const program: Program = { fns: [], classes: [] };
+  for (let c = 0; c < classes; c++) program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6),
+    methods: [...new Set(Array.from({ length: r.below(3) }, () => r.pick(KEYS)))].map((k): [string, number] => [k, r.below(fns)]), init: r.chance(0.5) ? r.below(fns) : null, ctor: r.chance(0.5) ? r.below(fns) : null });
+  for (let f = 0; f < fns; f++) {
+    // (a function's places are its own for the most part, and now and then any)
+    const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
+    const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"]])();
+    const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
+    const make = (): Instr => r.pick<() => Instr>([
+      () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
+      () => ["fn", q(), r.below(fns)], () => ["fn", q(), r.below(fns)], () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
+      ...(classes ? [(): Instr => { const c = r.below(classes); return ["cls", q(), c, program.classes[c]!.parent === null ? null : q()]; }, (): Instr => ["cls", q(), r.below(classes), null], (): Instr => ["new", q(), q(), qs()], (): Instr => ["new", q(), q(), qs()]] : []),
+      () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()],
+      () => ["coerce", q()], () => ["call", q(), q(), q(), qs()], () => ["call", q(), q(), q(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["throw", q()], () => ["catch", q()],
+    ])();
+    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), ret: q(), code: Array.from({ length: 3 + r.below(9) }, make) });
+  }
+  return { program, places };
+}
+/** The certificate without one of its values: what it was, and the rest. (A literal is not missed at a place that has any
+ *  primitive of its kind.) */
+function* without(c: Cert): Generator<[string, Cert]> {
+  const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" ");
+  const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return v[0] === "const" && vs.some((j) => { const w = c.vals[j]!; return w[0] === "prim" && w[1] === v[1]; }); };
+  for (const [q, vs] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q}`, { ...c, place: c.place.with(q, cut(vs, i)) }];
+  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
+  for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
+  for (const i of c.thrown.keys()) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
+  for (const i of c.coerced.keys()) yield [`coerced ${is(c.coerced[i]!)}`, { ...c, coerced: cut(c.coerced, i) }];
+  for (const [f, on] of c.runs.entries()) if (on) yield [`that function ${f} runs`, { ...c, runs: c.runs.with(f, false) }];
+}
+const kernel = { programs: 0, accepted: 0, taken: 0 };
+function ofTheIr(seed: number): void {
+  const r = new Random(seed * 13 + 5), { program, places } = ir(r), proof = prove(program, places), text = (): string => JSON.stringify(program);
+  kernel.programs++;
+  const sorted = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  if (sorted(echo(program)) !== sorted(program)) fail(`seed ${seed}: the kernel reads another program`, text());
+  const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, program.classes.map((_, c) => c).filter(() => r.chance(0.5))]), v = ask(program, goals, proof.cert);
+  const gaps = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`)), unknown = v.refused.find(([f, n]) => !gaps.has(`${f}:${n}`));
+  if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
+  if (!v.accepted) return;
+  kernel.accepted++;
+  const below = (c: number, of: number): boolean => { for (let q: number | null = c; q !== null; q = program.classes[q]!.parent) if (q === of) return true; return false; };
+  for (const [j, [q, cs]] of goals.entries()) {
+    const right = proof.cert.place[q]!.every((i) => { const x = proof.cert.vals[i]!; return x[0] === "undef" || (x[0] === "inst" && cs.some((c) => below(x[1], c))); });
+    if (v.proved[j] !== right) fail(`seed ${seed}: the goal ${JSON.stringify(goals[j])} is ${v.proved[j] ? "proved" : "open"} with ${proof.cert.place[q]!.map((i) => proof.cert.vals[i]!.join(" ")).join(", ")}`, text());
+  }
+  const all = [...without(proof.cert)], tries = Math.min(all.length, 12);
+  for (let i = 0; i < tries; i++) {
+    const [what, less] = all.splice(r.below(all.length), 1)[0]!;
+    kernel.taken++;
+    if (ask(program, [], less).accepted) fail(`seed ${seed}: the kernel does not need ${what}`, text());
+  }
+}
+
+const count = Number(process.argv[2] ?? 100), begin = Number(process.argv[3] ?? 1);
+try {
+  for (let seed = begin; seed < begin + count; seed++) ofPrograms(seed);
+  for (let seed = begin; seed < begin + 2 * count; seed++) ofTheIr(seed);
+} finally { rmSync(dir, { recursive: true, force: true }); }
+console.log(`${tally.programs} programs, ${tally.answered} answered for, ${tally.expressions} expressions: without their types, with less after them, written in another way`);
+console.log(`${kernel.programs} programs of the IR, ${kernel.accepted} accepted by the search and the kernel; ${kernel.taken} values taken out of their certificates, each of them missed`);
+if (failures) console.log(`${failures} failures`);
+process.exitCode = failures ? 1 : 0;

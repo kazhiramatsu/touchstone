@@ -10,7 +10,7 @@ import { checkSource, load } from "../src/check.ts";
 import { observe } from "../src/observe.ts";
 
 const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
-const count = { proved: 0, open: 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0 };
+const count = { proved: 0, open: 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0, "otherwise in Node": 0 };
 const why = new Map<string, number>(), faults: string[] = [];
 let goals = 0, proved = 0, values = 0;
 for (const f of files) {
@@ -31,6 +31,7 @@ for (const f of files) {
     if (o.failed) { count["did not run"]++; console.log(`did not run  ${name}: ${o.failed.slice(0, 110)}`); continue; }
     if (o.misses.length) { count.wrong++; for (const m of o.misses.slice(0, 3)) console.log(`WRONG  ${name} ${m.at}  ${m.where} was ${m.seen}`); continue; }
     if (o.changed) { count["changed by recording"]++; console.log(`changed  ${name}`); }
+    if (o.otherwise) { count["otherwise in Node"]++; console.log(`otherwise in Node's own translation  ${name}`); }
     count[r.status]++;
     if (r.status === "open") console.log(`open   ${name}: ${r.goals.filter((g) => g.verdict === "open" && g.after === undefined).map((g) => `${g.place.kind} ${g.place.name} can be ${g.strays.map((s) => s.name).join(", ")}`).join("; ").slice(0, 150)}`);
   } catch (e) {

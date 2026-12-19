@@ -116,7 +116,8 @@ class Prover {
       this.f = f;
       fn.code.forEach((i, n) => { this.n = n; this.step(i, f, n); });
     });
-    for (const v of [...this.coerced.keys()]) {
+    for (const [v, by] of [...this.coerced]) {
+      ({ f: this.f, n: this.n } = by);          // (what runs now runs where the value was first turned into a primitive)
       for (const w of this.elemsOf(v).keys()) if (!plain(this.vals[w]!)) this.put(this.coerced, w, { elem: v });
       if (bag(this.vals[v]!)) { this.invoke(v, "toString", [], undefined); this.invoke(v, "valueOf", [], undefined); }
     }

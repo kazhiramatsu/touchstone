@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Do the tests find a fault in the lowering?  The lowering is what no proof covers. Each mutant is the lowering with one
-fault; the random programs, or the programs of tests/, have to show it.
+"""Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
+Each mutant is the checker with one fault; the programs of tests/, or the random ones, have to show it.
 
     python3 tests/mutants.py [--random] [NAME...]       (kernel/tests/mutants.py does the same for the kernel's proof)
 
@@ -10,7 +10,7 @@ Works on a copy. Exit status 1 when a fault goes unseen."""
 import os, pathlib, shutil, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B = "src/lower.ts", "src/library.ts"
+L, B, T, C, M = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts"
 MUTANTS = [
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, whole.end);", "      void whole;"),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
@@ -32,8 +32,34 @@ MUTANTS = [
     ("a method written twice is the first", L, "if (cls.methods.some(([name]) => name === spell(k)))", "if (false)"),
     ("what the binder reports is passed over", L, "[...parseDiagnostics, ...bindDiagnostics]", "[...parseDiagnostics]"),
     ("`catch (e) { var e = x; }` assigns the function's e", L, "if (this.caught(l, d)) { this.refuse(d,", "if (false) { this.refuse(d,"),
-    ("a method's `this` is its class's whatever it says", L, "const goal = own ? this.goalOf(this.typeOf(own)) : cls !== undefined ? [cls] : undefined;", "const goal = cls !== undefined ? [cls] : undefined;"),
-    ("a generic's argument is asked for nothing", L, "      if (!goal || goal.join() === this.goalOf(this.typeOf(of))?.join()", "      if (true || !goal || goal.join() === this.goalOf(this.typeOf(of))?.join()"),
+    ("a method's `this` is its class's whatever it says", L, "const goal = own ? this.goalOf(this.typeOf(own)) : cls !== undefined", "const goal = own && cls === undefined ? this.goalOf(this.typeOf(own)) : cls !== undefined"),
+    ("an argument is asked for nothing", L, "      if (!goal || goal.join() === this.places[q]!.goal?.join()) return q;", "      if (true || !goal) return q;"),
+    ("the rest of a library's method is asked for nothing", L, "rest = i >= last && isRest(ps[last])", "rest = false"),
+    ("behind a method's type is the method that it names", L, "    if (ts.isConstructorDeclaration(f)) return true;", "    return true;"),
+    ("an overload's signature is the function that runs", L, "    if (!isFunction(f) || !f.body) return false;", "    if (!isFunction(f) || !f.body) return true;"),
+    ("a variable keeps the function that it begins with", L, "!this.assigned.get(d)?.length && (d === f", "(d === f"),
+    ("a type of one branch is what it is everywhere", L, "      if (u.flags & ts.TypeFlags.Instantiable) {", "      if (u.flags & ts.TypeFlags.Substitution) return asks((u as ts.SubstitutionType).baseType);\n      if (u.flags & ts.TypeFlags.Instantiable) {"),
+    ("a class has only the fields that it writes", L, "    inInit(() => this.fieldsBesides(n, cls, self));\n", ""),
+    ("a generic base class has asked for what it is here", L, "above = s && this.checker.getDeclaredTypeOfSymbol(s);", "above = s && base && this.typeOf(base);"),
+    ("only a function itself says what it is", L, "    return all.length === 1 ? all[0] : undefined;\n", "    return undefined;\n"),
+    ("a generic's field may be given anything", L, "    if (!goal || goal.join() === this.goalOf(this.typeOf(d!))?.join()", "    if (true || !goal || goal.join() === this.goalOf(this.typeOf(d!))?.join()"),
+    ("what `declare global` declares is the program's", L, "ts.findAncestor(d, (n) => ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === K.DeclareKeyword) === true) !== undefined;", "(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) !== 0;"),
+    ("what Node reads otherwise is passed over", L, "    if (otherwise !== undefined) this.emit(", "    if (false && otherwise !== undefined) this.emit("),
+    ("a name is the same in every translation", L, "    if (!this.transformed || !d || d === e.parent) return false;", "    return false;"),
+    ("an enum in a constructor is one of its own", L, "if (ts.isEnumDeclaration(n) && n.parent.parent && ts.isConstructorDeclaration(n.parent.parent)", "if (false && ts.isConstructorDeclaration(n.parent.parent)"),
+    ("a cast on the left says nothing", L, "return this.target(t.expression, !goal ? value :", "return this.target(t.expression, true ? value :"),
+    ("a target that has been read is stored into another object", L, "(read ? this.parts.get(t)?.object : undefined) ?? this.receiver(t.expression, `.${t.name.text} =`)", "(read ? this.temp(t) : undefined) ?? this.receiver(t.expression, `.${t.name.text} =`)"),
+    ("a class that is only declared asks for nothing", L, "    return c === undefined ? [] : [c];", "    return c === undefined ? undefined : [c];"),
+    ("a class that extends itself is like any other", L, "        if (this.isBelow(p, id)) {", "        if (false) {"),
+    ("a class below sees a method that is called `constructor`", T, 'k === "constructor" ? [c] : this.chain(c)', "this.chain(c)"),
+    ("what is open for one copy of a constructor is lost", C, 'first.after = undefined; first.verdict = "open"; }', "first.after = undefined; }"),
+    ("a cast is asked about and given nothing", L, '        this.emit(["copy", d, s], e);\n        return d;\n      }\n      case K.NumericLiteral', '        return d;\n      }\n      case K.NumericLiteral'),
+    ("a verdict is taken for the goal before it", C, "    if (verdict.proved[j]) return", "    if (verdict.proved[j + 1] ?? true) return"),
+    ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
+    ("a certificate that is refused is accepted", C, "  if (!verdict.accepted) {", "  if (!verdict.accepted && proof.gaps.length) {"),
+    ("what can stand at an open goal is not said", C, "strays = here.filter(({ value: v }) => v[0] !== \"undef\"", "strays = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
+    ("a program that stops the checker has an open goal", M, "    return 3;\n  }\n}", "    return 1;\n  }\n}"),
+    ("`info` does not say that the program is refused", M, "  if (refused) console.log(", "  if (false) console.log("),
     ("a type that has to be worked out asks for nothing", L, "if (u.flags & ts.TypeFlags.Instantiable) {", "if (u.flags & ts.TypeFlags.TypeParameter) {"),
     ("a narrowed `this` is not asked again", L, "this.places[this.self]!.goal?.join() === goal.join()", "true"),
     ("two classes at once ask for nothing", L, "return parts.length < 2 ? parts[0] : ", "return parts.length !== 1 ? undefined : parts.length < 2 ? parts[0] : "),
@@ -60,7 +86,8 @@ MUTANTS = [
     ("`%j` runs nothing", B, 'if (rest.length > 0 && (said === undefined || said.includes("%j")))', "if (false)"),
     ("`+` runs no toString", L, "    this.coerce(l, e.left);\n    this.coerce(r, e.right);", ""),
     ("a case is not reached from the one before", L, "      falls = !(last && leaves(last));", "      void last; falls = false;"),
-    ("a thrown value stays where it is", L, "case K.ThrowStatement: this.emit([\"throw\", this.expr((s as ts.ThrowStatement).expression)], s); return;", "case K.ThrowStatement: this.expr((s as ts.ThrowStatement).expression); return;"),
+    ("a thrown value stays where it is", L, '        this.emit(["throw", v], s);\n', ""),
+    ("nobody asks a thrown value for its text", L, "        this.coerce(v, s);         // (whoever", "        // (whoever"),
     ("a `not` in a test is not seen", L, "return this.facts(c.operand, !truth);", "return this.facts(c.operand, truth);"),
     ("`if (a || b)` says both", L, "if ((op === K.AmpersandAmpersandToken) === truth) {", "if (truth) {"),
     ("a method's `this` is not its object", L, '      this.emit(k === undefined ? ["call", d, f!, o, args] : ["callm", d, o, k, args], e);',
@@ -75,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
     (work / "node_modules").symlink_to(HERE / "node_modules")
     env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
-    sources = {path: (work / path).read_text() for path in (L, B)}
+    sources = {path: (work / path).read_text() for path in (L, B, T, C, M)}
     for name, path, text, fault in MUTANTS:
         if wanted and not any(w in name for w in wanted):
             continue
@@ -85,7 +112,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (work / path).write_text(source.replace(text, fault))
         by = None
         if not random_only:
-            run = subprocess.run(["node", "tests/run.ts"], cwd=work, env=env, capture_output=True, text=True)
+            run = subprocess.run(["node", "tests/run.ts", "--first"], cwd=work, env=env, capture_output=True, text=True)
             if run.returncode:
                 by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         for grammar in ("flow", "names", "data", "classes"):
@@ -98,7 +125,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if by:
                 break
             run = subprocess.run(["node", "tests/fuzz.ts", "100", str(first)], cwd=work, env=env, capture_output=True, text=True)
-            if "WRONG" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
+            if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
                 by = f"random programs {first}-{first + 99}"
         (work / path).write_text(source)
         unseen += by is None

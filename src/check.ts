@@ -55,14 +55,16 @@ export interface Result {
   fault: string | undefined;
 }
 
-/** Faults of the lowering that show in the program alone: a place that is read and never written holds nothing, and
- *  nothing is an instance of everything. */
+/** Faults of the lowering that show in the program alone: a place that is read or asked about and that no instruction ever
+ *  writes holds nothing, and nothing is an instance of everything. */
 function lint(l: Lowered, runs: boolean[]): string | undefined {
   const written = new Set<number>();
   for (const f of l.program.fns) { written.add(f.self); written.add(f.ret); f.params.forEach((q) => written.add(q)); for (const i of f.code) { const d = target(i); if (d !== undefined) written.add(d); } }
   for (const [f, fn] of l.program.fns.entries()) if (runs[f]) for (const [n, i] of fn.code.entries()) for (const q of sources(i)) {
     if (!written.has(q)) return `the lowering reads ${l.places[q]?.name || "a place"}, which it never wrote (${i[0]} at ${position(l.at[f]![n]!)})`;
   }
+  const asked = l.places.findIndex((p, q) => p.goal && !written.has(q));
+  if (asked >= 0) return `the lowering asks about the ${l.places[asked]!.kind} ${l.places[asked]!.name} at ${position(l.places[asked]!.node)}, and never writes to it`;
   return undefined;
 }
 
@@ -86,28 +88,33 @@ export function checkSource(program: ts.Program, source: ts.SourceFile, limit = 
   const verdict = ask(p, goals.map((g) => g.goal), proof.cert);
   if (!verdict.accepted) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));
+    // (each copy of a constructor has the same to say)
+    const gaps = [...new Map(proof.gaps.map((g) => ({ why: g.why, node: at[g.f]![g.n]! })).map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()];
     const other = verdict.refused.find(([f, n]) => !known.has(`${f}:${n}`));
-    return { ...base, status: "cannot tell", goals: [], gaps: proof.gaps.map((g) => ({ why: g.why, node: at[g.f]![g.n]! })),
+    return { ...base, status: "cannot tell", goals: [], gaps,
       fault: other ? `the kernel refuses the certificate at ${position(at[other[0]]![other[1]]!)} (${p.fns[other[0]]!.code[other[1]]![0]})` :
         proof.gaps.length === 0 ? "the kernel refuses the certificate" : undefined };
   }
   const fault = lint(lowered, proof.cert.runs);
   if (fault) return { ...base, status: "cannot tell", goals: [], gaps: [], fault };
-  const tables = new Tables(p);
+  const tables = new Tables(p), wrong = new Map<Place, { id: number; values: Set<string> }>();
+  let unlike: string | undefined;
   const results = goals.map(({ id, goal }, j): GoalResult => {
-    const here = proof.at(id);
+    const here = proof.at(id), strays = here.filter(({ value: v }) => v[0] !== "undef" && !(v[0] === "inst" && goal[1].some((c) => tables.isSub(v[1], c))));
+    if (verdict.proved[j] !== (strays.length === 0)) unlike ??= position(places[id]!.node);
     if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : "proved", strays: [], after: undefined };
-    const strays = here.filter(({ value: v }) => v[0] !== "undef" && !(v[0] === "inst" && goal[1].some((c) => tables.isSub(v[1], c))));
+    wrong.set(places[id]!, { id, values: new Set(strays.map((s) => s.value.join(" "))) });
     const told = strays.map(({ value, id: v, origin }) => ({ value, name: describe(value, lowered), route: route(lowered, proof, v, origin) }));
     // (a value from outside may be a primitive too: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join();
     const outside = told.find((s) => s.value[0] === "outside");
     return { id, place: places[id]!, verdict: "open", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
   });
-  const open = new Map(results.filter((r) => r.verdict === "open").map((r) => [r.place, r.id]));
+  // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
+  if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
   for (const r of results) if (r.verdict === "open") {
-    // every stray value came through one open goal: that goal is the cause, this one its consequence
-    const through = r.strays.map((s) => passed(proof, lowered, r.id, s.value, open));
+    // every stray value came through one goal that is open because of it: that is the cause, this one its consequence
+    const through = r.strays.map((s) => passed(proof, lowered, r.id, s.value, wrong));
     if (through[0] !== undefined && through.every((t) => t === through[0])) r.after = through[0];
   }
   const told = onePerSource(results);
@@ -130,13 +137,13 @@ function onePerSource(all: GoalResult[]): GoalResult[] {
   return [...out.values()];
 }
 
-/** The nearest open goal before `id` on the value's way. */
-function passed(proof: Proof, l: Lowered, id: number, value: AVal, open: Map<Place, number>): number | undefined {
+/** The nearest goal before `id` on the value's way that does not let it through either. */
+function passed(proof: Proof, l: Lowered, id: number, value: AVal, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
   const key = value.join(" ");
   const v = proof.at(id).find((x) => x.value.join(" ") === key);
   let from = v?.origin.from;
   for (let i = 0; v && from && i < 1000; i++) {
-    if ("place" in from) { const g = open.get(l.places[from.place]!); if (g !== undefined && g !== id) return g; }
+    if ("place" in from) { const g = wrong.get(l.places[from.place]!); if (g && g.id !== id && g.values.has(key)) return g.id; }
     from = proof.originIn(from, v.id)?.from;
   }
   return undefined;

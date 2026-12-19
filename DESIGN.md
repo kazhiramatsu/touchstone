@@ -75,17 +75,33 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the kernel reads the program it was sent | `TOUCHSTONE_ECHO=1` compares the two, in the tests always |
 | the rules are JavaScript's | read by people, compared with Node |
 | the lowering, the library's functions (`src/library.ts`) | read by people, compared with Node |
+| that every place is asked about, for what its type says | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
-| the prover, the report, the way shown for an open goal | nothing depends on them |
+| that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
+| the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
+| the prover, the way shown for an open goal | nothing depends on them |
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
 same. The recorder once lost the `this` of `o["m"]()` just as the lowering did, and nothing showed.
 
-It finds what a run shows and no more. After 941 fixtures and 1,900 random programs had passed, reading the lowering and
-the rules line by line brought up more than thirty ways to a wrong "proved". The author found about a third of them,
-readers who had not written it the rest. The last round went over a version that its author thought finished and found
-fifteen, ten of them by more than one reader on their own.
+It cannot see a place that nobody asks about. `tests/lies.ts` can: it knows nothing of the lowering, looks at every
+value whose type TypeScript's checker takes for a class, and wants an open goal for each that is no instance. Its first
+run, over 33 ways to write such a type at 51 kinds of places (`tests/forms.ts`), found that nobody asked for the
+arguments of `xs.push(v)`, of an overload's signature or of a function's type. But it looks only where somebody has
+thought of looking: a reader who worked at the same time named those three, and five more kinds of places.
+
+Three more tests do not wait for a run to take the right path. The tables are held to Node for every sort of value and
+every name that a library object has (`tests/tables.ts`), the library's functions with an object at every position
+(`tests/library.ts`). And `tests/properties.ts` holds the checker to itself on random programs: with `any` for every
+type each expression has the same values, more program after it takes none away, writing the same thing in another way
+changes nothing, and from a certificate that the kernel accepts no value can be taken.
+
+A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
+lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
+The author found about a third of them, readers who had not written it the rest. Two rounds went over versions that
+their author thought finished: the first found fifteen, ten of them by more than one reader on their own, the second
+seventeen more, three of them twice.
 
 - What was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer,
   by a `case` that stands below the `default` it is asked before, by the same function called again in between; or it
@@ -99,9 +115,17 @@ fifteen, ten of them by more than one reader on their own.
 - Code that runs without a call: `xs.length = object`, what a comparator gives back, `%j`, an enum's statement, a
   method's decorator, an exported `then`.
 - Places that nobody asked about, so that nothing was open: `this` with a type of its own or behind a type guard, two
-  classes at once (`A & B`), a cast that is called.
-- The way from `x.constructor` to `Object.defineProperty`, and `xs["0"]()`, which were holes in the rules: the proof
-  holds whatever the rules say.
+  classes at once (`A & B`), a cast that is called or assigned to, an argument whose signature is not the function's own,
+  a field that a class has from an interface or a generic base class, a function that only its variable's type declares,
+  a class that is only declared itself (`declare class`).
+- The way from `x.constructor` to `Object.defineProperty`, `xs["0"]()`, and a method called `constructor`, which no
+  class below sees: these were holes in the rules. The proof holds whatever the rules say.
+- Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
+  translation of an enum or a parameter property takes some inner names for outer ones; TypeScript forgets the `let` of
+  an enum in some constructors; what a `declare global` declares is Node's and not the program's.
+- Answers that were lost on the way to the reader: two goals that each passed the other's wrong value were counted as
+  open and never shown, the exit status of a crash was that of an open goal, and `info` listed what it had for a program
+  that had been refused.
 
 The random programs had been weaker than they looked: 7 of 10 ended at their first error, and nobody had looked; and
 with few classes a value that is missing is hidden by another of its class. They run to their ends now, a test that ends
@@ -122,9 +146,14 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 195 answered, none wrongly (968 goals, 916 proved); 745 "cannot tell"; 1 too slow to run recorded. 12 of the 195 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
-| random programs that run to their ends | 1,450, of which 809 answered, none wrongly |
-| random snippets, each object of its own class | 17,600 with 194,500 values seen, none missing |
+| garnet's conformance fixtures, 941 programs | 195 answered, none wrongly (988 goals, 936 proved); 745 "cannot tell"; 1 too slow to run recorded. 12 of the 195 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
+| random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
+| TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
+| random programs held to themselves (`tests/properties.ts`) | 300, and 600 of the IR: nothing changes the answer that must not |
+| values that their types do not have: 33 ways to write the type, 65 kinds of places | 2,509, all reported |
+| the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
+| the library's 96 functions, an object at every position | 17,500 values seen, none missing |
 | the kernel | 262 lines, its rules and tables 515, the proof 801 |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -142,9 +171,17 @@ believing any type, and slice 4 decides on it.
    container or a helper mixes their values. The rules get activations and the certificate contexts. This comes before
    more of the language because it changes the form of every rule.
 3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
-   expressions, `Map` and `Set`, `Object`'s functions. Measured by "cannot tell" over the fixtures. (A pattern assigns
-   in the middle of its own evaluation, and runs after the value that stands to its right: `holds` goes by the text and
-   has to end what was tested where such a statement begins.)
+   expressions, `Map` and `Set`, `Object`'s functions, `Proxy`. Measured by "cannot tell" over the fixtures; hardly one
+   is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the only thing without a rule).
+   What to mind:
+   - A pattern assigns in the middle of its own evaluation, and runs after the value that stands to its right: `holds`
+     goes by the text and has to end what was tested where such a statement begins.
+   - With accessors a read and a store run the program's code, and what a test has read is not what the next read gives:
+     a tag behind one proves nothing.
+   - `Object.assign` takes every property of one object to another: a rule over all names, where `get` and `set` have
+     one.
+   - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
+     such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: modules, tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
    looked at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The
    gate: how many open goals are false. If most are, that is mended before anything is built on the answers.

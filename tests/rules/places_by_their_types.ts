@@ -1,4 +1,4 @@
-// open: 8:24, 10:33, 12:15, 12:47, 13:41, 13:72, 14:20, 14:70, 16:41, 20:20, 26:13
+// open: 8:24, 10:33, 12:15, 12:47, 13:41, 13:72, 14:20, 14:70, 16:41, 20:20, 25:23, 27:13
 // Where the type of a place names its class by a detour, and where it is a class for one call only.
 class A { a = "a"; }
 class B { a = "b"; b = "b"; }
@@ -20,7 +20,8 @@ class Merged { id = 0; }
 interface Merged { item: A; }
 const merged = new Merged();
 merged.item = wrong;
-// not asked: the value only passes through an expression of the type, to a place that has another
+// what a function gives, by the type of where it stands. Not asked is what its call gives: it only passes through an
+// expression of the type, to a place that has another
 const make: () => A = () => wrong;
 const through: { a: string } = make();
 console.log(box.item.a, passed === wrong, kept(wrong), indexed<{ item: A }>(wrong), chosen<string>(wrong), host.run(), merged.id, through.a);

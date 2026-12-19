@@ -128,9 +128,10 @@ def once (p : Program) (c : ClassId) : Bool :=
   | some k => k.once
   | none => false
 
-/-- The method an instance of the class finds under the name: the nearest class's that declares one. -/
+/-- The method an instance of the class finds under the name: the nearest class's that declares one. Every class has a
+`constructor` of its own, so a method that has this name (`["constructor"]() {}`) is not found from a class below. -/
 def method (p : Program) (c : ClassId) (k : Key) : Option FnId :=
-  (p.chain c).findSome? fun q =>
+  (if k = "constructor" then [c] else p.chain c).findSome? fun q =>
     match p.classes[q]? with
     | some cls => cls.methods.lookup k
     | none => none

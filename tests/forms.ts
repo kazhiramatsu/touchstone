@@ -1,0 +1,121 @@
+// Every way to write a type that comes down to a class, at every kind of place.    node tests/forms.ts [FORM...]
+//
+// Each program puts a `B` where a type asks for an `A`, once at each place, and runs. A place that tests/lies.ts sees go
+// wrong has to be reported, and at each place something has to go wrong: a place that the program misses tests nothing.
+// A new kind of place, or a new way for a type to name a class, gets a line here.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkSource, load, position } from "../src/check.ts";
+import { lies, silent } from "./lies.ts";
+
+const HEAD = `class A { a: string = "a"; m(): string { return this.a; } }
+class B { b: string = "b"; }
+class Sub extends A { s: number = 1; }
+class Box<T> { v: T | undefined = undefined; constructor(v?: T) { this.v = v; } }
+type Alias = A;
+type Id<T> = T;
+interface HasA { a1: A; f: (x: A) => A; }
+const anA: A = new A();
+function mk(): A { return new A(); }
+declare class Elsewhere { e: string; }
+const bad: any = new B(), say = (n: number): void => { if (n < 0) console.log(n); };
+`;
+/** What names a class, and only that. */
+const FORMS: Record<string, string> = {
+  plain: "A", "or undefined": "A | undefined", "or null": "A | null", alias: "Alias", "a generic alias": "Id<A>", NonNullable: "NonNullable<A | undefined>",
+  InstanceType: "InstanceType<typeof A>", "an interface's member": 'HasA["a1"]', ReturnType: "ReturnType<typeof mk>", Parameters: 'Parameters<HasA["f"]>[0]', Awaited: "Awaited<A>",
+  typeof: "typeof anA", "and {}": "A & {}", "and a member": "A & { extra?: number }", Extract: "Extract<A | string, A>", Exclude: "Exclude<A | string, string>", "or a subclass": "A | Sub",
+  "a subclass": "Sub", "a tuple's": "[A][0]", "an array's": "A[][number]", mapped: '{ [K in "x"]: A }["x"]', conditional: "string extends string ? A : never", "Partial's": 'Partial<{ q: A }>["q"]',
+  "Required's": 'Required<{ q?: A }>["q"]', NoInfer: "NoInfer<A>", "a generic class's field": 'Box<A>["v"]', "Record's": 'Record<string, A>["k"]', inferred: "A[] extends (infer V)[] ? V : never",
+  "a generic class": "Box<A>", "a generic class of one": "Box<Box<A>>", "two at once": "A & B", "one of two classes": "A | Box<A>", "a class that is not there": "Elsewhere",
+};
+/** A line for each kind of place; F is the type. `bad` goes where the type is asked. */
+const PLACES = `function p1(x: F): void { say(1); } p1(bad);
+function p2(x?: F): void { say(2); } p2(bad);
+function p3(x: F = bad): void { say(3); } p3();
+const v4: F = bad;
+let v5: F; v5 = bad;
+var v6: F = bad;
+for (const v7 of [bad] as (F)[]) say(7);
+let v8: F | undefined; v8 ??= bad;
+export const v9: F = bad;
+export let v10: F; v10 = bad;
+function r11(): F { return bad; } r11();
+const r12 = (): F => bad; r12();
+class C13 { r(): F { return bad; } } new C13().r();
+function r14(): F { return bad; } const v14 = r14();
+class C15 { f: F = bad; } new C15();
+class C16 { f!: F; } new C16().f = bad;
+class C17 { constructor(public f: F) { } } new C17(bad);
+(bad as F);
+(<F>bad);
+function g20<T>(x: T): void { say(20); } g20<F>(bad);
+class G21<T> { constructor(x: T) { say(21); } } new G21<F>(bad);
+class G22<T> { put(x: T): void { say(22); } } new G22<F>().put(bad);
+const xs23: (F)[] = []; xs23.push(bad);
+const xs24: (F)[] = []; xs24.unshift(undefined as any, bad);
+const xs25: (F)[] = []; xs25.splice(0, 0, bad);
+const xs26: (F)[] = [undefined as any]; xs26.fill(bad);
+const xs27: (F)[] = []; say(xs27.indexOf(bad));
+([bad] as (F)[]).forEach((x) => { say(28); });
+const f29: (x: F) => void = (x: any) => { say(29); }; f29(bad);
+class C30 { m(x: F): void { say(30); } } new C30().m(bad);
+class C31 { constructor(x: F) { say(31); } } new C31(bad);
+function o32(x: F): void; function o32(x: any): void { say(32); } o32(bad);
+interface I33 { m(x: F): void } const i33: I33 = { m(x: any): void { say(33); } }; i33.m(bad);
+const o34 = { m(x: F): void { say(34); } }; o34.m(bad);
+(function (x: F): void { say(35); })(bad);
+((x: F): void => { say(36); })(bad);
+const f37: (...xs: [number, F]) => void = (n: any, x: any) => { say(37); }; f37(1, bad);
+class D38 extends G21<F> { constructor() { super(bad); } } new D38();
+const r40: () => F = () => bad; r40();
+const o41: { r(): F } = { r() { return bad; } }; o41.r();
+const t42: (this: F) => void = function () { say(42); }; [0].forEach(t42, bad);
+const o43: { t(this: F): void } = { t() { say(43); } }; [0].forEach(o43.t, bad);
+class G44<T> { v!: T; } class D44 extends G44<F> { } (new D44() as any).v = bad;
+class G45<T> { v!: T; } const g45: G45<F> = new G45<F>(); g45.v = bad;
+class G46<T> { v!: T; } const g46: G46<F> = new G46<F>(); g46["v"] = bad;
+interface C47 { x: F } class C47 { } (new C47() as any).x = bad;
+interface I48 { ["y"]: F } interface C48 extends I48 { } class C48 { } (new C48() as any).y = bad;
+interface C49 { 0: F } class C49 { } (new C49() as any)[0] = bad;
+type W50<T> = T extends (F) ? { v: T } : never; function f50<T>(o: W50<T>): void { const x = o.v; say(50); } f50<F>({ v: bad } as any);
+let s51: any; (s51 as F) = bad;
+const s52: any = {}; (<F>s52.x) = bad;
+let s53: any; for ((s53 as F) of [bad]) say(53);
+abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
+/** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
+const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;
+o.q!["a"];
+o.q!.a = "z";
+o.q!["a"] = "z";
+o.q!.a += "z";
+o.p?.a;
+o?.p?.a;
+o.q!.m?.();
+o.p?.m?.();
+(o.q)!.a;
+for (const x of xs) x!.a;
+xs[0]!.a;`;
+const NO_A = ["a generic class", "a generic class of one", "two at once", "one of two classes", "a class that is not there"];
+
+const only = process.argv.slice(2), dir = mkdtempSync(join(tmpdir(), "touchstone-forms-"));
+let bad = 0, told = 0, n = 0;
+const fail = (what: string): void => { bad++; console.log(`FAIL  ${what}`); };
+try {
+  for (const [name, form] of Object.entries(FORMS)) for (const [kind, lines] of [["places", PLACES], ["objects", `const o: { q: F; p?: F } = { q: bad, p: bad }, xs: (F)[] = [bad];\n${OBJECTS}`]] as const) {
+    if (kind === "objects" && NO_A.includes(name) || only.length && !only.some((x) => name.includes(x))) continue;
+    const text = HEAD + lines.replace(/\bF\b/g, form) + "\n", first = HEAD.split("\n").length, file = join(dir, "program.ts"), what = `${name} (\`${form}\`)`;
+    writeFileSync(file, text);
+    const { program, source } = load(file), r = checkSource(program, source);
+    n++;
+    if (r.status === "cannot tell") { fail(`${what}: cannot tell: ${r.fault ?? r.gaps.map((g) => `${position(g.node)} ${g.why}`)[0]}`); continue; }
+    const found = lies(program, source), wrong = new Set(found.lies.map((l) => Number(position(l.node).split(":")[0])));
+    if (found.error) fail(`${what}: the program ends early: ${found.error}`);
+    for (const l of silent(r, found.lies, program)) fail(`${what}: the ${l.kind} at ${text.split("\n")[Number(position(l.node).split(":")[0]) - 1]} was ${l.seen}, and nothing is said of it`);
+    text.split("\n").forEach((t, i) => { if (i + 1 >= first && t && !t.startsWith("const o:") && !wrong.has(i + 1)) fail(`${what}: nothing goes wrong in: ${t}`); });
+    told += found.lies.length;
+  }
+} finally { rmSync(dir, { recursive: true, force: true }); }
+console.log(`${n} programs, ${told} places with a value that their type does not have, ${bad} failures`);
+process.exitCode = bad ? 1 : 0;

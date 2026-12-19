@@ -4,7 +4,8 @@
 //
 // What the kernel proves is proved of the type IR. This is the test of the two steps no proof covers: that the lowering
 // says what the program says, and that the rules are JavaScript's. The program also runs as it is, and prints the same:
-// a recorder that changed it could make the same mistake as the lowering, and neither would show.
+// a recorder that changed it could make the same mistake as the lowering, and neither would show. And it runs as Node
+// itself translates it, for which the answer holds only if the two translations do the same.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { describe, position } from "./check.ts";
+import { javascript, nodes } from "./translations.ts";
 
 export interface Miss { place: number; seen: string; at: string; where: string }
 export interface Observation {
@@ -24,6 +26,8 @@ export interface Observation {
   ended: string | undefined;
   /** With its values recorded the program printed something else. */
   changed: boolean;
+  /** In Node's own translation it did: what is checked is the program as TypeScript translates it. */
+  otherwise: boolean;
 }
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
@@ -151,7 +155,7 @@ function instrument(r: Result): string {
       return [...first, ...rest];
     };
     const visit = (o: ts.Node): ts.Node => {
-      if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o)) return o;
+      if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o) || ts.isIndexSignatureDeclaration(o)) return o;
       if (ts.isBlock(o)) {
         const g = o.parent && ts.isFunctionLike(o.parent) ? fnOf.get(o.parent)?.[0] : undefined;
         return f.updateBlock(o, statements(o.statements, o.statements, g !== undefined ? entry(o.parent as ts.FunctionLikeDeclaration, g) : []));
@@ -184,9 +188,8 @@ function instrument(r: Result): string {
   void places;
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  return PRELUDE + javascript(text);
+  return PRELUDE + javascript(text).replace(/^#!.*/, "");       // (a `#!` is one only on the first line)
 }
-const javascript = (text: string): string => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 
 /** The program as it is, the program that records, and the recorder it imports. */
 export const texts = (r: Result): { plain: string; recorded: string; recorder: string } => ({ plain: javascript(r.file.text), recorded: instrument(r), recorder: RECORDER });
@@ -232,8 +235,10 @@ export function observe(r: Result, timeout = 20_000): Observation {
     const run = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
     const p = run(file, record);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
-    if (!existsSync(record)) return { values: 0, misses: [], failed: error, ended: undefined, changed: false };
-    const plain = run(join(dir, "plain.mjs"), record);
+    if (!existsSync(record)) return { values: 0, misses: [], failed: error, ended: undefined, changed: false, otherwise: false };
+    const plain = run(join(dir, "plain.mjs"), record), own = nodes(r.file.text, "strip") ?? nodes(r.file.text, "transform");
+    if (own !== undefined) writeFileSync(join(dir, "own.mjs"), own);
+    const self = own === undefined ? plain : run(join(dir, "own.mjs"), record);
     const [stood, held] = JSON.parse(readFileSync(record, "utf8")) as [string[], string[]];
     const seen = stood.map((s): [number, AVal] => { const i = s.indexOf(" "); return [Number(s.slice(0, i)), told(JSON.parse(s.slice(i + 1)) as AVal)]; });
     const { cert } = r.proof, { places: same, value } = copies(r);
@@ -250,7 +255,7 @@ export function observe(r: Result, timeout = 20_000): Observation {
       const [h, k, v] = JSON.parse(s) as [AVal, string | null, AVal], holder = value(h), x = value(told(v));
       if (!named(x, inside.get(JSON.stringify([holder, k === null ? null : spell(k)])) ?? [])) misses.push({ place: -1, seen: describe(x, r.lowered), at: h[0] === "inst" ? "-" : describe(h, r.lowered).replace(/.* at /, ""), where: k === null ? `an element of ${describe(h, r.lowered)}` : `\`.${k}\` of ${describe(h, r.lowered)}` });
     }
-    return { values: seen.length + held.length, misses, failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status };
+    return { values: seen.length + held.length, misses, failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

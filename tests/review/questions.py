@@ -72,9 +72,9 @@ P['04_parameters_and_variables'] = dict(area='functions, their parameters and th
   notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
 P['05_classes'] = dict(area='classes', code=ts(part('classDeclaration', 'constructorFor') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    if (c.kind === K.ImportKeyword)")]),
   notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then the constructor that `constructorFor` has written for C with the arguments. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
-P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'store')),
+P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'property', 'element')),
   notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')
-P['07_names'] = dict(area='what a name refers to', code=ts(part('refuseMisread', 'symbol', 'inProgram', 'unseen', 'libraryName', 'isUndefined', 'identifier', 'variable')),
+P['07_names'] = dict(area='what a name refers to', code=ts(top('/** Only declared', 'const isFunction') + '\n' + part('refuseMisread', 'namedOtherwise', 'symbol', 'inProgram', 'unseen', 'libraryName', 'isUndefined', 'identifier', 'variable')),
   notes='The names are resolved by TypeScript\'s checker (`getSymbolAtLocation`). Type-level declarations leave nothing at run time. Namespaces, imports, `with` and `eval` have no translation.',
   question='Where is the declaration that TypeScript finds for a name not the variable that JavaScript reads or writes there? Think of hoisting, the scopes of parameters, function and class names, blocks, catch clauses, and of declarations that are erased.')
 P['08_statements'] = dict(area='loops, exceptions and the other statements', code=ts(part('statement')),
@@ -86,9 +86,17 @@ P['10_properties'] = dict(area='the rules for properties, elements and calls by 
   notes='`outside` values refer to nothing of the program. `unknown` means that the analysis gives no answer. The lowering replaces the array\'s common methods before these rules are asked.',
   question='Which entry of a table, or which rule, is not what JavaScript does: a read, a store, an index, an iteration or a call by name that can give or run something that is not listed?')
 P['11_places'] = dict(area='which places it checks',
-  code=ts(part('goalOf', 'classId', 'receiver', 'variable') + '\n  // in lowerFunction:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'goal' in l or 'this.place(' in l) + '\n  // in classDeclaration:\n' + '\n'.join(low[low.index('    const field = (m: ts.PropertyDeclaration'):].split('\n')[:4]) + '\n  // for `x as T`:\n    const goal = ts.isConstTypeReference(c.type) ? undefined : this.goalOf(this.checker.getTypeFromTypeNode(c.type));'),
+  code=ts(part('goalOf', 'classesOf', 'receiver', 'variable', 'given', 'runs', 'stored', 'declaredAs', 'fieldsBesides') + '\n  // in lowerFunction:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'goal' in l or 'this.place(' in l) + '\n  // in classDeclaration:\n' + '\n'.join(low[low.index('    const field = (m: ts.PropertyDeclaration'):].split('\n')[:4]) + '\n  // for `x as T`:\n    const goal = ts.isConstTypeReference(c.type) ? undefined : this.goalOf(this.checker.getTypeFromTypeNode(c.type));'),
   notes='A place with a goal is checked: whatever the analysis finds there has to be an instance of one of the goal\'s classes, or undefined or null. A place without a goal is not checked.',
   question='Which place that a program types with a class gets no goal, or a goal that is not the type that is written there, so that a wrong value in it is not reported?')
+P['12_report'] = dict(area='the way from the proved answer to what the user reads',
+  code=ts(open(R + 'src/check.ts').read() + '\n// ----- src/report.ts\n' + open(R + 'src/report.ts').read()),
+  notes='`ask` gives for each goal, in the order in which they were sent, whether it is proved. A constructor is written once for every class that runs it, so one place of the source can have several goals; `onePerSource` makes one answer of them. `after` names the goal that this one is open because of.',
+  question='Where can a goal that is not proved be told as proved, or not be told at all? Where can the text or the JSON say something that the answer does not?')
+P['13_translations'] = dict(area='whether Node runs the program that TypeScript translates',
+  code=ts(open(R + 'src/translations.ts').read()),
+  notes='The analysis is of the program as TypeScript translates it. Where Node, which blanks the types out, would run something else, the program has to be refused.',
+  question='Which program does Node run otherwise than TypeScript\'s translation of it, and the comparison finds no difference?')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({
