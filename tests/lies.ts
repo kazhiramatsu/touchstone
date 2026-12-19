@@ -43,6 +43,9 @@ function asked(c: ts.TypeChecker, t: ts.Type, depth = 0): Asked | undefined {
     return ps.length === 0 ? undefined : { classes: ps.reduce<ts.Declaration[][]>((all, p) => all.flatMap((a) => p!.classes.map((b) => [...a, ...b])), [[]]), primitives: [] };
   }
   if (t.flags & (F.Instantiable | F.Substitution)) { const b = c.getBaseConstraintOfType(t); return b && b !== t ? asked(c, b, depth + 1) : undefined; }
+  // an interface that extends classes asks for what they do
+  const of = (t as ts.TypeReference).target ?? t, bases = of.isClassOrInterface() && !of.isClass() ? c.getBaseTypes(of).map((b) => asked(c, b, depth + 1)).filter((p) => p !== undefined && p.classes.length > 0) : [];
+  if (bases.length) return { classes: bases.reduce<ts.Declaration[][]>((all, p) => all.flatMap((a) => p!.classes.map((b) => [...a, ...b])), [[]]), primitives: [] };
   const s = t.getSymbol();
   // (the class itself, `typeof A`, has the same symbol: its declared type does not)
   const d = s?.valueDeclaration ?? s?.declarations?.[0];
@@ -106,7 +109,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     /** What is stored through the casts on the left of an assignment. */
     const throughCasts = (n: ts.Expression, v: ts.Expression): ts.Expression => {
       for (; ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertionExpression(n); n = n.expression)
-        if ((ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) && !ts.isConstTypeReference(n.type)) v = wrap("claim", n, c.getTypeFromTypeNode(n.type), v);
+        if ("type" in n && !ts.isConstTypeReference(n.type)) v = wrap("claim", n, c.getTypeFromTypeNode(n.type), v);
       return v;
     };
     const through = (n: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertionExpression(n)) n = n.expression; return n; };
@@ -185,14 +188,17 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         if (cast !== m.right) m = f.updateBinaryExpression(m, m.left, m.operatorToken, cast);
         if (ts.isIdentifier(t)) { const d = declared(t); return d ? f.updateBinaryExpression(m, m.left, m.operatorToken, wrap(d.kind, d.node, d.type, m.right)) : m; }
         // what is stored in a field that a class declares
-        if (ts.isPropertyAccessExpression(t) || (ts.isElementAccessExpression(t) && ts.isStringLiteralLike(t.argumentExpression))) {
-          const s = c.getSymbolAtLocation(ts.isPropertyAccessExpression(t) ? t.name : t.argumentExpression);
+        if (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) {
+          // (what is computed between the brackets has a symbol too, and it is not the field's)
+          const s = ts.isPropertyAccessExpression(t) ? c.getSymbolAtLocation(t.name) : ts.isStringLiteralLike(t.argumentExpression) ? c.getSymbolAtLocation(t.argumentExpression) : undefined;
           const d = s?.valueDeclaration ?? s?.declarations?.[0];
           if (d && (ts.isPropertyDeclaration(d) || (ts.isParameter(d) && ts.isParameterPropertyDeclaration(d, d.parent)) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && (c.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class))) return f.updateBinaryExpression(m, m.left, m.operatorToken, look("field", d, typeOf(d), m.right) ?? wrap("stored", t, typeOf(t), m.right));
+          // (under an index signature of the class there is no field of that name)
+          if (!d && asked(c, typeOf(t.expression))?.classes.length) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
         }
         return m;
       }
-      if (ts.isAsExpression(o) || ts.isTypeAssertionExpression(o)) return ts.isConstTypeReference(o.type) || isTarget(o) ? n : wrap("claim", o, c.getTypeFromTypeNode(o.type), n as ts.Expression);
+      if (ts.isAsExpression(o) || ts.isTypeAssertionExpression(o) || ts.isSatisfiesExpression(o)) return ts.isConstTypeReference(o.type) || isTarget(o) ? n : wrap("claim", o, c.getTypeFromTypeNode(o.type), n as ts.Expression);
       if (ts.isPropertyAccessExpression(o) || ts.isElementAccessExpression(o)) {
         const e = o.expression;
         // (`a?.b.c`: a call around `a?.b` would keep it from ending the whole chain)

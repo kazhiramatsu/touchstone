@@ -106,7 +106,7 @@ A run shows what happens in it and no more. After 941 fixtures and 1,900 random 
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
 The author found about a third of them, readers who had not written it the rest. Two rounds went over versions that
 their author thought finished: the first found fifteen, ten of them by more than one reader on their own, the second
-seventeen more, three of them twice.
+seventeen more, three of them twice, and then five when one of its readers went on.
 
 - What was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer,
   by a `case` that stands below the `default` it is asked before, by the same function called again in between; or it
@@ -120,9 +120,11 @@ seventeen more, three of them twice.
 - Code that runs without a call: `xs.length = object`, what a comparator gives back, `%j`, an enum's statement, a
   method's decorator, an exported `then`.
 - Places that nobody asked about, so that nothing was open: `this` with a type of its own or behind a type guard, two
-  classes at once (`A & B`), a cast that is called or assigned to, an argument whose signature is not the function's own,
-  a field that a class has from an interface or a generic base class, a function that only its variable's type declares,
-  a class that is only declared itself (`declare class`).
+  classes at once (`A & B`), a cast that is called or assigned to, `satisfies`, an argument whose signature is not the
+  function's own, a field that a class has from an interface or a generic base class, what is stored under a class's
+  index signature, a function that only its variable's type declares, a class that is only declared itself (`declare
+  class`), an interface that extends a class, and a type that has to be worked out first (`T & object`, or `A | T` where
+  T can only be undefined).
 - The way from `x.constructor` to `Object.defineProperty`, `xs["0"]()`, and a method called `constructor`, which no
   class below sees: these were holes in the rules. The proof holds whatever the rules say.
 - Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
@@ -151,12 +153,12 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 195 answered, none wrongly (988 goals, 936 proved); 745 "cannot tell"; 1 too slow to run recorded. 12 of the 195 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
+| garnet's conformance fixtures, 941 programs | 196 answered, none wrongly (988 goals, 936 proved); 745 "cannot tell". 12 of the 196 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
 | random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
 | TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 300, and 600 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 33 ways to write the type, 65 kinds of places | 2,509, all reported |
+| values that their types do not have: 34 ways to write the type, 73 kinds of places | 2,859, all reported |
 | the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
 | the library's 96 functions, an object at every position | 17,500 values seen, none missing |
 | the kernel | 262 lines, its rules and tables 515, the proof 801 |

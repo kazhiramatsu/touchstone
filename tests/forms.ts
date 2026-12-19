@@ -16,6 +16,7 @@ type Id<T> = T;
 interface HasA { a1: A; f: (x: A) => A; }
 const anA: A = new A();
 function mk(): A { return new A(); }
+interface WithA extends A { extra?: number; }
 declare class Elsewhere { e: string; }
 const bad: any = new B(), say = (n: number): void => { if (n < 0) console.log(n); };
 `;
@@ -26,7 +27,7 @@ const FORMS: Record<string, string> = {
   typeof: "typeof anA", "and {}": "A & {}", "and a member": "A & { extra?: number }", Extract: "Extract<A | string, A>", Exclude: "Exclude<A | string, string>", "or a subclass": "A | Sub",
   "a subclass": "Sub", "a tuple's": "[A][0]", "an array's": "A[][number]", mapped: '{ [K in "x"]: A }["x"]', conditional: "string extends string ? A : never", "Partial's": 'Partial<{ q: A }>["q"]',
   "Required's": 'Required<{ q?: A }>["q"]', NoInfer: "NoInfer<A>", "a generic class's field": 'Box<A>["v"]', "Record's": 'Record<string, A>["k"]', inferred: "A[] extends (infer V)[] ? V : never",
-  "a generic class": "Box<A>", "a generic class of one": "Box<Box<A>>", "two at once": "A & B", "one of two classes": "A | Box<A>", "a class that is not there": "Elsewhere",
+  "a generic class": "Box<A>", "a generic class of one": "Box<Box<A>>", "two at once": "A & B", "one of two classes": "A | Box<A>", "a class that is not there": "Elsewhere", "an interface that extends it": "WithA",
 };
 /** A line for each kind of place; F is the type. `bad` goes where the type is asked. */
 const PLACES = `function p1(x: F): void { say(1); } p1(bad);
@@ -81,6 +82,14 @@ type W50<T> = T extends (F) ? { v: T } : never; function f50<T>(o: W50<T>): void
 let s51: any; (s51 as F) = bad;
 const s52: any = {}; (<F>s52.x) = bad;
 let s53: any; for ((s53 as F) of [bad]) say(53);
+(bad satisfies F);
+class C55 { [k: string]: F | undefined; } const c55: C55 = new C55(); c55["x"] = bad;
+class C56 { [k: string]: F | undefined; } const c56: C56 = new C56(); c56.y = bad;
+class C57 { [k: string]: F | undefined; } const c57: C57 = new C57(), k57: string = "z"; c57[k57] = bad;
+function f58<T extends undefined>(o: { v: F | T }): void { const x = o.v; say(58); } f58<undefined>({ v: bad });
+type N59<T> = T extends true ? undefined : null; function f59<T>(o: { v: F | N59<T> }): void { const x = o.v; say(59); } f59<true>({ v: bad });
+function f60<T extends (F) | string>(o: { v: T & object }): void { const x = o.v; say(60); } f60<any>({ v: bad });
+function f61<T extends (F) | string>(o: { v: T }): void { if (typeof o.v === "object") { const x = o.v; say(61); } } f61<any>({ v: bad });
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;

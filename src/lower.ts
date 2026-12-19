@@ -365,23 +365,34 @@ class Lowering {
    *  where the type lets anything else in; none at all for a class that the program does not have, or for two at once that
    *  no class is. */
   private goalOf(t: ts.Type): number[] | undefined {
-    const nothing = ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void | ts.TypeFlags.Never;
-    const asks = (u: ts.Type): number[] | undefined => {
-      // (a parameter, or a type that has to be worked out: what it is in any case)
-      if (u.flags & ts.TypeFlags.Instantiable) { const c = this.checker.getBaseConstraintOfType(u); return c && c !== u ? asks(c) : undefined; }
-      if (u.isUnion()) {
-        const parts = u.types.filter((m) => !(m.flags & nothing)).map(asks);
-        return parts.length > 0 && !parts.includes(undefined) ? [...new Set(parts.flatMap((p) => p!))] : undefined;
-      }
-      if (u.isIntersection()) {
-        const parts = u.types.map(asks).filter((p) => p !== undefined);
-        return parts.length < 2 ? parts[0] : [...this.classes.keys()].filter((k) => parts.every((p) => p.some((c) => this.isBelow(k, c))));
-      }
-      return this.classesOf(u);
-    };
-    const goal = t.flags & nothing ? undefined : asks(t)?.sort((a, b) => a - b);
+    const asks = this.asks(t, 0), goal = typeof asks === "string" ? undefined : [...new Set(asks)].sort((a, b) => a - b);
     if (goal?.length === 0) this.unmet.set(goal, this.checker.typeToString(t));
     return goal;
+  }
+  /** The classes a type asks for, or that it lets in `nothing` (but undefined and null), or `anything` else. */
+  private asks(t: ts.Type, depth: number): number[] | "nothing" | "anything" {
+    if (t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void | ts.TypeFlags.Never)) return "nothing";
+    if (depth > 20) return "anything";
+    // (what a type parameter, or a type that has to be worked out, is in any case)
+    const worked = (): number[] | "nothing" | "anything" => { const c = this.checker.getBaseConstraintOfType(t); return c && c !== t ? this.asks(c, depth + 1) : "anything"; };
+    // (two things at once: the classes that are both. `T & object` says nothing part by part, but as a whole)
+    const both = (us: readonly ts.Type[]): number[] | "nothing" | "anything" => {
+      const parts = us.map((u) => this.asks(u, depth + 1));
+      if (parts.includes("nothing")) return "nothing";
+      const classes = parts.filter((p) => typeof p !== "string");
+      return classes.length === 0 ? "anything" : classes.length === 1 ? classes[0]! : [...this.classes.keys()].filter((k) => classes.every((p) => p.some((c) => this.isBelow(k, c))));
+    };
+    if (t.flags & ts.TypeFlags.Instantiable) return worked();
+    if (t.isUnion()) {
+      const parts = t.types.map((u) => this.asks(u, depth + 1));
+      return parts.includes("anything") ? "anything" : parts.every((p) => p === "nothing") ? "nothing" : parts.flatMap((p) => (typeof p === "string" ? [] : p));
+    }
+    if (t.isIntersection()) { const asks = both(t.types); return asks === "anything" ? worked() : asks; }
+    const own = this.classesOf(t);
+    if (own) return own;
+    // (`interface I extends A { x }` is `A & { x }` by another name)
+    const of = (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? (t as ts.TypeReference).target : t;
+    return (of as ts.ObjectType).objectFlags & ts.ObjectFlags.Interface ? both(this.checker.getBaseTypes(of as ts.InterfaceType)) : "anything";
   }
   private typeOf(n: ts.Node): ts.Type { return this.checker.getTypeAtLocation(n); }
   /** Is the class the other one, or does it extend it, as the text names them? */
@@ -559,9 +570,8 @@ class Lowering {
     switch (e.kind) {
       case K.ParenthesizedExpression: return this.expr((e as ts.ParenthesizedExpression).expression);
       case K.NonNullExpression: return this.expr((e as ts.NonNullExpression).expression);
-      case K.SatisfiesExpression: return this.expr((e as ts.SatisfiesExpression).expression);
-      case K.AsExpression: case K.TypeAssertionExpression: {
-        const c = e as ts.AsExpression | ts.TypeAssertion;
+      case K.AsExpression: case K.TypeAssertionExpression: case K.SatisfiesExpression: {
+        const c = e as ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression;       // (`satisfies` says it too)
         const s = this.expr(c.expression);
         const goal = ts.isConstTypeReference(c.type) ? undefined : this.goalOf(this.checker.getTypeFromTypeNode(c.type));
         if (!goal) return s;
@@ -771,7 +781,7 @@ class Lowering {
     let c: ts.Expression = e.expression;
     // (`(a.b)()`, `(a.b as F)()` and `a.b!()` call b with a for `this`; `(0, a.b)()` does not)
     while (isAround(c)) {
-      if ((ts.isAsExpression(c) || ts.isTypeAssertionExpression(c)) && !ts.isConstTypeReference(c.type) && this.goalOf(this.checker.getTypeFromTypeNode(c.type))) return this.refuse(e, "a call of what is cast to a class");
+      if ("type" in c && !ts.isConstTypeReference(c.type) && this.goalOf(this.checker.getTypeFromTypeNode(c.type))) return this.refuse(e, "a call of what is cast to a class");
       this.take(c);
       c = c.expression;
     }
@@ -911,7 +921,7 @@ class Lowering {
     this.take(t);
     if (isAround(t)) {
       // (a cast says here what may be stored)
-      const goal = (ts.isAsExpression(t) || ts.isTypeAssertionExpression(t)) && !ts.isConstTypeReference(t.type) ? this.goalOf(this.checker.getTypeFromTypeNode(t.type)) : undefined;
+      const goal = "type" in t && !ts.isConstTypeReference(t.type) ? this.goalOf(this.checker.getTypeFromTypeNode(t.type)) : undefined;
       return this.target(t.expression, !goal ? value : () => { const v = value(); this.emit(["copy", this.claim(t, goal), v], t); return v; }, read);
     }
     if (ts.isIdentifier(t)) {
@@ -925,7 +935,7 @@ class Lowering {
       this.take(t.name);
       const o = (read ? this.parts.get(t)?.object : undefined) ?? this.receiver(t.expression, `.${t.name.text} =`);
       const v = value();
-      this.emit(["set", o, t.name.text, this.stored(t, t.name, v)], t);
+      this.emit(["set", o, t.name.text, this.stored(t, v)], t);
       return v;
     }
     if (ts.isElementAccessExpression(t) && t.expression.kind !== K.SuperKeyword && this.libraryName(t.expression) === undefined) {
@@ -933,21 +943,25 @@ class Lowering {
       if (ts.isStringLiteralLike(t.argumentExpression)) {
         if (!parts) this.expr(t.argumentExpression);
         const v = value();
-        this.emit(["set", o, t.argumentExpression.text, this.stored(t, t.argumentExpression, v)], t);
+        this.emit(["set", o, t.argumentExpression.text, this.stored(t, v)], t);
         return v;
       }
       const i = parts?.index ?? this.expr(t.argumentExpression), v = value();
-      this.emit(["setIndex", o, i, v], t);
+      this.emit(["setIndex", o, i, this.stored(t, v)], t);
       return v;
     }
     this.refuse(t, `an assignment to ${kind(t)}`);
     return value();
   }
   /** What is stored in a class's field. It is asked for what the field's type is for this object, where the class itself asks
-   *  for something else: the `v` of a `Box<A>` is an A, that of a `Box` can be anything. */
-  private stored(t: ts.PropertyAccessExpression | ts.ElementAccessExpression, name: ts.Node, v: number): number {
-    const d = this.checker.getSymbolAtLocation(name)?.valueDeclaration, goal = d && (ts.isPropertyDeclaration(d) || ts.isParameter(d)) ? this.goalOf(this.typeOf(t)) : undefined;
-    if (!goal || goal.join() === this.goalOf(this.typeOf(d!))?.join() || goal.join() === this.places[v]!.goal?.join()) return v;
+   *  for something else: the `v` of a `Box<A>` is an A, that of a `Box` can be anything. And for what an index signature of
+   *  the class says, which has no field of its own to ask. */
+  private stored(t: ts.PropertyAccessExpression | ts.ElementAccessExpression, v: number): number {
+    // (what stands in the brackets has a declaration too, which is not the field's, where it is not the name itself)
+    const name = ts.isPropertyAccessExpression(t) ? t.name : ts.isStringLiteralLike(t.argumentExpression) ? t.argumentExpression : undefined;
+    const d = name && this.checker.getSymbolAtLocation(name)?.valueDeclaration, field = d && (ts.isPropertyDeclaration(d) || ts.isParameter(d)) ? d : undefined;
+    const goal = field || (!d && this.goalOf(this.typeOf(t.expression))) ? this.goalOf(this.typeOf(t)) : undefined;
+    if (!goal || (field && goal.join() === this.goalOf(this.typeOf(field))?.join()) || goal.join() === this.places[v]!.goal?.join()) return v;
     const q = this.place(t.getText(this.file).replace(/\s+/g, " "), "stored", t, goal);
     this.emit(["copy", q, v], t);
     return q;
