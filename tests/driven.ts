@@ -41,12 +41,14 @@ function calls(text: string): string | undefined {
   return `${Array.from({ length: classes }, (_, i) => `class zzW${i} { w${i}: number = ${i}; }`).join(" ")}\nfunction zzuse(v: any): void { try { void v.a; void v.b; void v.x; } catch { } }\n${out.join("\n")}\nexport {};\n`;
 }
 const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? (readdirSync(p, { recursive: true }) as string[]).filter((f) => /\.m?ts$/.test(f) && !/\.d\.m?ts$/.test(f)).sort().map((f) => join(p, f)) : [p]));
-const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "do not run": 0, stopped: 0, WRONG: 0 };
+const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "does not parse": 0, "do not run": 0, stopped: 0, WRONG: 0 };
 let values = 0;
 for (const f of files) {
-  const name = relative(process.cwd(), f), text = readFileSync(f, "utf8"), more = calls(text);
-  // (one file can hold several, after `// @filename`)
-  if (more === undefined || /^\s*\/\/ *@filename:/im.test(text)) { count["nothing to call"]++; continue; }
+  const name = relative(process.cwd(), f), text = readFileSync(f, "utf8");
+  // (one file can hold several, after `// @filename`; and some are written to make TypeScript's parser stumble)
+  let more: string | undefined;
+  try { more = /^\s*\/\/ *@filename:/im.test(text) ? undefined : calls(text); } catch { count["does not parse"]++; continue; }
+  if (more === undefined) { count["nothing to call"]++; continue; }
   const file = join(dir, "program.ts");
   writeFileSync(file, `${text}\n;${more}`);
   try {

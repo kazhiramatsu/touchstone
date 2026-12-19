@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check } from "../src/check.ts";
-import { arrayCalls, libraryCalls, libraryNews } from "../src/library.ts";
+import { arrayCalls, libraryCalls, libraryConstants, libraryNews } from "../src/library.ts";
 import { observe } from "../src/observe.ts";
 
 /** A program in the making: `object()` is an instance of a new class, every other one of which answers itself when it is
@@ -46,6 +46,8 @@ for (const f of Object.keys(arrayCalls)) program(`an array's ${f}`, (m) => {
 });
 for (const c of libraryNews) program(`new ${c}`, (m) => { m.line(`const e: any = new ${c}("a"); console.log(e.message, String(e), e instanceof ${c}, typeof e.stack);`); m.line(`throw new ${c}(${m.args(['"b"'])});`); });
 
+program("the constants", (m) => { for (const c of Object.keys(libraryConstants)) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });
+
 const only = process.argv.slice(2), dir = mkdtempSync(join(tmpdir(), "touchstone-library-"));
 let bad = 0, values = 0, n = 0;
 try {
@@ -60,5 +62,5 @@ try {
     if (why) { bad++; console.log(`FAIL  ${name}: ${why}${only.length ? `\n${text}` : ""}`); }
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
-console.log(`${n} of the library's functions, ${values} values seen, ${bad} with something left out`);
+console.log(`${n} programs for the library, ${values} values seen, ${bad} with something left out`);
 process.exitCode = bad ? 1 : 0;
