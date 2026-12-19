@@ -4,8 +4,8 @@ For whoever works on touchstone. What is asked, what was decided and why, what i
 
 ## The question
 
-For every place typed with a class (a parameter, a method's `this`, a variable, a field, a result, a cast, the object of a
-member access): can anything that is not an instance of the class stand there at run time?
+For every place typed with a class (a parameter, a method's `this`, a variable, a field, a result, a cast, the object of
+a member access): can anything that is not an instance of the class stand there at run time?
 
 - **proved**: no.
 - **open**: yes, as far as the program shows: what it can be, the way it comes, and what else is open because of it.
@@ -37,11 +37,11 @@ certificate: every place, property and array with all it can hold. The kernel go
 each instruction whether the certificate allows it. Three analyses in garnet kept what they had when their rounds ran
 out; such a certificate is refused here.
 
-**The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule for
-each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything the
-rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts thirteen faults into the kernel, four
-of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as large
-as the program; one theorem about the kernel covers them all.
+**The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
+for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts thirteen faults into the
+kernel, four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a
+term as large as the program; one theorem about the kernel covers them all.
 
 **What has no rule is refused.** The tables in `Tables.lean` are total, so a case nobody thought of is one somebody wrote
 `unknown` for. In the lowering every node that is translated is taken, and what is left untaken at the end is refused: a
@@ -52,9 +52,9 @@ class's tag. Looked at once for all classes the constructor gives every class ev
 anything. The copies are made by the lowering, so the kernel knows nothing of them.
 
 **Something from outside can be asked only what is known to be harmless.** `x.constructor` is `Object`, and with
-`Object.defineProperty`, with `f.call` or through a callback a program can change what every object has, or make code from
-a string. So the methods that may be called on a value from outside are listed (`dataMethods`), and calling such a value
-itself has no rule.
+`Object.defineProperty`, with `f.call` or through a callback a program can change what every object has, or make code
+from a string. So the methods that may be called on a value from outside are listed (`dataMethods`), and calling such a
+value itself has no rule.
 
 **Lean 4 and not AnTT.** AnTT is a Rust library, but by its own documents an unmaintained research preview, untested on
 macOS, where it has neither its cache nor its proved kernel. The proof is made once, on a developer's machine. Taken from
@@ -76,31 +76,38 @@ recorded by what made it, and looks for each in the certificate. The program als
 same. The recorder once lost the `this` of `o["m"]()` just as the lowering did, and nothing showed.
 
 It finds what a run shows and no more. After 941 fixtures and 1,900 random programs had passed, reading the lowering and
-the rules line by line brought up some twenty ways to a wrong "proved", half of them found by the author and half by a
-second reader in an unfinished hour:
+the rules line by line brought up more than thirty ways to a wrong "proved". The author found about a third of them,
+readers who had not written it the rest. The last round went over a version that its author thought finished and found
+fifteen, ten of them by more than one reader on their own.
 
-- what was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer, by
-  a `case` that stands below the `default` it is asked before; or it was read by a function declared below the test and
-  called above it;
-- names that TypeScript and JavaScript take differently: a member or a parameter declared twice, `var e` under
-  `catch (e)`, a signature that no body follows, an enum's type on another object, and an enum's members, which can read
-  as something else than they say in half a dozen ways;
-- values that went nowhere: the `this` of `o["m"]()`, a later parameter used by a function in a default value;
-- code that runs without a call: `xs.length = object`, what a comparator gives back, `%j`;
-- the way from `x.constructor` to `Object.defineProperty`, which was a hole in the rules: the proof holds whatever the
-  rules say.
+- What was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer,
+  by a `case` that stands below the `default` it is asked before, by the same function called again in between; or it
+  was read by a function declared below the test and called above it. Where the text stands is not when it runs.
+- Names that TypeScript and JavaScript take differently: a member or a parameter declared twice, `var e` under
+  `catch (e)`, a signature that no body follows, a type's name, an enum's type on another object, `const Infinity`.
+- Enums, which are no constants but objects that a statement fills in: read before it has run, declared in parts, stored
+  under a number that is another member's name, computed differently by different tools.
+- Values that went nowhere: the `this` of `o["m"]()`, a later parameter used by a function in a default value, a field
+  that is there and undefined before its value comes.
+- Code that runs without a call: `xs.length = object`, what a comparator gives back, `%j`, an enum's statement, a
+  method's decorator, an exported `then`.
+- Places that nobody asked about, so that nothing was open: `this` with a type of its own or behind a type guard, two
+  classes at once (`A & B`), a cast that is called.
+- The way from `x.constructor` to `Object.defineProperty`, and `xs["0"]()`, which were holes in the rules: the proof
+  holds whatever the rules say.
 
-The random programs had been weaker than they looked: 7 of 10 ended at their first error, and nobody had looked. They run
-to their ends now, and a test that ends early fails. What follows from all this: a change to the lowering or the rules is
-read by someone who did not write it.
+The random programs had been weaker than they looked: 7 of 10 ended at their first error, and nobody had looked; and with
+few classes a value that is missing is hidden by another of its class. They run to their ends now, a test that ends early
+fails, and the snippets that one of the readers wrote (`tests/snippets/`) give every object a class of its own. What follows from all this: a change to the lowering or the rules is
+read by someone who did not write it, better by two who do not know of each other.
 
 ## What garnet will do with it
 
-Facts for each place, by its position in the source. A proved parameter or `this` is read by its layout without a test; one
-that is not proved is tested and falls back to the property's name. That closes garnet's open cases
-(`tests/open` here) and costs nothing where the proof holds. An open cast can also be tested where it stands, with a
-TypeError where JavaScript goes on, in a build that asks for it: then every place after it is proved. Letting open casts
-flow on instead spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed parameters proved.
+Facts for each place, by its position in the source. A proved parameter or `this` is read by its layout without a test;
+one that is not proved is tested and falls back to the property's name. That closes garnet's open cases (`tests/open`
+here) and costs nothing where the proof holds. An open cast can also be tested where it stands, with a TypeError where
+JavaScript goes on, in a build that asks for it: then every place after it is proved. Letting open casts flow on instead
+spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed parameters proved.
 
 ## Measured
 
@@ -108,7 +115,8 @@ flow on instead spoils the rest: with tsc-ts's 731 an estimate left 39% of its c
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
 | garnet's conformance fixtures, 941 programs | 195 answered, none wrongly (968 goals, 916 proved); 745 "cannot tell"; 1 too slow to run recorded. 12 of the 195 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
-| random programs that run to their ends | 750, of which 409 answered, none wrongly |
+| random programs that run to their ends | 1,150, of which 638 answered, none wrongly |
+| random snippets, each object of its own class | 13,100 with 145,300 values seen, none missing |
 | the kernel | 262 lines, its rules and tables 515, the proof 801 |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -126,10 +134,12 @@ believing any type, and slice 4 decides on it.
    container or a helper mixes their values. The rules get activations and the certificate contexts. This comes before
    more of the language because it changes the form of every rule.
 3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
-   expressions, `Map` and `Set`, `Object`'s functions. Measured by "cannot tell" over the fixtures.
-4. **A large program**: modules, tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be looked
-   at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The gate:
-   how many open goals are false. If most are, that is mended before anything is built on the answers.
+   expressions, `Map` and `Set`, `Object`'s functions. Measured by "cannot tell" over the fixtures. (A pattern assigns in
+   the middle of its own evaluation, and runs after the value that stands to its right: `holds` goes by the text and has to
+   end what was tested where such a statement begins.)
+4. **A large program**: modules, tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
+   looked at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The
+   gate: how many open goals are false. If most are, that is mended before anything is built on the answers.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
 

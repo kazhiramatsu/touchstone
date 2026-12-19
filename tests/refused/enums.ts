@@ -1,4 +1,4 @@
-// no rule: 13:43, 15:5, 16:5, 17:5, 18:5, 19:5, 20:5, 21:5, 21:13, 22:5, 23:5
+// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 14:43, 16:5, 17:5, 18:5, 19:5, 20:5, 21:5, 22:5, 22:13, 23:5, 24:5
 // Members that read as something else than they say, in JavaScript or in some of what makes JavaScript of them.
 const k = 1, name = "b";
 enum Parts { a }
@@ -8,6 +8,7 @@ enum Outside { a = k }                    // a name from outside
 enum Text { b = name, a = name }          // without types nobody knows that these are strings: `Text["b"] = "a"`
 enum Endless { a = 1 / 0 }                // written out as `Infinity`, which a program may declare
 enum Proto { __proto__ = 1 }
+enum Power { a = 10 ** -5 }               // the last digit depends on who computes it
 enum Indexed { a, b }
 declare enum Declared { a = 1 }
 enum Written { a = 1 } const other: any = Written;

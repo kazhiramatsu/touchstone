@@ -1,4 +1,4 @@
-// no rule: 10:17, 15:29, 20:17, 24:30
+// no rule: 10:17, 15:29, 20:17, 24:30, 28:37
 // A name that TypeScript finds in a declaration of which nothing is left at run time, or where JavaScript does not look.
 class P { id = 0; }
 class A extends P { a = "a"; }
@@ -22,4 +22,9 @@ function shadowed(): P {
 void b;
 // a parameter's default value does not see what the body declares
 function inBody(g = (): P => make()): P { function make(): P { return new A(); } void make; return g(); }
+// the type of the same name is nothing at run time either
+function Object(): void;
+type Object = number;
+const ofTheLibrary = (): unknown => Object as unknown as A;
+void ofTheLibrary();
 console.log(typeof signature(), typeof declared(), typeof shadowed(), typeof inBody());

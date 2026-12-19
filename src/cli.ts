@@ -22,7 +22,7 @@ function title(r: Result, g: GoalResult): string {
   const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns.find((f) => f.self === g.id || f.ret === g.id)?.name ?? "?" : p.name;
   return `${KIND[p.kind] ?? p.kind} \`${name}\``;
 }
-const asked = (r: Result, g: GoalResult): string => g.place.goal!.map((c) => r.lowered.program.classes[c]!.name).join(" or ");
+const asked = (r: Result, g: GoalResult): string => g.place.goal!.map((c) => r.lowered.program.classes[c]!.name).join(" or ") || "of two classes at once, which no class is";
 
 function report(path: string, r: Result): void {
   const name = relative(process.cwd(), path);

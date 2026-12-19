@@ -222,7 +222,7 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     else if functionMembers.contains k || objectMembers.contains k then .unknown
     else .throws
   -- (the lowering spells out the array's methods it knows and calls only the rest by name)
-  | .arr => if arrayMembers.contains k || objectMembers.contains k then .unknown else .throws
+  | .arr => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .unknown else .throws
   | .outside => if dataMethods.contains k then .plain else .unknown
 
 /-- May `v instanceof e` come out as `truth`, `e` the value on its right? An instance made by another evaluation of a

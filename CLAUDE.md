@@ -12,8 +12,8 @@ messages are in English.
 3. **Prover**: the same in `src/prove.ts` and `src/tables.ts`. A mistake there is refused, never believed.
 4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not.
 5. **Tests**: a program in `tests/rules/` with the goals that stay open on its first line, worked out by hand before the
-   checker is asked, and one in `tests/refused/` for a form that has to be refused; the construct in the grammar of `tests/fuzz.ts`; a fault in `tests/mutants.py` or
-   `kernel/tests/mutants.py` if one can be thought of.
+   checker is asked, and one in `tests/refused/` for a form that has to be refused; the construct in a grammar of
+   `tests/snippets/` and in that of `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one can be thought of.
 
 ## What has gone wrong here
 
@@ -22,14 +22,15 @@ messages are in English.
 - **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this name
   mean" is suspect. `goalOf` and `typeOf` are for goals.
 - **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`
-  that runs a field's initializer, by a `case` below the `default`, in the round before (`holds`); read by a function that
-  is declared below the test and called above it (`known`). Where the text stands is not when it runs.
+  that runs a field's initializer, by a `case` below the `default`, in the round before, by the same function called again
+  (`holds`); read by a function that is declared below the test and called above it (`known`). Where the text stands is
+  not when it runs.
 - **TypeScript's symbols are not JavaScript's variables** where a name is declared twice, where a declaration leaves
   nothing at run time (`inProgram`), or where JavaScript does not look (`unseen`). What the binder reports is refused;
   what only the type checker would report (a method written twice) the lowering has to see itself.
 - **An enum is an object that its statement fills in**, not a list of constants (`enumValues`).
-- **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an object of
-  its own. A shared object would hide the one that is forgotten.
+- **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an
+  object of its own. A shared object would hide the one that is forgotten.
 - **A table of what is refused lets the rest through.** Tables list what is allowed.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
@@ -39,6 +40,7 @@ messages are in English.
 
 ## Before a commit
 
-`npx tsc -p .`, `node tests/run.ts`, `node tests/fuzz.ts 300 <a new seed>`; after a change to the rules or the lowering also
-`node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0) and both `mutants.py`.
-The machine is shared: put `taskpolicy -b` before the long ones.
+`npx tsc -p .`, `node tests/run.ts`, `node tests/snippets/run.mjs GRAMMAR 10 <a new seed>` for each of the four grammars,
+`node tests/fuzz.ts 300 <a new seed>`; after a change to the rules or the lowering
+also `node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0) and both
+`mutants.py`. The machine is shared: put `taskpolicy -b` before the long ones.

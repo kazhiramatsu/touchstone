@@ -32,8 +32,20 @@ MUTANTS = [
     ("a method written twice is the first", L, "if (cls.methods.some(([name]) => name === spell(k)))", "if (false)"),
     ("what the binder reports is passed over", L, "[...parseDiagnostics, ...bindDiagnostics]", "[...parseDiagnostics]"),
     ("`catch (e) { var e = x; }` assigns the function's e", L, "if (this.caught(l, d)) { this.refuse(d,", "if (false) { this.refuse(d,"),
+    ("a method's `this` is its class's whatever it says", L, "const goal = thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : undefined;", "const goal = cls !== undefined ? [cls] : undefined;"),
+    ("a narrowed `this` is not asked again", L, "this.places[this.self]!.goal?.join() === goal.join()", "true"),
+    ("two classes at once ask for nothing", L, "return parts.length < 2 ? parts[0] : ", "return parts.length !== 1 ? undefined : parts.length < 2 ? parts[0] : "),
+    ("an export called `then` is like any other", L, "    if (exported) this.emit(", "    if (exported && false) this.emit("),
+    ("a cast that is called asks for nothing", L, "&& this.goalOf(this.checker.getTypeFromTypeNode(c.type))) return this.refuse(e, \"a call of", "&& false) return this.refuse(e, \"a call of"),
+    ("a function does not run again in the middle of itself", L, "if (!here || (!ts.isSourceFile(here) && this", "if (!here || (false && this"),
+    ("what nobody looked at counts where it stands", L, "      this.fn = 0;\n", "      for (let f: ts.Node | undefined = n.parent; f; f = f.parent) if (this.fnOf.has(f)) { this.fn = this.fnOf.get(f)![0]!; break; }\n"),
+    ("`E?.K` is the constant", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before', "// (before"),
+    ("an enum that is not read runs nothing", L, "if (!this.enumMembers(e)) { this.refuse(s,", "if (false) { this.refuse(s,"),
+    ("a parameter property is there with its argument", L, 'this.emit(["set", self, k, this.undef(p)], p); field(p, k);', "field(p, k);"),
+    ("`Infinity` may be declared", L, "/^(undefined|NaN|Infinity)$/", "/^$/"),
+    ("a power in an enum is the same everywhere", L, "e.operatorToken.kind !== K.AsteriskAsteriskToken && ", ""),
     ("a case is asked where it stands", L, "until = Math.min(until, p.parent.parent.pos);", "void p;"),
-    ("a signature without a body is a function", L, " && !(ts.isFunctionDeclaration(d) && !d.body)", ""),
+    ("a signature without a body is a function", L, "(ts.isFunctionDeclaration(d) && d.body !== undefined)", "ts.isFunctionDeclaration(d)"),
     ("a parameter's default value sees the body", L, "if (ts.isParameter(p) && isFunction(f)", "if (false && isFunction(f)"),
     ("`for (var e of xs)` under `catch (e)` is another e", L, "          if (this.caught(l, d)) { this.refuse(s,", "          if (false) { this.refuse(s,"),
     ("a class in a constructor's parameters is one for all its copies", L, "ts.forEachChild(m, nested)", "ts.forEachChild(m.body, nested)"),
@@ -73,7 +85,13 @@ with tempfile.TemporaryDirectory() as tmp:
             run = subprocess.run(["node", "tests/run.ts"], cwd=work, env=env, capture_output=True, text=True)
             if run.returncode:
                 by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
-        for first in range(1, 401, 100):
+        for grammar in ("flow", "names", "data", "classes"):
+            if by:
+                break
+            run = subprocess.run(["node", "tests/snippets/run.mjs", grammar, "8"], cwd=work, env=env, capture_output=True, text=True)
+            if run.returncode:
+                by = f"random snippets ({grammar})"
+        for first in range(1, 201, 100):
             if by:
                 break
             run = subprocess.run(["node", "tests/fuzz.ts", "100", str(first)], cwd=work, env=env, capture_output=True, text=True)

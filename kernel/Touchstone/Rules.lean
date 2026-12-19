@@ -253,7 +253,8 @@ inductive May (p : Program) : Fact → Prop where
   | norule {f n w} : May p (runs f) → p.instr f n = some (.norule w) → May p unknown
 
 /-- What a declared type asks of a value: an instance of one of the classes, or undefined or null (which the class
-question leaves out). -/
+question leaves out). A class in a function is a new one at every call, with one layout and one text; which of them made
+the instance is not asked, as TypeScript's types do not ask it: `instanceof` may still say no. -/
 def Value.isInstance (p : Program) (cs : List ClassId) : Value → Bool
   | .undef => true
   | .inst c _ _ => cs.any (p.isSub c)

@@ -48,8 +48,12 @@ class Maker {
     // (`fuel` ends what would run on, `level` the instances that make instances in their fields. Both begin anew with every
     // statement, and no error ends more than the statement it comes from: the program runs to its end)
     const out: string[] = ["let fuel = 0, level = 0;", "const tick = (): void => { if (--fuel < 0) throw new Error(\"fuel\"); };"];
+    // (two variables that every function and every class sees: one call may assign what another has tested)
+    const shared = [this.add(this.fresh("v"), "inst"), this.add(this.fresh("v"), "inst")];
+    out.push(`let ${shared.map((v) => `${v}: any = undefined`).join(", ")};`);
     for (let i = 0, n = 2 + this.r.below(4); i < n; i++) out.push(this.classText(false));
     for (let i = 0, n = 1 + this.r.below(3); i < n; i++) out.push(this.functionText());
+    for (const v of shared) out.push(`try { ${v} = new ${this.r.pick(this.classes)}(); } catch (${this.fresh("e")}) { }`);
     for (let i = 0, n = 5 + this.r.below(10); i < n; i++) {
       const s = this.statement(2), start = "fuel = 60; level = 0;", one = /^let (\w+): ([^=]+) = (.*);$/.exec(s);
       // (what a `let` declares at the top is seen by all that follows: its value is made in a function of its own)
@@ -128,7 +132,9 @@ class Maker {
         return `${begin}var ${keep}: any = undefined; ${r.pick([
           `${is} { ${set}; ${reads} }`, `${is} { const ${k} = ((): any => ${v}); ${set}; ${keep} = ${k}(); ${reads} }`,
           `${is} { const ${k} = ((): void => { ${set}; }); ${k}(); ${reads} }`, `const ${k} = ((): void => { ${set}; }); ${is} { ${k}(); ${reads} }`,
-          `class ${k} { f = (${set}); } ${is} { new ${k}(); ${reads} }`, `${is} for (let n = 0; n < 2; n++) { tick(); ${keep} = ${v}; ${set}; }`])}`;
+          `class ${k} { f = (${set}); } ${is} { new ${k}(); ${reads} }`,
+          // (the function that tests it assigns it too, when it is called again)
+          `const ${k} = ((again: boolean): void => { tick(); if (again) { ${set}; return; } ${is} { ${k}(true); ${reads} } }); ${k}(false);`, `${is} for (let n = 0; n < 2; n++) { tick(); ${keep} = ${v}; ${set}; }`])}`;
       }
       case 7: case 8: return this.store();
       case 9: { const v = this.fresh("x"), xs = this.expr("arr", 1); return `for (const ${v} of (${xs}) as any) ${this.inside(() => { this.add(v, "inst"); return `{ tick(); ${this.block(d)} }`; })}`; }

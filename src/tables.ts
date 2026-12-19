@@ -99,7 +99,7 @@ export class Tables {
       case "inst": return this.method(a[1], k) !== undefined ? "throws" : object;
       case "obj": return object;
       case "fn": case "cls": return k === "toString" ? "prim" : functionMembers.has(k) || objectMembers.has(k) ? "unknown" : "throws";
-      case "arr": return arrayMembers.has(k) || objectMembers.has(k) ? "unknown" : "throws";
+      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "unknown" : "throws";
       case "outside": return dataMethods.has(k) ? "plain" : "unknown";
     }
   }
