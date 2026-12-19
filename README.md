@@ -102,4 +102,5 @@ node tests/fixtures.ts DIR...            # the same question for existing progra
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?
 python3 tests/mutants.py                 # do the tests see a fault in the translation or the report?
 python3 kernel/tests/mutants.py          # does the proof see a fault in the kernel?
+npm run mutate                           # the same for every small change to the text (Node 24 or later; half an hour)
 ```

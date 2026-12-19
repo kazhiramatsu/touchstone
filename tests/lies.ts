@@ -17,6 +17,9 @@ const K = ts.SyntaxKind;
 type Kind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "receiver" | "argument" | "stored";
 /** One look: what kind of place, at which node, and what its type lets in. */
 interface Look { kind: Kind; node: ts.Node; text: string; others: boolean }
+export type Lie = Look & { seen: string };
+/** The same without the node, to be kept and looked at with another version of the checker. */
+export interface Kept { kind: Kind; pos: number; end: number; syntax: ts.SyntaxKind; text: string; others: boolean; seen: string }
 
 /** What a type lets in, where that is classes and primitives only: an instance of every class in one of `classes`, or a
  *  primitive of one of the kinds. Undefined where it is something else too. (A class is known by its declaration: the
@@ -222,7 +225,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
 }
 
 /** What the program's types say falsely when it runs: the places with the look's kind, and what stood there. */
-export function lies(program: ts.Program, file: ts.SourceFile): { lies: (Look & { seen: string })[]; looks: number; error: string | undefined; out: string } {
+export function lies(program: ts.Program, file: ts.SourceFile): { lies: Lie[]; looks: number; error: string | undefined; out: string } {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-lies-"));
   try {
     const { text, looks } = instrument(program, file), record = join(dir, "lies.json");
@@ -235,8 +238,14 @@ export function lies(program: ts.Program, file: ts.SourceFile): { lies: (Look & 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+export const kept = ({ node, ...l }: Lie): Kept => ({ ...l, pos: node.pos, end: node.end, syntax: node.kind });
+export function revived(file: ts.SourceFile, ls: Kept[]): Lie[] {
+  const at = (n: ts.Node, l: Kept): ts.Node | undefined => (n.pos === l.pos && n.end === l.end && n.kind === l.syntax ? n : n.pos <= l.pos && l.end <= n.end ? ts.forEachChild(n, (c) => at(c, l)) : undefined);
+  return ls.map(({ pos, end, syntax, ...l }) => ({ ...l, node: at(file, { pos, end, syntax, ...l })! }));
+}
+
 /** The lies that the checker's answer says nothing of. */
-export function silent(r: Result, found: (Look & { seen: string })[], program: ts.Program): (Look & { seen: string })[] {
+export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
   const open = new Set(r.goals.filter((g) => g.verdict === "open").map((g) => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end}`));
   const at = (kind: Kind, n: ts.Node): boolean => open.has(`${kind} ${n.pos} ${n.end}`), c = program.getTypeChecker();
   return found.filter((l) => {

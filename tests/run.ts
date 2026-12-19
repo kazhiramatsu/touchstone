@@ -16,83 +16,33 @@
 // it prints, and the exit status.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkSource, load, position, type Result } from "../src/check.ts";
-import { observe } from "../src/observe.ts";
-import { causes, json, report } from "../src/report.ts";
+import type { Result } from "../src/check.ts";
+import { causes } from "../src/report.ts";
 import * as tables from "../src/tables.ts";
-import { lies, silent } from "./lies.ts";
+import { expected, held, judge, shown, told } from "./held.ts";
 import { answer } from "./tables.ts";
 
 process.env["TOUCHSTONE_ECHO"] = "1";
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
-const programs = (d: string): string[] => (existsSync(here(d)) ? readdirSync(here(d)).filter((f) => f.endsWith(".ts")).sort() : []);
 let failed = 0, passed = 0;
 const fail = (name: string, what: string): void => { failed++; console.log(`FAIL  ${name}: ${what}`); if (process.argv.includes("--first")) process.exit(1); };
 
-function told(r: Result): string[] {
-  if (r.status === "cannot tell") return [`cannot tell: ${r.fault ?? r.gaps.map((g) => `${position(g.node)} ${g.why}`).join("; ")}`];
-  return r.goals.filter((g) => g.verdict === "open").map((g) => `${position(g.place.node)} ${g.place.kind} ${g.place.name}: ${g.strays.map((s) => s.name).join(", ")}${g.after === undefined ? "" : " (a consequence)"}`);
+const write = process.argv.includes("--write"), lines: string[] = [], met = new Set<string>(), want = expected();
+for (const h of held("open", "closed", "rules", "refused")) {
+  const { result: r, wrong } = judge(h, h.kind === "refused" ? undefined : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
+  if (h.kind === "open") {
+    lines.push(`${h.name.slice(5)}\n${told(r).replace(/^/gm, "  ")}\n`);
+    if (r.status !== "open") fail(h.name, `${r.status}, not open`);
+  }
+  if (h.kind === "refused") for (const g of r.gaps) met.add(g.why);
+  for (const w of wrong) if (!write || !w.startsWith("reported otherwise")) fail(h.name, w);
+  if (wrong.length === 0) passed++;
 }
-function check(name: string): Result & { program: ts.Program } {
-  const { program, source } = load(here(name)), r = checkSource(program, source);
-  // a round of the search less than it takes, and the kernel has to see it
-  if (r.status !== "cannot tell" && r.proof.rounds > 2 && checkSource(program, source, r.proof.rounds - 2).fault === undefined) fail(name, "a certificate that is not finished is accepted");
-  // every open goal is told, and the way of every value that stands wrong from where it was made
-  const told = causes(r).flatMap((c) => [c.goal, ...c.rest]), open = r.goals.filter((g) => g.verdict === "open");
-  if (told.length !== open.length || new Set(told).size !== open.length) fail(name, `of ${open.length} open goals ${new Set(told).size} are told`);
-  for (const g of open) if (!g.strays.length || g.strays.some((s) => s.route[0]?.what !== "made")) fail(name, `the open goal at ${position(g.place.node)} does not say what can stand there, or how it came`);
-  report(name, r); json(name, r);
-  return { ...r, program };
-}
-function underNode(name: string, r: Result & { program: ts.Program }): boolean {
-  const o = observe(r), quiet = silent(r, lies(r.program, r.file).lies, r.program).filter((l) => !l.others);
-  if (o.failed) { fail(name, `it does not run: ${o.failed}`); return false; }
-  for (const m of o.misses.slice(0, 5)) fail(name, `under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
-  if (o.changed) fail(name, "with its values recorded it does something else");
-  if (o.ended) fail(name, `it ends early: ${o.ended}`);
-  // (some programs show a difference that the answer allows for, and say so)
-  const otherwise = o.otherwise !== r.file.text.includes("\n// Node's own translation does otherwise:");
-  if (otherwise) fail(name, o.otherwise ? "Node's own translation does something else" : "Node's own translation does the same after all");
-  for (const l of quiet) fail(name, `under Node the ${l.kind} at ${position(l.node)} was ${l.seen}, and nothing is said of it`);
-  return o.misses.length === 0 && !o.changed && !o.ended && !otherwise && quiet.length === 0;
-}
-
-const expected = here("open/expected.txt"), lines: string[] = [];
-const want = new Map<string, string[]>();
-if (existsSync(expected)) for (const block of readFileSync(expected, "utf8").split(/\n\n+/)) { const [name, ...rest] = block.trim().split("\n"); if (name) want.set(name, rest.map((l) => l.trim())); }
-for (const f of programs("open")) {
-  const name = `open/${f}`, r = check(name), got = told(r);
-  lines.push(`${f}\n${got.map((l) => `  ${l}`).join("\n")}\n`);
-  const ran = underNode(name, r);
-  if (r.status !== "open") fail(name, `${r.status}, not open: ${got[0] ?? ""}`);
-  else if (!process.argv.includes("--write") && JSON.stringify(got) !== JSON.stringify(want.get(f) ?? [])) fail(name, `reported otherwise than expected:\n        ${got.join("\n        ")}`);
-  else if (ran) passed++;
-}
-if (process.argv.includes("--write")) writeFileSync(expected, lines.join("\n"));
-
-for (const d of ["closed", "rules"]) for (const f of programs(d)) {
-  const name = `${d}/${f}`, r = check(name);
-  // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
-  const says = d === "rules" ? /^\/\/ open: (.*)/.exec(readFileSync(here(name), "utf8"))?.[1]?.split(", ") ?? [] : [];
-  const open = r.goals.filter((g) => g.verdict === "open").map((g) => position(g.place.node));
-  const ran = underNode(name, r);
-  if (r.status === "cannot tell") fail(name, told(r)[0]!);
-  else if (JSON.stringify(open) !== JSON.stringify(says)) fail(name, `open at ${open.join(", ") || "nothing"}, expected ${says.join(", ") || "nothing"}`);
-  else if (ran) passed++;
-}
-const met = new Set<string>();
-for (const f of programs("refused")) {
-  const name = `refused/${f}`, r = check(name), says = /^\/\/ no rule: (.*)/.exec(readFileSync(here(name), "utf8"))?.[1];
-  for (const g of r.gaps) met.add(g.why);
-  const at = [...new Set(r.gaps.map((g) => position(g.node)))].sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
-  if (r.status !== "cannot tell" || r.fault) fail(name, `${r.fault ?? r.status}, not refused`);
-  else if (at !== says) fail(name, `no rule at ${r.gaps.map((g) => `${position(g.node)} (${g.why})`).join(", ")}; expected ${says ?? "its first line to say where"}`);
-  else passed++;
-}
+if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 {
   // what the lowering says when it refuses, as patterns: its calls of `refuse`, and the instructions it writes itself
   const file = ts.createSourceFile("lower.ts", readFileSync(here("../src/lower.ts"), "utf8"), ts.ScriptTarget.ES2022, true), patterns = new Map<string, number>();

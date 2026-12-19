@@ -6,6 +6,9 @@
 // says what the program says, and that the rules are JavaScript's. The program also runs as it is, and prints the same:
 // a recorder that changed it could make the same mistake as the lowering, and neither would show. And it runs as Node
 // itself translates it, for which the answer holds only if the two translations do the same.
+//
+// What a run showed is told by places in the text (`Recording`), not by the numbers that this version of the checker gave
+// them: so a run can be kept, and held against another version without running the program again.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,13 +16,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { describe, position } from "./check.ts";
+import { position } from "./check.ts";
+import type { Lowered } from "./lower.ts";
 import { javascript, nodes } from "./translations.ts";
 
-export interface Miss { place: number; seen: string; at: string; where: string }
-export interface Observation {
-  values: number;
-  misses: Miss[];
+/** Something that is written in the text, by where it stands. */
+type Where = string;
+const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
+/** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. */
+type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["outside"];
+
+export interface Recording extends Outcome {
+  /** What stood at an expression (`value`), was a function's `this` or a parameter: `["value 12:20", sight]`. */
+  stood: [spot: string, sight: Sight][];
+  /** What the things that the program made held at the end: the holder, the property's name (null: an element), the value. */
+  held: [holder: Sight, key: string | null, sight: Sight][];
+}
+interface Outcome {
   /** It did not run at all. */
   failed: string | undefined;
   /** It ran, and an error ended it: what comes after was not seen. */
@@ -29,9 +42,12 @@ export interface Observation {
   /** In Node's own translation it did: what is checked is the program as TypeScript translates it. */
   otherwise: boolean;
 }
+/** A value that stood where the certificate does not have it. */
+export interface Miss { seen: string; at: string; where: string }
+export interface Observation extends Outcome { values: number; misses: Miss[] }
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
- *  methods on the library's prototypes. `$S(place, value)` records; `$F`, `$C` and `$M` name functions, classes and what
+ *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C` and `$M` name functions, classes and what
  *  literals and library calls make. */
 const RECORDER = `
 import { writeFileSync } from "node:fs";
@@ -69,8 +85,8 @@ export function $S(q, v) {
 }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, ms[i][0]).value, ms[i][1]); }
-export function $M(kind, f, n, v, ms) {
-  if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, f, n]); keep(v); }
+export function $M(kind, at, v, ms) {
+  if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
   // (of two members of one name the later is there)
   if (ms) for (let i = ms.length - 1; i >= 0; i--) { const m = own(v, ms[i][0]).value; if (typeof m === "function" && !hasOf(fns, m)) setOf(fns, m, ms[i][1]); }
   return v;
@@ -91,14 +107,21 @@ process.on("exit", () => writeFileSync(file, json([keys(seen), contents()])));
 `;
 const PRELUDE = `import { $S, $F, $C, $M } from "./recorder.mjs";\n`;
 
-function instrument(r: Result): string {
-  const { valueOf, fnOf, classOf, madeBy, places, program } = r.lowered;
+/** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
+ *  calls make an array; nothing else is asked of it. */
+function instrument(r: Result): { text: string; spots: string[] } {
+  const { valueOf, fnOf, classOf, madeBy } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
   const K = ts.SyntaxKind;
   const transform: ts.TransformerFactory<ts.SourceFile> = (ctx) => (file) => {
     const f = ctx.factory;
-    const num = (n: number): ts.Expression => f.createNumericLiteral(n);
+    const spot = (what: "value" | "this" | "parameter", n: ts.Node): ts.Expression => {
+      const s = `${what} ${where(n)}`;
+      let i = numbers.get(s);
+      if (i === undefined) numbers.set(s, (i = spots.push(s) - 1));
+      return f.createNumericLiteral(i);
+    };
+    const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
     const run = (name: string, ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier(name), undefined, args);
-    const pairs = (ms: [string, number][]): ts.Expression => f.createArrayLiteralExpression(ms.map(([k, g]) => f.createArrayLiteralExpression([f.createStringLiteral(k), num(g)])));
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     /** May the expression stand inside a call without changing what the program does? */
@@ -121,15 +144,16 @@ function instrument(r: Result): string {
       return undefined;
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
-    const methods = (c: number): [string, number][] => program.classes[c]!.methods;
+    /** The methods among the members, by their names. */
+    const methods = (ms: readonly ts.Node[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m) => {
+      const k = ts.isMethodDeclaration(m) && fnOf.has(m) ? nameOf(m.name) : undefined;
+      return k === undefined ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
+    }));
     /** At the start of a function: what it was given. */
-    const entry = (o: ts.FunctionLikeDeclaration, fn: number): ts.Statement[] => {
-      // (the copies of a constructor share their text: the first one's places stand for them all)
-      const g = program.fns[fn]!, out: ts.Expression[] = [];
-      if (!ts.isArrowFunction(o)) out.push(run("$S", num(g.self), f.createThis()));
-      o.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => {
-        if (ts.isIdentifier(p.name) && !p.dotDotDotToken) out.push(run("$S", num(g.params[j]!), f.createIdentifier(p.name.text)));
-      });
+    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => {
+      const out: ts.Expression[] = [];
+      if (!ts.isArrowFunction(o)) out.push(run("$S", spot("this", o), f.createThis()));
+      for (const p of o.parameters) if (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken) out.push(run("$S", spot("parameter", p), f.createIdentifier(p.name.text)));
       return out.map((e) => f.createExpressionStatement(e));
     };
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
@@ -141,31 +165,26 @@ function instrument(r: Result): string {
       const c = ss[0]?.parent.parent, derived = c && ts.isConstructorDeclaration(c) && c.parent.heritageClauses?.some((h) => h.token === K.ExtendsKeyword);
       const made = derived ? ss.find((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : undefined;
       if (!derived) rest.push(...entry);
-      for (const s of block) {
-        const fn = fnOf.get(s)?.[0];
-        if (ts.isFunctionDeclaration(s) && s.name && fn !== undefined) first.push(f.createExpressionStatement(run("$F", num(fn), f.createIdentifier(s.name.text))));
-      }
+      for (const s of block) if (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s)) first.push(f.createExpressionStatement(run("$F", at(s), f.createIdentifier(s.name.text))));
       for (const s of ss) {
         const v = ts.visitNode(s, visit) as ts.Statement;
         rest.push(v);
         if (s === made) rest.push(...entry);
-        const c = classOf.get(s);
-        if (ts.isClassDeclaration(s) && s.name && c !== undefined) rest.push(f.createExpressionStatement(run("$C", num(c), f.createIdentifier(s.name.text), pairs(methods(c)))));
+        if (ts.isClassDeclaration(s) && s.name && classOf.has(s)) rest.push(f.createExpressionStatement(run("$C", at(s), f.createIdentifier(s.name.text), methods(s.members))));
       }
       return [...first, ...rest];
     };
     const visit = (o: ts.Node): ts.Node => {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o) || ts.isIndexSignatureDeclaration(o)) return o;
       if (ts.isBlock(o)) {
-        const g = o.parent && ts.isFunctionLike(o.parent) ? fnOf.get(o.parent)?.[0] : undefined;
-        return f.updateBlock(o, statements(o.statements, o.statements, g !== undefined ? entry(o.parent as ts.FunctionLikeDeclaration, g) : []));
+        return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
       if (ts.isCaseOrDefaultClause(o)) {
         const ss = statements(o.statements, o.parent.clauses.flatMap((c) => [...c.statements]));
         return ts.isCaseClause(o) ? f.updateCaseClause(o, ts.visitNode(o.expression, visit) as ts.Expression, ss) : f.updateDefaultClause(o, ss);
       }
       if (ts.isArrowFunction(o) && !ts.isBlock(o.body) && fnOf.has(o)) {      // `(x) => e` becomes `(x) => { ...; return e; }`
-        const body = f.createBlock([...entry(o, fnOf.get(o)![0]!), f.createReturnStatement(ts.visitNode(o.body, visit) as ts.Expression)]);
+        const body = f.createBlock([...entry(o), f.createReturnStatement(ts.visitNode(o.body, visit) as ts.Expression)]);
         return named(o, f.updateArrowFunction(o, o.modifiers, o.typeParameters, ts.visitNodes(o.parameters, visit) as ts.NodeArray<ts.ParameterDeclaration>, o.type, o.equalsGreaterThanToken, body));
       }
       const n = ts.visitEachChild(o, visit, ctx);
@@ -173,90 +192,108 @@ function instrument(r: Result): string {
       if (!ts.isExpression(o)) return n;
       let e = n as ts.Expression;
       if (!wraps(o)) return e;
-      const m = madeBy.get(o)?.[0];
-      if (m) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), num(m[0]), num(m[1]), e,
-        ...(ts.isObjectLiteralExpression(o) ? [pairs(o.properties.flatMap((p): [string, number][] => { const g = fnOf.get(p)?.[0], k = p.name && nameOf(p.name); return ts.isMethodDeclaration(p) && g !== undefined && k !== undefined ? [[k, g]] : []; }))] : []));
-      const q = valueOf.get(o)?.[0];
-      return q === undefined ? e : run("$S", num(q), e);
+      if (madeBy.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
+      return valueOf.has(o) ? run("$S", spot("value", o), e) : e;
     };
     const named = (o: ts.Expression, e: ts.Expression): ts.Expression => {
-      const g = fnOf.get(o)?.[0], name = inferred(o);
-      return g === undefined ? e : run("$F", num(g), e, ...(name === undefined ? [] : [f.createStringLiteral(name)]));
+      const name = inferred(o);
+      return fnOf.has(o) ? run("$F", at(o), e, ...(name === undefined ? [] : [f.createStringLiteral(name)])) : e;
     };
     return f.updateSourceFile(file, statements(file.statements));
   };
-  void places;
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  return PRELUDE + javascript(text).replace(/^#!.*/, "");       // (a `#!` is one only on the first line)
+  return { text: PRELUDE + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
 }
 
-/** The program as it is, the program that records, and the recorder it imports. */
-export const texts = (r: Result): { plain: string; recorded: string; recorder: string } => ({ plain: javascript(r.file.text), recorded: instrument(r), recorder: RECORDER });
-
-/** The places that stand for one place of the source (a constructor has a copy for every class that runs it), and the
- *  values' names with the copies' functions and instructions taken for the first copy's. */
-function copies(r: Result): { places: Map<number, number[]>; value: (v: AVal) => AVal } {
-  const { valueOf, fnOf, madeBy, program } = r.lowered, places = new Map<number, number[]>(), fn = new Map<number, number>(), site = new Map<string, AVal>();
-  for (const qs of valueOf.values()) if (qs.length > 1) places.set(qs[0]!, qs);
-  for (const fs of fnOf.values()) if (fs.length > 1) {
-    const all = fs.map((f) => program.fns[f]!), first = all[0]!;
-    places.set(first.self, all.map((f) => f.self));
-    first.params.forEach((q, j) => places.set(q, all.map((f) => f.params[j]!)));
-    for (const f of fs) fn.set(f, fs[0]!);
-  }
-  for (const ms of madeBy.values()) for (const m of ms) site.set(`${m[0]} ${m[1]}`, ["obj", ...ms[0]!]);
-  return { places, value: (v) => {
-    if (v[0] === "fn") return ["fn", fn.get(v[1]) ?? v[1]];
-    if (v[0] === "obj" || v[0] === "arr") { const s = site.get(`${v[1]} ${v[2]}`); return s ? [v[0], s[1] as number, s[2] as number] : v; }
-    return v;
-  } };
-}
-
-/** A recorded value, its text spelled as the certificate has it. */
-const told = (v: AVal): AVal => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
-
-/** Is the value one that the certificate names at the place? */
-function named(v: AVal, at: AVal[]): boolean {
-  const same = (a: AVal): boolean => a.length === v.length && a.every((x, i) => x === v[i]);
-  if (v[0] === "const") return at.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1]));
-  if (v[0] === "prim") return at.some((a) => (a[0] === "prim" || a[0] === "const") && a[1] === (v[1] as PKind));
-  return at.some(same);
-}
-
-export function observe(r: Result, timeout = 20_000): Observation {
+/** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */
+export function record(r: Result, timeout = 20_000): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
-    const file = join(dir, "program.mjs"), record = join(dir, "seen.json");
-    const { plain: text, recorded, recorder } = texts(r);
-    writeFileSync(join(dir, "recorder.mjs"), recorder);
-    writeFileSync(file, recorded);
-    writeFileSync(join(dir, "plain.mjs"), text);
-    const run = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
-    const p = run(file, record);
+    const out = join(dir, "seen.json"), { text, spots } = instrument(r), source = r.file.text;
+    const run = (name: string, text: string): ReturnType<typeof spawnSync> => {
+      writeFileSync(join(dir, name), text);
+      return spawnSync(process.execPath, ["--no-warnings", join(dir, name), out], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
+    };
+    writeFileSync(join(dir, "recorder.mjs"), RECORDER);
+    const p = run("program.mjs", text);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
-    if (!existsSync(record)) return { values: 0, misses: [], failed: error, ended: undefined, changed: false, otherwise: false };
-    const plain = run(join(dir, "plain.mjs"), record), own = nodes(r.file.text, "strip") ?? nodes(r.file.text, "transform");
-    if (own !== undefined) writeFileSync(join(dir, "own.mjs"), own);
-    const self = own === undefined ? plain : run(join(dir, "own.mjs"), record);
-    const [stood, held] = JSON.parse(readFileSync(record, "utf8")) as [string[], string[]];
-    const seen = stood.map((s): [number, AVal] => { const i = s.indexOf(" "); return [Number(s.slice(0, i)), told(JSON.parse(s.slice(i + 1)) as AVal)]; });
-    const { cert } = r.proof, { places: same, value } = copies(r);
-    const misses = seen.filter(([q, v]) => !named(value(v), (same.get(q) ?? [q]).flatMap((c) => cert.place[c]!.map((i) => value(cert.vals[i]!))))).map(([q, v]): Miss => {
-      const pl = r.lowered.places[q]!;
-      return { place: q, seen: describe(v, r.lowered), at: position(pl.node), where: pl.kind === "value" ? `\`${pl.node.getText(r.file).replace(/\s+/g, " ").slice(0, 60)}\`` : `${pl.kind} \`${pl.name}\`` };
-    });
-    // what is in the things it made
-    const inside = new Map<string, AVal[]>();
-    const put = (holder: AVal, key: string | null, vs: number[]): void => { const k = JSON.stringify([value(holder), key]), a = inside.get(k) ?? []; a.push(...vs.map((i) => value(cert.vals[i]!))); inside.set(k, a); };
-    for (const [h, k, vs] of cert.field) put(cert.vals[h]!, k, vs);
-    for (const [h, vs] of cert.elems) put(cert.vals[h]!, null, vs);
-    for (const s of held) {
-      const [h, k, v] = JSON.parse(s) as [AVal, string | null, AVal], holder = value(h), x = value(told(v));
-      if (!named(x, inside.get(JSON.stringify([holder, k === null ? null : spell(k)])) ?? [])) misses.push({ place: -1, seen: describe(x, r.lowered), at: h[0] === "inst" ? "-" : describe(h, r.lowered).replace(/.* at /, ""), where: k === null ? `an element of ${describe(h, r.lowered)}` : `\`.${k}\` of ${describe(h, r.lowered)}` });
-    }
-    return { values: seen.length + held.length, misses, failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status };
+    if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false };
+    const [stood, held] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[]];
+    const plain = run("plain.mjs", javascript(source)), own = nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
+    return { stood: stood.map((s) => { const i = s.indexOf(" "); return [spots[Number(s.slice(0, i))]!, JSON.parse(s.slice(i + 1)) as Sight]; }), held: held.map((s) => JSON.parse(s) as Recording["held"][number]),
+      failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The certificate's values as a run shows them. (The copies of a constructor share their text.) */
+function sights(l: Lowered): (v: AVal) => Sight {
+  const fns = new Map<number, Where>(), classes = new Map<number, Where>();
+  for (const [n, fs] of l.fnOf) if (ts.isFunctionLike(n)) for (const f of fs) fns.set(f, where(n));
+  for (const [n, c] of l.classOf) classes.set(c, where(n));
+  return (v) => {
+    switch (v[0]) {
+      case "fn": return ["fn", fns.get(v[1]) ?? "?"];
+      case "cls": case "inst": return [v[0], classes.get(v[1]) ?? "?"];
+      case "obj": case "arr": return [v[0], where(l.at[v[1]]![v[2]]!)];
+      default: return v;
+    }
+  };
+}
+/** Is the value one of these? (A literal is, where any primitive of its kind is, and the other way round.) */
+function among(v: Sight, vs: Sight[]): boolean {
+  const same = (a: Sight): boolean => a.length === v.length && a.every((x, i) => x === v[i]);
+  if (v[0] === "const") return vs.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1]));
+  if (v[0] === "prim") return vs.some((a) => (a[0] === "prim" || a[0] === "const") && a[1] === v[1]);
+  return vs.some(same);
+}
+const push = <K, V>(m: Map<K, V[]>, k: K, vs: V[]): void => { const a = m.get(k); if (a) a.push(...vs); else m.set(k, vs); };
+
+/** What the run showed and the certificate does not have. */
+export function compare(r: Result, seen: Recording): Miss[] {
+  const l = r.lowered, { cert } = r.proof, sight = sights(l), places = new Map<string, number[]>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
+  const values = (vs: number[]): Sight[] => vs.map((i) => sight(cert.vals[i]!));
+  const place = (what: string, n: ts.Node, qs: number[]): void => { push(places, `${what} ${where(n)}`, qs); nodes.set(`${what} ${where(n)}`, n); };
+  for (const [n, qs] of l.valueOf) place("value", n, [...qs]);
+  for (const [n, fs] of l.fnOf) if (ts.isFunctionLike(n)) {
+    place("this", n, fs.map((f) => l.program.fns[f]!.self));
+    n.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fs.map((f) => l.program.fns[f]!.params[j]!)));
+  }
+  // (a text is spelled as the certificate has it)
+  const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
+  const made = new Map<Where, ts.Node>();
+  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
+  walk(r.file);
+  const tell = (v: Sight): string => {
+    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(v[1]) : undefined, name = n && (n as ts.NamedDeclaration).name?.getText(r.file);
+    switch (v[0]) {
+      case "undef": return "undefined";
+      case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
+      case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
+      case "fn": return `the function ${name ?? "(function)"}`;
+      case "cls": return `the class ${name ?? "(class)"}`;
+      case "inst": return name ?? "(class)";
+      case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
+      case "outside": return "something from outside the program";
+    }
+  };
+  for (const [s, v] of seen.stood) {
+    const qs = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
+    if (qs && among(spelled(v), qs.flatMap((q) => values(cert.place[q]!)))) continue;
+    const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
+    out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
+  }
+  const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
+  for (const [h, k, vs] of cert.field) push(inside, key(sight(cert.vals[h]!), k), values(vs));
+  for (const [h, vs] of cert.elems) push(inside, key(sight(cert.vals[h]!), null), values(vs));
+  for (const [h, k, v] of seen.held) if (!among(spelled(v), inside.get(key(h, k === null ? null : spell(k))) ?? []))
+    out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: k === null ? `an element of ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
+  return out;
+}
+
+export function observe(r: Result, timeout?: number): Observation {
+  const { stood, held, ...outcome } = record(r, timeout);
+  return { ...outcome, values: stood.length + held.length, misses: compare(r, { ...outcome, stood, held }) };
 }

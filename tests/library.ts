@@ -4,10 +4,8 @@
 // Each object says when its `toString` or `valueOf` runs and what `this` is there, so that a conversion that the
 // translation leaves out is a value that the certificate does not have. A new entry is tried without anything being
 // written for it.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { check } from "../src/check.ts";
+import { fileURLToPath } from "node:url";
+import { checkSource, load } from "../src/check.ts";
 import { arrayCalls, libraryCalls, libraryConstants, libraryNews } from "../src/library.ts";
 import { observe } from "../src/observe.ts";
 
@@ -26,8 +24,9 @@ class Maker {
   line(s: string): void { this.lines.push(`try { ${s} } catch (e) { console.log("it throws"); }`); }
   text(): string { return [...this.classes, ...this.lines].join("\n") + "\n"; }
 }
-const programs = new Map<string, string>();
-const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); programs.set(name, m.text()); };
+/** The programs by their names. */
+export const libraryPrograms = new Map<string, string>();
+const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); libraryPrograms.set(name, m.text()); };
 
 const PLAIN: Record<string, string[][]> = {        // what they take only so
   "JSON.parse": [["K"], ['"[1]"']], "Object.keys": [["K"], ['"ab"'], ["[K]"]], "JSON.stringify": [["1"], ['"a"', "undefined", "2"], ["undefined"]],
@@ -48,19 +47,17 @@ for (const c of libraryNews) program(`new ${c}`, (m) => { m.line(`const e: any =
 
 program("the constants", (m) => { for (const c of Object.keys(libraryConstants)) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });
 
-const only = process.argv.slice(2), dir = mkdtempSync(join(tmpdir(), "touchstone-library-"));
-let bad = 0, values = 0, n = 0;
-try {
-  for (const [name, text] of programs) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const only = process.argv.slice(2);
+  let bad = 0, values = 0, n = 0;
+  for (const [name, text] of libraryPrograms) {
     if (only.length && !only.some((o) => name.includes(o))) continue;
-    const file = join(dir, "program.ts");
-    writeFileSync(file, text);
-    const r = check(file), o = observe(r);
+    const { program, source } = load("library.ts", text), r = checkSource(program, source), o = observe(r);
     n++;
     values += o.values;
     const why = r.status === "cannot tell" ? `cannot tell: ${r.fault ?? r.gaps.map((g) => g.why).join("; ")}` : o.failed ?? (o.ended && `it ends early: ${o.ended}`) ?? (o.changed ? "with its values recorded it does something else" : undefined) ?? o.misses.map((x) => `${x.where} (${x.at}) was ${x.seen}`)[0];
     if (why) { bad++; console.log(`FAIL  ${name}: ${why}${only.length ? `\n${text}` : ""}`); }
   }
-} finally { rmSync(dir, { recursive: true, force: true }); }
-console.log(`${n} programs for the library, ${values} values seen, ${bad} with something left out`);
-process.exitCode = bad ? 1 : 0;
+  console.log(`${n} programs for the library, ${values} values seen, ${bad} with something left out`);
+  process.exitCode = bad ? 1 : 0;
+}

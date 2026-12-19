@@ -59,5 +59,6 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 GRAMMAR 10 <a new seed> 120 all` for each of the four grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
 tests/properties.ts 100 <a new seed>`; after a change to the
 rules or the lowering also `node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay
-at 0), `node tests/lies.ts` over the same ("not" reported stays at 0) and both `mutants.py`. The machine is shared: put
-`taskpolicy -b` before the long ones.
+at 0), `node tests/lies.ts` over the same ("not" reported stays at 0), both `mutants.py` and `npm run mutate -- --since
+main`: a change to the text that no test notices either needs a test, or the code can go, or it is written down with its
+reason (`npx mutator accept KEY... --reason "..."`). The machine is shared: put `taskpolicy -b` before the long ones.

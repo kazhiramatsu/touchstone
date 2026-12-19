@@ -9,8 +9,9 @@
   "scripts": {
     "kernel": "cd kernel && lake build",
     "types": "tsc -p .",
-    "test": "node tests/run.ts"
+    "test": "node tests/run.ts",
+    "mutate": "mutator"
   },
   "dependencies": { "typescript": "5.9.3" },
-  "devDependencies": { "@types/node": "^24.0.0" }
+  "devDependencies": { "@mizchi/mutator": "0.5.9", "@types/node": "^24.0.0", "vitest": "5.1.2" }
 }

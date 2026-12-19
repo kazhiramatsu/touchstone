@@ -3,9 +3,7 @@
 // Each program puts a `B` where a type asks for an `A`, once at each place, and runs. A place that tests/lies.ts sees go
 // wrong has to be reported, and at each place something has to go wrong: a place that the program misses tests nothing.
 // A new kind of place, or a new way for a type to name a class, gets a line here.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { checkSource, load, position } from "../src/check.ts";
 import { lies, silent } from "./lies.ts";
 
@@ -99,15 +97,19 @@ for (const x of xs) x!.a;
 xs[0]!.a;`;
 const NO_A = ["a generic class", "a generic class of one", "two at once", "one of two classes", "a class that is not there"];
 
-const only = process.argv.slice(2), dir = mkdtempSync(join(tmpdir(), "touchstone-forms-"));
-let bad = 0, told = 0, n = 0;
-const fail = (what: string): void => { bad++; console.log(`FAIL  ${what}`); };
-try {
-  for (const [name, form] of Object.entries(FORMS)) for (const [kind, lines] of [["places", PLACES], ["objects", `const o: { q: F; p?: F } = { q: bad, p: bad }, xs: (F)[] = [bad];\n${OBJECTS}`]] as const) {
-    if (kind === "objects" && NO_A.includes(name) || only.length && !only.some((x) => name.includes(x))) continue;
-    const text = HEAD + lines.replace(/\bF\b/g, form) + "\n", first = HEAD.split("\n").length, file = join(dir, "program.ts"), what = `${name} (\`${form}\`)`;
-    writeFileSync(file, text);
-    const { program, source } = load(file), r = checkSource(program, source);
+/** The programs by their names: for each form one with the places, and one with the objects of member accesses. */
+export const formPrograms = new Map(Object.entries(FORMS).flatMap(([name, form]): [string, string][] => {
+  const written = (lines: string): string => HEAD + lines.replace(/\bF\b/g, form) + "\n";
+  return [[`${name} (\`${form}\`)`, written(PLACES)], ...(NO_A.includes(name) ? [] : [[`${name} (\`${form}\`), objects`, written(`const o: { q: F; p?: F } = { q: bad, p: bad }, xs: (F)[] = [bad];\n${OBJECTS}`)] as [string, string]])];
+}));
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const only = process.argv.slice(2);
+  let bad = 0, told = 0, n = 0;
+  const fail = (what: string): void => { bad++; console.log(`FAIL  ${what}`); };
+  for (const [what, text] of formPrograms) {
+    if (only.length && !only.some((x) => what.includes(x))) continue;
+    const { program, source } = load("forms.ts", text), r = checkSource(program, source), first = HEAD.split("\n").length;
     n++;
     if (r.status === "cannot tell") { fail(`${what}: cannot tell: ${r.fault ?? r.gaps.map((g) => `${position(g.node)} ${g.why}`)[0]}`); continue; }
     const found = lies(program, source), wrong = new Set(found.lies.map((l) => Number(position(l.node).split(":")[0])));
@@ -116,6 +118,6 @@ try {
     text.split("\n").forEach((t, i) => { if (i + 1 >= first && t && !t.startsWith("const o:") && !wrong.has(i + 1)) fail(`${what}: nothing goes wrong in: ${t}`); });
     told += found.lies.length;
   }
-} finally { rmSync(dir, { recursive: true, force: true }); }
-console.log(`${n} programs, ${told} places with a value that their type does not have, ${bad} failures`);
-process.exitCode = bad ? 1 : 0;
+  console.log(`${n} programs, ${told} places with a value that their type does not have, ${bad} failures`);
+  process.exitCode = bad ? 1 : 0;
+}

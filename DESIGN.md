@@ -97,10 +97,10 @@ every name that a library object has (`tests/tables.ts`), the library's function
 type each expression has the same values, more program after it takes none away, writing the same thing in another way
 changes nothing, and from a certificate that the kernel accepts no value can be taken.
 
-The faults in `tests/mutants.py` are ones that somebody thought of. Once (2026-12-20) a tool made every small change to
-the text of the lowering and the library's functions instead (`@mizchi/mutator`, in a copy, with the test programs
-wrapped for Vitest). Of 113 calls whose loss that copy's tests had not noticed, the repository's own tests missed 17,
-and one of them mattered: nothing held `JSON.stringify` of an object to be refused.
+The faults in `tests/mutants.py` are ones that somebody thought of. `npm run mutate` makes every small change to the
+text instead (`@mizchi/mutator`) and asks for each whether a test fails. Its runner is Vitest, so
+`tests/checker.test.ts` asks there what `tests/run.ts` asks here (`tests/held.ts` has both); what a program shows under
+Node is kept in a file, by places in its text: thousands of changed checkers cannot each run every program again.
 
 A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.

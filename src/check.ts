@@ -14,10 +14,12 @@ export const OPTIONS: ts.CompilerOptions = {
 };
 
 const libraries = new Map<string, ts.SourceFile | undefined>();
-export function load(file: string): { program: ts.Program; source: ts.SourceFile } {
+/** The program of the file; with `text` that instead of what the file holds. */
+export function load(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
   const host = ts.createCompilerHost(OPTIONS);
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (f, v, e, fresh) => {     // (the library's declarations are read once)
+    if (f === file && text !== undefined) return ts.createSourceFile(f, text, v);
     if (!/[\\/]typescript[\\/]lib[\\/]/.test(f)) return read(f, v, e, fresh);
     if (!libraries.has(f)) libraries.set(f, read(f, v, e, fresh));
     return libraries.get(f);

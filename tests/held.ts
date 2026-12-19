@@ -1,0 +1,80 @@
+// What the checker is held to on each program of tests/, and on those that library.ts and forms.ts write.
+//
+// run.ts runs the programs under Node for it. checker.test.ts asks the same of a checker with a fault in it, thousands of
+// times, and takes what a run showed from a file (`kept`): it starts no program.
+import ts from "typescript";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkSource, load, position, type Result } from "../src/check.ts";
+import { compare, record, type Recording } from "../src/observe.ts";
+import { causes, json, report } from "../src/report.ts";
+import { formPrograms } from "./forms.ts";
+import { libraryPrograms } from "./library.ts";
+import { kept, lies, revived, silent, type Kept } from "./lies.ts";
+
+const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
+export type Kind = "open" | "closed" | "rules" | "refused" | "library" | "forms";
+export interface Held { kind: Kind; name: string; text: string }
+export const held = (...kinds: Kind[]): Held[] => kinds.flatMap((kind): Held[] => (kind === "library" || kind === "forms"
+  ? [...(kind === "library" ? libraryPrograms : formPrograms)].map(([name, text]) => ({ kind, name: `${kind}: ${name}`, text }))
+  : readdirSync(here(kind)).filter((f) => f.endsWith(".ts")).sort().map((f) => ({ kind, name: `${kind}/${f}`, text: readFileSync(here(`${kind}/${f}`), "utf8") }))));
+
+const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);
+
+/** What a run under Node showed: what stood where, and which types were wrong. */
+export interface Shown { seen: Recording; wrong: Kept[] }
+export function shown(h: Held): Shown {
+  const { program, source } = loaded(h);
+  return { seen: record(checkSource(program, source)), wrong: lies(program, source).lies.map(kept) };
+}
+/** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
+const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");
+const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(h.text)).digest("hex").slice(0, 32)}.json`);
+export function keep(h: Held): void {
+  if (existsSync(file(h))) return;
+  mkdirSync(CACHE, { recursive: true });
+  writeFileSync(file(h), JSON.stringify(shown(h)));
+}
+export const found = (h: Held): Shown => JSON.parse(readFileSync(file(h), "utf8")) as Shown;
+
+/** What tests/open/expected.txt has for each of its programs. */
+export const expected = (): Map<string, string> => new Map(readFileSync(here("open/expected.txt"), "utf8").split(/\n\n+/).map((b) => { const [name, ...rest] = b.trim().split("\n"); return [`open/${name}`, rest.map((l) => l.trim()).join("\n")]; }));
+/** The same of an answer. */
+export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "open").map((g) => `${position(g.place.node)} ${g.place.kind} ${g.place.name}: ${g.strays.map((s) => s.name).join(", ")}${g.after === undefined ? "" : " (a consequence)"}`).join("\n");
+
+/** The checker's answer for the program, and what is wrong with it. */
+export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { result: Result; wrong: string[] } {
+  const { program, source } = loaded(h), r = checkSource(program, source), wrong: string[] = [];
+  const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map(position))].join(", ");
+  const gaps = r.gaps.map((g) => `${position(g.node)} (${g.why})`).join(", ");
+  if (r.fault) wrong.push(`a fault: ${r.fault}`);
+  else if (h.kind === "refused") {
+    const places = at(r.gaps.map((g) => g.node)).split(", ").sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
+    if (r.status !== "cannot tell") wrong.push(`${r.status}, not refused`);
+    else if (places !== says("no rule")) wrong.push(`no rule at ${gaps}; expected ${says("no rule") || "its first line to say where"}`);
+  } else if (r.status === "cannot tell") wrong.push(`cannot tell: ${gaps}`);
+  else if (h.kind === "open" && told(r) !== want) wrong.push(`reported otherwise than expected:\n        ${told(r).replace(/\n/g, "\n        ")}`);
+  // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
+  else if ((h.kind === "rules" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind === "rules" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
+  // a round of the search less than it takes, and the kernel has to see it
+  if (r.status !== "cannot tell" && r.proof.rounds > 2 && checkSource(program, source, r.proof.rounds - 2).fault === undefined) wrong.push("a certificate that is not finished is accepted");
+  // every open goal is told, and the way of every value that stands wrong from where it was made
+  const all = causes(r).flatMap((c) => [c.goal, ...c.rest]);
+  if (all.length !== open.length || new Set(all).size !== open.length) wrong.push(`of ${open.length} open goals ${new Set(all).size} are told`);
+  for (const g of open) if (!g.strays.length || g.strays.some((s) => s.route[0]?.what !== "made")) wrong.push(`the open goal at ${position(g.place.node)} does not say what can stand there, or how it came`);
+  const text = report(h.name, r) + JSON.stringify(json(h.name, r));
+  for (const g of open) if (!text.includes(position(g.place.node))) wrong.push(`the open goal at ${position(g.place.node)} is not in the report`);
+  if (!run || r.status === "cannot tell") return { result: r, wrong };
+  // nothing has shown under Node that the certificate does not have, and no type was wrong there without a word
+  const { seen } = run;
+  if (seen.failed) return { result: r, wrong: [...wrong, `it does not run: ${seen.failed}`] };
+  for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
+  if (seen.changed) wrong.push("with its values recorded it does something else");
+  if (seen.ended) wrong.push(`it ends early: ${seen.ended}`);
+  // (some programs show a difference that the answer allows for, and say so)
+  if (seen.otherwise !== h.text.includes("\n// Node's own translation does otherwise:")) wrong.push(seen.otherwise ? "Node's own translation does something else" : "Node's own translation does the same after all");
+  for (const l of silent(r, revived(source, run.wrong), program)) if (!l.others || h.kind === "forms") wrong.push(`under Node the ${l.kind} at ${position(l.node)} was ${l.seen}, and nothing is said of it`);
+  return { result: r, wrong };
+}
