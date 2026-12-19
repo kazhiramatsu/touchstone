@@ -10,7 +10,7 @@ Works on a copy. Exit status 1 when a fault goes unseen."""
 import os, pathlib, shutil, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts"
+L, B, T, C, M, P = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts"
 MUTANTS = [
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
@@ -22,7 +22,7 @@ MUTANTS = [
     ("a fold does not go round", B, '  o.emit(["copy", d, r]);\n};\nconst sorts', "};\nconst sorts"),
     ("`a && b` is never a", L, '      this.emit(["copy", d, l], e.left);\n      // (where', "      void l;\n      // (where"),
     ("`a?.b` is never undefined", L, '    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return d;\n  }\n  private element', "    return d;\n  }\n  private element"),
-    ("an arrow function has a `this` of its own", L, "    if (!arrow) this.self = self;", "    this.self = self;"),
+    ("an arrow function has a `this` of its own", L, "    if (!arrow) { this.self = self; ", "    this.self = self; if (!arrow) { "),
     ("what stands after `x instanceof A && (x = y)` is taken for an A", L, "      if (tests.some((x) => inside(a, x))) return undefined;", "      void tests;"),
     ("an enum is known by the type of what is read", L, "const of = ts.isIdentifier(e.expression) ? this.symbol(e.expression) : undefined;", "const of = this.typeOf(e.expression).getSymbol();"),
     ("`o[k]()` has no `this`", L, 'k === undefined ? ["call", d, f!, o, args]', 'k === undefined ? ["call", d, f!, this.undef(e), args]'),
@@ -58,12 +58,11 @@ MUTANTS = [
     ("what a case assigns is not seen by its own switch", L, "this.under(facts, [s.expression, ...cases.map((x) => x.expression)],", "this.under(facts, [s.expression],"),
     ("a class that extends itself is like any other", L, "        if (this.isBelow(p, id)) {", "        if (false) {"),
     ("a class below sees a method that is called `constructor`", T, 'k === "constructor" ? [c] : this.chain(c)', "this.chain(c)"),
-    ("what is open for one copy of a constructor is lost", C, 'verdict: open.length ? "open" : same.some(', 'verdict: same[0]!.verdict === "open" ? "open" : same.some('),
     ("a cast is asked about and given nothing", L, '        this.emit(["copy", d, s], e);\n        return d;\n      }\n      case K.NumericLiteral', '        return d;\n      }\n      case K.NumericLiteral'),
     ("a verdict is taken for the goal before it", C, "    if (verdict.proved[j]) return", "    if (verdict.proved[j + 1] ?? true) return"),
     ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
     ("a certificate that is refused is accepted", C, "  if (!verdict.accepted) {", "  if (!verdict.accepted && proof.gaps.length) {"),
-    ("what can stand at an open goal is not said", C, "strays = here.filter(({ value: v }) => v[0] !== \"undef\"", "strays = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
+    ("what can stand at an open goal is not said", C, "all = here.filter(({ value: v }) => v[0] !== \"undef\"", "all = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
     ("a program that stops the checker has an open goal", M, "    return 3;\n  }\n}", "    return 1;\n  }\n}"),
     ("`info` does not say that the program is refused", M, "  if (refused) console.log(", "  if (false) console.log("),
     ("a type that has to be worked out asks for nothing", L, "if (t.flags & ts.TypeFlags.Instantiable) return worked();", "if (t.flags & ts.TypeFlags.TypeParameter) return worked();"),
@@ -83,7 +82,6 @@ MUTANTS = [
     ("a signature without a body is a function", L, "(ts.isFunctionDeclaration(d) && d.body !== undefined)", "ts.isFunctionDeclaration(d)"),
     ("a parameter's default value sees the body", L, "if (ts.isParameter(p) && isFunction(f)", "if (false && isFunction(f)"),
     ("`for (var e of xs)` under `catch (e)` is another e", L, "          if (this.caught(l, d)) { this.refuse(s,", "          if (false) { this.refuse(s,"),
-    ("a class in a constructor's parameters is one for all its copies", L, "ts.forEachChild(m, nested)", "ts.forEachChild(m.body, nested)"),
     ("an enum's second declaration is there from the start", L, "s.declarations?.length === 1 ? s.declarations[0]! : undefined", "s.declarations?.[0]"),
     ("a number's member cannot take another's name", L, "String(Number(k)) === k || ", ""),
     ("an enum's value may come from outside", L, "Number.isFinite(v) && (!by || number(by))", "true"),
@@ -101,6 +99,20 @@ MUTANTS = [
      '      if (k === undefined) this.emit(["call", d, f!, o, args], e); else { const m = this.temp(e); this.emit(["get", m, o, k], e); this.emit(["call", d, m, this.undef(e), args], e); }'),
     ("the object of a call is given to nobody", L, "      o = this.givenThis(e, of.expression, o);\n", ""),
     ("an interface that extends a class asks for nothing", L, "both(this.checker.getBaseTypes(of as ts.InterfaceType))", '"anything"'),
+    # whose a place is, and which constructor runs
+    ("a variable belongs to whoever uses it first", L, "f ? this.fnOf.get(f)! : 0);", "this.fn);"),
+    ("a function's `this` belongs to the function around it", L, ": arrow ? undefined : this.thisAt(n, as), id);", ": arrow ? undefined : this.thisAt(n, as));"),
+    ("what a function gives back belongs to the function around it", L, "gives && this.goalOf(gives), id);", "gives && this.goalOf(gives));"),
+    ("the `this` of a class's fields belongs to the function around it", L, 'this.place("this", "this", n, [id], cls.init);', 'this.place("this", "this", n, [id]);'),
+    ("`super(...)` runs the class's own constructor", L, "above = this.classes[this.making]!.parent;", "above = this.making;"),
+    ("`super(...)` after a class inside runs that one's", L, "making: this.making } = outer);\n    return id;", "} = outer);\n    return id;"),
+    ("a place of another function is not noticed", C, "some((q) => !inside(f, home[q]!))", "some((q) => false && !inside(f, home[q]!))"),
+    # how far calls are told apart
+    ("a method's calls are one for all objects", P, "object = made === undefined ? undefined : whole;", "object = undefined;"),
+    ("a function's calls are one", P, 'room(full, this.full) ? full : room(rough, this.rough) ? rough : "";', '"";'),
+    ("who runs the call does not count", P, " in ${this.ctxs[x]!.told}`;", "`;"),
+    ("a call from inside of the same call is another", P, "z !== 0 && y === undefined;", "false;"),
+    ("what is made is one for all calls", P, "depth < DEPTH ? k :", "depth < 0 ? k :"),
     ("what a class says of every name says nothing", L, "const goal = field || (!d && this.goalOf(this.typeOf(t.expression))) ?", "const goal = field ?"),
 ]
 wanted = [a for a in sys.argv[1:] if a != "--random"]
@@ -111,7 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
     (work / "node_modules").symlink_to(HERE / "node_modules")
     env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
-    sources = {path: (work / path).read_text() for path in (L, B, T, C, M)}
+    sources = {path: (work / path).read_text() for path in (L, B, T, C, M, P)}
     def answer(*command):
         return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=300)
     for name, path, text, fault in MUTANTS:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does the proof hold the kernel to the rules?  Each mutant is a fault a hand-written kernel could have (the first
-four are the ones the prototype did have): the kernel with the fault must not be provable.
+four are the ones that its first version did have): the kernel with the fault must not be provable.
 
     python3 tests/mutants.py [NAME...]
 
@@ -11,20 +11,34 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 K = "Touchstone/Kernel.lean"
 # (name, the kernel's text, the faulty text)
 MUTANTS = [
-    ("new of a function is passed over", "      | .fn _ | .outside => false\n", "      | .fn _ => true\n      | .outside => false\n"),
-    ("a store into something without a rule is passed over", "  | .throws => true\n  | .unknown => false\n\n/-- The call of function", "  | .throws => true\n  | .unknown => true\n\n/-- The call of function"),
-    ("an object stored as an array's length runs nothing", "  | .length => coerceOk c s", "  | .length => true"),
-    ("a method without a rule is passed over", "  | .plain => args.all (fun x => allPlain (c.stands x)) && gives c plainVals d\n  | .unknown => false", "  | .plain => args.all (fun x => allPlain (c.stands x)) && gives c plainVals d\n  | .unknown => true"),
-    ("a tag that cannot be read lets nobody through", "      | some S => S.all fun w => (c.stands q).all fun e => !w.mayEq e b || (c.stands d).contains a\n      | none => false", "      | some S => S.all fun w => (c.stands q).all fun e => !w.mayEq e b || (c.stands d).contains a\n      | none => true"),
+    ("new of a function is passed over", "      | .fn _ _ | .outside => false\n", "      | .fn _ _ => true\n      | .outside => false\n"),
+    ("a store into something without a rule is passed over", "  | .throws => true\n  | .unknown => false\n\n/-- Instruction `n` of context", "  | .throws => true\n  | .unknown => true\n\n/-- Instruction `n` of context"),
+    ("an object stored as an array's length runs nothing", "  | .length => coercible c (c.seen p x s)", "  | .length => true"),
+    ("a method without a rule is passed over", "gives p c x plainVals d\n  | .unknown => false", "gives p c x plainVals d\n  | .unknown => true"),
+    ("a tag that cannot be read lets nobody through", "  | .tag k _ => (readSet p c a k).isSome\n", "  | .tag _ _ => true\n"),
     ("a construct without a rule is passed over", "  | .norule _ => false", "  | .norule _ => true"),
-    ("a missing argument is forgotten", "      | (q, none) => (c.stands q).contains .undef) &&", "      | (q, none) => true || (c.stands q).contains .undef) &&"),
-    ("a call's `this` is forgotten", "    c.isRun h && (c.stands fn.self).contains a &&", "    c.isRun h &&"),
-    ("an element may be missing is forgotten", "      | .elem => (c.stands d).contains .undef && sub (c.elemsOf a) (c.stands d)\n      | .key", "      | .elem => sub (c.elemsOf a) (c.stands d)\n      | .key"),
-    ("a class evaluated twice is taken for one", "      !mayInst p a.sort e.sort b || (c.stands d).contains a", "      !(mayInst p a.sort e.sort b && (b || !(match e, a with | .cls q, .inst r => p.isSub r q | _, _ => false))) || (c.stands d).contains a"),
-    ("the engine's own errors are forgotten at a catch", "  | .catch d => sub c.thrown (c.stands d) && sub plainVals (c.stands d)", "  | .catch d => sub c.thrown (c.stands d)"),
-    ("an object's toString run by an operator is forgotten", "    (!a.sort.bag || (invokeOk p c a \"toString\" [] none && invokeOk p c a \"valueOf\" [] none))", "    (!a.sort.bag || invokeOk p c a \"valueOf\" [] none)"),
+    ("a missing argument is forgotten", "      | (q, none) => (c.seen p y q).contains .undef) &&", "      | (q, none) => true || (c.seen p y q).contains .undef) &&"),
+    ("a call's `this` is forgotten", " && decide (e < y) && (c.seen p y fn.self).contains a &&", " && decide (e < y) &&"),
+    ("what a call gives is forgotten", "    gives p c x (c.seen p y fn.ret) d", "    true"),
+    ("an element may be missing is forgotten", "      | .elem => (c.seen p x d).contains .undef && sub (c.elemsOf a) (c.seen p x d)\n      | .key", "      | .elem => sub (c.elemsOf a) (c.seen p x d)\n      | .key"),
+    ("a class evaluated twice is taken for one", "fun e => mayInst p a.sort e.sort b\n", "fun e => mayInst p a.sort e.sort b && (b || !(match e, a with | .cls q, .inst r _ => p.isSub r q | _, _ => false))\n"),
+    ("the engine's own errors are forgotten at a catch", "  | .catch d => sub c.thrown (c.seen p x d) && sub plainVals (c.seen p x d)", "  | .catch d => sub c.thrown (c.seen p x d)"),
+    ("an object's toString run by an operator is forgotten", "(invokeOk p c 0 none a \"toString\" [] none && invokeOk p c 0 none a \"valueOf\" [] none)", "invokeOk p c 0 none a \"valueOf\" [] none"),
     ("a parent's field initializers are forgotten", "          (p.chain q).all (fun r =>", "          [q].all (fun r =>"),
-    ("the library handed an object of the program is passed over", "  | .lib d args => args.all (fun x => allPlain (c.stands x)) && sub plainVals (c.stands d)", "  | .lib d _ => sub plainVals (c.stands d)"),
+    ("the library handed an object of the program is passed over", "  | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub plainVals (c.seen p x d)", "  | .lib d _ => sub plainVals (c.seen p x d)"),
+    # what tells calls apart
+    ("a call may enter another function's context", "    decide (c.ctxs[y]? = some (f, e)) && decide (e < y) &&", "    decide (e < y) &&"),
+    ("a context may be around itself", "decide (c.ctxs[y]? = some (f, e)) && decide (e < y) &&", "decide (c.ctxs[y]? = some (f, e)) &&"),
+    ("a literal's text chooses the context", "    let y := c.enterAt x n f e a.whole\n", "    let y := c.enterAt x n f e a\n"),
+    ("a place of a function around is looked for inside", "if p.homeOf q = f then x else if _ : e < x then c.at p q e else 0", "if p.homeOf q = f then x else if _ : e < x then x else 0"),
+    ("the module's run may be another function's", "  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c", "  coercedOk p c"),
+    ("only the module's run is gone through", "(List.range c.ctxs.size).all (ctxOk p c)", "[0].all (ctxOk p c)"),
+    ("a goal is asked of one context", "  (List.range c.ctxs.size).all fun x =>\n    (c.stands x q).all fun", "  [0].all fun x =>\n    (c.stands x q).all fun"),
+    ("nobody says where a class is evaluated", " && (c.evalsOf q).contains x &&", " &&"),
+    ("a method is made in one evaluation of its class", "    | some (r, g) => (c.evalsOf r).map (.fn g)", "    | some (r, g) => ((c.evalsOf r).take 1).map (.fn g)"),
+    ("a constructor is made where the class below is", "  | some (r, h) => (c.evalsOf r).all", "  | some (_, h) => (c.evalsOf q).all"),
+    ("`super(...)` runs nothing", "  | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args", "  | .super _ _ _ => true"),
+    ("a list that has ended has all the rest", "  | _ :: _, [] => false", "  | _ :: _, [] => true"),
 ]
 wanted = sys.argv[1:]
 source = (HERE / K).read_text()

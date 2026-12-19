@@ -5,6 +5,9 @@ What the lowering makes of a TypeScript program: functions whose bodies are list
 control flow. What a branch tested is an `assume`, a copy that happens only where the test came out as it says, and
 everything else is taken to run in any order, any number of times.
 
+A place belongs to one function (`home`), and is there anew in every run of it. The code of a function inside another
+uses the places of the outer one too: those of the run in which the inner function was made.
+
 Annotations are not in here at all: a declared type is a goal (`Goal`), which no rule reads.
 -/
 namespace Touchstone
@@ -71,6 +74,8 @@ inductive Instr where
   | call (d f self : PlaceId) (args : List PlaceId)
   | callm (d o : PlaceId) (k : Key) (args : List PlaceId)
   | new (d f : PlaceId) (args : List PlaceId)
+  /-- `super(...)` in the constructor of a class that extends `c`, with `this` at `o` -/
+  | super (o : PlaceId) (c : ClassId) (args : List PlaceId)
   | throw (s : PlaceId)
   | catch (d : PlaceId)
   /-- a construct the lowering has no translation for -/
@@ -91,8 +96,7 @@ structure Class where
   methods : List (Key × FnId)
   /-- runs the field initializers -/
   init : Option FnId
-  /-- what `new` runs. The lowering writes every class a constructor of its own, a copy of its ancestors' where it has
-  none, and `super(...)` as a call of the next copy: so the arguments of one class's `new` stay apart from another's -/
+  /-- the constructor that the class writes -/
   ctor : Option FnId
   /-- a statement of the module outside every loop: evaluated once -/
   once : Bool
@@ -102,6 +106,8 @@ structure Class where
 structure Program where
   fns : Array Fn
   classes : Array Class
+  /-- the function that each place belongs to -/
+  home : Array FnId
   deriving Repr, Inhabited
 
 namespace Program
@@ -110,6 +116,8 @@ def instr (p : Program) (f : FnId) (n : Nat) : Option Instr :=
   match p.fns[f]? with
   | some fn => fn.code[n]?
   | none => none
+
+def homeOf (p : Program) (q : PlaceId) : FnId := p.home.getD q 0
 
 def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
@@ -128,12 +136,13 @@ def once (p : Program) (c : ClassId) : Bool :=
   | some k => k.once
   | none => false
 
-/-- The method an instance of the class finds under the name: the nearest class's that declares one. Every class has a
-`constructor` of its own, so a method that has this name (`["constructor"]() {}`) is not found from a class below. -/
-def method (p : Program) (c : ClassId) (k : Key) : Option FnId :=
+/-- The method an instance of the class finds under the name, with the class that declares it: the nearest one's. Every
+class has a `constructor` of its own, so a method that has this name (`["constructor"]() {}`) is not found from a class
+below. -/
+def method (p : Program) (c : ClassId) (k : Key) : Option (ClassId × FnId) :=
   (if k = "constructor" then [c] else p.chain c).findSome? fun q =>
     match p.classes[q]? with
-    | some cls => cls.methods.lookup k
+    | some cls => (cls.methods.lookup k).map (q, ·)
     | none => none
 
 def initOf (p : Program) (q : ClassId) : Option FnId :=
@@ -141,10 +150,13 @@ def initOf (p : Program) (q : ClassId) : Option FnId :=
   | some cls => cls.init
   | none => none
 
-def ctor (p : Program) (c : ClassId) : Option FnId :=
-  match p.classes[c]? with
-  | some cls => cls.ctor
-  | none => none
+/-- The constructor that makes an instance of the class, with the class that has written it: the nearest one's. (A class
+that writes none hands its arguments on.) -/
+def ctor (p : Program) (c : ClassId) : Option (ClassId × FnId) :=
+  (p.chain c).findSome? fun q =>
+    match p.classes[q]? with
+    | some cls => cls.ctor.map (q, ·)
+    | none => none
 
 def parent (p : Program) (c : ClassId) : Option ClassId :=
   match p.classes[c]? with

@@ -32,7 +32,7 @@ function info(where: string): number {
   if (!(line >= 0 && at >= starts[line]! && at < (starts[line + 1] ?? r.file.end + 1))) return wrong(`${where}: the file has no such place`);
   const { lowered: l, proof } = r;
   // the smallest expression or named place that covers the position
-  const all = [...[...l.valueOf].flatMap(([n, qs]) => qs.map((q) => ({ n, q }))), ...l.places.flatMap((p, q) => (p.kind === "value" ? [] : [{ n: p.node, q }]))]
+  const all = [...[...l.valueOf].map(([n, q]) => ({ n, q })), ...l.places.flatMap((p, q) => (p.kind === "value" ? [] : [{ n: p.node, q }]))]
     .filter(({ n }) => n.getStart(r.file) <= at && at < n.getEnd());
   const best = all.sort((a, b) => (a.n.getWidth(r.file) - b.n.getWidth(r.file)) || (l.places[a.q]!.kind === "value" ? 1 : -1))[0];
   const refused = r.status === "cannot tell";
@@ -40,7 +40,7 @@ function info(where: string): number {
   else {
     const p = l.places[best.q]!;
     console.log(`${position(best.n)}  ${p.kind === "value" ? `\`${best.n.getText(r.file).split("\n")[0]}\`` : `${p.kind} \`${p.name}\``}${p.goal ? `, which has to be ${asked(r, p.goal)}` : ""}`);
-    const told = new Set(all.filter((x) => x.n === best.n && l.places[x.q]!.kind === p.kind).flatMap((x) => proof.at(x.q).map(({ value, origin }) => `  ${describe(value, l)}, by ${position(l.at[origin.f]![origin.n]!)}`)));
+    const told = new Set(all.filter((x) => x.n === best.n && l.places[x.q]!.kind === p.kind).flatMap((x) => proof.at(x.q).map(({ value, origin }) => `  ${describe(value, l, proof)}, by ${position(l.at[origin.f]![origin.n]!)}`)));
     for (const t of told) console.log(t);
     if (told.size === 0 && !refused) console.log("  nothing: it is never reached");
   }

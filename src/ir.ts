@@ -27,6 +27,7 @@ export type Instr =
   | ["call", number, number, number, number[]]
   | ["callm", number, number, string, number[]]
   | ["new", number, number, number[]]
+  | ["super", number, number, number[]]
   | ["throw", number]
   | ["catch", number]
   | ["norule", string];
@@ -51,28 +52,39 @@ export interface Class {
 export interface Program {
   fns: Fn[];
   classes: Class[];
+  /** The function that each place belongs to. */
+  home: number[];
 }
 
-/** A value as a certificate names it. */
+/** A value as a certificate names it: a function with the context that made it, an instance, an object and an array with
+ *  the certificate's name for what made them. */
 export type AVal =
   | ["undef"]
   | ["const", PKind, string]
   | ["prim", PKind]
-  | ["fn", number]
+  | ["fn", number, number]
   | ["cls", number]
-  | ["inst", number]
-  | ["obj", number, number]
-  | ["arr", number, number]
+  | ["inst", number, number]
+  | ["obj", number]
+  | ["arr", number]
   | ["outside"];
 
+/** Values are told by their numbers in `vals`, contexts by theirs in `ctxs`. */
 export interface Cert {
   vals: AVal[];
-  place: number[][];
+  /** Of each context its function and the context around it. The first is the module's own run. */
+  ctxs: [f: number, around: number][];
+  /** Which context is entered when instruction `n` of context `x` calls function `f` made in context `e` with `self`. */
+  enter: [x: number, n: number | null, f: number, e: number, self: number, y: number][];
+  /** What the certificate calls the things that instruction `n` of context `x` makes. */
+  site: [x: number, n: number, name: number][];
+  place: [x: number, q: number, values: number[]][];
   field: [number, string, number[]][];
   elems: [number, number[]][];
   thrown: number[];
   coerced: number[];
-  runs: boolean[];
+  /** The contexts in which each class statement is evaluated. */
+  evals: [c: number, xs: number[]][];
 }
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
@@ -82,9 +94,9 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "setIndex": case "putElem": case "coerce": case "throw": case "norule":
+    case "set": case "setIndex": case "putElem": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    default:
+    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "index": case "elem": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
@@ -108,5 +120,6 @@ export function sources(i: Instr): number[] {
     case "call": return [i[2], i[3], ...i[4]];
     case "callm": return [i[2], ...i[4]];
     case "new": return [i[2], ...i[3]];
+    case "super": return [i[1], ...i[3]];
   }
 }

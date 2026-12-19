@@ -49,10 +49,11 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 | never reached | the function never runs in this file; that is no proof, for another file may call it |
 | cannot tell | the program uses something without a rule; the report has the place, and never a guess |
 
-Some goals are reported though nothing is wrong. Functions are looked at once for all their callers (a constructor once
-for every class), so a method that returns `this` to a class and to its subclass mixes the two. And only what a tag's
-test lets through counts, not what it rules out: in the `else` of `if (node.kind === Kind.Name)` a Name may still stand,
-since an object can be looked at before it has its kind.
+Some goals are reported though nothing is wrong. The calls of a function are told apart (what one is given does not mix
+with what another is), but not without end, and not for a class that is declared in a function. A variable holds
+everything that is ever assigned to it, the later values too. And only what a tag's test lets through counts, not what
+it rules out: in the `else` of `if (node.kind === Kind.Name)` a Name may still stand, since an object can be looked at
+before it has its kind.
 
 ## Running it
 

@@ -18,6 +18,7 @@ function own(this: unknown): number { ran++; return 4; }
 const arrow = (): number => { ran++; return 5; };
 const PROGRAM: Program = {
   fns: [],
+  home: [],
   classes: [
     { name: "A", parent: null, methods: [["m", 1]], init: null, ctor: null, once: true },
     { name: "B", parent: 0, methods: [["m", 2], ["n", 3]], init: null, ctor: null, once: true },
@@ -36,11 +37,11 @@ const VALUES: [AVal, () => unknown][] = [
   [["const", "str", "abc"], () => "abc"], [["const", "str", ""], () => ""], [["prim", "str"], () => "12"],
   [["const", "bool", "true"], () => true], [["prim", "bool"], () => false],
   [["prim", "other"], () => 7n], [["prim", "other"], () => Symbol("s")], [["prim", "other"], () => Symbol.iterator],
-  [["fn", 4], () => own], [["fn", 5], () => arrow], [["fn", 1], () => A.prototype.m],
+  [["fn", 4, 0], () => own], [["fn", 5, 0], () => arrow], [["fn", 1, 0], () => A.prototype.m],
   [["cls", 0], () => A], [["cls", 1], () => B],
-  [["inst", 0], () => new A()], [["inst", 1], () => new B()], [["inst", 2], () => new C()], [["inst", 3], () => new D()], [["inst", 4], () => new E()],
-  [["obj", 0, 0], () => ({})], [["obj", 0, 0], () => ({ q: 1 })],
-  [["arr", 0, 0], () => []], [["arr", 0, 0], () => [1, "x"]], [["arr", 0, 0], () => [, 1]],
+  [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
+  [["obj", 0], () => ({})], [["obj", 0], () => ({ q: 1 })],
+  [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
   ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => ({}).constructor, () => [].constructor, () => own.constructor, () => "a".constructor,
     () => (5).constructor, () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
 ];
@@ -58,7 +59,7 @@ const tried = (f: () => unknown): unknown => { try { return f(); } catch { retur
 const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.some((c) => v instanceof c) &&
   (typeof v !== "object" || v === null || depth > 3 || Object.values(v).every((x) => foreign(x, depth + 1)));
 const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
-const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" ? t.method(a[1], k) : undefined);
+const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" ? t.method(a[1], k)?.[1] : undefined);
 const FNS = new Map<number, unknown>([[1, A.prototype.m], [2, B.prototype.m], [3, B.prototype.n], [4, C.prototype.toString], [5, C.prototype.valueOf], [6, D.prototype.constructor]]);
 
 for (const [a, make] of VALUES) {

@@ -6,8 +6,8 @@ array_alias_to_parameter.ts
   12:44 receiver .items: B (a consequence)
 
 generic_load_as_T.ts
-  6:15 parameter a: the object made at 19:22, something from outside the program
-  8:36 receiver .items: the object made at 19:22, something from outside the program (a consequence)
+  6:15 parameter a: something from outside the program, the object made at 19:22
+  8:36 receiver .items: something from outside the program, the object made at 19:22 (a consequence)
   16:7 variable loaded: something from outside the program
   22:73 receiver .items: something from outside the program (a consequence)
   22:136 receiver .items: the object made at 19:22

@@ -34,24 +34,25 @@ right. The IR is also where another front end can come in later: two lowerings c
 exceptions need no rules. What this gives up is order. A variable assigned twice holds both values everywhere, except
 that the lowering reads a tested variable as tested up to where it is next assigned (`holds` in `src/lower.ts`).
 
-**The search is not trusted, its result is checked.** `src/prove.ts` goes round until nothing is added and hands over a
+**The search is not trusted, its result is checked.** `src/prove.ts` goes on until nothing is added and hands over a
 certificate: every place, property and array with all it can hold. The kernel goes over the program once and asks of
 each instruction whether the certificate allows it. Three analyses in garnet kept what they had when their rounds ran
 out; such a certificate is refused here.
 
+**Calls are told apart by the certificate, not by the rules.** To the rules every call is a run of its own, without end.
+A certificate has finitely many contexts and says which of them a call enters; the kernel asks only that it keeps to
+that. So how far calls are told apart is the search's affair: it can be changed without a word of proof, and a bad
+choice costs an answer and never makes a wrong one. ("Calls told apart" below has how it is done.)
+
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts thirteen faults into the
-kernel, four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a
-term as large as the program; one theorem about the kernel covers them all.
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 27 faults into the kernel,
+four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
+large as the program; one theorem about the kernel covers them all.
 
 **What has no rule is refused.** The tables in `Tables.lean` are total, so a case nobody thought of is one somebody
 wrote `unknown` for. In the lowering every node that is translated is taken, and what is left untaken at the end is
 refused: a modifier or a token nobody thought of stops the program instead of passing as if it were not there.
-
-**A constructor is written once for every class that runs it.** `super(Kind.Call)` gives a base class's constructor one
-class's tag. Looked at once for all classes the constructor gives every class every tag, and no test of a tag proves
-anything. The copies are made by the lowering, so the kernel knows nothing of them.
 
 **Something from outside can be asked only what is known to be harmless.** `x.constructor` is `Object`, and with
 `Object.defineProperty`, with `f.call` or through a callback a program can change what every object has, or make code
@@ -105,11 +106,11 @@ Node is kept in a file, by places in its text: thousands of changed checkers can
 
 In the first run (2026-12-20) 598 of 2,049 changes went unnoticed. None of them showed a wrong answer, but most a test
 that was missing: nothing held the report word for word, no test assigned a tested variable by `^=`, or took an object
-out of an array inside its own class. Others showed a condition that decided nothing, and it is gone: special cases for
-`super`, for writing to an enum, for what the `default` of a `switch` rules out. One was a limit: a type nested more than
-twenty deep was asked for nothing, without a word. 26 are left that no answer can show, and `mutator.accepted.json` has
-their reasons. `tests/parts.ts` tests what no program brings out: a kernel that answers otherwise, a place that the
-lowering forgets to write.
+out of an array inside its own class. Others showed a condition that decided nothing, and it is gone: special cases
+for `super`, for writing to an enum, for what the `default` of a `switch` rules out. One was a limit: a type nested
+more than twenty deep was asked for nothing, without a word. 26 are left that no answer can show, and
+`mutator.accepted.json` has their reasons. `tests/parts.ts` tests what no program brings out: a kernel that answers
+otherwise, a place that the lowering forgets to write.
 
 A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
@@ -162,7 +163,7 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 200 answered, none wrongly (1,072 goals, 1,027 proved; 625,000 values seen); 741 "cannot tell". 10 of the 200 have open goals: in 8 the program does put something else there, in 2 it does not (slice 2) |
+| garnet's conformance fixtures, 941 programs | 200 answered, none wrongly (1,072 goals, 1,035 proved or never reached; 625,000 values seen); 741 "cannot tell". 8 of the 200 have open goals, and in all 8 the program does put something else there |
 | random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
 | TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
@@ -170,7 +171,8 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | values that their types do not have: 34 ways to write the type, 76 kinds of places | 2,995, all reported |
 | the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
 | the library's 96 functions, an object at every position | 17,500 values seen, none missing |
-| the kernel | 262 lines, its rules and tables 519, the proof 808 |
+| the kernel | 327 lines, its rules, tables and the form of programs 725, the proof 979 |
+| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.9 GB. All of tsc-ts, 180,000 lines: 43 seconds, 6 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -183,15 +185,15 @@ believing any type, and slice 4 decides on it.
 ## Slices
 
 1. **The smallest whole.** Done (2026-12-19): one file, the language without most of its classes' features.
-2. **Calls told apart.** A function is looked at once for all its callers, so a method that returns `this`, a generic
-   container or a helper mixes their values. The rules get activations and the certificate contexts. This comes before
-   more of the language because it changes the form of every rule. It is also known then what a type parameter stands for
-   in a call, and the places inside of a generic can be asked for that (today only for its constraint): garnet compiles a
-   generic once for each type that it is used with.
+2. **Calls told apart.** Done (2026-12-20), but for the goals of one call: what `T` stands for in `f<A>()`. The places
+   inside of a generic are asked today only for its constraint, and garnet compiles a generic once for each type that it
+   is used with.
 3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
    expressions, `Map` and `Set`, `Object`'s functions, `Proxy`. Measured by "cannot tell" over the fixtures; hardly one
    is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the only thing without a rule).
-   What to mind:
+   The order is tsc-ts's: in all its 180,000 lines 38 kinds of things have no rule, and the most frequent are `new Map`
+   and `new Set` (617 times), accessors (166), typed arrays and `Atomics` (147), patterns (106), spread and rest (57)
+   and static members (15). What to mind:
    - A pattern assigns in the middle of its own evaluation, and runs after the value that stands to its right: `holds`
      goes by the text and has to end what was tested where such a statement begins.
    - With accessors a read and a store run the program's code, and what a test has read is not what the next read gives:
@@ -206,30 +208,37 @@ believing any type, and slice 4 decides on it.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
 
-## Calls told apart (slice 2, the plan)
+## Calls told apart
 
-Today a place holds what it ever held, in any call of its function. `tag() { return this; }` called for a Builder and
-for a Sub gives both to both. What is to change, and why so:
+A function used to be looked at once for all its callers: `tag() { return this; }`, called for a Builder and for a Sub,
+gave both to both, and a constructor had to be written out once for every class that runs it, or every class would have
+had every tag.
 
-- **The rules get activations.** An activation is named by how it came to be: it is the module's own run, or "instruction
-  n of activation a calls function f, which was made in activation e, with v for `this`". A value stands at a place of an
-  activation. A closure knows the activation that made it, and a place of a function around it is found by going out from
-  there. For that the program says of each place whose it is (`home`). This is new in what is trusted: a wrong home is a
-  value that is missing, which the comparison with Node sees.
-- **The certificate chooses what it tells apart.** It has finitely many contexts, each of one function and with the
-  context around it, and says which one a call enters. The kernel asks only that it keeps to what it says: what the call
-  gives is in the context that it enters, what comes back is at the call. How far calls are told apart is the prover's
-  affair and no part of the proof: methods by the object before the dot, functions by the call, all in one beyond some
-  depth.
-- **Objects get their names from the certificate too**, by the instruction and the context that make them, and so do
-  instances, of which today only the class is known: a `Box<A>` and a `Box<B>` have a field each.
-- **The proof stays an induction over the rules.** The name of an activation holds everything that the certificate's
-  choice depends on, so the context of an activation is a function of its name.
-- **Not told apart**: which evaluation of a class in a function a method belongs to (any that there was), what is thrown
-  (one set for the program), and before and after. The constructors' copies stay for now; contexts make them unneeded.
+- **The rules have activations.** An activation is named by how it came to be: it is the module's own run, or "what
+  instruction n of activation a calls: function f, which was made in activation e, with v for `this`". A value stands at
+  a place of an activation. A closure knows the activation that made it, and a place of a function around it is found by
+  going out from there. For that the program says of each place whose it is (`home`): the lowering is trusted with it,
+  the comparison with Node sees a value that is missing because of it, and `src/check.ts` refuses a program in which
+  code uses a place of a function that is not around it.
+- **A function that a class statement makes belongs to a call that has evaluated the statement**: to any of them, for
+  nothing here tells the evaluations of a class apart. That holds for the constructor that `super(...)` runs too, which
+  is made where the class above was evaluated and not where the one below was. The first version had that wrong, and a
+  class taken from one call into another made a wrong "proved" (`tests/rules/constructor_of_another_call.ts`).
+- **Objects get their names from the certificate**, by the instruction and the context that make them, and so do
+  instances: a `Box` filled with an A and one filled with a B have a field each.
+- **The proof is an induction over the rules, as before.** The name of an activation has everything in it that the
+  certificate's choice of a context depends on, so the context of an activation is a function of its name.
+- **How far**: calls are told apart by the instruction that calls and by who runs it, a method's also by the object.
+  A small function can have hundreds of such contexts and a large one four; then come as many by the instruction or the
+  object alone, and then one for the rest. A call from inside of the same function's call stays in its context, so a
+  recursion is one with the call that began it. Where all this comes to more than 10 million values, the search begins
+  again and tells nothing apart.
+- **Not told apart**: the evaluations of a class, what is thrown (one set for the program), and before and after.
 
-It has to come out that the two fixtures which are open today though nothing is wrong are proved, that nothing proved is
-lost, and that tsc-ts's largest files still take minutes. Then goals can be asked of one call: what `T` is in `f<A>()`.
+Two fixtures that were open though nothing is wrong are proved by it, and nothing that was proved is lost. In a large
+program it hardly matters: of the parser of tsc-ts in one file (34,000 lines, 11,500 goals) the same six goals stay open
+with it and without, and of the whole compiler hardly fewer. What mixes values there are type guards that are functions
+and tags that are tested as ranges or bits, which is slice 4. (Both were counted as if everything in them had a rule.)
 
 ## Others
 

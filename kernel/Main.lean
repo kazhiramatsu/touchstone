@@ -10,17 +10,18 @@ Why an accepted program's verdicts can be believed: `Touchstone.proved_sound`.
 -/
 open Touchstone Lean
 
-/-- The instructions that are refused, for the message: `check` alone decides. -/
+/-- The instructions that are refused in some context, for the message: `check` alone decides. -/
 def refusals (p : Program) (c : Cert) : List (Nat × Nat) :=
-  (List.range p.fns.size).flatMap fun f =>
-    if c.isRun f then
+  ((List.range c.ctxs.size).flatMap fun x =>
+    match c.ctxs[x]? with
+    | none => []
+    | some (f, _) =>
       match p.fns[f]? with
       | some fn => (List.range fn.code.size).filterMap fun n =>
           match fn.code[n]? with
-          | some i => if instrOk p c f n i then none else some (f, n)
+          | some i => if instrOk p c x n i then none else some (f, n)
           | none => none
-      | none => []
-    else []
+      | none => []).eraseDups
 
 def answer (p : Program) (c : Cert) (goals : List (PlaceId × List ClassId)) : Json :=
   if check p c then

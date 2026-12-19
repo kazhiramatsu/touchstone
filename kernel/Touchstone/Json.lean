@@ -60,6 +60,7 @@ def instr (j : Json) : M Instr := do
   | [.str "call", d, f, self, args] => pure (.call (← nat d) (← nat f) (← nat self) (← list nat args))
   | [.str "callm", d, o, .str k, args] => pure (.callm (← nat d) (← nat o) k (← list nat args))
   | [.str "new", d, f, args] => pure (.new (← nat d) (← nat f) (← list nat args))
+  | [.str "super", o, c, args] => pure (.super (← nat o) (← nat c) (← list nat args))
   | [.str "throw", s] => pure (.throw (← nat s))
   | [.str "catch", d] => pure (.catch (← nat d))
   | [.str "norule", .str w] => pure (.norule w)
@@ -81,7 +82,8 @@ def cls (j : Json) : M Class := do
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool? }
 
 def program (j : Json) : M Program := do
-  pure { fns := ← array fn (← j.getObjVal? "fns"), classes := ← array cls (← j.getObjVal? "classes") }
+  pure { fns := ← array fn (← j.getObjVal? "fns"), classes := ← array cls (← j.getObjVal? "classes"),
+         home := ← array nat (← j.getObjVal? "home") }
 
 /-- A goal: the place, and the classes one of which an instance there has to be of. -/
 def goal (j : Json) : M (PlaceId × List ClassId) := do
@@ -94,11 +96,11 @@ def aval (j : Json) : M AVal := do
   | [.str "undef"] => pure .undef
   | [.str "const", k, t] => pure (.const (← prim k t))
   | [.str "prim", k] => pure (.prim (← kind k))
-  | [.str "fn", f] => pure (.fn (← nat f))
+  | [.str "fn", f, x] => pure (.fn (← nat f) (← nat x))
   | [.str "cls", c] => pure (.cls (← nat c))
-  | [.str "inst", c] => pure (.inst (← nat c))
-  | [.str "obj", f, n] => pure (.obj (← nat f) (← nat n))
-  | [.str "arr", f, n] => pure (.arr (← nat f) (← nat n))
+  | [.str "inst", c, s] => pure (.inst (← nat c) (← nat s))
+  | [.str "obj", s] => pure (.obj (← nat s))
+  | [.str "arr", s] => pure (.arr (← nat s))
   | [.str "outside"] => pure .outside
   | _ => throw s!"not a value: {j.compress}"
 
@@ -110,18 +112,45 @@ def cert (j : Json) : M Cert := do
     | some v => pure v
     | none => throw "a value that is not in the table"
   let set := list val
+  let rows (name : String) : M (Array (List Json)) := do
+    (← (← j.getObjVal? name).getArr?).mapM fun e => do pure (← e.getArr?).toList
+  let wrong (name : String) : M Unit := throw s!"not an entry of `{name}`"
+  let ctx (j : Json) : M (FnId × Ctx) := do
+    match (← j.getArr?).toList with
+    | [f, e] => pure (← nat f, ← nat e)
+    | _ => throw "not a context"
+  let mut enter := {}
+  for e in ← rows "enter" do
+    match e with
+    | [x, n, f, e, a, y] => enter := enter.insert (← nat x, ← opt n, ← nat f, ← nat e, ← val a) (← nat y)
+    | _ => wrong "enter"
+  let mut site := {}
+  for e in ← rows "site" do
+    match e with
+    | [x, n, s] => site := site.insert (← nat x, ← nat n) (← nat s)
+    | _ => wrong "site"
+  let mut place := {}
+  for e in ← rows "place" do
+    match e with
+    | [x, q, s] => place := place.insert (← nat x, ← nat q) (← set s)
+    | _ => wrong "place"
   let mut field := {}
-  for e in ← (← j.getObjVal? "field").getArr? do
-    match (← e.getArr?).toList with
+  for e in ← rows "field" do
+    match e with
     | [a, .str k, s] => field := field.insert (← val a, k) (← set s)
-    | _ => throw s!"not a property's entry: {e.compress}"
+    | _ => wrong "field"
   let mut elems := {}
-  for e in ← (← j.getObjVal? "elems").getArr? do
-    match (← e.getArr?).toList with
+  for e in ← rows "elems" do
+    match e with
     | [a, s] => elems := elems.insert (← val a) (← set s)
-    | _ => throw s!"not an array's entry: {e.compress}"
-  pure { place := ← array set (← j.getObjVal? "place"), field, elems, thrown := ← set (← j.getObjVal? "thrown"),
-         coerced := ← set (← j.getObjVal? "coerced"), runs := ← array (·.getBool?) (← j.getObjVal? "runs") }
+    | _ => wrong "elems"
+  let mut evals := {}
+  for e in ← rows "evals" do
+    match e with
+    | [c, xs] => evals := evals.insert (← nat c) (← list nat xs)
+    | _ => wrong "evals"
+  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, field, elems, evals,
+         thrown := ← set (← j.getObjVal? "thrown"), coerced := ← set (← j.getObjVal? "coerced") }
 
 -- the program as it was understood
 
@@ -162,6 +191,7 @@ def ofInstr : Instr → Json
   | .call d f self args => row "call" [ofNat d, ofNat f, ofNat self, ofNats args]
   | .callm d o k args => row "callm" [ofNat d, ofNat o, .str k, ofNats args]
   | .new d f args => row "new" [ofNat d, ofNat f, ofNats args]
+  | .super o c args => row "super" [ofNat o, ofNat c, ofNats args]
   | .throw s => row "throw" [ofNat s]
   | .catch d => row "catch" [ofNat d]
   | .norule w => row "norule" [.str w]
@@ -172,6 +202,7 @@ def ofProgram (p : Program) : Json :=
       ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
     ("classes", .arr (p.classes.map fun c => .mkObj [("name", .str c.name), ("parent", ofOpt c.parent),
       ("methods", .arr (c.methods.map fun (k, f) => .arr #[.str k, ofNat f]).toArray), ("init", ofOpt c.init),
-      ("ctor", ofOpt c.ctor), ("once", .bool c.once)]))]
+      ("ctor", ofOpt c.ctor), ("once", .bool c.once)])),
+    ("home", .arr (p.home.map ofNat))]
 
 end Touchstone.Json

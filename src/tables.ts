@@ -48,8 +48,14 @@ export class Tables {
   /** The class and its ancestors, nearest first. */
   chain(c: number): number[] { return this.chains[c] ?? []; }
   isSub(c: number, of: number): boolean { return this.chain(c).includes(of); }
-  method(c: number, k: string): number | undefined {
-    for (const q of k === "constructor" ? [c] : this.chain(c)) { const m = this.p.classes[q]!.methods.find(([n]) => n === k); if (m) return m[1]; }
+  /** The method that an instance finds under the name, behind the class that declares it. */
+  method(c: number, k: string): [c: number, f: number] | undefined {
+    for (const q of k === "constructor" ? [c] : this.chain(c)) { const m = this.p.classes[q]!.methods.find(([n]) => n === k); if (m) return [q, m[1]]; }
+    return undefined;
+  }
+  /** The constructor that makes an instance, behind the class that has written it. */
+  ctor(c: number): [c: number, f: number] | undefined {
+    for (const q of this.chain(c)) { const f = this.p.classes[q]!.ctor; if (f !== null) return [q, f]; }
     return undefined;
   }
 

@@ -62,7 +62,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
   else if ((h.kind === "rules" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind === "rules" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
   // a round of the search less than it takes, and the kernel has to see it
-  if (r.status !== "cannot tell" && r.proof.rounds > 2 && checkSource(program, source, r.proof.rounds - 2).fault === undefined) wrong.push("a certificate that is not finished is accepted");
+  if (r.status !== "cannot tell" && r.proof.size > 2 && checkSource(program, source, r.proof.size >> 1).fault === undefined) wrong.push("a certificate that is not finished is accepted");
   // every open goal is told, and the way of every value that stands wrong from where it was made
   const all = causes(r).flatMap((c) => [c.goal, ...c.rest]);
   if (all.length !== open.length || new Set(all).size !== open.length) wrong.push(`of ${open.length} open goals ${new Set(all).size} are told`);

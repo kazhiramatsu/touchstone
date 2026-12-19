@@ -22,6 +22,8 @@ export interface Place {
   node: ts.Node;
   /** The classes one of which the declared type asks for (undefined and null are always let through). */
   goal: number[] | undefined;
+  /** The function whose place it is: there is one in each call of it. */
+  home: number;
 }
 
 export interface Lowered {
@@ -29,13 +31,12 @@ export interface Lowered {
   places: Place[];
   /** The node that each instruction comes from, by function and number. */
   at: ts.Node[][];
-  /** The places of an expression's value. (A constructor is written once for every class that runs it, so what stands
-   *  in one has a place in each copy; the same holds of the two below.) */
-  valueOf: Map<ts.Node, number[]>;
-  fnOf: Map<ts.Node, number[]>;
+  /** The place of an expression's value. */
+  valueOf: Map<ts.Node, number>;
+  fnOf: Map<ts.Node, number>;
   classOf: Map<ts.Node, number>;
-  /** The instructions that make the object or the array of a literal, or of a library call. */
-  madeBy: Map<ts.Node, [number, number][]>;
+  /** The literals and the library calls that make an object or an array. */
+  makers: Set<ts.Node>;
   /** For a goal that names no class of the program, the type that asks for it. */
   unmet: Map<number[], string>;
 }
@@ -122,19 +123,13 @@ class Lowering {
   private readonly classes: Class[] = [];
   private readonly places: Place[] = [];
   private readonly at: ts.Node[][] = [];
-  private readonly valueOf = new Map<ts.Node, number[]>();
-  private readonly fnOf = new Map<ts.Node, number[]>();
+  private readonly valueOf = new Map<ts.Node, number>();
+  private readonly fnOf = new Map<ts.Node, number>();
   private readonly classOf = new Map<ts.Node, number>();
-  private readonly madeBy = new Map<ts.Node, [number, number][]>();
+  private readonly makers = new Set<ts.Node>();
   private readonly unmet = new Map<number[], string>();
   /** The object and the index of a member access that has been read: what `x.n += 1` stores goes to the same. */
   private readonly parts = new Map<ts.Node, { object: number; index?: number }>();
-  /** The constructors the program writes, by class, with what was known where the class stands. */
-  private readonly ctors = new Map<number, { node: ts.ConstructorDeclaration; refined: Refined[] }>();
-  /** Their copies, by the class that has written the constructor and the one it is run for. */
-  private readonly copies = new Map<string, number>();
-  /** The constructor being written: class `of`'s, in its copy for class `made`. */
-  private copying: { of: number; made: number } | undefined;
   // (these are kept by `key`)
   private readonly classIds = new Map<ts.Declaration | undefined, number>();
   /** The class that each extends, as the text names it: only what a type asks for is found by it. */
@@ -156,6 +151,8 @@ class Lowering {
   // where the code is being written
   private fn = 0;
   private self = 0;
+  /** The class whose constructor it is. */
+  private making: number | undefined;
   /** The refined copies in force, innermost last, and how many of them were where the block began. */
   private refined: Refined[] = [];
   private known = 0;
@@ -175,10 +172,9 @@ class Lowering {
     this.emit(["undef", this.self], this.file);
     this.refuseMisread();
     this.block(this.file.statements);
-    this.classes.forEach((c, id) => { c.ctor = this.constructorFor(id, id) ?? null; });
     this.refuseTheRest();
-    return { program: { fns: this.fns, classes: this.classes }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, madeBy: this.madeBy, unmet: this.unmet };
+    return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home) }, places: this.places, at: this.at, valueOf: this.valueOf,
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, unmet: this.unmet };
   }
 
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */
@@ -304,10 +300,8 @@ class Lowering {
 
   // ----- writing -----
 
-  /** The next instruction makes the node's object or array. */
-  private makes(n: ts.Node): void { push(this.madeBy, n, [this.fn, this.fns[this.fn]!.code.length]); }
-  private place(name: string, kind: PlaceKind, node: ts.Node, goal?: number[]): number {
-    this.places.push({ name, kind, node, goal });
+  private place(name: string, kind: PlaceKind, node: ts.Node, goal?: number[], home = this.fn): number {
+    this.places.push({ name, kind, node, goal, home });
     return this.places.length - 1;
   }
   private temp(node: ts.Node): number { return this.place("", "value", node); }
@@ -318,7 +312,7 @@ class Lowering {
   private coerce(q: number, n: ts.Node): void { this.emit(["coerce", q], n); }
   private out(n: ts.Node): Out {
     return { temp: () => this.temp(n), emit: (i) => {
-      if (i[0] === "arr") this.makes(n);
+      if (i[0] === "arr") this.makers.add(n);
       this.emit(i, n);
     } };
   }
@@ -353,7 +347,8 @@ class Lowering {
     const d = key(s)!;
     let q = this.variables.get(d);
     if (q === undefined) {
-      q = this.place(s.name, "variable", d, ts.isVariableDeclaration(d) ? this.goalOf(this.typeOf(d)) : undefined);
+      const f = ts.findAncestor(d.parent, isFunction);      // (whose variable it is, wherever it is used first)
+      q = this.place(s.name, "variable", d, ts.isVariableDeclaration(d) ? this.goalOf(this.typeOf(d)) : undefined, f ? this.fnOf.get(f)! : 0);
       this.bind(d, q);
     }
     return q;
@@ -528,7 +523,7 @@ class Lowering {
   private expr(e: ts.Expression): number {
     this.take(e);
     const q = this.value(e);
-    push(this.valueOf, e, q);
+    this.valueOf.set(e, q);
     return q;
   }
   /** The arguments of a call. One is asked for what the parameter's type is for this call, unless the function asks the same
@@ -570,7 +565,7 @@ class Lowering {
   }
   private claim(e: ts.Expression, goal: number[]): number { return this.place(e.getText(this.file).replace(/\s+/g, " "), "claim", e, goal); }
   /** The place of an expression that has just been written. */
-  private written(e: ts.Node): number | undefined { return this.valueOf.get(e)?.at(-1); }
+  private written(e: ts.Node): number | undefined { return this.valueOf.get(e); }
 
   private value(e: ts.Expression): number {
     switch (e.kind) {
@@ -610,7 +605,7 @@ class Lowering {
       case K.ObjectLiteralExpression: return this.object(e as ts.ObjectLiteralExpression);
       case K.ArrayLiteralExpression: {
         const d = this.temp(e);
-        this.makes(e);
+        this.makers.add(e);
         this.emit(["arr", d], e);
         for (const x of (e as ts.ArrayLiteralExpression).elements) {
           if (ts.isOmittedExpression(x)) this.take(x);
@@ -674,7 +669,7 @@ class Lowering {
 
   private object(e: ts.ObjectLiteralExpression): number {
     const d = this.temp(e);
-    this.makes(e);
+    this.makers.add(e);
     this.emit(["obj", d], e);
     for (const p of e.properties) {
       this.take(p);
@@ -790,11 +785,9 @@ class Lowering {
     }
     if (c.kind === K.SuperKeyword) {
       this.take(c);
-      if (!this.copying) return this.refuse(e, "super(...) outside a constructor");
-      const { of, made } = this.copying, parent = this.classes[of]!.parent;
-      const args = this.given(e);
-      const next = parent === null ? undefined : this.constructorFor(parent, made);
-      if (next !== undefined) { const f = this.temp(e); this.emit(["fn", f, next], e); this.emit(["call", this.temp(e), f, this.self, args], e); }
+      if (this.making === undefined) return this.refuse(e, "super(...) outside a constructor");
+      const args = this.given(e), above = this.classes[this.making]!.parent;
+      if (above !== null) this.emit(["super", this.self, above, args], e);
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
@@ -881,7 +874,7 @@ class Lowering {
       this.expr(e.left);
       const lib = this.libraryName(e.right);
       if (lib === undefined) this.expr(e.right);
-      else { this.take(e.right); const q = this.temp(e.right); this.emit(["outside", q], e.right); push(this.valueOf, e.right, q); }
+      else { this.take(e.right); const q = this.temp(e.right); this.emit(["outside", q], e.right); this.valueOf.set(e.right, q); }
       return this.prim("bool", e);
     }
     if (op === K.InKeyword) {
@@ -920,9 +913,9 @@ class Lowering {
   private target(t: ts.Expression, value: () => number): number {
     this.take(t);
     if (isAround(t)) {
-      // (a cast says here what may be stored)
+      // (a cast says here what may be stored; where it has been read, it is asked once for both)
       const goal = "type" in t ? this.goalOf(this.checker.getTypeFromTypeNode(t.type)) : undefined;
-      return this.target(t.expression, !goal ? value : () => { const v = value(); this.emit(["copy", this.claim(t, goal), v], t); return v; });
+      return this.target(t.expression, !goal ? value : () => { const v = value(); this.emit(["copy", this.written(t) ?? this.claim(t, goal), v], t); return v; });
     }
     if (ts.isIdentifier(t)) {
       const s = this.symbol(t);
@@ -972,19 +965,18 @@ class Lowering {
 
   /** The function's number; its code is written where nothing else of the current function is. */
   private lowerFunction(n: ts.FunctionLikeDeclaration, cls?: number): number {
-    const id = this.fns.length;
-    const arrow = ts.isArrowFunction(n);
+    const id = this.fns.length, arrow = ts.isArrowFunction(n);
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this"), as = this.declaredAs(n);
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
-    const self = this.place("this", "this", thisParam ?? n, thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : arrow ? undefined : this.thisAt(n, as));
-    const gives = n.type ? this.checker.getTypeFromTypeNode(n.type) : as?.getReturnType(), ret = this.place("result", "result", n, gives && this.goalOf(gives));
+    const self = this.place("this", "this", thisParam ?? n, thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : arrow ? undefined : this.thisAt(n, as), id);
+    const gives = n.type ? this.checker.getTypeFromTypeNode(n.type) : as?.getReturnType(), ret = this.place("result", "result", n, gives && this.goalOf(gives), id);
     const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], ret, code: [] };
     this.fns.push(fn);
     this.at.push([]);
-    push(this.fnOf, n, id);
-    const outer = { fn: this.fn, self: this.self, refined: this.refined, known: this.known, copying: this.copying };
+    this.fnOf.set(n, id);
+    const outer = { fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making };
     this.fn = id;
-    if (!arrow) this.self = self;
+    if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; }
     this.refined = this.constants();
     this.takeModifiers(n);
     if (arrow) this.take(n.equalsGreaterThanToken);
@@ -1013,34 +1005,12 @@ class Lowering {
     if (!body) this.emit(["norule", "a function without a body"], n);
     else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); this.emit(["undef", ret], body); }
     else this.emit(["copy", ret, this.expr(body)], body);
-    ({ fn: this.fn, self: this.self, refined: this.refined, known: this.known, copying: this.copying } = outer);
+    ({ fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making } = outer);
     return id;
   }
 
   /** What was tested and holds in a function written here, whenever that runs: of the variables that are never assigned. */
   private constants(): Refined[] { return this.refined.filter((r) => !this.assignments(r.place).length); }
-
-  /** The constructor that runs for class `of` while an instance of `made` is made: the nearest one written from `of` up,
-   *  written here once more. A tag that a base class's constructor is given (`super(Kind.Call)`) is then one class's. */
-  private constructorFor(of: number, made: number): number | undefined {
-    let q: number | null = of;
-    while (q !== null && !this.ctors.has(q)) q = this.classes[q]!.parent;
-    const c = q === null ? undefined : this.ctors.get(q);
-    if (q === null || !c) return undefined;
-    // (one copy, however often `super(...)` is written: with one for each a chain of classes that have two is 2^n of them)
-    const copy = `${q} ${made}`, there = this.copies.get(copy);
-    if (there !== undefined) return there;
-    const { node, refined } = c;
-    // (what the constructor declares is declared anew in every copy)
-    for (const d of [...this.variables.keys()]) if (d && inside(d, node)) this.variables.delete(d);
-    const outer = { refined: this.refined, copying: this.copying };
-    this.refined = refined;
-    this.copying = { of: q, made };
-    const id = this.lowerFunction(node, q);
-    ({ refined: this.refined, copying: this.copying } = outer);
-    this.copies.set(copy, id);
-    return id;
-  }
 
   private classDeclaration(n: ts.ClassDeclaration): void {
     const id = this.classOf.get(n)!, cls = this.classes[id]!;
@@ -1059,18 +1029,19 @@ class Lowering {
         sup = this.expr(t.expression);
       }
     }
-    const self = this.place("this", "this", n, [id]);
-    const init: Fn = { name: `${cls.name}.(fields)`, self, params: [], ret: this.place("result", "result", n), code: [] };
     cls.init = this.fns.length;
+    const self = this.place("this", "this", n, [id], cls.init);
+    const init: Fn = { name: `${cls.name}.(fields)`, self, params: [], ret: this.place("result", "result", n, undefined, cls.init), code: [] };
     this.fns.push(init);
     this.at.push([]);
     const inInit = (body: () => void): void => {
-      const outer = { fn: this.fn, self: this.self, refined: this.refined };
+      const outer = { fn: this.fn, self: this.self, refined: this.refined, making: this.making };
       this.fn = cls.init!;
       this.self = self;
       this.refined = this.constants();
+      this.making = undefined;
       body();
-      ({ fn: this.fn, self: this.self, refined: this.refined } = outer);
+      ({ fn: this.fn, self: this.self, refined: this.refined, making: this.making } = outer);
     };
     for (const m of n.members) {
       this.take(m);
@@ -1079,10 +1050,8 @@ class Lowering {
       if (ts.isIndexSignatureDeclaration(m)) { this.takeAll(m); continue; }
       if (ts.isConstructorDeclaration(m)) {
         if (!m.body) { this.takeAll(m); continue; }
-        // (its methods would belong to every copy of the constructor at once)
-        const nested = (x: ts.Node): boolean => ts.isClassLike(x) || ts.forEachChild(x, nested) === true;
-        if (ts.forEachChild(m, nested)) { this.refuse(m, "a class inside a constructor"); continue; }
-        this.ctors.set(id, { node: m, refined: [...this.refined] });
+        if (cls.ctor !== null) { this.refuse(m, "a constructor written twice"); continue; }
+        cls.ctor = this.lowerFunction(m, id);
         for (const p of m.parameters) if (ts.isParameterPropertyDeclaration(p, m) && ts.isIdentifier(p.name)) {
           const k = p.name.text;
           inInit(() => this.emit(["set", self, k, this.undef(p)], p));      // (there, and undefined, before the argument comes)

@@ -3,7 +3,7 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
-import type { Instr } from "../src/ir.ts";
+import { sources, target, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { lower, type Lowered } from "../src/lower.ts";
 import { instrument } from "../src/observe.ts";
@@ -24,7 +24,7 @@ const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]);
 if (one instanceof A) one.m(); if ("p" in one) one.m(); if (one.p === 1) one.m(); if (Array.isArray(one)) two = one;
 for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
 function never(): any { return [one, two]; }
-void new Error(\`\${two}\`); console.log(Number(two), "%j", 1);
+void new Error(\`\${two}\`); console.log(Number(two), "%j", 1); void new A();
 `;
 /** The places that an instruction reads, as ways to let it read another instead. (src/ir.ts has the same list, as `sources`.) */
 type Read = (q: number) => Instr;
@@ -46,7 +46,8 @@ function reads(i: Instr): Read[] {
     case "call": return [(q) => ["call", i[1], q, i[3], i[4]], (q) => ["call", i[1], i[2], q, i[4]], ...i[4].map((_, j): Read => (q) => ["call", i[1], i[2], i[3], i[4].with(j, q)])];
     case "callm": return [(q) => ["callm", i[1], q, i[3], i[4]], ...i[4].map((_, j): Read => (q) => ["callm", i[1], i[2], i[3], i[4].with(j, q)])];
     case "new": return [(q) => ["new", i[1], q, i[3]], ...i[3].map((_, j): Read => (q) => ["new", i[1], i[2], i[3].with(j, q)])];
-    default: return [];
+    case "super": return [(q) => ["super", q, i[2], i[3]], ...i[3].map((_, j): Read => (q) => ["super", i[1], i[2], i[3].with(j, q)])];
+    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "catch": case "norule": return [];
   }
 }
 
@@ -68,20 +69,28 @@ export const parts: Record<string, () => string[]> = {
   },
   "a lowering that forgets something"() {
     const { source, made } = lowered(ALL), { fns } = made.program, accepts = (): Verdict => ({ accepted: true, proved: [], refused: [] }), met = new Set<string>(), bad: string[] = [];
-    const broken = (f: number, n: number, i: Instr): Lowered => ({ ...made, places: [...made.places, { name: "", kind: "value", node: source, goal: undefined }], program: { ...made.program, fns: fns.with(f, { ...fns[f]!, code: fns[f]!.code.with(n, i) }) } });
+    const broken = (f: number, n: number, i: Instr): Lowered => ({ ...made, places: [...made.places, { name: "", kind: "value", node: source, goal: undefined, home: f }], program: { ...made.program, home: [...made.program.home, f], fns: fns.with(f, { ...fns[f]!, code: fns[f]!.code.with(n, i) }) } });
     for (const [f, fn] of fns.entries()) for (const [n, i] of fn.code.entries()) for (const [j, read] of reads(i).entries()) {
-      const r = answer(source, broken(f, n, read(made.places.length)), Infinity, accepts), runs = r.proof.cert.runs[f], told = r.fault?.startsWith(`the lowering reads a place that it never wrote (${i[0]} at `) === true;
+      const r = answer(source, broken(f, n, read(made.places.length)), Infinity, accepts), runs = r.proof.runs(f), told = r.fault?.startsWith(`the lowering reads a place that it never wrote (${i[0]} at `) === true;
       if (runs !== told) bad.push(`operand ${j} of ${JSON.stringify(i)} in ${fn.name}, which ${runs ? "runs" : "never runs"}: ${r.fault ?? "nothing is said"}`);
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
-    const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0] }] };
+    const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
     return [...bad, ...same("the operands that were tried", [...met].sort(), ["assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "call 0", "call 1", "call 2", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0",
-        "elem 0", "get 0", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "throw 0"]),
+        "elem 0", "get 0", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "super 0", "super 1", "throw 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
+  },
+  "a lowering that takes a place for another function's"() {
+    const { source, made } = lowered(ALL), { fns, home } = made.program, never = fns.findIndex((f) => f.name === "never"), accepts = (): Verdict => ({ accepted: true, proved: [], refused: [] });
+    const { runs } = answer(source, made, Infinity, accepts).proof, used = new Set(fns.flatMap((fn, f) => (runs(f) ? fn.code.flatMap((i) => [...sources(i), target(i) ?? []].flat()) : [])));
+    const unsaid = [...used].filter((q) => !answer(source, { ...made, program: { ...made.program, home: home.with(q, never) } }, Infinity, accepts).fault?.startsWith("the lowering uses a place of another function ("));
+    return [...(used.size > 80 ? [] : [`only ${used.size} places are used`]), ...unsaid.map((q) => `nothing is said of place ${q}, ${made.places[q]!.kind} ${made.places[q]!.name}`)];
   },
   "what there is no rule for"() {
     const whys = (text: string): string[] => { const { source, made } = lowered(text); return answer(source, made).gaps.map((g) => `${position(g.node)} ${g.why}`); };
     const cases: [string, ...string[]][] = [
+      // (in the order of the text, whatever runs first)
+      ["const f = (): any => { debugger; }; delete (f as any).a; f();", "1:24 DebuggerStatement", "1:37 DeleteExpression"],
       ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ a }: any) => 1)({ });", "1:8 a parameter that is a pattern"],
       ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
       ["class A { get a() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
@@ -90,13 +99,21 @@ export const parts: Record<string, () => string[]> = {
     ];
     return cases.flatMap(([text, ...want]) => same(text, whys(text), want));
   },
-  "the functions that a constructor is written out to"() {
-    // (one copy for each class that runs it, however many ways lead there)
+  "the functions that are written"() {
+    // (each once, however many classes run a constructor, and however many ways lead there)
     const { made } = lowered(`class A { constructor(x: any) { void x; } }
 class B extends A { constructor(x: any) { if (x) super(1); else super(2); } }
 class C extends B { constructor(x: any) { if (x) super(1); else super(2); } }
 const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g, h, new C(1)];`);
-    return same("the functions", made.program.fns.map((f) => f.name), ["(module)", "A.(fields)", "B.(fields)", "C.(fields)", "(function)", "named", "m", "A.constructor", "B.constructor", "A.constructor", "C.constructor", "B.constructor", "A.constructor"]);
+    return same("the functions", made.program.fns.map((f) => f.name), ["(module)", "A.(fields)", "A.constructor", "B.(fields)", "B.constructor", "C.(fields)", "C.constructor", "(function)", "named", "m"]);
+  },
+  "the calls of one function, when there are many"() {
+    // (all of a small function's are told apart, and of a large one's a few: the others are each given what all of them are)
+    const answered = (body: string): unknown => {
+      const { source, made } = lowered(`class A { }\nclass B { }\nfunction f(x: any): any { ${body} return x; }\n${Array.from({ length: 60 }, (_, i) => `const v${i}: ${"AB"[i % 2]} = f(new ${"AB"[i % 2]}());`).join("\n")}`), { status, fault } = answer(source, made);
+      return [status, fault ?? null];
+    };
+    return [...same("a small one's", answered(""), ["proved", null]), ...same("a large one's", answered("void (1 + 1); ".repeat(400)), ["open", null])];
   },
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);

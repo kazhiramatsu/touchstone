@@ -6,6 +6,7 @@
 //  - More program never takes a value away: what can stand at an expression can stand there with more statements after it.
 //  - Writing the same thing in another way changes nothing: other names, parentheses, `x["k"]` for `x.k`, `!!t` for `t`,
 //    `"a" === x.k` for `x.k === "a"`.
+//  - Telling calls apart only takes values away, and the kernel accepts what comes of not doing it as well.
 //  - The search and the kernel agree (on random programs of the IR, which reach what no lowering writes): the kernel accepts
 //    the certificate exactly where the search has no gap, and no longer when any one value is taken out of it. So it has
 //    all that the rules ask for and nothing more, and the two copies of the tables say the same.
@@ -17,7 +18,7 @@ import { load } from "../src/check.ts";
 import { spell, type AVal, type Cert, type Instr, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
-import { prove } from "../src/prove.ts";
+import { prove, type Proof } from "../src/prove.ts";
 import { Maker, Random } from "./programs.ts";
 
 const K = ts.SyntaxKind, dir = mkdtempSync(join(tmpdir(), "touchstone-properties-")), file = join(dir, "program.ts");
@@ -40,7 +41,7 @@ function values(text: string): Answer | undefined {
   writeFileSync(file, text);
   const { program, source } = load(file);
   if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
-  const l = lower(program, source), proof = prove(l.program, l.places.length);
+  const l = lower(program, source), proof = prove(l.program);
   if (proof.gaps.length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
@@ -53,11 +54,11 @@ function values(text: string): Answer | undefined {
   walk(source);
   // (a function, an object and an array are known by which of them they are in the text: a call makes arrays too)
   const fns = new Map<number, ts.Node>();
-  for (const [n, fs] of l.fnOf) for (const f of fs) if (!ts.isPropertyDeclaration(n)) fns.set(f, n);
-  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${order.get(fns.get(v[1])!)}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(l.at[v[1]]![v[2]]!)}` : v.join(" "));
+  for (const [n, f] of l.fnOf) fns.set(f, n);
+  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${order.get(fns.get(v[1])!)}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" ? `inst ${v[1]}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
-  const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return (!f ? [0] : ts.isPropertyDeclaration(f) ? [l.program.classes[l.classOf.get(f.parent)!]!.init!] : l.fnOf.get(f)!).some((g) => proof.cert.runs[g]); };
-  return { seen, nodes, at: new Map([...l.valueOf].map(([n, qs]) => [n, new Set(runs(n) ? qs.flatMap((q) => proof.cert.place[q]!.map((i) => name(proof.cert.vals[i]!))) : [])])) };
+  const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
+  return { seen, nodes, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
  *  round. */
@@ -121,19 +122,27 @@ function ofPrograms(seed: number): void {
 const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none"].map(spell);
 const KINDS: PKind[] = ["num", "str", "bool", "other"];
 function ir(r: Random): { program: Program; places: number } {
-  const classes = r.below(4), fns = 1 + r.below(5), per = 5, places = fns * per + 4;
-  const program: Program = { fns: [], classes: [] };
-  for (let c = 0; c < classes; c++) program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6),
-    methods: [...new Set(Array.from({ length: r.below(3) }, () => r.pick(KEYS)))].map((k): [string, number] => [k, r.below(fns)]), init: r.chance(0.5) ? r.below(fns) : null, ctor: r.chance(0.5) ? r.below(fns) : null });
+  const classes = r.below(4), fns = 1 + r.below(6), per = 5, places = fns * per + 4;
+  // (functions and classes stand inside of each other as in a text: what a function makes is never around it)
+  const around = Array.from({ length: fns }, (_, f) => (f === 0 ? -1 : r.below(f))), of = Array.from({ length: classes }, () => r.below(fns));
+  const inside = (f: number): number[] => around.flatMap((a, g) => (a === f ? [g] : []));
+  const program: Program = { fns: [], classes: [], home: Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))) };
+  for (let c = 0; c < classes; c++) {
+    const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
+    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6),
+      methods: own.length ? [...new Set(Array.from({ length: r.below(3) }, () => r.pick(KEYS)))].map((k): [string, number] => [k, r.pick(own)]) : [], init: maybe(), ctor: maybe() });
+  }
   for (let f = 0; f < fns; f++) {
+    const made = inside(f), evaluated = of.flatMap((g, c) => (g === f ? [c] : []));
     // (a function's places are its own for the most part, and now and then any)
     const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
     const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"]])();
     const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
     const make = (): Instr => r.pick<() => Instr>([
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
-      () => ["fn", q(), r.below(fns)], () => ["fn", q(), r.below(fns)], () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
-      ...(classes ? [(): Instr => { const c = r.below(classes); return ["cls", q(), c, program.classes[c]!.parent === null ? null : q()]; }, (): Instr => ["cls", q(), r.below(classes), null], (): Instr => ["new", q(), q(), qs()], (): Instr => ["new", q(), q(), qs()]] : []),
+      ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
+      ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
+      ...(classes ? [(): Instr => ["new", q(), q(), qs()], (): Instr => ["new", q(), q(), qs()], (): Instr => ["super", q(), r.below(classes), qs()]] : []),
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
       () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()],
       () => ["coerce", q()], () => ["call", q(), q(), q(), qs()], () => ["call", q(), q(), q(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["throw", q()], () => ["catch", q()],
@@ -147,28 +156,35 @@ function ir(r: Random): { program: Program; places: number } {
 function* without(c: Cert): Generator<[string, Cert]> {
   const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" ");
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return v[0] === "const" && vs.some((j) => { const w = c.vals[j]!; return w[0] === "prim" && w[1] === v[1]; }); };
-  for (const [q, vs] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q}`, { ...c, place: c.place.with(q, cut(vs, i)) }];
+  for (const [n, [x, q, vs]] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q} in context ${x}`, { ...c, place: c.place.with(n, [x, q, cut(vs, i)]) }];
   for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
   for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
   for (const i of c.thrown.keys()) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
   for (const i of c.coerced.keys()) yield [`coerced ${is(c.coerced[i]!)}`, { ...c, coerced: cut(c.coerced, i) }];
-  for (const [f, on] of c.runs.entries()) if (on) yield [`that function ${f} runs`, { ...c, runs: c.runs.with(f, false) }];
+  for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
+  for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
 }
-const kernel = { programs: 0, accepted: 0, taken: 0 };
+const kernel = { programs: 0, accepted: 0, coarse: 0, taken: 0 };
 function ofTheIr(seed: number): void {
-  const r = new Random(seed * 13 + 5), { program, places } = ir(r), proof = prove(program, places), text = (): string => JSON.stringify(program);
+  const r = new Random(seed * 13 + 5), { program, places } = ir(r), proof = prove(program), text = (): string => JSON.stringify(program);
   kernel.programs++;
   const sorted = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   if (sorted(echo(program)) !== sorted(program)) fail(`seed ${seed}: the kernel reads another program`, text());
   const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, program.classes.map((_, c) => c).filter(() => r.chance(0.5))]), v = ask(program, goals, proof.cert);
   const gaps = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`)), unknown = v.refused.find(([f, n]) => !gaps.has(`${f}:${n}`));
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
+  // (with no room for more, the search tells nothing apart)
+  const coarse = prove(program, Infinity, 0), answers = coarse.gaps.length === 0;
+  const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${Object.values(of.madeAt(x[1])).join(" ")}` : x.join(" "))));
+  for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x)); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
+  if (answers !== ask(program, [], coarse.cert).accepted || (answers && gaps.size > 0)) fail(`seed ${seed}: with no calls told apart the search has ${coarse.gaps.length} gaps, with them ${gaps.size}, and the kernel ${answers ? "refuses" : "accepts"}`, text());
+  if (answers) kernel.coarse++;
   if (!v.accepted) return;
   kernel.accepted++;
   const below = (c: number, of: number): boolean => { for (let q: number | null = c; q !== null; q = program.classes[q]!.parent) if (q === of) return true; return false; };
   for (const [j, [q, cs]] of goals.entries()) {
-    const right = proof.cert.place[q]!.every((i) => { const x = proof.cert.vals[i]!; return x[0] === "undef" || (x[0] === "inst" && cs.some((c) => below(x[1], c))); });
-    if (v.proved[j] !== right) fail(`seed ${seed}: the goal ${JSON.stringify(goals[j])} is ${v.proved[j] ? "proved" : "open"} with ${proof.cert.place[q]!.map((i) => proof.cert.vals[i]!.join(" ")).join(", ")}`, text());
+    const right = proof.at(q).every(({ value: x }) => { return x[0] === "undef" || (x[0] === "inst" && cs.some((c) => below(x[1], c))); });
+    if (v.proved[j] !== right) fail(`seed ${seed}: the goal ${JSON.stringify(goals[j])} is ${v.proved[j] ? "proved" : "open"} with ${proof.at(q).map((h) => h.value.join(" ")).join(", ")}`, text());
   }
   const all = [...without(proof.cert)], tries = Math.min(all.length, 12);
   for (let i = 0; i < tries; i++) {
@@ -184,6 +200,6 @@ try {
   for (let seed = begin; seed < begin + 2 * count; seed++) ofTheIr(seed);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 console.log(`${tally.programs} programs, ${tally.answered} answered for, ${tally.expressions} expressions: without their types, with less after them, written in another way`);
-console.log(`${kernel.programs} programs of the IR, ${kernel.accepted} accepted by the search and the kernel; ${kernel.taken} values taken out of their certificates, each of them missed`);
+console.log(`${kernel.programs} programs of the IR, ${kernel.accepted} accepted by the search and the kernel (${kernel.coarse} with no calls told apart); ${kernel.taken} values taken out of their certificates, each of them missed`);
 if (failures) console.log(`${failures} failures`);
 process.exitCode = failures ? 1 : 0;

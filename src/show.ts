@@ -33,6 +33,7 @@ export function show(l: Lowered): string {
       case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4])}) this ${p(i[3])}`;
       case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4])})`;
       case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3])})`;
+      case "super": return `super ${classes[i[2]]!.name}(${ps(i[3])}) this ${p(i[1])}`;
       case "throw": return `throw ${p(i[1])}`;
       case "catch": return `${p(i[1])} = caught`;
       case "norule": return `no rule: ${i[1]}`;

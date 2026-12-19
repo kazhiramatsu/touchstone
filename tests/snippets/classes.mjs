@@ -1,4 +1,4 @@
-// Small programs about classes: tags handed up through `super(...)`, constructors copied for every class that runs them,
+// Small programs about classes: tags handed up through `super(...)`, constructors that several classes run,
 // closures and functions inside them, classes made anew by every call, and the tests that tell their instances apart.
 export class Maker {
   constructor(r) { this.r = r; this.id = 0; }

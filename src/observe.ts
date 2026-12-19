@@ -18,6 +18,7 @@ import { spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
+import type { Proof } from "./prove.ts";
 import { javascript, nodes } from "./translations.ts";
 
 /** Something that is written in the text, by where it stands. */
@@ -116,7 +117,7 @@ process.on("exit", () => writeFileSync(file, json([keys(seen), contents()])));
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
 export function instrument(r: Result): { text: string; spots: string[] } {
-  const { valueOf, fnOf, classOf, madeBy } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
+  const { valueOf, fnOf, classOf, makers } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
   // (the program may have a `$S` of its own)
   const own = new Set<string>(), look = (n: ts.Node): void => { if (ts.isIdentifier(n)) own.add(n.text); ts.forEachChild(n, look); };
   look(r.file);
@@ -232,13 +233,13 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
       if (!wraps(o)) return e;
-      if (madeBy.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
+      if (makers.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
       if (valueOf.has(o)) e = run("$S", spot("value", o), e);
       // the object of a call that may make an array (the library itself, in `Object.keys(x)`, has no value here)
       let c: ts.Node = o.parent;
       if ((ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) && c.expression === o && valueOf.has(o)) {
         while (through(c.parent)) c = c.parent;
-        if (ts.isCallExpression(c.parent) && c.parent.expression === c && madeBy.has(c.parent)) e = run("$O", at(c.parent), e);
+        if (ts.isCallExpression(c.parent) && c.parent.expression === c && makers.has(c.parent)) e = run("$O", at(c.parent), e);
       }
       return e;
     };
@@ -276,16 +277,16 @@ export function record(r: Result, timeout = 20_000): Recording {
   }
 }
 
-/** The certificate's values as a run shows them. (The copies of a constructor share their text.) */
-function sights(l: Lowered): (v: AVal) => Sight {
+/** The certificate's values as a run shows them. */
+function sights(l: Lowered, proof: Proof): (v: AVal) => Sight {
   const fns = new Map<number, Where>(), classes = new Map<number, Where>();
-  for (const [n, fs] of l.fnOf) if (ts.isFunctionLike(n)) for (const f of fs) fns.set(f, where(n));
+  for (const [n, f] of l.fnOf) fns.set(f, where(n));
   for (const [n, c] of l.classOf) classes.set(c, where(n));
   return (v) => {
     switch (v[0]) {
       case "fn": return ["fn", fns.get(v[1]) ?? "?"];
       case "cls": case "inst": return [v[0], classes.get(v[1]) ?? "?"];
-      case "obj": case "arr": return [v[0], where(l.at[v[1]]![v[2]]!)];
+      case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return [v[0], where(l.at[f]![n]!)]; }
       default: return v;
     }
   };
@@ -301,13 +302,14 @@ const push = <K, V>(m: Map<K, V[]>, k: K, vs: V[]): void => { const a = m.get(k)
 
 /** What the run showed and the certificate does not have. */
 export function compare(r: Result, seen: Recording): Miss[] {
-  const l = r.lowered, { cert } = r.proof, sight = sights(l), places = new Map<string, number[]>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
+  const l = r.lowered, { cert } = r.proof, sight = sights(l, r.proof), places = new Map<string, number>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
   const values = (vs: number[]): Sight[] => vs.map((i) => sight(cert.vals[i]!));
-  const place = (what: string, n: ts.Node, qs: number[]): void => { push(places, `${what} ${where(n)}`, qs); nodes.set(`${what} ${where(n)}`, n); };
-  for (const [n, qs] of l.valueOf) place("value", n, [...qs]);
-  for (const [n, fs] of l.fnOf) if (ts.isFunctionLike(n)) {
-    place("this", n, fs.map((f) => l.program.fns[f]!.self));
-    n.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fs.map((f) => l.program.fns[f]!.params[j]!)));
+  const place = (what: string, n: ts.Node, q: number): void => { places.set(`${what} ${where(n)}`, q); nodes.set(`${what} ${where(n)}`, n); };
+  for (const [n, q] of l.valueOf) place("value", n, q);
+  for (const [n, f] of l.fnOf) {
+    const fn = l.program.fns[f]!;
+    place("this", n, fn.self);
+    (n as ts.FunctionLikeDeclaration).parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fn.params[j]!));
   }
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
@@ -328,8 +330,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
     }
   };
   for (const [s, v] of seen.stood) {
-    const qs = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
-    if (qs && among(spelled(v), qs.flatMap((q) => values(cert.place[q]!)))) continue;
+    const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
+    if (q !== undefined && among(spelled(v), r.proof.at(q).map((h) => sight(h.value)))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }

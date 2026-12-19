@@ -35,6 +35,7 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
 
   ["copy", to, from]   ["get", to, object, name]   ["set", object, name, from]   ["index", to, object, index]
   ["call", result, function, this, args]   ["callm", result, object, methodName, args]   ["new", result, class, args]
+  ["super", this, class, args]          the constructor of the class runs on an object that is there
   ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
   ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
   ["elem", to, iterable]   ["putElem", array, from]   ["undef", to]   ["prim", to, kind]   ["fn", to, function]
@@ -67,11 +68,11 @@ P['02_switch'] = dict(area='the switch statement',
   notes='`under(facts, tests, region, body)` writes `body` with the variables of `facts` read as what the tests let through. `tag` says what it means that the discriminant was equal to a case.',
   question=Q)
 P['03_calls'] = dict(area='function and method calls', code=ts(part('call', 'receiver', 'lowerFunction')),
-  notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `super(...)` runs a copy of the parent class\'s constructor with the same `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
+  notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `["super", this, class, args]` runs the constructor that makes an instance of the class, its own or the nearest above, with that `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
 P['04_parameters_and_variables'] = dict(area='functions, their parameters and the declaration of variables', code=ts(part('lowerFunction', 'declarations', 'caught', 'bindName', 'variable', 'bind', 'unseen')),
   notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
-P['05_classes'] = dict(area='classes', code=ts(part('classDeclaration', 'constructorFor') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const member = ts.isPropertyAccessExpression(c)")]),
-  notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then the constructor that `constructorFor` has written for C with the arguments. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
+P['05_classes'] = dict(area='classes', code=ts(part('classDeclaration', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const member = ts.isPropertyAccessExpression(c)")]),
+  notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then C\'s constructor with the arguments, or where it has none the nearest one above; `super(...)` does the latter for the parent class. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
 P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'property', 'element')),
   notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')
 P['07_names'] = dict(area='what a name refers to', code=ts(top('/** Only declared', 'const isFunction') + '\n' + part('refuseMisread', 'namedOtherwise', 'symbol', 'inProgram', 'unseen', 'libraryName', 'isUndefined', 'identifier', 'strange', 'variable')),
@@ -82,7 +83,7 @@ P['08_statements'] = dict(area='loops, exceptions and the other statements', cod
 P['09_library'] = dict(area='the array methods and the functions of the library', code=ts(open(R + 'src/library.ts').read()),
   notes='A name that is not listed has no translation. `["lib", d, args]` has no translation where an argument is an object or a function of the program.', question=Q + ' Think of what each function passes to a callback, what it returns, and which of its arguments it converts.')
 P['10_properties'] = dict(area='the rules for properties, elements and calls by name',
-  code='These are tables over the sort of a value (undefined, a primitive, a function, a class, an instance of class c, an object literal\'s object, an array, something from outside such as parsed JSON):\n\n' + lean(between(tables, '/-- The members every object has', 'end Touchstone')) + '\n\nand these are the rules that use them:\n\n' + lean(between(rules, '  -- properties by name', '  | call {f n d g self args h v}')),
+  code='These are tables over the sort of a value (undefined, a primitive, a function, a class, an instance of class c, an object literal\'s object, an array, something from outside such as parsed JSON):\n\n' + lean(between(tables, '/-- The members every object has', 'end Touchstone')) + '\n\nand these are the rules that use them:\n\n' + lean(between(rules, '  -- properties by name', '  | call {')),
   notes='`outside` values refer to nothing of the program. `unknown` means that the analysis gives no answer. The lowering replaces the array\'s common methods before these rules are asked.',
   question='Which entry of a table, or which rule, is not what JavaScript does: a read, a store, an index, an iteration or a call by name that can give or run something that is not listed?')
 P['11_places'] = dict(area='which places it checks',
@@ -91,12 +92,17 @@ P['11_places'] = dict(area='which places it checks',
   question='Which place that a program types with a class gets no goal, or a goal that is not the type that is written there, so that a wrong value in it is not reported?')
 P['12_report'] = dict(area='the way from the proved answer to what the user reads',
   code=ts(open(R + 'src/check.ts').read() + '\n// ----- src/report.ts\n' + open(R + 'src/report.ts').read()),
-  notes='`ask` gives for each goal, in the order in which they were sent, whether it is proved. A constructor is written once for every class that runs it, so one place of the source can have several goals; `onePerSource` makes one answer of them. `after` names the goal that this one is open because of.',
+  notes='`ask` gives for each goal, in the order in which they were sent, whether it is proved. The search tells the calls of a function apart (contexts): a place has values in each, and the answer is about all of them. `after` names the goal that this one is open because of.',
   question='Where can a goal that is not proved be told as proved, or not be told at all? Where can the text or the JSON say something that the answer does not?')
 P['13_translations'] = dict(area='whether Node runs the program that TypeScript translates',
   code=ts(open(R + 'src/translations.ts').read()),
   notes='The analysis is of the program as TypeScript translates it. Where Node, which blanks the types out, would run something else, the program has to be refused.',
   question='Which program does Node run otherwise than TypeScript\'s translation of it, and the comparison finds no difference?')
+P['14_whose_variables'] = dict(area='which call of a function the variables belong to that some code uses',
+  code='These are the calls as the rules know them:\n\n' + lean(between(rules, 'mutual', 'namespace Value') + '\n\n' + between(rules, '  | fn {a n d g}', '  /-- `extends` is followed') + '\n' + between(rules, '  | call {', '  -- exceptions:')) +
+    '\n\nand this is where the translation says whose a variable is (`home`, the last argument of `place`; without it the function that is being written):\n\n' + ts(part('place', 'variable', 'bind', 'lowerFunction', 'classDeclaration')),
+  notes='`p.at q a` finds the call whose variable `q` is for the code that runs in the call `a`, going out from there by the calls in which the functions were made. `evaluated c a`: the call `a` has run the statement of class `c`, and so made its methods, its constructor and the function of its field initializers.',
+  question='Where does JavaScript let code see the variables, the `this`, the arguments or the result of another call than these rules say? Think of closures in default values, field initializers and `extends`, of classes declared in functions and loops and handed from one call to another, of recursion through several functions, and of functions that a library calls.')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

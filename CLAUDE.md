@@ -41,6 +41,9 @@ messages are in English.
   does. It says a second time what a type asks for and where: keep it apart from the lowering, or it agrees with it.
 - **No answer must not look like one.** A crash, a refused program (`info`), a comparison that failed: each has to say
   so and has the exit status 3.
+- **A variable is one call's.** Every place belongs to a function (`home`), and code sees the one of the call that made
+  it. What runs without having been made where it is called (a constructor behind `super(...)`, a field's initializer, a
+  method) was made where its class statement ran, and that may have been another call.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
   error was not compared.
