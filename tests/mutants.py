@@ -35,13 +35,13 @@ MUTANTS = [
     ("a method's `this` is its class's whatever it says", L, "thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] :", "cls !== undefined ? [cls] : thisParam ? this.goalOf(this.typeOf(thisParam)) :"),
     ("an argument is asked for nothing", L, "      if (!goal || goal.join() === this.places[q]!.goal?.join()) return q;", "      if (true || !goal) return q;"),
     ("the rest of a library's method is asked for nothing", L, "rest = i >= last && isRest(ps[last])", "rest = false"),
-    ("behind a method's type is the method that it names", L, "    if (ts.isConstructorDeclaration(f)) return true;", "    return true;"),
+    ("behind a method's type is the method that it names", L, "    if (!isFunction(f) || !f.body) return false;\n", "    if (!isFunction(f) || !f.body) return false;\n    if (!ts.isConstructorDeclaration(f)) return true;\n"),
     ("an overload's signature is the function that runs", L, "    if (!isFunction(f) || !f.body) return false;", "    if (!isFunction(f) || !f.body) return true;"),
     ("a variable keeps the function that it begins with", L, "!this.assigned.get(d)?.length && (d === f", "(d === f"),
     ("a type of one branch is what it is everywhere", L, "    if (t.flags & ts.TypeFlags.Instantiable) return worked();", "    if (t.flags & ts.TypeFlags.Substitution) return this.asks((t as ts.SubstitutionType).baseType);\n    if (t.flags & ts.TypeFlags.Instantiable) return worked();"),
     ("a class has only the fields that it writes", L, "      if (goal && (own || goal.join()", "      if (goal && own && (own || goal.join()"),
     ("a generic base class has asked for what it is here", L, "above = s && this.checker.getDeclaredTypeOfSymbol(s);", "above = s && base && this.typeOf(base);"),
-    ("only a function itself says what it is", L, "    return all.length === 1 ? all[0] : undefined;\n", "    return undefined;\n"),
+    ("only a function itself says what it is", L, "    return t ? calls(t) : [];\n", "    return [];\n"),
     ("a generic's field may be given anything", L, "    if (!goal || (field && goal.join()", "    if (true || !goal || (field && goal.join()"),
     ("what `declare global` declares is the program's", L, "ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;", "(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) !== 0;"),
     ("what Node reads otherwise is passed over", L, "    if (otherwise !== undefined) this.emit(", "    if (false && otherwise !== undefined) this.emit("),
@@ -99,10 +99,16 @@ MUTANTS = [
      '      if (k === undefined) this.emit(["call", d, f!, o, args], e); else { const m = this.temp(e); this.emit(["get", m, o, k], e); this.emit(["call", d, m, this.undef(e), args], e); }'),
     ("the object of a call is given to nobody", L, "      o = this.givenThis(e, of.expression, o);\n", ""),
     ("an interface that extends a class asks for nothing", L, "both(this.checker.getBaseTypes(of as ts.InterfaceType))", '"anything"'),
+    ("a class value runs the constructor that its type names", L, "if (c === f || c.kind === K.SuperKeyword) return true;", "if (c === f || ts.isConstructorDeclaration(f)) return true;"),
+    ("what stands behind the open part of a tuple is one of that part", L, "Math.max(open, fromEnd)", "open"),
+    ("a method in an object is declared by nothing", L, "members.getContextualTypeForObjectLiteralElement(n) : undefined;", "undefined : undefined;"),
+    ("a function that stands where something else may is declared by nothing", L, "(u.isUnion() ? u.types.flatMap(calls) : ", "("),
+    ("a variable's second declaration asks for nothing", L, "      this.askedAgain(d);\n", ""),
+    ("a field's second declaration asks for nothing", L, "        if (also) ask(by, also);\n", ""),
     # whose a place is, and which constructor runs
     ("a variable belongs to whoever uses it first", L, "f ? this.fnOf.get(f)! : 0);", "this.fn);"),
     ("a function's `this` belongs to the function around it", L, ": arrow ? undefined : this.thisAt(n, as), id);", ": arrow ? undefined : this.thisAt(n, as));"),
-    ("what a function gives back belongs to the function around it", L, "gives && this.goalOf(gives), id);", "gives && this.goalOf(gives));"),
+    ("what a function gives back belongs to the function around it", L, "as.map((s) => s.getReturnType()))), id);", "as.map((s) => s.getReturnType()))));"),
     ("the `this` of a class's fields belongs to the function around it", L, 'this.place("this", "this", n, [id], cls.init);', 'this.place("this", "this", n, [id]);'),
     ("`super(...)` runs the class's own constructor", L, "above = this.classes[this.making]!.parent;", "above = this.making;"),
     ("`super(...)` after a class inside runs that one's", L, "making: this.making } = outer);\n    return id;", "} = outer);\n    return id;"),
@@ -113,7 +119,7 @@ MUTANTS = [
     ("who runs the call does not count", P, " in ${this.ctxs[x]!.told}`;", "`;"),
     ("a call from inside of the same call is another", P, "z !== 0 && y === undefined;", "false;"),
     ("what is made is one for all calls", P, "depth < DEPTH ? k :", "depth < 0 ? k :"),
-    ("what a class says of every name says nothing", L, "const goal = field || (!d && this.goalOf(this.typeOf(t.expression))) ?", "const goal = field ?"),
+    ("what a class says of every name says nothing", L, "const goal = field || this.goalOf(this.typeOf(t.expression)) ?", "const goal = field ?"),
 ]
 wanted = [a for a in sys.argv[1:] if a != "--random"]
 random_only = "--random" in sys.argv
@@ -141,6 +147,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 run = answer("node", "tests/run.ts", "--first", "--kept")
                 if run.returncode:
                     by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
+                elif answer("node", "tests/forms.ts", "plain").returncode:
+                    by = "the places of tests/forms.ts"
             for grammar in ("flow", "names", "data", "classes"):
                 if by:
                     break

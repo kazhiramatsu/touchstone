@@ -87,8 +87,9 @@ Asked are the places where a class type is declared or relied on:
 - casts and `satisfies`;
 - the object of every member access;
 - what a call or a field is given, where the type there asks for a class and the function or the class itself may not: a
-  generic's, a method's, an overload's, a function type's, a class's index signature. The object before the dot is given
-  to a call too, where the signature says what its `this` is.
+  generic's, a method's, an overload's, a function type's, a class value's (`new Kind(x)`), a class's index signature, a
+  name that a type adds to a class. The object before the dot is given to a call too, where the signature says what its
+  `this` is.
 
 An interface that extends a class counts as the class. A class in a function is a new class at every call; which of the
 calls made an instance is not asked, as TypeScript's types do not ask it.
@@ -99,6 +100,8 @@ Not asked are:
   into an array or into an object without a class: it is asked where it is taken out and used;
 - a type that lets something else in besides classes (`A | string`): the member access behind a test is asked;
 - `Readonly<A>`, which to TypeScript is another type than `A`;
+- what is stored under a class's index signature through a value of another type (`(open as any).x = v`): there is no
+  field that could be asked;
 - what a type parameter stands for in one call, inside of a generic function or class: it asks there for what its
   constraint does, and the type `this` for its class. So of `f<A>()` with `function f<T>(x: T = new B() as T)` only what
   comes out is asked, where it is used.

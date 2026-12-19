@@ -93,6 +93,24 @@ function t63<T>(this: T): void { say(63); } const o63 = { t63, u: 1 }; o63.t63<F
 function t64(this: F): void; function t64(this: any): void { say(64); } const o64 = { t64, u: 1 }; (o64.t64)();
 function f60<T extends (F) | string>(o: { v: T & object }): void { const x = o.v; say(60); } f60<any>({ v: bad });
 function f61<T extends (F) | string>(o: { v: T }): void { if (typeof o.v === "object") { const x = o.v; say(61); } } f61<any>({ v: bad });
+class Q65 { constructor(x: F) { void x; } } class D65 extends Q65 { constructor(x: any) { super(undefined as any); say(65); } } const new65 = (K: typeof Q65): any => new K(bad); new65(D65);
+class Q66 { constructor(x: F) { void x; } again(): any { return new (this.constructor as typeof Q66)(bad); } } class D66 extends Q66 { constructor(x: any) { super(undefined as any); say(66); } } new D66(1).again();
+interface C67<T> { v?: T } class C67<T> { n: number = 0; } const c67: C67<F> = new C67<F>(); c67.v = bad;
+class C68 { n: number = 0; } interface I68 extends C68 { link?: F } const i68: I68 = new C68(); i68.link = bad;
+class C69 { n: number = 0; } const c69: C69 & { link?: F } = new C69(); c69["link"] = bad;
+const f70: (...xs: [...number[], F]) => void = (n: any, x: any) => { say(70); }; f70(1, bad);
+const f71: (...xs: [number, ...string[], F, boolean]) => void = (n: any, s: any, t: any, x: any) => { say(71); }; f71(1, "", "", bad, true);
+const f72: (...xs: [number, F] | [number, F, string]) => void = (n: any, x: any) => { say(72); }; f72(1, bad);
+const o73: Record<string, () => F> = { r() { return bad; } }; o73["r"]!();
+const r74: (() => F) | string = () => bad; (r74 as any)();
+const o75: { k: "a"; r(): F } | { k: "b"; r(): number } = { k: "a", r() { return bad; } }; (o75 as any).r();
+const r76: { (x: number): F; (x: string): F } = (x: any) => bad; (r76 as any)(1);
+const o77: { [k: string]: (this: F) => void } = { t() { say(77); } }; [0].forEach(o77["t"]!, bad);
+var v78: any; var v78: F = bad;
+function p79(x: any): void { var x: F; say(79); } p79(bad);
+class C80 { x: any; x: F = bad; } new C80();
+interface C81 { y: any } class C81 { y: F = bad; } new C81();
+class C82 { constructor(public z: any) { } z: F; } new C82(bad);
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;

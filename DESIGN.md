@@ -116,7 +116,8 @@ A run shows what happens in it and no more. After 941 fixtures and 1,900 random 
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
 The author found about a third of them, readers who had not written it the rest. Two rounds went over versions that
 their author thought finished: the first found fifteen, ten of them by more than one reader on their own, the second
-seventeen more, three of them twice, and then six when one of its readers went on.
+seventeen more, three of them twice, and then six when one of its readers went on. The reader of the change that tells
+calls apart found nothing wrong in it, and five more kinds of places that nobody asked about.
 
 - What was tested was read as tested although it had been assigned: in the condition itself, by a field's initializer,
   by a `case` that stands below the `default` it is asked before, by the same function called again in between; or it
@@ -132,9 +133,10 @@ seventeen more, three of them twice, and then six when one of its readers went o
 - Places that nobody asked about, so that nothing was open: `this` with a type of its own or behind a type guard, two
   classes at once (`A & B`), a cast that is called or assigned to, `satisfies`, an argument (the object before the dot
   too) whose signature is not the function's own, a field that a class has from an interface or a generic base class,
-  what is stored under a class's index signature, a function that only its variable's type declares, a class that is
-  only declared itself (`declare class`), an interface that extends a class, and a type that has to be worked out first
-  (`T & object`, or `A | T` where T can only be undefined).
+  what is stored under a class's index signature or under a name that a type adds to a class, a function that only the
+  type of its place declares (that of a variable, an index signature, a union), a class that is only declared itself
+  (`declare class`), an interface that extends a class, a type that has to be worked out first (`T & object`, or `A | T`
+  where T can only be undefined), what stands behind the open part of a tuple, and the second of two declarations.
 - The way from `x.constructor` to `Object.defineProperty`, `xs["0"]()`, and a method called `constructor`, which no
   class below sees: these were holes in the rules. The proof holds whatever the rules say.
 - Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
@@ -166,13 +168,13 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | garnet's conformance fixtures, 941 programs | 200 answered, none wrongly (1,072 goals, 1,035 proved or never reached; 625,000 values seen); 741 "cannot tell". 8 of the 200 have open goals, and in all 8 the program does put something else there |
 | random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
-| TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
+| TypeScript's own test programs, with calls added | 2,707 compared, 567,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 300, and 600 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 34 ways to write the type, 76 kinds of places | 2,995, all reported |
+| values that their types do not have: 34 ways to write the type, 94 kinds of places | 3,607, all reported |
 | the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
-| the library's 96 functions, an object at every position | 17,500 values seen, none missing |
+| the library's functions, an object at every position | 97 programs, 22,000 values seen, none missing |
 | the kernel | 327 lines, its rules, tables and the form of programs 725, the proof 979 |
-| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.9 GB. All of tsc-ts, 180,000 lines: 43 seconds, 6 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
+| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.9 GB. All of tsc-ts, 180,000 lines: 45 seconds, 7 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle

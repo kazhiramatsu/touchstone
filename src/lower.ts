@@ -366,11 +366,15 @@ class Lowering {
   }
   /** What a declared type asks for: classes of the program, one of which the value has to be an instance of. Undefined
    *  where the type lets anything else in; none at all for a class that the program does not have, or for two at once that
-   *  no class is. */
-  private goalOf(t: ts.Type): number[] | undefined {
-    const asks = this.asks(t), goal = typeof asks === "string" ? undefined : [...new Set(asks)].sort((a, b) => a - b);
-    if (goal?.length === 0) this.unmet.set(goal, this.checker.typeToString(t));
+   *  no class is. (With several types, where any of them will do.) */
+  private goalOf(...us: readonly ts.Type[]): number[] | undefined {
+    const asks = this.oneOf(us), goal = typeof asks === "string" ? undefined : [...new Set(asks)].sort((a, b) => a - b);
+    if (goal?.length === 0) this.unmet.set(goal, us.map((t) => this.checker.typeToString(t)).join(" | "));
     return goal;
+  }
+  private oneOf(us: readonly ts.Type[]): number[] | "nothing" | "anything" {
+    const parts = us.map((u) => this.asks(u));
+    return parts.includes("anything") ? "anything" : parts.every((p) => p === "nothing") ? "nothing" : parts.flatMap((p) => (typeof p === "string" ? [] : p));
   }
   /** The classes a type asks for, or that it lets in `nothing` (but undefined and null), or `anything` else. */
   private asks(t: ts.Type): number[] | "nothing" | "anything" {
@@ -383,10 +387,7 @@ class Lowering {
       return classes.length === 0 ? "anything" : classes.length === 1 ? classes[0]! : [...this.classes.keys()].filter((k) => classes.every((p) => p.some((c) => this.isBelow(k, c))));
     };
     if (t.flags & ts.TypeFlags.Instantiable) return worked();
-    if (t.isUnion()) {
-      const parts = t.types.map((u) => this.asks(u));
-      return parts.includes("anything") ? "anything" : parts.every((p) => p === "nothing") ? "nothing" : parts.flatMap((p) => (typeof p === "string" ? [] : p));
-    }
+    if (t.isUnion()) return this.oneOf(t.types);
     if (t.isIntersection()) { const asks = both(t.types); return asks === "anything" ? worked() : asks; }
     const own = this.classesOf(t);
     if (own) return own;
@@ -402,15 +403,28 @@ class Lowering {
     return false;
   }
 
-  /** The signature by which the type of the place where a function stands declares it: `const f: (this: A) => B = ...`. */
-  private declaredAs(n: ts.FunctionLikeDeclaration): ts.Signature | undefined {
-    let t = ts.isFunctionExpression(n) || ts.isArrowFunction(n) ? this.checker.getContextualType(n) : undefined;
-    if (ts.isMethodDeclaration(n) && ts.isObjectLiteralExpression(n.parent)) {
-      const s = this.checker.getSymbolAtLocation(n.name), p = s && this.checker.getContextualType(n.parent)?.getProperty(s.name);
-      t = p && this.checker.getTypeOfSymbolAtLocation(p, n);
+  /** The signatures by which the type of the place where a function stands declares it: `const f: (this: A) => B = ...`.
+   *  There are several where the type has overloads, or lets in one function or another. */
+  private declaredAs(n: ts.FunctionLikeDeclaration): readonly ts.Signature[] {
+    // (TypeScript's own look-up of a member knows index signatures, and which part of a union the object's others leave)
+    const members = this.checker as unknown as { getContextualTypeForObjectLiteralElement(n: ts.ObjectLiteralElementLike): ts.Type | undefined };
+    const t = ts.isFunctionExpression(n) || ts.isArrowFunction(n) ? this.checker.getContextualType(n)
+      : ts.isMethodDeclaration(n) && ts.isObjectLiteralExpression(n.parent) ? members.getContextualTypeForObjectLiteralElement(n) : undefined;
+    const calls = (u: ts.Type): readonly ts.Signature[] => (u.isUnion() ? u.types.flatMap(calls) : this.checker.getApparentType(u).getCallSignatures());
+    return t ? calls(t) : [];
+  }
+  /** The types that the `j`-th of the `n` arguments for a rest parameter of type `t` may have. What stands behind the open
+   *  part of a tuple (`[...number[], A]`) is counted from its end. */
+  private restOf(t: ts.Type, j: number, n: number): ts.Type[] {
+    if (t.isUnion()) return t.types.flatMap((u) => this.restOf(u, j, n));
+    let one = t.getNumberIndexType();
+    if (this.checker.isTupleType(t)) {
+      const { elementFlags: of } = (t as ts.TupleTypeReference).target, open = of.findIndex((f) => f & ts.ElementFlags.Variable), fromEnd = of.length - (n - j);
+      const i = open < 0 || j < open ? j : Math.max(open, fromEnd);
+      one = this.checker.getTypeArguments(t as ts.TupleTypeReference)[i];
+      if (one && of[i]! & ts.ElementFlags.Variadic) one = one.getNumberIndexType();
     }
-    const all = t ? this.checker.getNonNullableType(t).getCallSignatures() : [];
-    return all.length === 1 ? all[0] : undefined;
+    return one ? [one] : [];
   }
 
   // ----- tests and what they say -----
@@ -535,9 +549,7 @@ class Lowering {
     return (e.arguments ?? []).map((a, i) => {
       const q = this.expr(a), rest = i >= last && isRest(ps[last]), p = rest ? ps[last] : ps[i];
       if (!p) return q;
-      let t: ts.Type | undefined = this.checker.getTypeOfSymbolAtLocation(p, e);
-      if (rest) { const one = t.getProperty(String(i - last)); t = one ? this.checker.getTypeOfSymbolAtLocation(one, e) : t.getNumberIndexType(); }
-      const goal = t && this.goalOf(t), of = p.valueDeclaration;
+      const t = this.checker.getTypeOfSymbolAtLocation(p, e), goal = this.goalOf(...(rest ? this.restOf(t, i - last, e.arguments!.length - last) : [t])), of = p.valueDeclaration;
       if (!goal || goal.join() === this.places[q]!.goal?.join()) return q;
       if (!rest && of && ts.isParameter(of) && this.runs(of.parent, e) && goal.join() === this.goalOf(this.typeOf(of))?.join()) return q;
       const d = this.place(p.name, "argument", a, goal);
@@ -554,14 +566,14 @@ class Lowering {
     return d;
   }
   /** Is the function that the checker finds for the call the one that runs? (Else its parameters say nothing of this call:
-   *  a method can be another class's, a variable can have another function.) */
+   *  a method can be another class's, a variable can have another function, and what is a `typeof C` another class.) */
   private runs(f: ts.Node, e: ts.CallExpression | ts.NewExpression): boolean {
     if (!isFunction(f) || !f.body) return false;
-    if (ts.isConstructorDeclaration(f)) return true;
     let c: ts.Expression = e.expression;
     while (ts.isParenthesizedExpression(c)) c = c.expression;
     const s = ts.isIdentifier(c) ? this.symbol(c) : undefined, d = s && key(s);
-    return c === f || (d !== undefined && !this.assigned.get(d)?.length && (d === f || (ts.isVariableDeclaration(d) && d.initializer === f)));
+    if (c === f || c.kind === K.SuperKeyword) return true;      // (what `extends` names is a class of the program)
+    return d !== undefined && !this.assigned.get(d)?.length && (d === f || (ts.isVariableDeclaration(d) ? d.initializer === f : ts.isClassDeclaration(d)));
   }
   private claim(e: ts.Expression, goal: number[]): number { return this.place(e.getText(this.file).replace(/\s+/g, " "), "claim", e, goal); }
   /** The place of an expression that has just been written. */
@@ -939,28 +951,33 @@ class Lowering {
     return value();
   }
   /** What is stored in a class's field. It is asked for what the field's type is for this object, where the class itself asks
-   *  for something else: the `v` of a `Box<A>` is an A, that of a `Box` can be anything. And for what an index signature of
-   *  the class says, which has no field of its own to ask. */
+   *  for something else: the `v` of a `Box<A>` is an A, that of a `Box` can be anything. And for what the type of an object
+   *  of a class says of a name that the class does not have: by an index signature, or `C & { x: A }`. */
   private stored(t: ts.PropertyAccessExpression | ts.ElementAccessExpression, v: number): number {
     // (what stands in the brackets has a declaration too, which is not the field's, where it is not the name itself)
     const name = ts.isPropertyAccessExpression(t) ? t.name : ts.isStringLiteralLike(t.argumentExpression) ? t.argumentExpression : undefined;
-    const d = name && this.checker.getSymbolAtLocation(name)?.valueDeclaration, field = d && (ts.isPropertyDeclaration(d) || ts.isParameter(d)) ? d : undefined;
-    const goal = field || (!d && this.goalOf(this.typeOf(t.expression))) ? this.goalOf(this.typeOf(t)) : undefined;
+    const d = name && this.checker.getSymbolAtLocation(name)?.valueDeclaration, field = d && this.isField(d) ? d : undefined;
+    const goal = field || this.goalOf(this.typeOf(t.expression)) ? this.goalOf(this.typeOf(t)) : undefined;
     if (!goal || (field && goal.join() === this.goalOf(this.typeOf(field))?.join()) || goal.join() === this.places[v]!.goal?.join()) return v;
     const q = this.place(t.getText(this.file).replace(/\s+/g, " "), "stored", t, goal);
     this.emit(["copy", q, v], t);
     return q;
   }
 
+  /** Is it a field of a class, also by a declaration in an interface of the class's name? */
+  private isField(d: ts.Declaration): boolean {
+    return ts.isPropertyDeclaration(d) || ts.isParameter(d) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && ((this.checker.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class) !== 0);
+  }
+
   // ----- functions and classes -----
 
   /** What the place where a function stands asks of its `this`: the body's first mention of it has that type, and where it
-   *  has none, the signature there (`as`) may still have one. */
-  private thisAt(n: ts.FunctionLikeDeclaration, as: ts.Signature | undefined): number[] | undefined {
+   *  has none, the signatures there (`as`) may still have one. */
+  private thisAt(n: ts.FunctionLikeDeclaration, as: readonly ts.Signature[]): number[] | undefined {
     const mention = (x: ts.Node): ts.Node | undefined => (x.kind === K.ThisKeyword ? x : isFunction(x) && !ts.isArrowFunction(x) || ts.isClassLike(x) ? undefined : ts.forEachChild(x, mention));
-    const own = n.body && mention(n.body), by = thisOf(as);
-    const t = own ? this.typeOf(own) : by && this.checker.getTypeOfSymbolAtLocation(by, n);
-    return t && this.goalOf(t);
+    const own = n.body && mention(n.body), by = as.flatMap((s) => thisOf(s) ?? []);
+    if (own) return this.goalOf(this.typeOf(own));
+    return by.length === as.length ? this.goalOf(...by.map((s) => this.checker.getTypeOfSymbolAtLocation(s, n))) : undefined;
   }
 
   /** The function's number; its code is written where nothing else of the current function is. */
@@ -969,7 +986,7 @@ class Lowering {
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this"), as = this.declaredAs(n);
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
     const self = this.place("this", "this", thisParam ?? n, thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : arrow ? undefined : this.thisAt(n, as), id);
-    const gives = n.type ? this.checker.getTypeFromTypeNode(n.type) : as?.getReturnType(), ret = this.place("result", "result", n, gives && this.goalOf(gives), id);
+    const ret = this.place("result", "result", n, this.goalOf(...(n.type ? [this.checker.getTypeFromTypeNode(n.type)] : as.map((s) => s.getReturnType()))), id);
     const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], ret, code: [] };
     this.fns.push(fn);
     this.at.push([]);
@@ -1080,7 +1097,7 @@ class Lowering {
 
   /** Asks for what the class's fields hold: those that it writes, those that an interface of its name declares or inherits,
    *  and a base class's where they have another type here (`class Names extends Box<Name>`). What the base class has been
-   *  asked itself holds for this one's instances too. */
+   *  asked itself holds for this one's instances too. A field that is declared twice is asked for both. */
   private fields(n: ts.ClassDeclaration, cls: Class, self: number): void {
     const base = n.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression, s = base && ts.isIdentifier(base) ? this.symbol(base) : undefined;
     const above = s && this.checker.getDeclaredTypeOfSymbol(s);      // (as the base class knows itself: not `Box<Name>`)
@@ -1088,7 +1105,12 @@ class Lowering {
     for (const p of this.checker.getPropertiesOfType(this.typeOf(n))) {
       const d = key(p) ?? n;                                         // (`Record<"a", A>` declares none)
       const goal = asks(p), same = above?.getProperty(p.name), own = d.parent === n || d.parent.parent === n;      // (or its constructor's)
-      if (goal && (own || goal.join() !== (same && asks(same))?.join())) this.emit(["get", this.place(`${cls.name}.${p.name}`, "field", d, goal), self, p.name], d);
+      const ask = (by: ts.Declaration, goal: number[]): void => this.emit(["get", this.place(`${cls.name}.${p.name}`, "field", by, goal), self, p.name], by);
+      if (goal && (own || goal.join() !== (same && asks(same))?.join())) ask(d, goal);
+      for (const by of same ? [] : p.declarations ?? []) {
+        const said = by !== d && this.isField(by) ? (by as ts.PropertyDeclaration).type : undefined, also = said && this.goalOf(this.checker.getTypeFromTypeNode(said));
+        if (also) ask(by, also);
+      }
     }
   }
 
@@ -1234,7 +1256,13 @@ class Lowering {
       this.bindName(d.name, v, d);
       // (a `var` is undefined before its declaration has run)
       if (!(l.flags & ts.NodeFlags.BlockScoped) && ts.isIdentifier(d.name)) this.bindName(d.name, this.undef(d), d);
+      this.askedAgain(d);
     }
+  }
+  /** `var x: any; var x: A;` is one variable, and each of its declarations asks for what it says. */
+  private askedAgain(d: ts.VariableDeclaration): void {
+    const s = this.checker.getSymbolAtLocation(d.name), goal = d.type && this.goalOf(this.checker.getTypeFromTypeNode(d.type));
+    if (s && goal && key(s) !== d) this.emit(["copy", this.place(s.name, "variable", d, goal), this.variable(s)], d);
   }
   /** `catch (e) { var e = 1; }` declares a variable of the function and assigns the clause's. */
   private caught(l: ts.VariableDeclarationList, d: ts.VariableDeclaration): boolean {
