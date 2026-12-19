@@ -1,0 +1,71 @@
+array_alias_to_parameter.ts
+  5:15 parameter a: B (a consequence)
+  6:10 receiver .items: B (a consequence)
+  6:40 receiver .name: B (a consequence)
+  12:12 variable a: B
+  12:44 receiver .items: B (a consequence)
+
+generic_load_as_T.ts
+  6:15 parameter a: the object made at 19:22, something from outside the program
+  8:36 receiver .items: the object made at 19:22, something from outside the program (a consequence)
+  16:7 variable loaded: something from outside the program
+  22:73 receiver .items: something from outside the program (a consequence)
+  22:136 receiver .items: the object made at 19:22
+
+generic_load_push.ts
+  10:16 parameter c: something from outside the program (a consequence)
+  12:33 receiver .names: something from outside the program (a consequence)
+  12:54 receiver .names: something from outside the program (a consequence)
+  18:7 variable c: something from outside the program
+
+in_narrowing_and_guard.ts
+  13:55 receiver .items: the object made at 9:16
+  19:54 receiver .items: the object made at 9:16
+
+method_on_sibling.ts
+  13:12 variable a: B
+  14:16 receiver .show(): B (a consequence)
+
+overload_answers_class.ts
+  16:15 parameter a: the object made at 9:22 (a consequence)
+  18:36 receiver .items: the object made at 9:22 (a consequence)
+  22:9 variable x: the object made at 9:22
+  23:47 receiver .items: the object made at 9:22 (a consequence)
+
+override_narrower_parameter.ts
+  6:28 parameter x: B
+  6:51 receiver .items: B (a consequence)
+  6:81 receiver .name: B (a consequence)
+
+same_layout_v2_method_bivariance.ts
+  6:41 parameter a: B
+  6:71 receiver .items: B (a consequence)
+
+same_layout_v3_covariant_array_param.ts
+  5:15 parameter a: B (a consequence)
+  7:43 receiver .items: B (a consequence)
+  14:12 variable a: B
+
+same_layout_v4_wrong_downcast_param.ts
+  5:15 parameter a: B (a consequence)
+  7:43 receiver .items: B (a consequence)
+  12:33 claim p as A: B
+
+sibling_store_past_the_end.ts
+  13:16 parameter a: B (a consequence)
+  14:31 receiver .g5 =: B (a consequence)
+  24:9 claim keep[keep.length - 2] as A: B
+
+sibling_store_past_the_end_no_cast.ts
+  12:17 parameter a: B (a consequence)
+  13:31 receiver .label =: B (a consequence)
+  23:14 variable a: B
+
+this_parameter_thisArg.ts
+  7:21 this this: the object made at 15:15
+
+wrong_downcast_to_parameter.ts
+  5:15 parameter a: B (a consequence)
+  6:10 receiver .items: B (a consequence)
+  6:40 receiver .name: B (a consequence)
+  10:33 claim p as A: B

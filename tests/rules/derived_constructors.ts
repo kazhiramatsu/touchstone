@@ -1,0 +1,11 @@
+// open: 5:140, 5:139
+// What a derived constructor does before, in and after `super(...)`, with parameter properties and without.
+class P { id = 0; constructor(readonly name: string) { this.made(); } made(): void { } }
+class A extends P { a = "a"; constructor(readonly own: string, readonly other: P) { super(own + "!"); this.a = own; } }
+class B extends P { b = "b"; constructor(b?: string) { const n = b ?? "none"; super(n); if (b) this.b = b; } made(): void { out += String((this as unknown as A).own); } }
+class C extends A { c = "c"; constructor() { super("c", new B()); } }
+class D extends A { d: () => P; constructor() { super("d", new C()); this.d = () => same(this); } }
+const same = (x: P): P => x;
+let out = "";
+const d = new D();
+console.log(d.name, d.own, (d.other as C).c, (d.other as A).a, ((d.other as C).other as B).b, (d.d() as D).a, out);

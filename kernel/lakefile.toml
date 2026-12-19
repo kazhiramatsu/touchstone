@@ -1,0 +1,10 @@
+name = "touchstone"
+version = "0.1.0"
+defaultTargets = ["touchstone-kernel"]
+
+[[lean_lib]]
+name = "Touchstone"
+
+[[lean_exe]]
+name = "touchstone-kernel"
+root = "Main"

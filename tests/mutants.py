@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Do the tests find a fault in the lowering?  The lowering is what no proof covers. Each mutant is the lowering with one
+fault; the random programs, or the programs of tests/, have to show it.
+
+    python3 tests/mutants.py [--random] [NAME...]       (kernel/tests/mutants.py does the same for the kernel's proof)
+
+--random leaves the programs of tests/ out: how much do the random ones see by themselves?
+
+Works on a copy. Exit status 1 when a fault goes unseen."""
+import os, pathlib, shutil, subprocess, sys, tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+L, B = "src/lower.ts", "src/library.ts"
+MUTANTS = [
+    ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, whole.end);", "      void whole;"),
+    ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
+    ("a tested variable is read as tested in the next round of a loop", L, "if (ts.isIterationStatement(p, false)) until = Math.min(until, p.pos);", "if (ts.isIterationStatement(p, false)) void p;"),
+    ("a closure reads a variable as it was tested", L, "return arrow ? !sets?.length :", "return arrow ? true :"),
+    ("a parameter property is never assigned", L, "return this.symbolsOf.get(q)?.flatMap(", "return this.symbolsOf.get(q)?.slice(-1).flatMap("),
+    ("a class of a function is taken to be evaluated once", L, "once: ts.isSourceFile(d.parent)", "once: true"),
+    ("what a map's callback returns is not in the array", B, 'o.emit(["putElem", r, callback(o, a, args, element(o, a))]);', "callback(o, a, args, element(o, a));"),
+    ("a fold does not go round", B, '  o.emit(["copy", d, r]);\n};\nconst sorts', "};\nconst sorts"),
+    ("`a && b` is never a", L, '      this.emit(["copy", d, l], e.left);\n      const facts', "      void l;\n      const facts"),
+    ("`a?.b` is never undefined", L, '    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return d;\n  }\n  private element', "    return d;\n  }\n  private element"),
+    ("an arrow function has a `this` of its own", L, "    if (!arrow) { this.self = self; if", "    { this.self = self; if (!arrow) if"),
+    ("what stands after `x instanceof A && (x = y)` is taken for an A", L, "      if (within(tests, a)) return undefined;", "      void within;"),
+    ("an enum is known by the type of what is read", L, "const of = ts.isIdentifier(e.expression) ? this.symbol(e.expression) : undefined;", "const of = this.typeOf(e.expression).getSymbol();"),
+    ("`o[k]()` has no `this`", L, 'k === undefined ? ["call", d, f!, o, args]', 'k === undefined ? ["call", d, f!, this.undef(e), args]'),
+    ("a field's initializer assigns where it stands", L, "isFunction(p) || ts.isClassElement(p) ||", "isFunction(p) ||"),
+    ("a function is there only from its text on", L, "        this.refined = refined.slice(0, this.known);\n", ""),
+    ("a function is there only in its clause", L, "() => this.block(c.statements, known)", "() => this.block(c.statements)"),
+    ("a method written twice is the first", L, "if (cls.methods.some(([name]) => name === spell(k)))", "if (false)"),
+    ("what the binder reports is passed over", L, "[...parseDiagnostics, ...bindDiagnostics]", "[...parseDiagnostics]"),
+    ("`catch (e) { var e = x; }` assigns the function's e", L, "if (this.caught(l, d)) { this.refuse(d,", "if (false) { this.refuse(d,"),
+    ("a case is asked where it stands", L, "until = Math.min(until, p.parent.parent.pos);", "void p;"),
+    ("a signature without a body is a function", L, " && !(ts.isFunctionDeclaration(d) && !d.body)", ""),
+    ("a parameter's default value sees the body", L, "if (ts.isParameter(p) && isFunction(f)", "if (false && isFunction(f)"),
+    ("`for (var e of xs)` under `catch (e)` is another e", L, "          if (this.caught(l, d)) { this.refuse(s,", "          if (false) { this.refuse(s,"),
+    ("a class in a constructor's parameters is one for all its copies", L, "ts.forEachChild(m, nested)", "ts.forEachChild(m.body, nested)"),
+    ("an enum's second declaration is there from the start", L, "s.declarations?.length === 1 ? s.declarations[0]! : undefined", "s.declarations?.[0]"),
+    ("a number's member cannot take another's name", L, "String(Number(k)) === k || ", ""),
+    ("an enum's value may come from outside", L, "Number.isFinite(v) && (!by || number(by))", "true"),
+    ("what a comparator gives stays an object", B, '  o.emit(["coerce", r]);                       //', "  //"),
+    ("a sort with a comparator asks for no texts", B, '  o.emit(["coerce", a]);                       //', "  //"),
+    ("`%j` runs nothing", B, 'if (rest.length > 0 && (said === undefined || said.includes("%j")))', "if (false)"),
+    ("`+` runs no toString", L, "    this.coerce(l, e.left);\n    this.coerce(r, e.right);", ""),
+    ("a case is not reached from the one before", L, "      falls = !(last && leaves(last));", "      void last; falls = false;"),
+    ("a thrown value stays where it is", L, "case K.ThrowStatement: this.emit([\"throw\", this.expr((s as ts.ThrowStatement).expression)], s); return;", "case K.ThrowStatement: this.expr((s as ts.ThrowStatement).expression); return;"),
+    ("a `not` in a test is not seen", L, "return this.facts(c.operand, !truth);", "return this.facts(c.operand, truth);"),
+    ("`if (a || b)` says both", L, "if ((op === K.AmpersandAmpersandToken) === truth) {", "if (truth) {"),
+    ("a method's `this` is not its object", L, '      this.emit(k === undefined ? ["call", d, f!, o, args] : ["callm", d, o, k, args], e);',
+     '      if (k === undefined) this.emit(["call", d, f!, o, args], e); else { const m = this.temp(e); this.emit(["get", m, o, k], e); this.emit(["call", d, m, this.undef(e), args], e); }'),
+    ("a parameter property is another variable", L, "ts.isParameterPropertyDeclaration(p, n) ? this.checker.getSymbolsOfParameterPropertyDeclaration(p, p.name.text) : [this.checker.getSymbolAtLocation(p.name)]", "[this.checker.getSymbolAtLocation(p.name)]"),
+]
+wanted = [a for a in sys.argv[1:] if a != "--random"]
+random_only = "--random" in sys.argv
+unseen = 0
+with tempfile.TemporaryDirectory() as tmp:
+    work = pathlib.Path(tmp) / "touchstone"
+    shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
+    (work / "node_modules").symlink_to(HERE / "node_modules")
+    env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
+    sources = {path: (work / path).read_text() for path in (L, B)}
+    for name, path, text, fault in MUTANTS:
+        if wanted and not any(w in name for w in wanted):
+            continue
+        source = sources[path]
+        if source.count(text) != 1:
+            sys.exit(f"{path} no longer has the text this mutant changes: {name} ({source.count(text)})")
+        (work / path).write_text(source.replace(text, fault))
+        by = None
+        if not random_only:
+            run = subprocess.run(["node", "tests/run.ts"], cwd=work, env=env, capture_output=True, text=True)
+            if run.returncode:
+                by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
+        for first in range(1, 401, 100):
+            if by:
+                break
+            run = subprocess.run(["node", "tests/fuzz.ts", "100", str(first)], cwd=work, env=env, capture_output=True, text=True)
+            if "WRONG" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
+                by = f"random programs {first}-{first + 99}"
+        (work / path).write_text(source)
+        unseen += by is None
+        print(f"{'seen by ' + by if by else 'UNSEEN':40} {name}", flush=True)
+sys.exit(1 if unseen else 0)

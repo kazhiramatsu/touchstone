@@ -1,0 +1,44 @@
+# touchstone: working guide
+
+Read `README.md` for what it is and `DESIGN.md` for the decisions and the slices. Code, comments, documents and commit
+messages are in English.
+
+## Adding a construct
+
+1. **Rules**: what JavaScript does with it, in `kernel/Touchstone/Rules.lean` (and `Tables.lean` where it depends on the
+   sort of a value). Ask first whether the instructions there are can say it: the array's methods are spelled in the IR
+   itself (`src/library.ts`), and a construct that needs no rule needs no proof.
+2. **Kernel and proof**: `Kernel.lean`, `Sound.lean`, `Json.lean`; `npm run kernel`. No `sorry`, no new axiom.
+3. **Prover**: the same in `src/prove.ts` and `src/tables.ts`. A mistake there is refused, never believed.
+4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not.
+5. **Tests**: a program in `tests/rules/` with the goals that stay open on its first line, worked out by hand before the
+   checker is asked, and one in `tests/refused/` for a form that has to be refused; the construct in the grammar of `tests/fuzz.ts`; a fault in `tests/mutants.py` or
+   `kernel/tests/mutants.py` if one can be thought of.
+
+## What has gone wrong here
+
+- **An empty set is an instance of everything.** A flow that is forgotten makes a goal proved, not open. Look at what a
+  new case leaves out before looking at what it gives.
+- **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this name
+  mean" is suspect. `goalOf` and `typeOf` are for goals.
+- **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`
+  that runs a field's initializer, by a `case` below the `default`, in the round before (`holds`); read by a function that
+  is declared below the test and called above it (`known`). Where the text stands is not when it runs.
+- **TypeScript's symbols are not JavaScript's variables** where a name is declared twice, where a declaration leaves
+  nothing at run time (`inProgram`), or where JavaScript does not look (`unseen`). What the binder reports is refused;
+  what only the type checker would report (a method written twice) the lowering has to see itself.
+- **An enum is an object that its statement fills in**, not a list of constants (`enumValues`).
+- **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an object of
+  its own. A shared object would hide the one that is forgotten.
+- **A table of what is refused lets the rest through.** Tables list what is allowed.
+- **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
+  with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
+  error was not compared.
+- **Two texts that become one** in Lean (lone surrogates): everything that goes to the kernel goes through `spell`.
+- **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
+
+## Before a commit
+
+`npx tsc -p .`, `node tests/run.ts`, `node tests/fuzz.ts 300 <a new seed>`; after a change to the rules or the lowering also
+`node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0) and both `mutants.py`.
+The machine is shared: put `taskpolicy -b` before the long ones.

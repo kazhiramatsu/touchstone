@@ -1,0 +1,48 @@
+// The type IR as text, for people.
+import type { Instr, Test } from "./ir.ts";
+import { position } from "./check.ts";
+import type { Lowered } from "./lower.ts";
+
+export function show(l: Lowered): string {
+  const { fns, classes } = l.program;
+  const goal = (q: number): string => { const g = l.places[q]!.goal; return g ? ` : ${g.map((c) => classes[c]!.name).join("|")}` : ""; };
+  const p = (q: number): string => (l.places[q]!.kind === "value" ? `%${q}` : `${l.places[q]!.name.replace(/\s+/g, "_")}%${q}`);
+  const ps = (qs: number[]): string => qs.map(p).join(", ");
+  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : "an array");
+  const text = (i: Instr): string => {
+    switch (i[0]) {
+      case "prim": return `${p(i[1])} = ${i[2]}`;
+      case "const": return `${p(i[1])} = ${i[2] === "str" ? JSON.stringify(i[3]) : i[3]}`;
+      case "undef": return `${p(i[1])} = undefined`;
+      case "op": return `${p(i[1])} = ${i[3] ? "plus" : "op"} ${ps(i[2])}`;
+      case "fn": return `${p(i[1])} = function ${fns[i[2]]!.name}`;
+      case "cls": return `${p(i[1])} = class ${classes[i[2]]!.name}${i[3] === null ? "" : ` extends ${p(i[3])}`}`;
+      case "obj": return `${p(i[1])} = {}`;
+      case "arr": return `${p(i[1])} = []`;
+      case "outside": return `${p(i[1])} = outside`;
+      case "lib": return `${p(i[1])} = library(${ps(i[2])})`;
+      case "copy": return `${p(i[1])} = ${p(i[2])}${goal(i[1]) && `      goal${goal(i[1])}`}`;
+      case "assume": return `${p(i[1])} = ${p(i[2])} where ${i[4] ? "" : "not "}${test(i[3])}`;
+      case "get": return `${p(i[1])} = ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
+      case "set": return `${p(i[1])}.${i[2]} = ${p(i[3])}`;
+      case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
+      case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
+      case "elem": return `${p(i[1])} = each ${p(i[2])}`;
+      case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
+      case "coerce": return `to primitive ${p(i[1])}`;
+      case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4])}) this ${p(i[3])}`;
+      case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4])})`;
+      case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3])})`;
+      case "throw": return `throw ${p(i[1])}`;
+      case "catch": return `${p(i[1])} = caught`;
+      case "norule": return `no rule: ${i[1]}`;
+    }
+  };
+  const out: string[] = [];
+  for (const c of classes) out.push(`class ${c.name}${c.parent === null ? "" : ` extends ${classes[c.parent]!.name}`}${c.once ? "" : " (evaluated more than once)"}: ${c.methods.map(([k]) => k).join(" ") || "no methods"}`);
+  fns.forEach((f, n) => {
+    out.push("", `${f.name}(${[`this%${f.self}${goal(f.self)}`, ...f.params.map((q) => p(q) + goal(q))].join(", ")}) -> %${f.ret}${goal(f.ret)}`);
+    f.code.forEach((i, j) => out.push(`  ${text(i).padEnd(66)} ${position(l.at[n]![j]!)}`));
+  });
+  return out.join("\n");
+}
