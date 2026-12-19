@@ -1,4 +1,4 @@
-// open: 10:42, 10:41
+// open: 10:41, 10:42
 // A class that stores whatever tag it is given is let through by every test of the tag.
 enum Kind { Name, Call }
 class Node_ { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }

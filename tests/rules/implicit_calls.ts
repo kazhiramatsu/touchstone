@@ -1,4 +1,4 @@
-// open: 6:15, 11:21, 6:15
+// open: 6:15, 6:15, 11:21
 // An operator that needs a primitive calls `toString` and `valueOf`, with the object for `this`.
 class P { id = 0; }
 class A extends P { items = [1]; }

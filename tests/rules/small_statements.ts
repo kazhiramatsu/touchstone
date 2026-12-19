@@ -1,4 +1,4 @@
-// open: 23:14, 23:13, 26:21, 26:20, 31:18, 31:17, 35:69
+// open: 23:13, 23:14, 26:20, 26:21, 31:17, 31:18, 35:69
 // Statements and members that do little, so that nothing is made of them that they do not do.
 ;
 interface Named { name?: string; again?(): void }

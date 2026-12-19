@@ -1,4 +1,4 @@
-// open:
+// open: 
 // A function that nobody calls may have in it what there is no rule for.
 class A { a: string = "a"; never(): any { return 1; } }
 function never(o: any, ...rest: any[]): any { for (var k in o) { } const { a } = o; return [k, a, rest, new A().a]; }

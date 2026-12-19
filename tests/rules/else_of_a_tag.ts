@@ -1,4 +1,4 @@
-// open: 7:34, 7:33, 7:71, 7:70
+// open: 7:33, 7:34, 7:70, 7:71
 // Where a tag's test came out false the object may still be of the class: it may not have its tag yet.
 class P { id = 0; constructor() { this.made(); } made(): void { } }
 class A extends P { readonly kind: string; a = "a"; constructor() { super(); this.kind = "a"; } made(): void { look(this); } }

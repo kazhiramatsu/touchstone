@@ -1,4 +1,4 @@
-// open: 9:44, 9:43, 15:56, 15:55
+// open: 9:43, 9:44, 15:55, 15:56
 // A function declaration is there from the start of its block: what was tested above its text says nothing inside it.
 class P { id = 0; }
 class A extends P { kind = "a"; a = "a"; }

@@ -1,4 +1,4 @@
-// open: 12:30, 12:29, 24:56, 24:55, 29:53, 29:52, 33:79, 33:78
+// open: 12:29, 12:30, 24:55, 24:56, 29:52, 29:53, 33:78, 33:79
 // What reaches a case from the one before, what `||` says, what a catch receives, what `this` is in an arrow.
 class P { id = 0; }
 class A extends P { kind = "a"; a = "a"; }

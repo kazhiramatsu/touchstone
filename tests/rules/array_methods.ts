@@ -1,4 +1,4 @@
-// open: 7:52, 7:51
+// open: 7:51, 7:52
 // What the array methods hand to their callbacks and give back.
 class P { id = 0; }
 class A extends P { a = "a"; }

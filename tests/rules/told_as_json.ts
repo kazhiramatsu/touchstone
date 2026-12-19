@@ -75,6 +75,15 @@ the program: 9 goals, 7 proved, 2 open
    ]
   },
   {
+   "at": "6:24",
+   "to": "6:52",
+   "kind": "variable",
+   "name": "y",
+   "asks": "A",
+   "verdict": "proved",
+   "strays": []
+  },
+  {
    "at": "6:31",
    "to": "6:38",
    "kind": "receiver",
@@ -88,15 +97,6 @@ the program: 9 goals, 7 proved, 2 open
    "to": "6:45",
    "kind": "receiver",
    "name": ".next()",
-   "asks": "A",
-   "verdict": "proved",
-   "strays": []
-  },
-  {
-   "at": "6:24",
-   "to": "6:52",
-   "kind": "variable",
-   "name": "y",
    "asks": "A",
    "verdict": "proved",
    "strays": []

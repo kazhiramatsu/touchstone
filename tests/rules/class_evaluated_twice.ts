@@ -1,4 +1,4 @@
-// open: 13:13, 13:9
+// open: 13:9, 13:13
 // A class of a function is another class at each call: an instance of the last call's Local is no instance of this
 // one's, so the test that let it through does not say that x is no Local.
 class Base { id = 0; }

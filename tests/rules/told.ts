@@ -1,4 +1,4 @@
-// open: 8:5, 12:7, 12:44, 12:99, 15:7, 16:7, 16:20, 16:32, 16:44, 16:56, 16:68, 16:80, 17:7, 18:7, 18:21, 18:33, 18:45, 18:57, 18:69, 20:14, 20:5, 20:34, 20:59, 22:7, 22:32, 24:7, 25:9, 29:41, 29:36, 29:50, 29:15, 31:55, 31:73, 31:124
+// open: 8:5, 12:7, 12:44, 12:99, 15:7, 16:7, 16:20, 16:32, 16:44, 16:56, 16:68, 16:80, 17:7, 18:7, 18:21, 18:33, 18:45, 18:57, 18:69, 20:5, 20:14, 20:34, 20:59, 22:7, 22:32, 24:7, 25:9, 29:15, 29:36, 29:41, 29:50, 31:55, 31:73, 31:124
 // What is said of an open goal: every value that can stand there, by which way it came, and which goals are open because
 // of it. The comment at the end has it word for word.
 class A { a: string = "a"; [other: string]: any; } class Box<T> { v: T | undefined; } const box: Box<A> = new Box<A>();

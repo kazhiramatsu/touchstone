@@ -1,4 +1,4 @@
-// open: 5:140, 5:139
+// open: 5:139, 5:140
 // What a derived constructor does before, in and after `super(...)`, with parameter properties and without.
 class P { id = 0; constructor(readonly name: string) { this.made(); } made(): void { } }
 class A extends P { a = "a"; constructor(readonly own: string, readonly other: P) { super(own + "!"); this.a = own; } }

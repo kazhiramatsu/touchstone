@@ -1,4 +1,4 @@
-// open: 10:72, 10:71, 11:13, 11:12, 13:28, 13:27, 26:27, 28:16, 28:15
+// open: 10:71, 10:72, 11:12, 11:13, 13:27, 13:28, 26:27, 28:15, 28:16
 // Labels and finally, a class made anew by every call, methods taken to another object, an arrow that keeps its `this`. (11:13 is right and reported: what a test in a `try` found is forgotten after it.)
 class P { id = 0; }
 class A extends P { a = "a"; }

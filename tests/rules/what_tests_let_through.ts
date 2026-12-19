@@ -1,4 +1,4 @@
-// open: 7:52, 7:51
+// open: 7:51, 7:52
 // Tags, `in` and `instanceof`, each with the values that are easy to get wrong.
 class P { id = 0; }
 class A extends P { kind: string = "a"; a = "a"; }

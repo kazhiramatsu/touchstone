@@ -1,4 +1,4 @@
-// open: 21:21, 21:20, 21:44, 21:43, 21:64, 21:63
+// open: 21:20, 21:21, 21:43, 21:44, 21:63, 21:64
 // What is exported is used inside the module as anything else.
 class P { id = 0; }
 class A extends P { a = "a"; }

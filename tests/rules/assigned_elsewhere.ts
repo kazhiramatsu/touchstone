@@ -1,4 +1,4 @@
-// open: 12:18, 12:17, 17:50, 17:49
+// open: 12:17, 12:18, 17:49, 17:50
 // A variable that was tested is assigned by a closure, or in the round of a loop before.
 class P { id = 0; }
 class A extends P { a = "a"; }

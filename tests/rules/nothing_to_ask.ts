@@ -1,4 +1,4 @@
-// open:
+// open: 
 // A program that types nothing with a class has no goal. Its certificate is checked all the same: one that is not finished
 // would say "never reached" of what runs.
 const third = (): unknown => second();

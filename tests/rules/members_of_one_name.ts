@@ -1,4 +1,4 @@
-// open: 11:21, 11:20, 12:21, 12:20, 13:21, 13:20
+// open: 11:20, 11:21, 12:20, 12:21, 13:20, 13:21
 // Of two members of one name in an object literal the later is there, and a field hides its class's method. The rules
 // keep both, which says more than is so: the casts below are right.
 class P { id = 0; }

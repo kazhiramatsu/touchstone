@@ -1,4 +1,4 @@
-// open: 10:67, 10:66, 16:21, 16:20
+// open: 10:66, 10:67, 16:20, 16:21
 // What was tested may be gone by the time the whole condition has been evaluated.
 class P { id = 0; }
 class A extends P { a = "a"; }

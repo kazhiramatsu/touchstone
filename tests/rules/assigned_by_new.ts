@@ -1,4 +1,4 @@
-// open: 9:55, 9:54, 14:92, 14:91
+// open: 9:54, 9:55, 14:91, 14:92
 // A field's initializer runs at every `new`, wherever the class stands.
 class P { id = 0; }
 class A extends P { a = "a"; }

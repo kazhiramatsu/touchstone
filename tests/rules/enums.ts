@@ -1,4 +1,4 @@
-// open: 18:47, 18:46
+// open: 18:46, 18:47
 // Members that are what they say, and the tags made of them.
 enum Kind { Name, Call = 4, Last, Both = Call | 1 << 3, Less = -(Call + 1), Same = Kind.Call, "two words" = 20 }
 enum Word { A = "a", B = `b` }

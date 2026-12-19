@@ -119,7 +119,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     const through = r.strays.map((s) => passed(proof, lowered, r.id, s.value, wrong));
     if (through.every((t) => t === through[0])) r.after = through[0];
   }
-  const told = onePerSource(results);
+  const told = onePerSource(results).sort((a, b) => a.place.node.getStart(file) - b.place.node.getStart(file));      // (in the order of the text)
   return { ...base, status: told.some((r) => r.verdict === "open") ? "open" : "proved", goals: told, gaps: [], fault: undefined };
 }
 

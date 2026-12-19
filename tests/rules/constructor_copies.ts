@@ -1,4 +1,4 @@
-// open: 8:3, 9:3, 26:10, 26:42, 10:23, 11:22, 11:21, 12:11, 13:34, 17:60, 17:92, 22:40, 25:27
+// open: 8:3, 9:3, 10:23, 11:21, 11:22, 12:11, 13:34, 17:60, 17:92, 22:40, 25:27, 26:10, 26:42
 // A constructor is looked at once for every class that runs it, and answered for once: what is open for one of the classes
 // is open, whichever comes first, and also where it is never reached for another.
 class A { a: string = "a"; }

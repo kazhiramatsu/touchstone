@@ -1,4 +1,4 @@
-// open: 7:52, 7:51
+// open: 7:51, 7:52
 // The value of each kind of expression, of a call however it ends, of a parameter, of a property however it is named.
 class P { id = 0; }
 class A extends P { a = "a"; }

@@ -1,4 +1,4 @@
-// open: 5:51, 5:50, 11:38
+// open: 5:50, 5:51, 11:38
 // A method that has the name of an array's: where no array can come, nothing of the array's own happens, be it what it
 // gives, the callback that it calls or the text that it asks for. (A string has some of the names too.)
 class A { a: number = 1; slice(): A { return new A(); } push(_x?: any): A { return this; } map(_f: any): A { return this; } find(_f: any): A { return this; } join(_x: any): A { return this; } }

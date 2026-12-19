@@ -1,4 +1,4 @@
-// open: 11:80, 11:79, 19:41, 19:40, 20:33, 20:32
+// open: 11:79, 11:80, 19:40, 19:41, 20:32, 20:33
 // What a test said of a variable does not hold of what is assigned to it later.
 class P { id = 0; }
 class A extends P { a = 1; }

@@ -1,4 +1,4 @@
-// open:
+// open: 
 // Places that the comparison with Node has to reach as well: every link of an optional chain, and what a clause asks for.
 class A { a: number = 1; next: A | undefined; list: any[] = [1, 2]; me(): A { return this; } none(): any { return undefined; } }
 let xs: A[] | undefined = [new A()]; const no: any = undefined, a: any = new A(), say = (): any => { console.log("said"); return "a"; };
