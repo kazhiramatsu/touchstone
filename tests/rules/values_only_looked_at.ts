@@ -1,4 +1,4 @@
-// open: 14:7, 19:28, 21:74, 25:34, 25:85, 27:49
+// open: 14:7, 19:28, 21:74, 27:34, 27:85, 29:49
 // What looks at a value and turns nothing into a primitive, and what gives a value that holds nothing of the program's. A
 // `Quiet` that is converted after all would open the casts in its methods.
 class A { a: string = "a"; }
@@ -20,6 +20,8 @@ for (const v of [[new Quiet()], new A()] as any[]) {
   if (!Array.isArray(v)) void (v as A);
   if (!Array.isArray(v)) continue; else if (v.length === 0) break; void (v as unknown as A);
 }
+// @ts-expect-error: nothing is no array
+if (Array.isArray()) void quiet; else void (quiet as Quiet);
 // `this` is undefined in a module, also in an arrow function, and can be what a tag is compared with
 const top = (): unknown => this, tagged: any = { kind: undefined, held: quiet };
 if (tagged.kind === top()) void (tagged.held as A); if (tagged.kind === this) void (tagged.held as A);

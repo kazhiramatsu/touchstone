@@ -8,7 +8,8 @@ For every place typed with a class (a parameter, a method's `this`, a variable, 
 a member access): can anything that is not an instance of the class stand there at run time?
 
 - **proved**: no.
-- **open**: yes, as far as the program shows: what it can be, the way it comes, and what else is open because of it.
+- **open**: yes, as far as the program shows: what it can be, the way it first came, and what else it opens on that way.
+  (It may get there by another one too, and then that stays open when the first is mended.)
 - **unreached**: the function never runs.
 - **cannot tell**: the program uses something there is no rule for.
 
@@ -101,6 +102,14 @@ The faults in `tests/mutants.py` are ones that somebody thought of. `npm run mut
 text instead (`@mizchi/mutator`) and asks for each whether a test fails. Its runner is Vitest, so
 `tests/checker.test.ts` asks there what `tests/run.ts` asks here (`tests/held.ts` has both); what a program shows under
 Node is kept in a file, by places in its text: thousands of changed checkers cannot each run every program again.
+
+In the first run (2026-12-20) 598 of 2,049 changes went unnoticed. None of them showed a wrong answer, but most a test
+that was missing: nothing held the report word for word, no test assigned a tested variable by `^=`, or took an object
+out of an array inside its own class. Others showed a condition that decided nothing, and it is gone: special cases for
+`super`, for writing to an enum, for what the `default` of a `switch` rules out. One was a limit: a type nested more than
+twenty deep was asked for nothing, without a word. 26 are left that no answer can show, and `mutator.accepted.json` has
+their reasons. `tests/parts.ts` tests what no program brings out: a kernel that answers otherwise, a place that the
+lowering forgets to write.
 
 A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.

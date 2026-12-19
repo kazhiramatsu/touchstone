@@ -73,4 +73,9 @@ try { console.log("%s", ({ toString() { out += "67 "; return "1"; }, valueOf() {
 try { console.log("%d", ({ toString() { out += "68 "; return "1"; }, valueOf() { out += "68 "; return 1; } } as any)); } catch { }
 try { console.log("%i%%", ({ toString() { out += "69 "; return "1"; }, valueOf() { out += "69 "; return 1; } } as any)); } catch { }
 try { console.log("a", "%s", ({ toString() { out += "70 "; return "1"; }, valueOf() { out += "70 "; return 1; } } as any)); } catch { }
+try { void (null + ({ toString() { out += "71 "; return "1"; }, valueOf() { out += "71 "; return 1; } } as any)); } catch { }
+try { void (({ toString() { out += "72 "; return "1"; }, valueOf() { out += "72 "; return 1; } } as any) - (undefined as any)); } catch { }
+try { void (({ toString() { out += "73 "; return "1"; }, valueOf() { out += "73 "; return 1; } } as any) * null); } catch { }
+try { void (undefined > ({ toString() { out += "74 "; return "1"; }, valueOf() { out += "74 "; return 1; } } as any)); } catch { }
+try { void (({ toString() { out += "75 "; return "1"; }, valueOf() { out += "75 "; return 1; } } as any) <= null); } catch { }
 console.log(new A().a, out);

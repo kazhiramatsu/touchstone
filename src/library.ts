@@ -33,13 +33,13 @@ const math = Object.fromEntries(
  *  asks for its `toJSON` and for those of all it holds, so then it has to be plain. */
 const print: LibraryCall = (o, args, d, said) => {
   const rest = args.slice(1);
-  if (rest.length > 0 && (said === undefined || said.includes("%j"))) o.emit(["lib", o.temp(), rest]);
-  else if (said?.includes("%")) for (const a of rest) o.emit(["coerce", a]);
+  if (said === undefined || said.includes("%j")) o.emit(["lib", o.temp(), rest]);
+  else if (said.includes("%")) for (const a of rest) o.emit(["coerce", a]);
   o.emit(["undef", d]);
   return true;
 };
 
-export const libraryCalls: Record<string, LibraryCall> = {
+export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...math,
   "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
   String: toString,
@@ -76,22 +76,23 @@ export const libraryCalls: Record<string, LibraryCall> = {
     o.emit(["putElem", d, k]);
     return true;
   },
-};
+} satisfies Record<string, LibraryCall>));
 
 /** `new X(...)` of the library's, where the result holds nothing the program made. */
 export const libraryNews = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError"]);
 
-export const libraryConstants: Record<string, PKind> = {
+export const libraryConstants = new Map<string, PKind>(Object.entries({
   NaN: "num", Infinity: "num",
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",
   "Number.MAX_SAFE_INTEGER": "num", "Number.MIN_SAFE_INTEGER": "num", "Number.MAX_VALUE": "num", "Number.MIN_VALUE": "num",
   "Number.EPSILON": "num", "Number.POSITIVE_INFINITY": "num", "Number.NEGATIVE_INFINITY": "num", "Number.NaN": "num",
-};
+}));
 
 /** The array's methods, `a` the array. */
 export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
 
+/** One of its elements, or undefined: there may be none. */
 const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
 const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 const undef = (o: Out): number => { const x = o.temp(); o.emit(["undef", x]); return x; };
@@ -110,10 +111,9 @@ const finds: ArrayCall = (o, a, args, d) => {
   const x = element(o, a);
   callback(o, a, args, x);
   o.emit(["copy", d, x]);
-  o.emit(["undef", d]);
 };
 const puts: ArrayCall = (o, a, args, d) => { for (const v of args) o.emit(["putElem", a, v]); o.emit(["prim", d, "num"]); };
-const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["elem", d, a]); o.emit(["undef", d]); };
+const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["elem", d, a]); };
 /** Compared with ===; only the start index becomes a number. */
 const seeks = (k: PKind): ArrayCall => (o, _a, args, d) => { coerce(o, args.slice(1)); o.emit(["prim", d, k]); };
 const folds: ArrayCall = (o, a, args, d) => {
@@ -131,7 +131,7 @@ const sorts = (o: Out, a: number, args: number[]): void => {
   o.emit(["coerce", r]);                       // (what a comparator gives becomes a number)
 };
 
-export const arrayCalls: Record<string, ArrayCall> = {
+export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: puts,
   pop: takes, shift: takes, at: takes,
   map: (o, a, args, d) => { const r = made(o); o.emit(["putElem", r, callback(o, a, args, element(o, a))]); o.emit(["copy", d, r]); },
@@ -167,4 +167,4 @@ export const arrayCalls: Record<string, ArrayCall> = {
   toReversed: (o, a, _args, d) => { const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
   join: (o, a, args, d) => { coerce(o, [a, args[0]]); o.emit(["prim", d, "str"]); },
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
-};
+} satisfies Record<string, ArrayCall>));

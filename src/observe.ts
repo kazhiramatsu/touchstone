@@ -109,7 +109,7 @@ const PRELUDE = `import { $S, $F, $C, $M } from "./recorder.mjs";\n`;
 
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
-function instrument(r: Result): { text: string; spots: string[] } {
+export function instrument(r: Result): { text: string; spots: string[] } {
   const { valueOf, fnOf, classOf, madeBy } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
   const K = ts.SyntaxKind;
   const transform: ts.TransformerFactory<ts.SourceFile> = (ctx) => (file) => {

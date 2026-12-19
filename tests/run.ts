@@ -12,18 +12,17 @@
 // is not finished has to be refused.
 //
 // The kernel's tables are held to Node: that they have every name (a member of an array that the table does not know would
-// be read as undefined), and what comes of each with every sort of value (tables.ts). At the end the command itself: what
-// it prints, and the exit status.
+// be read as undefined), and what comes of each with every sort of value (tables.ts). Then the parts of the checker that no
+// program reaches (parts.ts), and at the end the command itself: what it prints, and the exit status.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Result } from "../src/check.ts";
-import { causes } from "../src/report.ts";
 import * as tables from "../src/tables.ts";
 import { expected, held, judge, shown, told } from "./held.ts";
+import { parts } from "./parts.ts";
 import { answer } from "./tables.ts";
 
 process.env["TOUCHSTONE_ECHO"] = "1";
@@ -44,23 +43,25 @@ for (const h of held("open", "closed", "rules", "refused")) {
 }
 if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 {
-  // what the lowering says when it refuses, as patterns: its calls of `refuse`, and the instructions it writes itself
+  // what the lowering says when it refuses, as patterns: its calls of `refuse`, the instructions it writes itself, and what
+  // is wrong with a name
   const file = ts.createSourceFile("lower.ts", readFileSync(here("../src/lower.ts"), "utf8"), ts.ScriptTarget.ES2022, true), patterns = new Map<string, number>();
   const plain = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const says = (e: ts.Expression): string[] => (ts.isStringLiteralLike(e) ? [plain(e.text)] : ts.isConditionalExpression(e) ? [...says(e.whenTrue), ...says(e.whenFalse)]
     : ts.isTemplateExpression(e) ? [plain(e.head.text) + e.templateSpans.map((t) => `.*${plain(t.literal.text)}`).join("")] : []);
   const walk = (n: ts.Node): void => {
     const what = ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "refuse" ? n.arguments[1]
-      : ts.isArrayLiteralExpression(n) && n.elements[0] && ts.isStringLiteral(n.elements[0]) && n.elements[0].text === "norule" ? n.elements[1] : undefined;
+      : ts.isArrayLiteralExpression(n) && n.elements[0] && ts.isStringLiteral(n.elements[0]) && n.elements[0].text === "norule" ? n.elements[1]
+      : ts.isReturnStatement(n) && ts.isMethodDeclaration(n.parent.parent) && n.parent.parent.name.getText() === "strange" ? n.expression : undefined;
     if (what) for (const t of says(what)) patterns.set(t, file.getLineAndCharacterOfPosition(n.getStart()).line + 1);
     ts.forEachChild(n, walk);
   };
   walk(file);
-  // two nets under cases that are all written out: no program reaches them, and whoever adds a case too few will
-  for (const t of [".*, which is no variable", "the operator .*"]) if (!patterns.delete(t)) fail("refused", `src/lower.ts no longer says ${t}`);
+  // a net under cases that are all written out: no program reaches it, and whoever adds a case too few will
+  if (!patterns.delete("the operator .*")) fail("refused", "src/lower.ts has no net under the operators");
   const before = failed;
   if (patterns.size < 40) fail("refused", `only ${patterns.size} refusals are found in src/lower.ts`);
-  for (const [t, line] of patterns) if (![...met].some((m) => new RegExp(`^${t}$`, "s").test(m))) fail("refused", `no program meets the refusal of src/lower.ts:${line}: ${t}`);
+  for (const [t, line] of patterns) if (![...met].some((m) => new RegExp(`^(.*, )?${t}$`, "s").test(m))) fail("refused", `no program meets the refusal of src/lower.ts:${line}: ${t}`);
   if (failed === before) passed++;
 }
 {
@@ -84,13 +85,7 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
   for (const b of answer.bad) fail("tables", b);
   if (failed === before) passed++;
 }
-{
-  // whichever goal says that it is open because of which, none is lost
-  const ring = (of: [number, number?][]): string => causes({ goals: of.map(([id, after]) => ({ id, after, verdict: "open", strays: [] })) } as unknown as Result).map((c) => [c.goal.id, ...c.rest.map((g) => g.id)].join("<")).join(" ");
-  const before = failed;
-  for (const [of, told] of [[[[1], [2, 1], [3, 2]], "1<2<3"], [[[1, 2], [2, 1]], "1<2"], [[[3, 1], [1, 2], [2, 1]], "1<3<2"], [[[5, 4], [4, 3], [3, 5], [9, 5], [7]], "3<5<4<9 7"], [[[2, 2]], "2"], [[[6, 99]], "6"]] as [[number, number?][], string][]) if (ring(of) !== told) fail("causes", `${JSON.stringify(of)} is told as ${ring(of)}, not ${told}`);
-  if (failed === before) passed++;
-}
+for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); for (const w of wrong) fail(name, w); if (wrong.length === 0) passed++; }
 {
   // what the command answers, whatever goes wrong: [arguments, exit status, what it prints]
   const open = "open/wrong_downcast_to_parameter.ts", refused = "refused/forms.ts", closed = "closed/wrong_downcast_to_parameter.ts", deep = "commands/nested_too_deeply.ts";

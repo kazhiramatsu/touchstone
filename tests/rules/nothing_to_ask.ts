@@ -5,3 +5,7 @@ const third = (): unknown => second();
 const second = (): unknown => first()[2];
 const first = (): any => [1, "a", (): unknown => ({ deep: [third] })];
 console.log(typeof third());
+
+/* told:
+the program: 0 goals, 0 proved
+*/

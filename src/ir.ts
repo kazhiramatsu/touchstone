@@ -77,12 +77,7 @@ export interface Cert {
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */
-export function spell(s: string): string {
-  if (s.isWellFormed() && !s.includes("\ue000")) return s;
-  let out = "";
-  for (const c of s) out += c === "\ue000" || !c.isWellFormed() ? `\ue000${c.charCodeAt(0).toString(16).padStart(4, "0")}` : c;
-  return out;
-}
+export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu, (c) => `\ue000${c.charCodeAt(0).toString(16)}`);
 
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {

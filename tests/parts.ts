@@ -1,0 +1,148 @@
+// What no program brings out of the checker: what it says when the kernel and the prover do not agree or the lowering has
+// forgotten something, which goal stands for a ring of them, and how two texts are held against each other.
+import process from "node:process";
+import ts from "typescript";
+import { answer, load, position, type Result } from "../src/check.ts";
+import type { Instr } from "../src/ir.ts";
+import { ask, type Verdict } from "../src/kernel.ts";
+import { lower, type Lowered } from "../src/lower.ts";
+import { instrument } from "../src/observe.ts";
+import { causes, json, report } from "../src/report.ts";
+import { nodes, unlike } from "../src/translations.ts";
+
+const same = (what: string, is: unknown, want: unknown): string[] => (JSON.stringify(is) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(is)}, expected ${JSON.stringify(want)}`]);
+const lowered = (text: string): { source: ts.SourceFile; made: Lowered } => { const { program, source } = load("parts.ts", text); return { source, made: lower(program, source) }; };
+const said = (r: Result): unknown => [r.status, r.fault ?? null, r.gaps.length, r.goals.length];
+
+const OPEN = `class A { a: string = "a"; }\nclass B { }\nconst good: A = new A();\nconst bad: A = new B() as any;\nvoid good.a;\n`;
+const REFUSED = `const any: any = { };\ndelete any.a;\n`;
+/** Every instruction that reads something, and one function that never runs. */
+const ALL = `class P { p: any = 1; constructor(x?: any) { this.p = x; } m(x?: any): any { return x; } }
+class A extends P { constructor() { super(1); } }
+const one: any = new P(2), list: any[] = [one, ...[2]], key: any = "p";
+const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]); one[key] = two; one.m(two); (one.m as any)(two); list.push(two); void one.p.toString(); void Object.keys(one);
+if (one instanceof A) one.m(); if ("p" in one) one.m(); if (one.p === 1) one.m(); if (Array.isArray(one)) two = one;
+for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
+function never(): any { return [one, two]; }
+void new Error(\`\${two}\`); console.log(Number(two), "%j", 1);
+`;
+/** The places that an instruction reads, as ways to let it read another instead. (src/ir.ts has the same list, as `sources`.) */
+type Read = (q: number) => Instr;
+function reads(i: Instr): Read[] {
+  switch (i[0]) {
+    case "op": return i[2].map((_, j): Read => (q) => ["op", i[1], i[2].with(j, q), i[3]]);
+    case "lib": return i[2].map((_, j): Read => (q) => ["lib", i[1], i[2].with(j, q)]);
+    case "cls": return i[3] === null ? [] : [(q) => ["cls", i[1], i[2], q]];
+    case "copy": return [(q) => ["copy", i[1], q]];
+    case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" ? [(q: number): Instr => ["assume", i[1], i[2], ["inst", q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
+    case "get": return [(q) => ["get", i[1], q, i[3]]];
+    case "set": return [(q) => ["set", q, i[2], i[3]], (q) => ["set", i[1], i[2], q]];
+    case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
+    case "setIndex": return [(q) => ["setIndex", q, i[2], i[3]], (q) => ["setIndex", i[1], q, i[3]], (q) => ["setIndex", i[1], i[2], q]];
+    case "elem": return [(q) => ["elem", i[1], q]];
+    case "putElem": return [(q) => ["putElem", q, i[2]], (q) => ["putElem", i[1], q]];
+    case "coerce": return [(q) => ["coerce", q]];
+    case "throw": return [(q) => ["throw", q]];
+    case "call": return [(q) => ["call", i[1], q, i[3], i[4]], (q) => ["call", i[1], i[2], q, i[4]], ...i[4].map((_, j): Read => (q) => ["call", i[1], i[2], i[3], i[4].with(j, q)])];
+    case "callm": return [(q) => ["callm", i[1], q, i[3], i[4]], ...i[4].map((_, j): Read => (q) => ["callm", i[1], i[2], i[3], i[4].with(j, q)])];
+    case "new": return [(q) => ["new", i[1], q, i[3]], ...i[3].map((_, j): Read => (q) => ["new", i[1], i[2], i[3].with(j, q)])];
+    default: return [];
+  }
+}
+
+/** For each part what is wrong with it. */
+export const parts: Record<string, () => string[]> = {
+  "a kernel that answers otherwise"() {
+    const by = (text: string, kernel: typeof ask): unknown => { const { source, made } = lowered(text); return said(answer(source, made, Infinity, kernel)); };
+    const refusing = (...refused: Verdict["refused"]) => (): Verdict => ({ accepted: false, proved: [], refused });
+    const at = (kind: string): [number, number] => { const { made } = lowered(OPEN); return [0, made.program.fns[0]!.code.findIndex((i) => i[0] === kind)]; };
+    return [
+      ...same("as it is", by(OPEN, ask), ["open", null, 0, 5]),
+      ...same("it proves what is open", by(OPEN, (_p, goals) => ({ accepted: true, proved: goals.map(() => true), refused: [] })), ["cannot tell", "the kernel's answer for the place at 4:7 is not what its certificate says", 0, 0]),
+      ...same("it does not prove what is closed", by(OPEN, (_p, goals) => ({ accepted: true, proved: goals.map(() => false), refused: [] })), ["cannot tell", "the kernel's answer for the place at 1:1 is not what its certificate says", 0, 0]),
+      ...same("it refuses what the prover has finished", by(OPEN, refusing(at("cls"))), ["cannot tell", "the kernel refuses the certificate at 1:1 (cls)", 0, 0]),
+      ...same("it refuses, and does not say where", by(OPEN, refusing()), ["cannot tell", "the kernel refuses the certificate", 0, 0]),
+      ...same("there is no rule", by(REFUSED, ask), ["cannot tell", null, 1, 0]),
+      ...same("there is no rule, and it refuses something else too", by(REFUSED, (p, goals, cert) => ({ ...ask(p, goals, cert), refused: [...ask(p, goals, cert).refused, [0, 0]] })), ["cannot tell", "the kernel refuses the certificate at 1:1 (undef)", 1, 0]),
+    ];
+  },
+  "a lowering that forgets something"() {
+    const { source, made } = lowered(ALL), { fns } = made.program, accepts = (): Verdict => ({ accepted: true, proved: [], refused: [] }), met = new Set<string>(), bad: string[] = [];
+    const broken = (f: number, n: number, i: Instr): Lowered => ({ ...made, places: [...made.places, { name: "", kind: "value", node: source, goal: undefined }], program: { ...made.program, fns: fns.with(f, { ...fns[f]!, code: fns[f]!.code.with(n, i) }) } });
+    for (const [f, fn] of fns.entries()) for (const [n, i] of fn.code.entries()) for (const [j, read] of reads(i).entries()) {
+      const r = answer(source, broken(f, n, read(made.places.length)), Infinity, accepts), runs = r.proof.cert.runs[f], told = r.fault?.startsWith(`the lowering reads a place that it never wrote (${i[0]} at `) === true;
+      if (runs !== told) bad.push(`operand ${j} of ${JSON.stringify(i)} in ${fn.name}, which ${runs ? "runs" : "never runs"}: ${r.fault ?? "nothing is said"}`);
+      if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
+    }
+    const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0] }] };
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "call 0", "call 1", "call 2", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0",
+        "elem 0", "get 0", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "throw 0"]),
+      ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
+  },
+  "what there is no rule for"() {
+    const whys = (text: string): string[] => { const { source, made } = lowered(text); return answer(source, made).gaps.map((g) => `${position(g.node)} ${g.why}`); };
+    const cases: [string, ...string[]][] = [
+      ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ a }: any) => 1)({ });", "1:8 a parameter that is a pattern"],
+      ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
+      ["class A { get a() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
+      // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
+      ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
+    ];
+    return cases.flatMap(([text, ...want]) => same(text, whys(text), want));
+  },
+  "the functions that a constructor is written out to"() {
+    // (one copy for each class that runs it, however many ways lead there)
+    const { made } = lowered(`class A { constructor(x: any) { void x; } }
+class B extends A { constructor(x: any) { if (x) super(1); else super(2); } }
+class C extends B { constructor(x: any) { if (x) super(1); else super(2); } }
+const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g, h, new C(1)];`);
+    return same("the functions", made.program.fns.map((f) => f.name), ["(module)", "A.(fields)", "B.(fields)", "C.(fields)", "(function)", "named", "m", "A.constructor", "B.constructor", "A.constructor", "C.constructor", "B.constructor", "A.constructor"]);
+  },
+  "the program that records"() {
+    const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
+    return same("its text", instrument(answer(source, made)).text.split("\n"), [
+      `import { $S, $F, $C, $M } from "./recorder.mjs";`,
+      `class A {`,
+      `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
+      `    "m n"(x) { $S(3, this); $S(4, x); $S(7, $S(5, x).push($S(6, 1))); return $S(9, $M("arr", "69:79", $S(8, x).slice())); }`,
+      `}`,
+      `$C("0:84", A, [["m n", "30:82"]]);`,
+      `const f = $F("94:115", (y) => { $S(10, y); return $S(12, $M("arr", "111:115", [$S(11, y)])); }, "f");`,
+      `$S(19, $S(13, f)($S(18, $S(15, new ($S(14, A))())["m n"]($S(17, $M("arr", "134:137", [$S(16, 2)]))))));`,
+      ``]);
+  },
+  "what is said where there is no answer"() {
+    const { source, made } = lowered(REFUSED), r = answer(source, made), gap = r.gaps[0]!, gaps = (n: number): string[] => report("p", { ...r, gaps: Array.from({ length: n }, () => gap) }).split("\n");
+    const line = "  2:1  no rule for DeleteExpression";
+    return [
+      ...same("one", gaps(1), ["p: cannot tell", line]), ...same("twenty", gaps(20), ["p: cannot tell", ...Array.from({ length: 20 }, () => line)]),
+      ...same("more", gaps(23), ["p: cannot tell", ...Array.from({ length: 20 }, () => line), "  and 3 more"]),
+      ...same("a fault", report("p", { ...r, gaps: [], fault: "nothing works" }), "p: cannot tell\n  a fault of touchstone: nothing works"),
+      ...same("the same as JSON", json("p", { ...r, fault: "nothing works" }), { file: "p", status: "cannot tell", fault: "nothing works", gaps: [{ at: "2:1", why: "DeleteExpression" }], goals: [] }),
+    ];
+  },
+  "which goal stands for others"() {
+    const told = (of: [number, number?][]): string => causes({ goals: of.map(([id, after]) => ({ id, after, verdict: "open", strays: [] })) } as unknown as Result).map((c) => [c.goal.id, ...c.rest.map((g) => g.id)].join("<")).join(" ");
+    const cases: [[number, number?][], string][] = [[[[1], [2, 1], [3, 2]], "1<2<3"], [[[1, 2], [2, 1]], "1<2"], [[[3, 1], [1, 2], [2, 1]], "1<3<2"], [[[5, 4], [4, 3], [3, 5], [9, 5], [7]], "3<5<4<9 7"], [[[2, 2]], "2"], [[[6, 99]], "6"],
+      [[[8], [1], [2, 1], [3], [4, 3]], "1<2 3<4 8"],
+      [[[1, 5], [3], [4, 3], [5]], "3<4 5<1"]];
+    return cases.flatMap(([of, want]) => same(JSON.stringify(of), told(of), want));
+  },
+  "two texts"() {
+    const js = (t: string): ts.SourceFile => ts.createSourceFile("a.js", t, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+    const first = (a: string, b: string): string | undefined => unlike(js(a), js(b))?.getText();
+    const cases: [string, string, string?][] = [
+      ["a", "a"], ["(a)", "a"], ["a", "((a))"], ["a;;", "a;"], ["a; export { }", "a"], ["class A { ; }", "class A { }"], ["f(a) // b", "f ( a )"], ["'a'", "\"a\""], ["1_0", "10"],
+      ["a", "b", "a"], ["1", "2", "1"], ["'a'", "'b'", "'a'"], ["/a/", "/b/", "/a/"], ["`a`", "`b`", "`a`"], ["`a${x}`", "`b${x}`", "`a${"], ["`${x}a${y}`", "`${x}b${y}`", "}a${"], ["`${x}a`", "`${x}b`", "}a`"],
+      ["class A { #a }", "class A { #b }", "#a"], ["-a", "+a", "-a"], ["a++", "a--", "a++"], ["++a", "--a", "++a"], ["let a", "const a", "let a"], ["var a", "let a", "var a"],
+      ["a + b", "a - b", "+"], ["f(a)", "new f(a)", "f(a)"], ["f(a, b)", "f(a)", "b"], ["f(a)", "f(a, b)", "f(a)"], ["a; b", "a", "b"], ["a;", "a; b", ""], ["a = b\n(c)", "a = b; (c)", "b\n(c)"],
+      ["export { } from 'a'", "", "export { } from 'a'"], ["export * from 'a'", "", "export * from 'a'"], ["export { a }", "", "export { a }"], ["import 'a'", "", "import 'a'"],
+    ];
+    return cases.flatMap(([a, b, want]) => same(`${a} and ${b}`, first(a, b) ?? null, want ?? null));
+  },
+  "Node's translations"() {
+    const warn = process.emitWarning, is = (text: string, mode: "strip" | "transform"): string | null => nodes(text, mode)?.trim().split("\n")[0] ?? null;
+    return [...same("types blanked out", is("const a: B = 1;", "strip"), "const a    = 1;"), ...same("an enum has none to blank out", is("enum E { a }", "strip"), null),
+      ...same("an enum translated", /^(var|let) E/.test(is("enum E { a }", "transform") ?? ""), true), ...same("no program", is("const const", "transform"), null), ...same("what warns is put back", process.emitWarning === warn, true)];
+  },
+};

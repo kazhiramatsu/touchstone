@@ -1,4 +1,4 @@
-// open: 22:14, 22:13, 25:21, 25:20, 30:18, 30:17, 34:69
+// open: 23:14, 23:13, 26:21, 26:20, 31:18, 31:17, 35:69
 // Statements and members that do little, so that nothing is made of them that they do not do.
 ;
 interface Named { name?: string; again?(): void }
@@ -7,6 +7,7 @@ abstract class Shape implements Named {
   abstract readonly side: number;
   name?: string;
   optional?(): void;
+  perhaps?(): number { return 1; }
   scale(by: number): number; scale(by: string): number;
   scale(by: any): number { return this.area() * by; };
   [other: string]: any;
@@ -14,7 +15,7 @@ abstract class Shape implements Named {
 class Square extends Shape { constructor(); constructor(side: number); constructor(readonly side: number = 2) { super(); } area(): number { return this.side ** 2; } }
 class A { a: string = "a"; }
 const shape: Shape = new Square(), wrong: any = new Square(3);
-console.log(shape.area(), shape.scale(2), shape.scale("3"), shape.name, shape.optional?.(), (shape as any).again?.());
+console.log(shape.area(), shape.scale(2), shape.scale("3"), shape.name, shape.optional?.(), shape.perhaps?.(), (shape as any).again?.());
 // a loop that takes its variables from outside it, and one whose variable is there afterwards
 let i: any, each: any = new A();
 for (i = 0; i < 2; i++);

@@ -34,9 +34,9 @@ function parts(n: ts.Node): ts.Node[] {
   return out;
 }
 /** The first node of `a` that is another in `b`. */
-function unlike(a: ts.Node, b: ts.Node): ts.Node | undefined {
+export function unlike(a: ts.Node, b: ts.Node): ts.Node | undefined {
   const text = (n: ts.Node): string | undefined => (ts.isIdentifier(n) || ts.isPrivateIdentifier(n) || ts.isLiteralExpression(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n) ? n.text : undefined);
-  const operator = (n: ts.Node): number => (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n) ? n.operator : ts.isVariableDeclarationList(n) ? n.flags & ts.NodeFlags.BlockScoped : 0);
+  const operator = (n: ts.Node): number => (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n) ? n.operator : n.flags & ts.NodeFlags.BlockScoped);      // (`let`, `const`)
   if (a.kind !== b.kind || text(a) !== text(b) || operator(a) !== operator(b)) return a;
   const x = parts(a), y = parts(b);
   for (const [i, n] of x.entries()) { const d = y[i] ? unlike(n, y[i]) : n; if (d) return d; }
@@ -46,13 +46,13 @@ function unlike(a: ts.Node, b: ts.Node): ts.Node | undefined {
 /** Where Node reads something else than TypeScript, by the position in the file. `transformed`: Node does not run the
  *  program with its types blanked out, but may do with `--experimental-transform-types`, and then goes its own way with
  *  names (see `Lowering.namedOtherwise`). */
-export function readByNode(file: ts.SourceFile): { otherwise: number | undefined; transformed: boolean } {
+export function readByNode(file: ts.SourceFile): { otherwise?: number; transformed?: boolean } {
   const stripped = nodes(file.text, "strip");
-  if (stripped === undefined) return { otherwise: undefined, transformed: true };
-  const read = (text: string): ts.SourceFile => ts.createSourceFile("read.js", text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  if (stripped === undefined) return { transformed: true };
+  const read = (text: string): ts.SourceFile => ts.createSourceFile("read.js", text, ts.ScriptTarget.ES2022, undefined, ts.ScriptKind.JS);
   const a = read(stripped), d = unlike(a, read(javascript(file.text, ts.ScriptTarget.ESNext)));      // (nothing of JavaScript's is written in an older way)
-  if (!d) return { otherwise: undefined, transformed: false };
+  if (!d) return {};
   // (what Node blanks out leaves every line and column where it was)
   const { line, character } = a.getLineAndCharacterOfPosition(d.getStart(a)), starts = file.getLineStarts();
-  return { otherwise: Math.min((starts[line] ?? 0) + character, file.end), transformed: false };
+  return { otherwise: Math.min((starts[line] ?? 0) + character, file.end) };
 }

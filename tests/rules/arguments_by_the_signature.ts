@@ -1,4 +1,4 @@
-// open: 9:11, 12:18, 16:30, 19:103, 25:14, 26:31, 28:128, 28:151, 30:14, 30:52, 31:10, 35:15, 36:7, 36:23, 39:130
+// open: 9:11, 12:18, 16:30, 19:103, 25:14, 26:31, 28:128, 28:151, 30:14, 30:52, 31:10, 33:110, 36:34, 38:36, 41:19, 41:73, 41:106, 43:15, 44:7, 44:23, 47:130
 // What a call is given is asked for what its signature says where the function that runs may ask for something else.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -29,8 +29,16 @@ const pair: (...ps: [A, number, A?]) => void = (p: any, n: any, q?: any) => { co
 // a function that has been replaced
 let first = (x: A): void => { console.log("first", x?.a); }; first(good); first = (x: any): void => { console.log("second", typeof x); };
 first(   bad);
+// a variable whose type is another function's, which asks itself; the one that runs does not
+const other: typeof own = ((x: any): void => { console.log("other", typeof x); }) as any; other(good); other(bad);
+// what comes before the rest has a type of its own, and so has each part of a rest that is a tuple
+const some: (n: number, b: B, ...xs: A[]) => void = (_n: any, _b: any, x?: any, y?: any): void => { console.log(typeof x, typeof y); };
+some(1, bad); some(1, bad, good, bad);
+const parts: (n: number, ...ps: [B, A]) => void = (_n: any, b: any, a: any): void => { console.log(typeof a, typeof b); };
+parts(1, bad, good); parts(1, bad, bad);
 // not asked a second time: the function that runs asks itself, or the value has been asked where it comes from
 function own(x: A): void { console.log("own", x.a); } own(good);
+const straight = (x: A): void => { void x; }; straight(bad); (function (x: A): void { void x; })(bad); ((x: A): void => { void x; })(bad);
 const held: A = good; over(held); typed(held);
 function asks(x: A): void { void x; } asks(bad);
 typed(bad as A); over(<A>bad);

@@ -6,8 +6,8 @@ const KIND: Record<string, string> = { this: "`this` of", parameter: "the parame
 
 function title(r: Result, g: GoalResult): string {
   const p = g.place;
-  const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns.find((f) => f.self === g.id || f.ret === g.id)?.name ?? "?" : p.name;
-  return `${KIND[p.kind] ?? p.kind} \`${name}\``;
+  const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns.find((f) => f.self === g.id || f.ret === g.id)!.name : p.name;
+  return `${KIND[p.kind]} \`${name}\``;
 }
 /** What a goal asks for. */
 export const asked = (r: Result, goal: number[]): string => goal.map((c) => r.lowered.program.classes[c]!.name).join(" or ") || `\`${r.lowered.unmet.get(goal)}\`, which nothing in the program is`;
@@ -40,7 +40,7 @@ export function report(name: string, r: Result): string {
   for (const { goal: g, rest } of causes(r)) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
-      const steps = s.route.map((x) => `${x.what} ${position(x.node)}`).filter((x, i, a) => x !== a[i - 1]);
+      const steps = s.route.map((x) => `${x.what} ${position(x.node)}`);
       out.push(`      it can be ${s.name}`, `        ${steps.length > 8 ? [...steps.slice(0, 4), "...", ...steps.slice(-3)].join(", ") : steps.join(", ")}`);
     }
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);

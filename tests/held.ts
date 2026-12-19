@@ -49,11 +49,14 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   const { program, source } = loaded(h), r = checkSource(program, source), wrong: string[] = [];
   const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map(position))].join(", ");
   const gaps = r.gaps.map((g) => `${position(g.node)} (${g.why})`).join(", ");
+  if (r.status !== "cannot tell" && r.status !== (open.length ? "open" : "proved")) wrong.push(`${r.status}, with ${open.length} open goals`);
   if (r.fault) wrong.push(`a fault: ${r.fault}`);
   else if (h.kind === "refused") {
     const places = at(r.gaps.map((g) => g.node)).split(", ").sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
     if (r.status !== "cannot tell") wrong.push(`${r.status}, not refused`);
     else if (places !== says("no rule")) wrong.push(`no rule at ${gaps}; expected ${says("no rule") || "its first line to say where"}`);
+    // (the last net is for what nobody has thought of, and for these two)
+    for (const g of r.gaps) if (/did not look at$/.test(g.why) && !/^(Decorator|AccessorKeyword),/.test(g.why)) wrong.push(`${position(g.node)} is refused only because nobody looked at it (${g.why})`);
   } else if (r.status === "cannot tell") wrong.push(`cannot tell: ${gaps}`);
   else if (h.kind === "open" && told(r) !== want) wrong.push(`reported otherwise than expected:\n        ${told(r).replace(/\n/g, "\n        ")}`);
   // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
@@ -66,6 +69,11 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   for (const g of open) if (!g.strays.length || g.strays.some((s) => s.route[0]?.what !== "made")) wrong.push(`the open goal at ${position(g.place.node)} does not say what can stand there, or how it came`);
   const text = report(h.name, r) + JSON.stringify(json(h.name, r));
   for (const g of open) if (!text.includes(position(g.place.node))) wrong.push(`the open goal at ${position(g.place.node)} is not in the report`);
+  // (some programs have at their end what is said of them, word for word)
+  for (const [, what, words] of h.text.matchAll(/^\/\* (told|json):\n([^]*?)\n\*\/$/gm)) {
+    const is = what === "told" ? report("the program", r) : JSON.stringify(json("the program", r), undefined, 1);
+    if (is !== words) wrong.push(`it is told otherwise:\n${is}`);
+  }
   if (!run || r.status === "cannot tell") return { result: r, wrong };
   // nothing has shown under Node that the certificate does not have, and no type was wrong there without a word
   const { seen } = run;

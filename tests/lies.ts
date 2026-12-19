@@ -47,8 +47,9 @@ function asked(c: ts.TypeChecker, t: ts.Type, depth = 0): Asked | undefined {
   const of = (t as ts.TypeReference).target ?? t, bases = of.isClassOrInterface() && !of.isClass() ? c.getBaseTypes(of).map((b) => asked(c, b, depth + 1)).filter((p) => p !== undefined && p.classes.length > 0) : [];
   if (bases.length) return { classes: bases.reduce<ts.Declaration[][]>((all, p) => all.flatMap((a) => p!.classes.map((b) => [...a, ...b])), [[]]), primitives: [] };
   const s = t.getSymbol();
-  // (the class itself, `typeof A`, has the same symbol: its declared type does not)
-  const d = s?.valueDeclaration ?? s?.declarations?.[0];
+  // (the class itself, `typeof A`, has the same symbol: its declared type does not. A function that is only declared can
+  //  have the name too, and stand first)
+  const d = s?.declarations?.find(ts.isClassLike);
   if (s && d && s.flags & ts.SymbolFlags.Class && !c.getSignaturesOfType(t, ts.SignatureKind.Construct).length) return { classes: [[d]], primitives: [] };
   return undefined;
 }
@@ -254,6 +255,13 @@ export function revived(file: ts.SourceFile, ls: Kept[]): Lie[] {
 export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
   const open = new Set(r.goals.filter((g) => g.verdict === "open").map((g) => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end}`));
   const at = (kind: Kind, n: ts.Node): boolean => open.has(`${kind} ${n.pos} ${n.end}`), c = program.getTypeChecker();
+  /** Has what the expression gives been asked for the same already, by a cast or where its variable stands? */
+  const before = (e: ts.Expression): boolean => {
+    if (at("claim", e)) return true;
+    if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) return before(e.expression);
+    const v = ts.isIdentifier(e) ? c.getSymbolAtLocation(e)?.valueDeclaration : undefined;
+    return v !== undefined && (at("variable", v) || at("parameter", v));
+  };
   return found.filter((l) => {
     if (at(l.kind, l.node)) return false;
     const n = l.node;
@@ -267,13 +275,9 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
     if (l.kind === "argument") {
       const call = n.parent as ts.CallExpression | ts.NewExpression, i = call.arguments!.indexOf(n as ts.Expression), d = c.getResolvedSignature(call)?.declaration;
       const p = d && "parameters" in d ? (d as ts.SignatureDeclaration).parameters.filter((q) => !(ts.isIdentifier(q.name) && q.name.text === "this"))[i] : undefined;
-      if (p && at("parameter", p)) return false;
-      let e = n as ts.Expression;
-      while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
-      if (at("claim", e)) return false;
-      const v = ts.isIdentifier(e) ? c.getSymbolAtLocation(e)?.valueDeclaration : undefined;
-      if (v && (at("variable", v) || at("parameter", v))) return false;
+      return !(p && at("parameter", p)) && !before(n as ts.Expression);
     }
+    if (l.kind === "stored") { const a = ts.findAncestor(n, ts.isBinaryExpression); return !(a && before(a.right)); }
     return true;
   });
 }

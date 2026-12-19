@@ -1,0 +1,106 @@
+{
+  "14a6do7l7jd": {
+    "reason": "Every other file holds declarations, or is a module whose names come by an import, which is refused.",
+    "where": "src/lower.ts:727:62 d.getSourceFile() === this.file -> true"
+  },
+  "1fcuia8awwb": {
+    "reason": "The other place that holds undefined: place 0 is the `this` of the module.",
+    "where": "src/lower.ts:316:37 { const d = this.temp(n); this.emit([\"undef\", d], n); retur… -> { return 0; }"
+  },
+  "1fhfufoniim": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/check.ts:23:9 !libraries.has(f) -> true"
+  },
+  "1fj4gtd2wwq": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/lower.ts:448:13 a.length * b.length <= 16 -> a.length * b.length < 16"
+  },
+  "1qgv16pd3p0": {
+    "reason": "No package of types is added by itself, whatever stands in the list.",
+    "where": "src/check.ts:11:61 [] -> [\"Stryker was here!\"]"
+  },
+  "1sw743q38kh": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:776:9 ts.isOptionalChain(e) -> true"
+  },
+  "1tb7uflkn3j": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:833:9 ts.isOptionalChain(e) -> true"
+  },
+  "1toh2xkh80a": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/lower.ts:448:13 a.length * b.length -> a.length / b.length"
+  },
+  "1vsurexbbm5": {
+    "reason": "Nothing reaches the net under the operators (tests/run.ts knows it by name).",
+    "where": "src/lower.ts:909:54 ts.tokenToString(op) ?? K[op] -> (ts.tokenToString(op) && K[op])"
+  },
+  "1wmv5p8kxfq": {
+    "reason": "No name that is used stands where the parameter property itself begins.",
+    "where": "src/lower.ts:274:59 e.pos < d.pos -> e.pos <= d.pos"
+  },
+  "21bpdtzti0j": {
+    "reason": "The label in front of a loop has nothing in it that is read.",
+    "where": "src/lower.ts:487:40 false -> true"
+  },
+  "23y5v0oopkt": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/check.ts:22:9 !f.startsWith(library) -> false"
+  },
+  "2694a0nync3": {
+    "reason": "A function that returns nothing gives undefined.",
+    "where": "src/translations.ts:25:62 { return undefined; } -> {}"
+  },
+  "27xm5sxf8h0": {
+    "reason": "Every other file holds declarations, or is a module whose names come by an import, which is refused.",
+    "where": "src/lower.ts:334:40 d.getSourceFile() === this.file -> true"
+  },
+  "2baky1dionj": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/check.ts:22:9 !f.startsWith(library) -> true"
+  },
+  "2c1lz9c0np4": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/lower.ts:448:13 a.length * b.length <= 16 -> true"
+  },
+  "2ed1oocys8y": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/lower.ts:725:9 !this.enums.has(key(s)) -> true"
+  },
+  "8gunz96q7f": {
+    "reason": "The other place that holds undefined: place 0 is the `this` of the module.",
+    "where": "src/library.ts:98:35 { const x = o.temp(); o.emit([\"undef\", x]); return x; } -> { return 0; }"
+  },
+  "d2wyctwrm4": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:765:9 ts.isOptionalChain(e) -> true"
+  },
+  "efbjbzes2z": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:1211:15 !(l.flags & ts.NodeFlags.BlockScoped) && ts.isIdentifier(d.… -> (!(l.flags & ts.NodeFlags.BlockScoped) || ts.isIdentifier(d…"
+  },
+  "j36t9aqwuq": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/check.ts:22:12 startsWith -> endsWith"
+  },
+  "mfsnnxg9jt": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:1211:15 !(l.flags & ts.NodeFlags.BlockScoped) && ts.isIdentifier(d.… -> true"
+  },
+  "r4wrm56vj3": {
+    "reason": "Undefined where it cannot be. Every class type lets it through, so no answer changes.",
+    "where": "src/lower.ts:826:11 ts.isOptionalChain(e) -> true"
+  },
+  "tdecuj74ag": {
+    "reason": "No two goals have one number.",
+    "where": "src/report.ts:25:84 x.id < first.id -> x.id <= first.id"
+  },
+  "tqavc9d68w": {
+    "reason": "No other function of Array's has a translation: the program is refused where it is called.",
+    "where": "src/lower.ts:440:60 called.name.text === \"isArray\" -> true"
+  },
+  "yjglex6o15": {
+    "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",
+    "where": "src/check.ts:22:9 !f.startsWith(library) -> f.startsWith(library)"
+  }
+}

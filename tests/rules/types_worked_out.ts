@@ -1,4 +1,4 @@
-// open: 10:15, 10:49, 14:61, 15:70, 18:77, 19:116, 23:15, 23:28, 23:44, 23:60, 25:7, 25:56, 26:20, 26:37
+// open: 10:13, 10:52, 11:15, 11:49, 15:61, 16:70, 17:79, 21:77, 22:116, 26:15, 26:28, 26:44, 26:60, 28:7, 28:56, 29:20, 29:37
 // Types that come down to a class only when they are worked out, and another way to say that something is an A.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -6,13 +6,16 @@ const good: any = new A(), bad: any = new B(), key: string = "z";
 // an interface that extends a class asks for what the class does, through another interface too
 interface Wide extends A { extra?: number }
 interface Wider extends Wide { more?: number }
-interface Plain { a?: string }
+interface Plain { a?: string } interface Of<T> extends A { of?: T }
+function of(x: Of<number>): string { return typeof x.a; } of(bad);
 function wide(x: Wider): string { return typeof x.a; } wide(bad);
 function plain(x: Plain): string { return typeof x.a; } plain(bad);                      // (no class: not asked)
 // what is nothing but undefined or null in every case takes nothing away from the rest
 type Nullish<F> = F extends true ? undefined : null;
 function later<F>(box: { v: A | Nullish<F> }): void { const x = box.v; void x; } later<true>({ v: bad });
 function param<T extends undefined>(box: { v: A | T }): void { const x = box.v; void x; } param({ v: bad });
+function one<T extends undefined>(box: { v: A | (T & object) }): void { const x = box.v; void x; } one({ v: bad });
+function none<T extends undefined>(box: { v: null | T }): void { const x = box.v; void x; } none({ v: bad });      // (nor does it ask for any)
 function open<T>(box: { v: A | T }): void { const x = box.v; void x; } open<B>({ v: bad });      // (anything may be a T)
 // two things at once, of which neither says it alone
 function object<T extends A | string>(box: { v: T & object }): void { const x = box.v; void x; } object({ v: bad });

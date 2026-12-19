@@ -73,7 +73,7 @@ class C12 { accessor x: number = 1; }
 class C13 { async m(): Promise<void> { } } new C13().m();
 class C14 extends Plain { n(): any { return super["m"](); } } new C14().n();
 class C15 extends C15 { }
-class C16 extends C17 { } class C17 extends C16 { }
+class C16 extends C17 { } class C17 extends C16 { } class C21 extends C16 { }
 class C20 extends Plain { o(): void { super(); } } new C20().o();
 class C18 { constructor(private readonly { a }: any) { } } new C18(any);
 @any class C19 { }

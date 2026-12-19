@@ -8,7 +8,7 @@ import { Tables } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler, noEmit: true, types: [], skipLibCheck: true,
+  moduleResolution: ts.ModuleResolutionKind.Bundler, types: [],
   // (a file without an import is a module too: its names do not meet the browser's globals)
   moduleDetection: ts.ModuleDetectionKind.Force,
 };
@@ -16,12 +16,11 @@ export const OPTIONS: ts.CompilerOptions = {
 const libraries = new Map<string, ts.SourceFile | undefined>();
 /** The program of the file; with `text` that instead of what the file holds. */
 export function load(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
-  const host = ts.createCompilerHost(OPTIONS);
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (f, v, e, fresh) => {     // (the library's declarations are read once)
+  const host = ts.createCompilerHost(OPTIONS), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
+  host.getSourceFile = (f, v, e, fresh) => {
     if (f === file && text !== undefined) return ts.createSourceFile(f, text, v);
-    if (!/[\\/]typescript[\\/]lib[\\/]/.test(f)) return read(f, v, e, fresh);
-    if (!libraries.has(f)) libraries.set(f, read(f, v, e, fresh));
+    if (!f.startsWith(library)) return read(f, v, e, fresh);
+    if (!libraries.has(f)) libraries.set(f, read(f, v, e, fresh));      // (the library's declarations are read once)
     return libraries.get(f);
   };
   const program = ts.createProgram({ rootNames: [file], options: OPTIONS, host });
@@ -61,13 +60,12 @@ export interface Result {
  *  writes holds nothing, and nothing is an instance of everything. */
 function lint(l: Lowered, runs: boolean[]): string | undefined {
   const written = new Set<number>();
-  for (const f of l.program.fns) { written.add(f.self); written.add(f.ret); f.params.forEach((q) => written.add(q)); for (const i of f.code) { const d = target(i); if (d !== undefined) written.add(d); } }
+  for (const f of l.program.fns) { written.add(f.self); f.params.forEach((q) => written.add(q)); for (const i of f.code) { const d = target(i); if (d !== undefined) written.add(d); } }
   for (const [f, fn] of l.program.fns.entries()) if (runs[f]) for (const [n, i] of fn.code.entries()) for (const q of sources(i)) {
-    if (!written.has(q)) return `the lowering reads ${l.places[q]?.name || "a place"}, which it never wrote (${i[0]} at ${position(l.at[f]![n]!)})`;
+    if (!written.has(q)) return `the lowering reads a place that it never wrote (${i[0]} at ${position(l.at[f]![n]!)})`;
   }
-  const asked = l.places.findIndex((p, q) => p.goal && !written.has(q));
-  if (asked >= 0) return `the lowering asks about the ${l.places[asked]!.kind} ${l.places[asked]!.name} at ${position(l.places[asked]!.node)}, and never writes to it`;
-  return undefined;
+  const asked = l.places.find((p, q) => p.goal && !written.has(q));
+  return asked && `the lowering asks about the ${asked.kind} ${asked.name} at ${position(asked.node)}, and never writes to it`;
 }
 
 export function position(n: ts.Node): string {
@@ -81,13 +79,15 @@ export function check(path: string, limit = Infinity): Result {
   return checkSource(program, source, limit);
 }
 
-export function checkSource(program: ts.Program, source: ts.SourceFile, limit = Infinity): Result {
-  const lowered = lower(program, source);
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity): Result => answer(source, lower(program, source), limit);
+
+/** The answer for what the lowering made of the file, by the kernel (the tests have others). */
+export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
   const proof = prove(p, places.length, limit);
-  const base = { file: source, lowered, proof };
+  const base = { file, lowered, proof };
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : []));
-  const verdict = ask(p, goals.map((g) => g.goal), proof.cert);
+  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
   if (!verdict.accepted) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));
     // (each copy of a constructor has the same to say)
@@ -114,10 +114,10 @@ export function checkSource(program: ts.Program, source: ts.SourceFile, limit = 
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
-  for (const r of results) if (r.verdict === "open") {
+  for (const r of results) {
     // every stray value came through one goal that is open because of it: that is the cause, this one its consequence
     const through = r.strays.map((s) => passed(proof, lowered, r.id, s.value, wrong));
-    if (through[0] !== undefined && through.every((t) => t === through[0])) r.after = through[0];
+    if (through.every((t) => t === through[0])) r.after = through[0];
   }
   const told = onePerSource(results);
   return { ...base, status: told.some((r) => r.verdict === "open") ? "open" : "proved", goals: told, gaps: [], fault: undefined };
@@ -143,20 +143,18 @@ function onePerSource(all: GoalResult[]): GoalResult[] {
 function passed(proof: Proof, l: Lowered, id: number, value: AVal, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
   const key = value.join(" ");
   const v = proof.at(id).find((x) => x.value.join(" ") === key);
-  let from = v?.origin.from;
-  for (let i = 0; v && from && i < 1000; i++) {
-    if ("place" in from) { const g = wrong.get(l.places[from.place]!); if (g && g.id !== id && g.values.has(key)) return g.id; }
-    from = proof.originIn(from, v.id)?.from;
+  // (a value has come from where it was before: the way back ends)
+  for (let from = v?.origin.from; v && from; from = proof.originIn(from, v.id)?.from) {
+    const g = "place" in from ? wrong.get(l.places[from.place]!) : undefined;
+    if (g?.values.has(key)) return g.id;
   }
   return undefined;
 }
 
 function route(l: Lowered, proof: Proof, v: number, origin: Origin): Step[] {
   const steps: Step[] = [];
-  let o: Origin | undefined = origin;
-  for (let i = 0; o && i < 1000; i++) {
-    const node = l.at[o.f]![o.n]!;
-    const from: From | undefined = o.from;
+  for (let o: Origin | undefined = origin; o;) {
+    const node = l.at[o.f]![o.n]!, from: From | undefined = o.from;
     if (!from) { steps.push({ what: "made", node }); break; }
     if ("place" in from) { const q = l.places[from.place]!; if (q.kind !== "value") steps.push({ what: q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, node: q.node }); }
     else if ("field" in from) steps.push({ what: `kept in .${from.key}`, node });
