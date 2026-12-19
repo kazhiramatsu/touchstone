@@ -206,6 +206,31 @@ believing any type, and slice 4 decides on it.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
 
+## Calls told apart (slice 2, the plan)
+
+Today a place holds what it ever held, in any call of its function. `tag() { return this; }` called for a Builder and
+for a Sub gives both to both. What is to change, and why so:
+
+- **The rules get activations.** An activation is named by how it came to be: it is the module's own run, or "instruction
+  n of activation a calls function f, which was made in activation e, with v for `this`". A value stands at a place of an
+  activation. A closure knows the activation that made it, and a place of a function around it is found by going out from
+  there. For that the program says of each place whose it is (`home`). This is new in what is trusted: a wrong home is a
+  value that is missing, which the comparison with Node sees.
+- **The certificate chooses what it tells apart.** It has finitely many contexts, each of one function and with the
+  context around it, and says which one a call enters. The kernel asks only that it keeps to what it says: what the call
+  gives is in the context that it enters, what comes back is at the call. How far calls are told apart is the prover's
+  affair and no part of the proof: methods by the object before the dot, functions by the call, all in one beyond some
+  depth.
+- **Objects get their names from the certificate too**, by the instruction and the context that make them, and so do
+  instances, of which today only the class is known: a `Box<A>` and a `Box<B>` have a field each.
+- **The proof stays an induction over the rules.** The name of an activation holds everything that the certificate's
+  choice depends on, so the context of an activation is a function of its name.
+- **Not told apart**: which evaluation of a class in a function a method belongs to (any that there was), what is thrown
+  (one set for the program), and before and after. The constructors' copies stay for now; contexts make them unneeded.
+
+It has to come out that the two fixtures which are open today though nothing is wrong are proved, that nothing proved is
+lost, and that tsc-ts's largest files still take minutes. Then goals can be asked of one call: what `T` is in `f<A>()`.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
