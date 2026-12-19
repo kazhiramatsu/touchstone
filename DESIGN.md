@@ -162,7 +162,7 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 196 answered, none wrongly (988 goals, 936 proved); 745 "cannot tell". 12 of the 196 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
+| garnet's conformance fixtures, 941 programs | 197 answered, none wrongly (1,072 goals, 1,020 proved; 605,000 values seen); 744 "cannot tell". 12 of the 197 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
 | random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
 | TypeScript's own test programs, with calls added | 1,336 compared, 280,000 values seen, none missing |
