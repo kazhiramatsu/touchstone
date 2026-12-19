@@ -45,9 +45,10 @@ messages are in English.
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
   error was not compared.
 - **Two texts that become one** in Lean (lone surrogates): everything that goes to the kernel goes through `spell`.
-- **Taking code out is a change too.** What no test misses may still keep something from breaking: of the lines that were
-  cut in one go two did (an assignment to a name without a declaration, `super` recorded as a value). Read what is left,
-  and run everything.
+- **Taking code out is a change too.** What no test misses may still keep something from breaking: of what was cut in
+  one go four things did (an assignment to a name without a declaration, `super` recorded as a value, what is read in
+  `(x) = x.next`, a table that only `tests/properties.ts` used). Look for users in `tests/` too, read what is left, and
+  run everything below before it goes out.
 - **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
 
 ## A second reader

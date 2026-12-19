@@ -3,6 +3,10 @@
     "reason": "Every other file holds declarations, or is a module whose names come by an import, which is refused.",
     "where": "src/lower.ts:727:62 d.getSourceFile() === this.file -> true"
   },
+  "1dr5wiemgzk": {
+    "reason": "The label in front of a loop has nothing in it that is read.",
+    "where": "src/lower.ts:489:40 false -> true"
+  },
   "1fcuia8awwb": {
     "reason": "The other place that holds undefined: place 0 is the `this` of the module.",
     "where": "src/lower.ts:316:37 { const d = this.temp(n); this.emit([\"undef\", d], n); retur… -> { return 0; }"
@@ -38,10 +42,6 @@
   "1wmv5p8kxfq": {
     "reason": "No name that is used stands where the parameter property itself begins.",
     "where": "src/lower.ts:274:59 e.pos < d.pos -> e.pos <= d.pos"
-  },
-  "21bpdtzti0j": {
-    "reason": "The label in front of a loop has nothing in it that is read.",
-    "where": "src/lower.ts:487:40 false -> true"
   },
   "23y5v0oopkt": {
     "reason": "Only the time that it takes: what is kept is read again, or how much of a long condition is remembered.",

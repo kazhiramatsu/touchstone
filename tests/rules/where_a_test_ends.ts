@@ -1,4 +1,4 @@
-// open: 13:52, 14:61, 15:73, 19:45, 23:56, 25:45, 26:45, 27:48, 28:45, 29:45, 30:48, 31:53, 32:60, 33:59, 34:66, 46:64, 47:63, 48:41, 51:93, 52:94, 53:78, 54:86, 61:56, 62:69, 63:62, 64:67, 57:66
+// open: 13:52, 14:61, 15:73, 19:45, 23:56, 25:45, 26:45, 27:48, 28:45, 29:45, 30:48, 31:53, 32:60, 33:59, 34:66, 47:64, 48:63, 49:41, 52:93, 53:94, 54:78, 55:86, 62:56, 63:69, 64:62, 65:67, 58:66
 // What a test says holds until something ends it. A line with "wrong" at its end has a cast of what is there no more
 // (the last one in the line), one with "right" has none.
 class A { kind: string = "a"; }
@@ -41,6 +41,7 @@ each((x) => { void (!(x instanceof A) || at(x as A)); x = other; });            
 each((x) => { void ((!(x instanceof A) || null) ?? at(x as A)); x = other; });                                 // right
 each((x) => { while (x instanceof A) { at(x as A); x = other; } });                                            // right
 each((x) => { if (x instanceof A) at((x = x) as A); });                                                        // right
+each((x) => { if (x instanceof A) (x) = at(x as A); });                                                         // right
 each((x) => { if (x instanceof A) { x.kind = "a"; at(x as A); } });                                            // right
 // in the rest of the test, and in the part of a loop that runs after its body
 each((x) => { void ((x instanceof A && (x = other, yes)) && at(x as A)); });                                   // wrong

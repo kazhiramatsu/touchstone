@@ -12,7 +12,7 @@ import os, pathlib, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts"
 MUTANTS = [
-    ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, a.parent.end);\n", ""),
+    ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
     ("a tested variable is read as tested in the next round of a loop", L, "if (ts.isIterationStatement(p, false)) until = Math.min(until, p.pos);", "if (ts.isIterationStatement(p, false)) void p;"),
     ("a closure reads a variable as it was tested", L, "return this.refined.filter((r) => !this.assignments(r.place).length);", "return this.refined;"),

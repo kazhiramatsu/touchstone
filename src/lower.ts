@@ -481,8 +481,10 @@ class Lowering {
       if (tests.some((x) => inside(a, x))) return undefined;       // (after the test: `x instanceof A && (x = y)`)
       const r = region.find((x) => inside(a, x));
       if (!r) continue;
-      // the assignment happens when all of it has been evaluated (`x = x.next`); a loop runs what is before it again
-      until = Math.min(until, a.parent.end);
+      // the assignment happens when all of it has been evaluated (`(x) = x.next`); a loop runs what is before it again
+      let whole = a.parent;
+      while (isAround(whole)) whole = whole.parent;
+      until = Math.min(until, whole.end);
       for (let p: ts.Node = a; p !== r.parent; p = p.parent) {
         if (ts.isIterationStatement(p, false)) until = Math.min(until, p.pos);
         // (every case is asked before a `default` runs, wherever that stands)

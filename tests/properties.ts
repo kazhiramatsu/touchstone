@@ -56,7 +56,7 @@ function values(text: string): Answer | undefined {
   for (const [n, fs] of l.fnOf) for (const f of fs) if (!ts.isPropertyDeclaration(n)) fns.set(f, n);
   const name = (v: AVal): string => (v[0] === "fn" ? `fn ${order.get(fns.get(v[1])!)}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(l.at[v[1]]![v[2]]!)}` : v.join(" "));
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
-  const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p)); return l.fnOf.get(f ?? source)!.some((g) => proof.cert.runs[g]); };
+  const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return (!f ? [0] : ts.isPropertyDeclaration(f) ? [l.program.classes[l.classOf.get(f.parent)!]!.init!] : l.fnOf.get(f)!).some((g) => proof.cert.runs[g]); };
   return { seen, nodes, at: new Map([...l.valueOf].map(([n, qs]) => [n, new Set(runs(n) ? qs.flatMap((q) => proof.cert.place[q]!.map((i) => name(proof.cert.vals[i]!))) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
