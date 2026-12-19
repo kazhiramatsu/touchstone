@@ -175,10 +175,11 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return undefined;
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
-    /** The methods among the members, by their names. (Of two members of one name the later is there.) */
+    /** The methods among the members, by their names. (Of two members of one name the later is there, but for a signature,
+     *  which is nowhere.) */
     const methods = (ms: readonly ts.NamedDeclaration[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m, i) => {
       const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName), k = ts.isMethodDeclaration(m) && fnOf.has(m) ? name(m) : undefined;
-      return k === undefined || ms.slice(i + 1).some((x) => name(x) === k) ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
+      return k === undefined || ms.slice(i + 1).some((x) => name(x) === k && !(ts.isMethodDeclaration(x) && !x.body)) ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
     }));
     /** At the start of a function: what it was given. */
     const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken ?

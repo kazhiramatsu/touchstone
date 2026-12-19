@@ -12,6 +12,9 @@ const held: any = new Keys(); console.log(keys.m.name, keys[1].name, keys["a b"]
 // of two members of one name the later is there, be it the library's
 const twice: any = { m(): string { return "m"; }, ["m"]: ({} as any).toString, n: 1, n(): string { return "n"; } };
 console.log(typeof twice.m, typeof ({} as any).toString, twice.n());
+// (but a signature is nowhere, also behind the method)
+class Signed { one(x: number): string; one(x: any): string { return String(x); } one(x: string): string; }
+const signed: any = new Signed(); console.log(typeof signed.one, signed.one(1));
 // what another object's method gives was not made by the array's
 class Box { map(): unknown[] { return JSON.parse("[1, [2]]"); } slice(): any { return JSON.parse("[3]"); } }
 const given: any = new Box().map(), list: any[] = [new A()];
