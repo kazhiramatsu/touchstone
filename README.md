@@ -33,15 +33,19 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 
 ## What "proved" means
 
-Types are only ever the question. The answer comes from what the program does: what it makes, where values go and what it
-tests. A small kernel written in Lean checks the answer, and Lean has checked a proof about the kernel
+Types are only ever the question. The answer comes from what the program does: what it makes, where values go and what
+it tests. A small kernel written in Lean checks the answer, and Lean has checked a proof about the kernel
 (`proved_sound` in `kernel/Touchstone/Sound.lean`): whatever may stand at a proved place under the rules of
-`kernel/Touchstone/Rules.lean` is an instance of the class, or undefined or null. A class in a function is a new class at
-every call; which of the calls made the instance is not asked, as TypeScript's types do not ask it.
+`kernel/Touchstone/Rules.lean` is an instance of the class, or undefined or null. A class in a function is a new class
+at every call; which of the calls made the instance is not asked, as TypeScript's types do not ask it.
+
+Asked are the places where a class type is declared or relied on: parameters and `this`, variables, fields, declared
+results, casts, what a generic is given, and the object of every member access. A value that only passes through an
+expression of the type on its way to a place with another (`const v: { a: string } = make()`) is not asked.
 
 Two things that proof does not cover: that those rules are JavaScript's, and that the translation from the syntax tree
-(`src/lower.ts`) says what the program says. Both are tested against Node: `--observe` runs the program with the value of
-every expression recorded and compares. See [DESIGN.md](DESIGN.md), "What is trusted".
+(`src/lower.ts`) says what the program says. Both are tested against Node: `--observe` runs the program with the value
+of every expression recorded and compares. See [DESIGN.md](DESIGN.md), "What is trusted".
 
 ## Running it
 

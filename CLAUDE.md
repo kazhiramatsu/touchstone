@@ -13,18 +13,19 @@ messages are in English.
 4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not.
 5. **Tests**: a program in `tests/rules/` with the goals that stay open on its first line, worked out by hand before the
    checker is asked, and one in `tests/refused/` for a form that has to be refused; the construct in a grammar of
-   `tests/snippets/` and in that of `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one can be thought of.
+   `tests/snippets/` and in that of `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one
+   can be thought of.
 
 ## What has gone wrong here
 
 - **An empty set is an instance of everything.** A flow that is forgotten makes a goal proved, not open. Look at what a
   new case leaves out before looking at what it gives.
-- **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this name
-  mean" is suspect. `goalOf` and `typeOf` are for goals.
+- **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this
+  name mean" is suspect. `goalOf` and `typeOf` are for goals.
 - **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`
-  that runs a field's initializer, by a `case` below the `default`, in the round before, by the same function called again
-  (`holds`); read by a function that is declared below the test and called above it (`known`). Where the text stands is
-  not when it runs.
+  that runs a field's initializer, by a `case` below the `default`, in the round before, by the same function called
+  again (`holds`); read by a function that is declared below the test and called above it (`known`). Where the text
+  stands is not when it runs.
 - **TypeScript's symbols are not JavaScript's variables** where a name is declared twice, where a declaration leaves
   nothing at run time (`inProgram`), or where JavaScript does not look (`unseen`). What the binder reports is refused;
   what only the type checker would report (a method written twice) the lowering has to see itself.
@@ -38,9 +39,15 @@ messages are in English.
 - **Two texts that become one** in Lean (lone surrogates): everything that goes to the kernel goes through `spell`.
 - **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
 
+## A second reader
+
+Whoever wrote a change to the lowering, the library or the rules does not see what it leaves out.
+`tests/review/questions.py` writes one question for each part as it stands, for a reader who has nothing but the text;
+`tests/review/judge.ts` runs the programs of the answers. A new part gets a question of its own there.
+
 ## Before a commit
 
-`npx tsc -p .`, `node tests/run.ts`, `node tests/snippets/run.mjs GRAMMAR 10 <a new seed>` for each of the four grammars,
-`node tests/fuzz.ts 300 <a new seed>`; after a change to the rules or the lowering
-also `node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0) and both
-`mutants.py`. The machine is shared: put `taskpolicy -b` before the long ones.
+`npx tsc -p .`, `node tests/run.ts`, `node tests/snippets/run.mjs GRAMMAR 10 <a new seed>` for each of the four
+grammars, `node tests/fuzz.ts 300 <a new seed>`; after a change to the rules or the lowering also `node
+tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0) and both `mutants.py`. The
+machine is shared: put `taskpolicy -b` before the long ones.

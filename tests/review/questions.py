@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Questions about the parts that no proof covers, for a reader who did not write them.
+
+    python3 tests/review/questions.py DIR        writes one question a file, and schema.json for the answers
+
+Each shows one part of the lowering, the library or the tables as it stands, and asks which behaviour of JavaScript it
+leaves out, with a small program for each suspicion. A reader finds more with one part and one question than with the whole
+of it, and needs nothing but the text: the programs of the answer are run here, with tests/review/judge.ts.
+
+With Codex, for one of them:
+    codex exec -s read-only --skip-git-repo-check -C EMPTY_DIR --output-schema DIR/schema.json -o OUT.json - < DIR/02_switch.md
+"""
+import json, pathlib, re, sys
+
+R = str(pathlib.Path(__file__).resolve().parent.parent.parent) + "/"
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
+OUT = pathlib.Path(sys.argv[1])
+OUT.mkdir(parents=True, exist_ok=True)
+low = open(R + 'src/lower.ts').read()
+def part(*names):
+    """The methods of these names with their comments, as they stand."""
+    out = []
+    for name in names:
+        m = re.search(r'(?:  /\*\*(?:(?!\*/).)*\*/\n)?  (?:private )?' + re.escape(name) + r'\(.*?(?:\n  \}\n|\}\n(?=\n|  /\*\*|  private|  //))', low, re.S)
+        assert m, name
+        out.append(m.group(0).rstrip())
+    return '\n'.join(out)
+def top(start, end): i = low.index(start); return low[i:low.index(end, i)].rstrip()
+tables = open(R + 'kernel/Touchstone/Tables.lean').read()
+rules = open(R + 'kernel/Touchstone/Rules.lean').read()
+def between(s, a, b): i = s.index(a); return s[i:s.index(b, i)].rstrip()
+
+COMMON = '''I maintain a static analysis for TypeScript. For every expression of a program it computes which values can be there at run time: instances of which classes, which functions, which literals. Its first step writes the program down as a list of value flows for each function, with no order between them:
+
+  ["copy", to, from]   ["get", to, object, name]   ["set", object, name, from]   ["index", to, object, index]
+  ["call", result, function, this, args]   ["callm", result, object, methodName, args]   ["new", result, class, args]
+  ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
+  ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
+  ["elem", to, iterable]   ["putElem", array, from]   ["undef", to]   ["prim", to, kind]   ["fn", to, function]
+  ["norule", why]                       no translation: the analysis gives no answer for the program
+
+The list has to cover everything the program can do under JavaScript's rules (strict mode, an ES module, Node 25). It may say too much, but never too little. Declared types and casts are not relied on.
+
+I would like a second pair of eyes on one part of this: %(area)s.
+
+%(code)s
+
+%(notes)s
+
+%(question)s
+
+For each thing you suspect, write one small self-contained TypeScript program that shows it when it runs. Each declares `class A { a = "a"; }`, lets a value that is not an instance of A get to a place that the program types as A, through the behaviour in question, and prints the property `a` there, so that it prints `undefined`. No imports, at most 25 lines, only syntax that Node 25 runs with --experimental-transform-types, and only constructs that the code above does not answer with "norule" or refuse(...). Each program is about a different rule of the language, the most likely ones first, ten at most.
+
+You need not run anything and there are no files to look at: I will run the programs and compare. If the code seems complete to you, say so in the remarks, and give the few programs you would test it with.
+'''
+Q = 'Which behaviour of JavaScript in this area does the code leave out: a value that the language moves somewhere, or code that it runs, for which nothing is written?'
+def ts(s): return '```ts\n' + s + '\n```'
+def lean(s): return '```lean\n' + s + '\n```'
+P = {}
+P['01_after_a_test'] = dict(area='how a variable is read after a test of it',
+  code=ts(top('/** Does control never go on', '/** The instruction with its texts') + '\n' + part('facts', 'tag', 'holds', 'refine', 'under', 'read', 'block')),
+  notes='`assignments(q)` gives every place in the text where the variable is assigned after its declaration (`=`, `+=`, `++`, a `for..of` head, a `var` with an initializer). `under` is used for the branches of `if` and `?:`, the right side of `&&` and `||`, and the bodies of `for` and `while`. Inside an arrow function only variables that are never assigned are still read as tested; a function declaration is written with what was known where its block begins (`known`). Generators and async functions have no translation.',
+  question=Q + ' Think of loops, labels, closures, nested functions, combined conditions, the order in which things are evaluated, and of what each test really tells about the value.')
+P['02_switch'] = dict(area='the switch statement',
+  code=ts(part('switch', 'tag', 'holds') + '\n' + top('/** Does control never go on', '/** The instruction with its texts')),
+  notes='`under(facts, tests, region, body)` writes `body` with the variables of `facts` read as what the tests let through. `asks` says what it means that the discriminant was, or was not, equal to a case.',
+  question=Q)
+P['03_calls'] = dict(area='function and method calls', code=ts(part('call', 'receiver', 'lowerFunction')),
+  notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `super(...)` runs a copy of the parent class\'s constructor with the same `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
+P['04_parameters_and_variables'] = dict(area='functions, their parameters and the declaration of variables', code=ts(part('lowerFunction', 'declarations', 'caught', 'bindName', 'variable', 'bind', 'unseen')),
+  notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
+P['05_classes'] = dict(area='classes', code=ts(part('classDeclaration', 'constructorFor') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    if (c.kind === K.ImportKeyword)")]),
+  notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then the constructor that `constructorFor` has written for C with the arguments. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
+P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'store')),
+  notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')
+P['07_names'] = dict(area='what a name refers to', code=ts(part('refuseMisread', 'symbol', 'inProgram', 'unseen', 'libraryName', 'isUndefined', 'identifier', 'variable')),
+  notes='The names are resolved by TypeScript\'s checker (`getSymbolAtLocation`). Type-level declarations leave nothing at run time. Namespaces, imports, `with` and `eval` have no translation.',
+  question='Where is the declaration that TypeScript finds for a name not the variable that JavaScript reads or writes there? Think of hoisting, the scopes of parameters, function and class names, blocks, catch clauses, and of declarations that are erased.')
+P['08_statements'] = dict(area='loops, exceptions and the other statements', code=ts(part('statement')),
+  notes='`["catch", d]` gives every value that the program throws anywhere, and errors of the engine. `["throw", x]` is the statement.', question=Q)
+P['09_library'] = dict(area='the array methods and the functions of the library', code=ts(open(R + 'src/library.ts').read()),
+  notes='A name that is not listed has no translation. `["lib", d, args]` has no translation where an argument is an object or a function of the program.', question=Q + ' Think of what each function passes to a callback, what it returns, and which of its arguments it converts.')
+P['10_properties'] = dict(area='the rules for properties, elements and calls by name',
+  code='These are tables over the sort of a value (undefined, a primitive, a function, a class, an instance of class c, an object literal\'s object, an array, something from outside such as parsed JSON):\n\n' + lean(between(tables, '/-- The members every object has', 'end Touchstone')) + '\n\nand these are the rules that use them:\n\n' + lean(between(rules, '  -- properties by name', '  | call {f n d g self args h v}')),
+  notes='`outside` values refer to nothing of the program. `unknown` means that the analysis gives no answer. The lowering replaces the array\'s common methods before these rules are asked.',
+  question='Which entry of a table, or which rule, is not what JavaScript does: a read, a store, an index, an iteration or a call by name that can give or run something that is not listed?')
+P['11_places'] = dict(area='which places it checks',
+  code=ts(part('goalOf', 'classId', 'receiver', 'variable') + '\n  // in lowerFunction:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'goal' in l or 'this.place(' in l) + '\n  // in classDeclaration:\n' + '\n'.join(low[low.index('    const field = (m: ts.PropertyDeclaration'):].split('\n')[:4]) + '\n  // for `x as T`:\n    const goal = ts.isConstTypeReference(c.type) ? undefined : this.goalOf(this.checker.getTypeFromTypeNode(c.type));'),
+  notes='A place with a goal is checked: whatever the analysis finds there has to be an instance of one of the goal\'s classes, or undefined or null. A place without a goal is not checked.',
+  question='Which place that a program types with a class gets no goal, or a goal that is not the type that is written there, so that a wrong value in it is not reported?')
+for name, p in P.items():
+    (OUT / f"{name}.md").write_text(COMMON % p)
+(OUT / "schema.json").write_text(json.dumps({
+    "type": "object", "additionalProperties": False, "required": ["programs", "remarks"], "properties": {
+        "programs": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+            "required": ["name", "rule", "code", "prints"], "properties": {
+                "name": {"type": "string"}, "rule": {"type": "string"}, "code": {"type": "string"}, "prints": {"type": "string"}}}},
+        "remarks": {"type": "string"}}}))
+print(len(P), "questions in", OUT)

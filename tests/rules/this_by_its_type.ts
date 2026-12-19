@@ -1,4 +1,4 @@
-// open: 7:10, 11:37, 22:32
+// open: 7:10, 11:37, 22:3
 // `this` is asked for the class its own annotation names, and again where a type guard has given it another.
 let out = "";
 class Base {

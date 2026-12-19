@@ -160,7 +160,7 @@ export const arrayCalls: Record<string, ArrayCall> = {
     for (const v of args.slice(2)) o.emit(["putElem", a, v]);
     o.emit(["copy", d, r]);
   },
-  fill: (o, a, args, d) => { coerce(o, args.slice(1)); if (args[0] !== undefined) o.emit(["putElem", a, args[0]]); o.emit(["copy", d, a]); },
+  fill: (o, a, args, d) => { coerce(o, args.slice(1)); o.emit(["putElem", a, args[0] ?? undef(o)]); o.emit(["copy", d, a]); },
   reverse: (o, a, _args, d) => { o.emit(["copy", d, a]); },
   sort: (o, a, args, d) => { sorts(o, a, args); o.emit(["copy", d, a]); },
   toSorted: (o, a, args, d) => { sorts(o, a, args); const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },

@@ -21,7 +21,8 @@ object's memory and not a wrong value.
 **Types are goals, never evidence.** A value's possible classes come from what the program makes, where values go and
 what it tests. An annotation, a cast, a type guard's signature or an overload's result say only what is to be shown.
 Every fault of garnet's facts about classes came from believing one of them. One use of a type as evidence got into the
-lowering all the same (`F.Call` was taken for an enum's constant because `F` was typed so), and it made a wrong "proved".
+lowering all the same (`F.Call` was taken for an enum's constant because `F` was typed so), and it made a wrong
+"proved".
 
 **An IR of its own, made from the syntax tree.** garnet's IR does not serve: a cast leaves no trace in it, its
 instructions have no positions, and its operations are about speed. The price is a second translation that has to be
@@ -43,9 +44,9 @@ the rules allow and that nothing without a rule can happen. `kernel/tests/mutant
 kernel, four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a
 term as large as the program; one theorem about the kernel covers them all.
 
-**What has no rule is refused.** The tables in `Tables.lean` are total, so a case nobody thought of is one somebody wrote
-`unknown` for. In the lowering every node that is translated is taken, and what is left untaken at the end is refused: a
-modifier or a token nobody thought of stops the program instead of passing as if it were not there.
+**What has no rule is refused.** The tables in `Tables.lean` are total, so a case nobody thought of is one somebody
+wrote `unknown` for. In the lowering every node that is translated is taken, and what is left untaken at the end is
+refused: a modifier or a token nobody thought of stops the program instead of passing as if it were not there.
 
 **A constructor is written once for every class that runs it.** `super(Kind.Call)` gives a base class's constructor one
 class's tag. Looked at once for all classes the constructor gives every class every tag, and no test of a tag proves
@@ -56,9 +57,15 @@ anything. The copies are made by the lowering, so the kernel knows nothing of th
 from a string. So the methods that may be called on a value from outside are listed (`dataMethods`), and calling such a
 value itself has no rule.
 
+**An instance of a class is one that its `class` statement has made, at whichever call.** A class in a function is a new
+class at every call, with the same fields and the same text. TypeScript's types do not tell the calls apart, so to ask
+for the one of this call would report what no type has promised and nobody can mend. What follows: for a class in a
+function "proved" says nothing about `instanceof`, which can still come out false, and whoever takes the proofs must not
+leave such a test out because of one.
+
 **Lean 4 and not AnTT.** AnTT is a Rust library, but by its own documents an unmaintained research preview, untested on
-macOS, where it has neither its cache nor its proved kernel. The proof is made once, on a developer's machine. Taken from
-AnTT is what a user sees: a goal with what stands against it, and an exit status of its own for "cannot tell".
+macOS, where it has neither its cache nor its proved kernel. The proof is made once, on a developer's machine. Taken
+from AnTT is what a user sees: a goal with what stands against it, and an exit status of its own for "cannot tell".
 
 ## What is trusted
 
@@ -96,10 +103,11 @@ fifteen, ten of them by more than one reader on their own.
 - The way from `x.constructor` to `Object.defineProperty`, and `xs["0"]()`, which were holes in the rules: the proof
   holds whatever the rules say.
 
-The random programs had been weaker than they looked: 7 of 10 ended at their first error, and nobody had looked; and with
-few classes a value that is missing is hidden by another of its class. They run to their ends now, a test that ends early
-fails, and the snippets that one of the readers wrote (`tests/snippets/`) give every object a class of its own. What follows from all this: a change to the lowering or the rules is
-read by someone who did not write it, better by two who do not know of each other.
+The random programs had been weaker than they looked: 7 of 10 ended at their first error, and nobody had looked; and
+with few classes a value that is missing is hidden by another of its class. They run to their ends now, a test that ends
+early fails, and the snippets that one of the readers wrote (`tests/snippets/`) give every object a class of its own.
+What follows from all this: a change to the lowering or the rules is read by someone who did not write it, better by two
+who do not know of each other.
 
 ## What garnet will do with it
 
@@ -115,14 +123,14 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
 | garnet's conformance fixtures, 941 programs | 195 answered, none wrongly (968 goals, 916 proved); 745 "cannot tell"; 1 too slow to run recorded. 12 of the 195 have open goals: in 8 the program does put something else there, in 4 it does not (slice 2) |
-| random programs that run to their ends | 1,150, of which 638 answered, none wrongly |
-| random snippets, each object of its own class | 13,100 with 145,300 values seen, none missing |
+| random programs that run to their ends | 1,450, of which 809 answered, none wrongly |
+| random snippets, each object of its own class | 17,600 with 194,500 values seen, none missing |
 | the kernel | 262 lines, its rules and tables 515, the proof 801 |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
-positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle 1,247
-when 13 classes hold theirs to what their constructors mean (a check in each), 60 otherwise. The other projects have 35
-(hono), 12 (yaml), 6 (vue), 2 (rxjs) and 0 (zod) casts to look at.
+positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
+1,247 when 13 classes hold theirs to what their constructors mean (a check in each), 60 otherwise. The other projects
+have 35 (hono), 12 (yaml), 6 (vue), 2 (rxjs) and 0 (zod) casts to look at.
 
 Not measured: how many goals are reported open in a large program though nothing is wrong. It is the largest risk of not
 believing any type, and slice 4 decides on it.
@@ -134,9 +142,9 @@ believing any type, and slice 4 decides on it.
    container or a helper mixes their values. The rules get activations and the certificate contexts. This comes before
    more of the language because it changes the form of every rule.
 3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
-   expressions, `Map` and `Set`, `Object`'s functions. Measured by "cannot tell" over the fixtures. (A pattern assigns in
-   the middle of its own evaluation, and runs after the value that stands to its right: `holds` goes by the text and has to
-   end what was tested where such a statement begins.)
+   expressions, `Map` and `Set`, `Object`'s functions. Measured by "cannot tell" over the fixtures. (A pattern assigns
+   in the middle of its own evaluation, and runs after the value that stands to its right: `holds` goes by the text and
+   has to end what was tested where such a statement begins.)
 4. **A large program**: modules, tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
    looked at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The
    gate: how many open goals are false. If most are, that is mended before anything is built on the answers.

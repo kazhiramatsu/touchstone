@@ -15,7 +15,7 @@ touchstone ir FILE           the program as the checker sees it
 
 Exit status: 0 every goal proved, 1 a goal is open, 2 called wrongly, 3 cannot tell.`;
 
-const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", receiver: "the object of" };
+const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", receiver: "the object of", argument: "the argument" };
 
 function title(r: Result, g: GoalResult): string {
   const p = g.place;

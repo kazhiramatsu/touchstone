@@ -11,7 +11,8 @@ import { arrayCalls, libraryCalls, libraryConstants, libraryNews, type Out } fro
 
 const K = ts.SyntaxKind;
 
-export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "receiver" | "value";
+/** `argument`: what a generic is given where the parameter's type is a class for this call only. */
+export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "receiver" | "argument" | "value";
 
 export interface Place {
   name: string;
@@ -79,6 +80,10 @@ const ambient = (d: ts.Node): boolean => (ts.getCombinedModifierFlags(d as ts.De
 
 const isFunction = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctionLike(n) && "body" in n;
 
+/** What a name is known by here: its first declaration. (Not its symbol, for which the checker may put another object in
+ *  the place while it answers.) */
+const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? s.declarations?.[0];
+
 export function lower(program: ts.Program, file: ts.SourceFile): Lowered {
   return new Lowering(program, file).run();
 }
@@ -99,15 +104,17 @@ class Lowering {
   private readonly ctors = new Map<number, { node: ts.ConstructorDeclaration; refined: Refined[] }>();
   /** The constructor being written: class `of`'s, in its copy for class `made`. */
   private copying: { of: number; made: number } | undefined;
-  private readonly classIds = new Map<ts.Symbol, number>();
+  // (these are kept by `key`)
+  private readonly classIds = new Map<ts.Declaration | undefined, number>();
   /** The class that each extends, as the text names it: only what a type asks for is found by it. */
   private readonly extended = new Map<number, number>();
-  private readonly variables = new Map<ts.Symbol, number>();
-  private readonly symbolsOf = new Map<number, ts.Symbol[]>();
+  private readonly variables = new Map<ts.Declaration | undefined, number>();
+  /** The other way round: what stands at a variable's place. */
+  private readonly declaredAt = new Map<number, ts.Declaration[]>();
   /** Where each variable is assigned after its declaration. */
-  private readonly assigned = new Map<ts.Symbol, ts.Node[]>();
-  private readonly enumsAsValues = new Set<ts.Symbol>();
-  private readonly enums = new Map<ts.Symbol, Map<string, string | number> | undefined>();
+  private readonly assigned = new Map<ts.Declaration | undefined, ts.Node[]>();
+  private readonly enumsAsValues = new Set<ts.Declaration | undefined>();
+  private readonly enums = new Map<ts.Declaration | undefined, Map<string, string | number> | undefined>();
   private readonly seen = new Set<ts.Node>();
   // where the code is being written
   private fn = 0;
@@ -144,7 +151,7 @@ class Lowering {
     const assign = (target: ts.Node): void => {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
-        if (s) { const a = this.assigned.get(s); if (a) a.push(target); else this.assigned.set(s, [target]); }
+        if (s) push(this.assigned, key(s), target);
       } else if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) ts.forEachChild(target, assign);
     };
     const walk = (n: ts.Node): void => {
@@ -156,7 +163,7 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) assign(d.name);
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
-        if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(s);
+        if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(key(s));
       }
       ts.forEachChild(n, walk);
     };
@@ -166,10 +173,10 @@ class Lowering {
       const id = this.classes.length;
       this.classes.push({ name: d.name?.text ?? "(class)", parent: null, methods: [], init: null, ctor: null, once: ts.isSourceFile(d.parent) });
       this.classOf.set(d, id);
-      if (s) this.classIds.set(s, id);
+      if (s) this.classIds.set(key(s), id);
     }
     for (const d of decls) for (const h of d.heritageClauses ?? []) if (h.token === K.ExtendsKeyword) for (const t of h.types) {
-      const s = ts.isIdentifier(t.expression) ? this.symbol(t.expression) : undefined, p = s && this.classIds.get(s);
+      const s = ts.isIdentifier(t.expression) ? this.symbol(t.expression) : undefined, p = s && this.classIds.get(key(s));
       if (p !== undefined) this.extended.set(this.classOf.get(d)!, p);
     }
   }
@@ -187,11 +194,15 @@ class Lowering {
   private refuseMisread(): void {
     const { parseDiagnostics, bindDiagnostics } = this.file as unknown as Record<string, ts.Diagnostic[] | undefined>;
     if (!parseDiagnostics || !bindDiagnostics) throw new Error("this TypeScript does not say what its parser and its binder report");
-    // (Node's own translation, for one, gives a module's `const Infinity` another name and leaves its uses as they are)
     const walk = (n: ts.Node): void => {
       const name = (n as ts.NamedDeclaration).name;
-      if (name && ts.isIdentifier(name) && /^(undefined|NaN|Infinity)$/.test(name.text) && (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isFunctionLike(n) && !ts.isMethodDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n)))
-        this.emit(["norule", `a declaration of ${name.text}, which is not the same variable in everything that makes JavaScript of TypeScript`], name);
+      if (name && ts.isIdentifier(name) && (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isFunctionLike(n) && !ts.isMethodDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n))) {
+        // (Node's own translation, for one, gives a module's `const Infinity` another name and leaves its uses as they are)
+        if (/^(undefined|NaN|Infinity)$/.test(name.text)) this.emit(["norule", `a declaration of ${name.text}, which is not the same variable in everything that makes JavaScript of TypeScript`], name);
+        // (`var x; export var x;` is one variable, and two symbols)
+        const s = this.checker.getSymbolAtLocation(name);
+        if (s && key(this.checker.getExportSymbolOfSymbol(s)) !== key(s)) this.emit(["norule", `${name.text}, which only some of its declarations export`], name);
+      }
       ts.forEachChild(n, walk);
     };
     walk(this.file);
@@ -283,7 +294,7 @@ class Lowering {
   }
   /** The place of a variable, a parameter, a function or a class the program declares. */
   private variable(s: ts.Symbol, n: ts.Node): number {
-    let q = this.variables.get(s);
+    let q = this.variables.get(key(s));
     if (q === undefined) {
       const d = s.valueDeclaration ?? s.declarations?.[0] ?? n;
       q = this.place(s.name, "variable", d, ts.isVariableDeclaration(d) ? this.goalOf(this.checker.getTypeAtLocation(d)) : undefined);
@@ -291,14 +302,14 @@ class Lowering {
     }
     return q;
   }
-  private bind(s: ts.Symbol, q: number): void { this.variables.set(s, q); push(this.symbolsOf, q, s); }
+  private bind(s: ts.Symbol, q: number): void { const d = key(s); this.variables.set(d, q); if (d) push(this.declaredAt, q, d); }
   /** Where the variable of the place is assigned after its declaration. Undefined for what is no variable: `this`. */
-  private assignments(q: number): ts.Node[] | undefined { return this.symbolsOf.get(q)?.flatMap((s) => this.assigned.get(s) ?? []); }
+  private assignments(q: number): ts.Node[] | undefined { return this.declaredAt.get(q)?.flatMap((d) => this.assigned.get(d) ?? []); }
   private classId(t: ts.Type): number | undefined {
     const s = t.getSymbol();
     if (!s || !(s.flags & ts.SymbolFlags.Class)) return undefined;
     const f = (t as ts.ObjectType).objectFlags ?? 0;
-    return f & (ts.ObjectFlags.Class | ts.ObjectFlags.Reference) ? this.classIds.get(s) : undefined;
+    return f & (ts.ObjectFlags.Class | ts.ObjectFlags.Reference) ? this.classIds.get(key(s)) : undefined;
   }
   /** What a declared type asks for: classes of the program, one of which the value has to be an instance of. Undefined
    *  where the type lets anything else in; none at all for two classes at once that no class is. */
@@ -306,7 +317,8 @@ class Lowering {
     const nothing = ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void | ts.TypeFlags.Never;
     const isSome = (k: number, cs: number[]): boolean => { for (let q: number | undefined = k, n = 0; q !== undefined && n <= this.classes.length; q = this.extended.get(q), n++) if (cs.includes(q)) return true; return false; };
     const asks = (u: ts.Type): number[] | undefined => {
-      if (u.flags & ts.TypeFlags.TypeParameter) { const c = this.checker.getBaseConstraintOfType(u); return c && c !== u ? asks(c) : undefined; }
+      if (u.flags & ts.TypeFlags.Substitution) return asks((u as ts.SubstitutionType).baseType);
+      if (u.flags & ts.TypeFlags.Instantiable) { const c = this.checker.getBaseConstraintOfType(u); return c && c !== u ? asks(c) : undefined; }
       if (u.isUnion()) {
         const parts = u.types.filter((m) => !(m.flags & nothing)).map(asks);
         return parts.length > 0 && !parts.includes(undefined) ? [...new Set(parts.flatMap((p) => p!))] : undefined;
@@ -330,7 +342,7 @@ class Lowering {
     if (e.kind === K.ThisKeyword) return this.self;
     if (!ts.isIdentifier(e)) return undefined;
     const s = this.symbol(e);
-    return s && this.inProgram(s) ? this.variables.get(s) : undefined;
+    return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
   }
   /** What it says of the variables in `c`, whose value has been lowered, that it came out as `truth`. */
   private facts(c: ts.Expression, truth: boolean): Facts {
@@ -385,7 +397,7 @@ class Lowering {
     // (a field's initializer runs at every `new`, not where it stands)
     const owner = (n: ts.Node): ts.Node | undefined => ts.findAncestor(n.parent, (p) => isFunction(p) || ts.isClassElement(p) || ts.isSourceFile(p));
     const here = region[0] && owner(region[0]);
-    if (!here || (!ts.isSourceFile(here) && this.symbolsOf.get(q)!.some((s) => !s.valueDeclaration || owner(s.valueDeclaration) !== here))) return undefined;
+    if (!here || (!ts.isSourceFile(here) && this.declaredAt.get(q)!.some((d) => owner(d) !== here))) return undefined;
     const within = (ns: readonly ts.Node[], a: ts.Node): ts.Node | undefined => ns.find((x) => a.pos >= x.pos && a.end <= x.end);
     let until = Infinity;
     for (const a of sets) {
@@ -442,6 +454,20 @@ class Lowering {
     const q = this.value(e);
     push(this.valueOf, e, q);
     return q;
+  }
+  /** The arguments of a call. Where the parameter's type is another one for this call (`new Box<A>(x)` with `T` for the
+   *  parameter), the argument is asked for it: the function itself knows only what holds for all of its calls. */
+  private given(e: ts.CallExpression | ts.NewExpression): number[] {
+    const ps = e.arguments?.length ? this.checker.getResolvedSignature(e)?.getParameters() ?? [] : [];
+    return (e.arguments ?? []).map((a, i) => {
+      const q = this.expr(a), p = ps[i], of = p?.valueDeclaration;
+      if (!p || !of || !ts.isParameter(of) || of.dotDotDotToken) return q;
+      const goal = this.goalOf(this.checker.getTypeOfSymbolAtLocation(p, e));
+      if (!goal || goal.join() === this.goalOf(this.typeOf(of))?.join() || goal.join() === this.places[q]!.goal?.join()) return q;
+      const d = this.place(p.name, "argument", a, goal);
+      this.emit(["copy", d, q], a);
+      return d;
+    });
   }
   /** The place of an expression that has just been written. */
   private written(e: ts.Node): number | undefined { return this.valueOf.get(e)?.at(-1); }
@@ -506,12 +532,12 @@ class Lowering {
           if (!libraryNews.has(lib)) return this.refuse(e, `new ${lib}`);
           this.take(c.expression);
           const d = this.temp(e);
-          this.emit(["lib", d, (c.arguments ?? []).map((a) => this.expr(a))], e);
+          this.emit(["lib", d, this.given(c)], e);
           return d;
         }
         const f = this.expr(c.expression);
         const d = this.temp(e);
-        this.emit(["new", d, f, (c.arguments ?? []).map((a) => this.expr(a))], e);
+        this.emit(["new", d, f, this.given(c)], e);
         return d;
       }
       case K.PrefixUnaryExpression: case K.PostfixUnaryExpression: return this.unary(e as ts.PrefixUnaryExpression | ts.PostfixUnaryExpression);
@@ -543,7 +569,7 @@ class Lowering {
     }
     if (!s || !this.inProgram(s)) return this.refuse(e, `${e.text}, which the program does not declare`);
     if (this.unseen(e, s)) return this.refuse(e, `${e.text}, which a parameter's default value does not see`);
-    if (s.flags & ts.SymbolFlags.Enum) return this.refuse(e, this.enumsAsValues.has(s) ? "an enum as a value" : "an enum whose members may read as something else than what is written");
+    if (s.flags & ts.SymbolFlags.Enum) return this.refuse(e, this.enumsAsValues.has(key(s)) ? "an enum as a value" : "an enum whose members may read as something else than what is written");
     if (!(s.flags & (ts.SymbolFlags.Variable | ts.SymbolFlags.Function | ts.SymbolFlags.Class))) return this.refuse(e, `${e.text}, which is no variable`);
     return this.read(this.variable(s, e), e);
   }
@@ -600,23 +626,23 @@ class Lowering {
   /** What the members of an enum read as, where that is sure; undefined where it is not. An enum is an object that its
    *  statement fills in: a second declaration adds its members later, and another name for it can write to it. */
   private enumValues(s: ts.Symbol): Map<string, string | number> | undefined {
-    if (!this.enums.has(s)) {
+    if (!this.enums.has(key(s))) {
       const d = s.declarations?.length === 1 ? s.declarations[0]! : undefined;
-      this.enums.set(s, d && ts.isEnumDeclaration(d) && d.getSourceFile() === this.file && !ambient(d) && !this.enumsAsValues.has(s) ? this.enumMembers(d) : undefined);
+      this.enums.set(key(s), d && ts.isEnumDeclaration(d) && d.getSourceFile() === this.file && !ambient(d) && !this.enumsAsValues.has(key(s)) ? this.enumMembers(d) : undefined);
     }
-    return this.enums.get(s);
+    return this.enums.get(key(s));
   }
   /** The members of an enum's declaration and their values, where all of them are written out; undefined where one is not.
    *  A number's member is stored under the number too: that can be another member's name, and it turns the value into a
    *  text. A name from outside the enum, what comes to NaN or Infinity, and a power are not the same in everything that
    *  makes JavaScript of TypeScript. */
   private enumMembers(d: ts.EnumDeclaration): Map<string, string | number> | undefined {
-    const out = new Map<string, string | number>(), s = this.checker.getSymbolAtLocation(d.name);
+    const out = new Map<string, string | number>(), isIt = (s: ts.Symbol | undefined): boolean => s !== undefined && key(s) === d;
     const number = (e: ts.Expression): boolean => ts.isNumericLiteral(e) || (ts.isParenthesizedExpression(e) && number(e.expression)) ||
       (ts.isPrefixUnaryExpression(e) && number(e.operand)) ||
       (ts.isBinaryExpression(e) && e.operatorToken.kind !== K.AsteriskAsteriskToken && number(e.left) && number(e.right)) ||
       (ts.isIdentifier(e) && typeof out.get(e.text) === "number" && ((this.symbol(e)?.flags ?? 0) & ts.SymbolFlags.EnumMember) !== 0) ||
-      (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && this.symbol(e.expression) === s && typeof out.get(e.name.text) === "number");
+      (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && isIt(this.symbol(e.expression)) && typeof out.get(e.name.text) === "number");
     for (const m of d.members) {
       const k = ts.isIdentifier(m.name) || ts.isStringLiteralLike(m.name) ? m.name.text : "__proto__", v = this.checker.getConstantValue(m), by = m.initializer;
       if (k === "__proto__" || String(Number(k)) === k || v === undefined || !(typeof v === "string" ? by && ts.isStringLiteralLike(by) : Number.isFinite(v) && (!by || number(by)))) return undefined;
@@ -668,7 +694,7 @@ class Lowering {
       this.take(c);
       if (!this.copying) return this.refuse(e, "super(...) outside a constructor");
       const { of, made } = this.copying, parent = this.classes[of]!.parent;
-      const args = e.arguments.map((a) => this.expr(a));
+      const args = this.given(e);
       const next = parent === null ? undefined : this.constructorFor(parent, made);
       if (next !== undefined) { const f = this.temp(e); this.emit(["fn", f, next], e); this.emit(["call", this.temp(e), f, this.self, args], e); }
       return this.self;                          // (the value of `super(...)` is `this`)
@@ -682,7 +708,7 @@ class Lowering {
       if (!f) return this.refuse(e, lib);
       this.takeAll(c);
       const d = this.temp(e);
-      return f(this.out(e), e.arguments.map((a) => this.expr(a)), d, e.arguments[0] && this.said(e.arguments[0])) ? d : this.refuse(e, `this use of ${lib}`);
+      return f(this.out(e), this.given(e), d, e.arguments[0] && this.said(e.arguments[0])) ? d : this.refuse(e, `this use of ${lib}`);
     }
     const by = ts.isPropertyAccessExpression(c) && ts.isIdentifier(c.name) ? c.name : ts.isElementAccessExpression(c) ? c.argumentExpression : undefined;
     const of = c as ts.PropertyAccessExpression | ts.ElementAccessExpression;
@@ -691,7 +717,7 @@ class Lowering {
       this.take(of, of.questionDotToken);
       let o = this.receiver(of.expression, k === undefined ? "[...]()" : `.${k}()`), f: number | undefined;
       if (k === undefined) { f = this.temp(of); this.emit(["index", f, o, this.expr(by as ts.Expression)], of); } else this.take(by);
-      const args = e.arguments.map((a) => this.expr(a));
+      const args = this.given(e);
       const d = this.temp(e);
       if (k !== undefined && Object.hasOwn(arrayCalls, k)) {        // what is an array runs the array's method, the rest its own
         const a = this.temp(e), rest = this.temp(e);
@@ -705,7 +731,7 @@ class Lowering {
       return d;
     }
     const f = this.expr(c);
-    const args = e.arguments.map((a) => this.expr(a));
+    const args = this.given(e);
     const d = this.temp(e);
     this.emit(["call", d, f, this.undef(e), args], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
@@ -837,7 +863,10 @@ class Lowering {
     const id = this.fns.length;
     const arrow = ts.isArrowFunction(n);
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this");
-    const goal = thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : undefined;
+    // (a function expression may have the type of its `this` from where it stands: the body's first mention of it says so)
+    const mention = (x: ts.Node): ts.Node | undefined => (x.kind === K.ThisKeyword ? x : isFunction(x) && !ts.isArrowFunction(x) || ts.isClassLike(x) ? undefined : ts.forEachChild(x, mention));
+    const own = thisParam ?? (cls === undefined && !arrow && n.body ? mention(n.body) : undefined);
+    const goal = own ? this.goalOf(this.typeOf(own)) : cls !== undefined ? [cls] : undefined;
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
     const self = this.place("this", "this", thisParam ?? n, goal);
     const ret = this.place("result", "result", n, n.type && !ts.isConstructorDeclaration(n) ? this.goalOf(this.checker.getTypeFromTypeNode(n.type)) : undefined);
@@ -892,7 +921,7 @@ class Lowering {
     if (q === null || !c) return undefined;
     const { node, refined } = c;
     // (what the constructor declares is declared anew in every copy)
-    for (const s of [...this.variables.keys()]) if (s.declarations?.some((d) => d.pos >= node.pos && d.end <= node.end)) this.variables.delete(s);
+    for (const d of [...this.variables.keys()]) if (d && d.pos >= node.pos && d.end <= node.end) this.variables.delete(d);
     const outer = { refined: this.refined, copying: this.copying };
     this.refined = refined;
     this.copying = { of: q, made };
@@ -911,7 +940,7 @@ class Lowering {
       for (const t of h.types) {
         this.take(t);
         const s = ts.isIdentifier(t.expression) ? this.symbol(t.expression) : undefined;
-        const p = s && this.classIds.get(s);
+        const p = s && this.classIds.get(key(s));
         if (p === undefined) { this.refuse(t.expression, "extends something that is no class of the program"); continue; }
         cls.parent = p;
         sup = this.expr(t.expression);
@@ -930,7 +959,7 @@ class Lowering {
       body();
       ({ fn: this.fn, self: this.self, refined: this.refined } = outer);
     };
-    const field = (m: ts.PropertyDeclaration | ts.ParameterDeclaration, k: string): void => {
+    const field = (m: ts.PropertyDeclaration | ts.ParameterDeclaration | ts.PropertySignature, k: string): void => {
       const goal = this.goalOf(this.typeOf(m));
       if (goal) this.emit(["get", this.place(`${cls.name}.${k}`, "field", m, goal), self, k], m);
     };
@@ -969,6 +998,8 @@ class Lowering {
       });
     }
     const s = n.name && this.checker.getSymbolAtLocation(n.name);
+    // (an interface of the class's name declares fields of it too)
+    for (const i of s?.declarations ?? []) if (ts.isInterfaceDeclaration(i)) for (const m of i.members) if (ts.isPropertySignature(m) && (ts.isIdentifier(m.name) || ts.isStringLiteralLike(m.name))) { const k = m.name.text; inInit(() => field(m, k)); }
     this.take(n.name);
     const d = s ? this.variable(s, n) : this.temp(n);
     this.emit(["cls", d, id, sup], n);
