@@ -1,4 +1,7 @@
-// The tests.    node tests/run.ts [--write] [--first]        (--first: stop at the first failure)
+// The tests.    node tests/run.ts [--write] [--first] [--kept]
+//
+// (--first: stop at the first failure. --kept: what the programs do under Node is taken from files that checker.setup.ts has
+// written, for whoever runs this again and again with another checker.)
 //
 // tests/open     programs whose types say something else than what stands there (garnet's open cases, and what was found
 //                since): each is reported as tests/open/expected.txt has it. --write writes that file anew.
@@ -21,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as tables from "../src/tables.ts";
-import { expected, held, judge, shown, told } from "./held.ts";
+import { expected, found, held, judge, shown, told } from "./held.ts";
 import { parts } from "./parts.ts";
 import { answer } from "./tables.ts";
 
@@ -32,7 +35,7 @@ const fail = (name: string, what: string): void => { failed++; console.log(`FAIL
 
 const write = process.argv.includes("--write"), lines: string[] = [], met = new Set<string>(), want = expected();
 for (const h of held("open", "closed", "rules", "refused")) {
-  const { result: r, wrong } = judge(h, h.kind === "refused" ? undefined : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
+  const { result: r, wrong } = judge(h, h.kind === "refused" ? undefined : process.argv.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
   if (h.kind === "open") {
     lines.push(`${h.name.slice(5)}\n${told(r).replace(/^/gm, "  ")}\n`);
     if (r.status !== "open") fail(h.name, `${r.status}, not open`);

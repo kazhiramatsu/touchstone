@@ -126,6 +126,8 @@ with tempfile.TemporaryDirectory() as tmp:
     sources = {path: (work / path).read_text() for path in (L, B, T, C, M, P)}
     def answer(*command):
         return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=300)
+    # (what the programs do under Node is written down once: it is not the checker's affair)
+    subprocess.run(["node", "-e", "import('./tests/checker.setup.ts').then((m) => m.default())"], cwd=work, env=env, check=True)
     for name, path, text, fault in MUTANTS:
         if wanted and not any(w in name for w in wanted):
             continue
@@ -136,7 +138,7 @@ with tempfile.TemporaryDirectory() as tmp:
         by = None
         try:
             if not random_only:
-                run = answer("node", "tests/run.ts", "--first")
+                run = answer("node", "tests/run.ts", "--first", "--kept")
                 if run.returncode:
                     by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
             for grammar in ("flow", "names", "data", "classes"):
