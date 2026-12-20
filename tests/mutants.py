@@ -15,13 +15,27 @@ import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threadin
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O, W = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts"
 MUTANTS = [
+    ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
+    ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
+    ("a promise's own `then` that is no function is not looked at", B, '  o.emit(["set", p, VALUES, as]);\n', ""),
+    ("a thenable is not asked", B, '  o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);\n}', "}"),
+    ("the value goes on where `then` is given no function nowhere", B, '  o.emit(["set", r.p, VALUES, on]);\n  o.emit(["copy", d, r.p]);\n}', '  o.emit(["copy", d, r.p]);\n}'),
+    ("what `onRejected` gives settles nothing", B, "  settle(o, r, calledLater(o, g, [caught]));\n", ""),
+    ("`onFulfilled` is given nothing", B, "  settle(o, r, calledLater(o, f, [v]));", "  settle(o, r, calledLater(o, f, []));"),
+    ("a rejection is not thrown", B, 'o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); })]);', 'o.emit(["fn", reject, o.code(1, (o, [_e], d) => { o.emit(["undef", d]); })]);'),
+    ("the executor is not called", B, "    calledLater(o, executor!, [resolve, reject]);\n", ""),
+    ("`finally` gives nothing on", B, 'o.emit(["set", r.p, VALUES, read(o, self, VALUES)]); o.emit(["copy", d, r.p]); }]],', 'o.emit(["copy", d, r.p]); }]],'),
+    ("what an async function returns settles nothing", L, "    else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);\n", "    else if (this.waiting !== undefined) void v;\n"),
+    ("what `Promise.all` is given is not waited for", B, 'o.emit(["putElem", all, made(o, eachAwaited(o, from))]);', 'o.emit(["putElem", all, made(o, iterate(o, from))]);'),
+    ("`Promise.resolve` of a promise gives a new one only", B, 'o.emit(["assume", mine, v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]);', 'void mine;'),
+    ("a promise that a function of the library makes is taken for the result under Node", O, '? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];', '? [["inst", `${name} ${at}`]] : [["inst", name]];'),
     ("a yield changes nothing", L, "    push(this.deletes, this.fn, { node: e, name: undefined });\n    this.take(e.asteriskToken);", "    this.take(e.asteriskToken);"),
     ("resuming a generator changes nothing", L, "...(kept.length ? [helper, generator].flatMap(", "...(kept.length ? [helper].flatMap("),
     ("what a generator's `return(v)` is handed is not given later", B, 'o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d);', 'o.emit(["set", self, SENT, v!]); resumed(o, self, d);'),
     ("what the iterator of a `yield*` gives is not passed on as it is", B, '    o.emit(["set", through.generator, PASSED, r]);\n', ""),
     ("what a generator's `throw` is handed does not reach the iterator of a `yield*`", B, 'o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]);', 'o.emit(["throw", e!]);'),
     ("a yield gives nothing of what `next` is handed", L, '      this.emit(["get", d, g, SENT], e);\n', ""),
-    ("what a generator returns is the result of its call", L, '["copy", this.fns[this.fn]!.ret, v] : ["set", this.generator, VALUES, v], s);', '["copy", this.fns[this.fn]!.ret, v] : ["copy", this.fns[this.fn]!.ret, v], s);'),
+    ("what a generator returns is the result of its call", L, '    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, v], at);', '    if (this.generator !== undefined) this.emit(["copy", this.fns[this.fn]!.ret, v], at);'),
     ("a `yield*` yields nothing of what it goes through", L, '    this.emit(["set", g, VALUES, x], e);\n    this.emit(["copy", d, returned], e);', '    this.emit(["copy", d, returned], e);'),
     ("an object of a generator is taken for another under Node", O, '  if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];\n', ""),
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, ts.isForOfStatement(whole) ? whole.expression.end : whole.end);\n", ""),
@@ -290,7 +304,7 @@ MUTANTS = [
     ("the end of a `for` comes before its body", L, "    if (loop && inside(n, loop.statement)) return true;\n", ""),
     ("a getter in the midst of a name gives the same again", L, 'return this.accessors.has(this.pathOf.get(b)?.names.at(-1) ?? "") ? undefined : this.path(b, of.name, e);', "return this.path(b, of.name, e);"),
     ("the getter of a tag leaves the object where it was", L, "? a.expression.end : a.end) }]]);", "? a.end : a.end) }]]);"),
-    ("what is taken away is still there", L, "        push(this.deletes, this.fn,", "        if (false) push(this.deletes, this.fn,"),
+    ("what is taken away is still there", L, "        push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)", "        if (false) push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)"),
     ("what stands at a place of another function is asked for here", L, "guards.push(f === undefined ? g : () => this.shared(f, g));", "guards.push(g);"),
     ("what a function that is called stores is forgotten", L, "for (const c of e.calls) if (!met.has(c)) { met.add(c); for (const x of this.effects(c)) add(x, c); }", ""),
     ("a field that is only declared is there", L, "(ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }", "false) { this.takeAll(m); continue; }"),
@@ -303,7 +317,7 @@ MUTANTS = [
     ("what an accessor makes of `|=` does not come out", L, '      this.emit(["copy", d, y], t);\n    }\n    return true;', "    }\n    return true;"),
     ("`~` of a bigint is a number", L, '      this.emit(["assume", d, this.prim("other", e), ["there", big], true], e);\n', ""),
     ("behind `else if` the first test says nothing", L, "        c = ran;\n", "        c = undefined;\n"),
-    ("a branch that returns is entered in any case", L, '        const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);', '        const v = r.expression ? this.expr(r.expression) : this.undef(s);'),
+    ("a branch that returns is entered in any case", L, '        this.returned(this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s), s);', '        this.returned(r.expression ? this.expr(r.expression) : this.undef(s), s);'),
     ("what is made in a branch is made in any case", L, 'if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {', "if (false) {"),
     ("a known number is the only one", T, "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return cut(t[2], u[2]) === u[2] ?", "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return true ?"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
@@ -409,7 +423,7 @@ def seen_by(work, name):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):

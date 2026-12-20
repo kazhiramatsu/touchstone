@@ -18,6 +18,9 @@ export interface Out {
   readonly named: boolean;
   /** The names under which the program has an accessor somewhere. */
   readonly accessors: ReadonlySet<string>;
+  /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
+   *  does. */
+  code(params: number, body: (o: Out, args: number[], d: number) => void): number;
 }
 
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
@@ -155,6 +158,135 @@ export function later(o: Out, f: number, args: number[], more?: number | undefin
   o.emit(["assume", other, f, ["made", "function"], false]);
   o.emit(["lib", o.temp(), [other]]);
 }
+/** A function that a promise calls, without a `this`, and what it gives back. What is no function it passes over, and a
+ *  class it calls, which throws. */
+function calledLater(o: Out, f: number, args: number[], more?: number): number {
+  const g = o.temp(), r = o.temp(), none = o.temp();
+  o.emit(["undef", none]);
+  o.emit(["assume", g, f, ["made", "function"], true]);
+  o.emit(more === undefined ? ["call", r, g, none, args] : ["call", r, g, none, args, more]);
+  return r;
+}
+
+/** The class of promises. What one is fulfilled with it keeps under VALUES, and under RESOLVE and REJECT the functions that
+ *  settle it. A rejection is thrown, and whoever catches anything gets what is thrown. */
+export const PROMISE = "Promise", RESOLVE = "\ue001resolve", REJECT = "\ue001reject";
+/** The name of a function that the library makes as it runs (`Out.code`): under Node it is one of Node's. */
+export const MADE = "(a function of the library's)";
+interface Settled { p: number; resolve: number; reject: number }
+/** A promise that the library makes, and its functions. */
+function promised(o: Out): Settled {
+  const p = o.temp();
+  o.emit(["new", p, o.classOf(PROMISE), []]);
+  return { p, resolve: read(o, p, RESOLVE), reject: read(o, p, REJECT) };
+}
+/** `resolve(v)` of the promise `p`: v itself, unless it is a thenable, whose `then` is called later with the functions of
+ *  `p` (a promise of the library's is one); where its `then` is no function, it is v again. What comes from outside may be a
+ *  promise of the library's, which gives what comes from outside. */
+export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void {
+  const outside = o.temp(), mine = o.temp(), plain = o.temp(), thenable = o.temp(), notFn = o.temp(), as = o.temp();
+  o.emit(["assume", outside, v, ["made", "outside"], true]);
+  o.emit(["set", p, VALUES, outside]);
+  // (no function of Node's that gives a promise has a rule yet)
+  const given = o.temp();
+  o.emit(["assume", given, foreign(o), ["there", outside], true]);
+  o.emit(["set", p, VALUES, given]);
+  o.emit(["assume", mine, v, ["made", "outside"], false]);
+  // (a primitive and undefined are what they are, and so is null, which may be the same here; of an object it is asked
+  //  whether it has a `then`)
+  const object = o.temp(), notObject = o.temp(), prim = o.temp();
+  for (const t of ["object", "function"]) o.emit(["assume", object, mine, ["typeof", t], true]);
+  o.emit(["assume", notObject, mine, ["typeof", "object"], false]);
+  o.emit(["assume", prim, notObject, ["typeof", "function"], false]);
+  o.emit(["set", p, VALUES, prim]);
+  o.emit(["assume", plain, object, ["has", "then"], false]);
+  o.emit(["set", p, VALUES, plain]);
+  o.emit(["assume", thenable, object, ["has", "then"], true]);
+  // (a promise's `then` is the library's, which is a function, unless the program has given the promise one of its own; of
+  //  another a method may be gone)
+  const promise = o.temp(), other = o.temp(), own = o.temp(), notOwn = o.temp(), as2 = o.temp();
+  o.emit(["assume", promise, thenable, ["inst", o.classOf(PROMISE)], true]);
+  o.emit(["own", own, promise, "then"]);
+  o.emit(["assume", notOwn, own, ["typeof", "function"], false]);
+  o.emit(["assume", as, promise, ["there", notOwn], true]);
+  o.emit(["set", p, VALUES, as]);
+  o.emit(["assume", other, thenable, ["inst", o.classOf(PROMISE)], false]);
+  o.emit(["assume", notFn, read(o, other, "then"), ["typeof", "function"], false]);
+  o.emit(["assume", as2, other, ["there", notFn], true]);
+  // (a field may be gone, and then the thenable is no thenable: the same comes in as what has no `then`. Where it has one in
+  //  any case, it is here that it comes in)
+  o.emit(["set", p, VALUES, as2]);
+  o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);
+}
+/** What `await v` comes out as. */
+export function awaited(o: Out, v: number): number {
+  const w = promised(o);
+  settle(o, w, v);
+  return read(o, w.p, VALUES);
+}
+/** What a promise gives on to what `then` makes of it: what the functions return, and where `onFulfilled` is no function
+ *  the value. What is thrown is what `onRejected` gets. */
+function chained(o: Out, self: number, f: number, g: number, d: number): void {
+  const r = promised(o), v = read(o, self, VALUES), caught = o.temp(), notFn = o.temp(), on = o.temp();
+  o.emit(["catch", caught]);
+  settle(o, r, calledLater(o, f, [v]));
+  settle(o, r, calledLater(o, g, [caught]));
+  o.emit(["assume", notFn, f, ["typeof", "function"], false]);
+  o.emit(["assume", on, v, ["there", notFn], true]);
+  o.emit(["set", r.p, VALUES, on]);
+  o.emit(["copy", d, r.p]);
+}
+/** What the promises that are iterated give, one by one. */
+function eachAwaited(o: Out, from: number): number { return awaited(o, iterate(o, from)); }
+/** The function of the library's: the promise in its first argument gives an array of what it is fulfilled with. */
+const allOf = (made: (o: Out, x: number) => number): LibraryCall => (o, [from], d) => {
+  if (from === undefined) from = undef(o);
+  const r = promised(o), all = o.temp();
+  o.emit(["arr", all]);
+  o.emit(["putElem", all, made(o, eachAwaited(o, from))]);
+  o.emit(["set", r.p, VALUES, all]);
+  o.emit(["copy", d, r.p]);
+  return true;
+};
+const settledAs = (o: Out, x: number): number => {
+  const ok = o.temp(), no = o.temp(), caught = o.temp();
+  o.emit(["catch", caught]);
+  for (const [s, k, v] of [[ok, "value", x], [no, "reason", caught]] as const) { o.emit(["obj", s]); o.emit(["set", s, "status", prim(o, "str")]); o.emit(["set", s, k, v]); }
+  return copied(o, ok, no);
+};
+const oneOf = (rejects: boolean): LibraryCall => (o, [from], d) => {
+  if (from === undefined) from = undef(o);
+  const r = promised(o);
+  o.emit(["set", r.p, VALUES, eachAwaited(o, from)]);
+  if (rejects) o.emit(["throw", foreign(o)]);                   // (an AggregateError)
+  o.emit(["copy", d, r.p]);
+  return true;
+};
+export const promiseCalls = new Map<string, LibraryCall>(Object.entries({
+  "Promise.resolve": (o, [v], d) => {
+    // (a promise of the library's is given back itself)
+    const r = promised(o), mine = o.temp();
+    if (v !== undefined) { settle(o, r, v); o.emit(["assume", mine, v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]); }
+    else o.emit(["set", r.p, VALUES, undef(o)]);
+    o.emit(["copy", d, r.p]);
+    return true;
+  },
+  "Promise.reject": (o, [e], d) => { const r = promised(o); o.emit(["throw", e ?? undef(o)]); o.emit(["copy", d, r.p]); return true; },
+  "Promise.all": allOf((_o, x) => x), "Promise.allSettled": allOf(settledAs), "Promise.race": oneOf(false), "Promise.any": oneOf(true),
+  "Promise.withResolvers": (o, _args, d) => {
+    const r = promised(o);
+    o.emit(["obj", d]);
+    for (const [k, v] of [["promise", r.p], ["resolve", r.resolve], ["reject", r.reject]] as const) o.emit(["set", d, k, v]);
+    return true;
+  },
+  "Promise.try": (o, [f, ...args], d, _said, more) => {
+    const r = promised(o);
+    settle(o, r, calledLater(o, f ?? undef(o), args, others(o, more)));
+    o.emit(["copy", d, r.p]);
+    return true;
+  },
+} satisfies Record<string, LibraryCall>));
+
 /** The function listens to the event, of something from outside. Where that is an error that nobody catches it gets what
  *  the program has thrown, and where it is another listener that comes or goes it gets that: there is no rule for it. */
 export function listener(o: Out, event: number, f: number): void {
@@ -243,6 +375,7 @@ export const forgets: LibraryCall = (o, args, d) => { o.emit(["lib", o.temp(), a
 const timer: LibraryCall = (o, [f, ms, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); if (ms !== undefined) o.emit(["coerce", ms]); o.emit(["lib", d, args]); return true; };
 
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
+  ...Object.fromEntries(promiseCalls),
   ...math,
   "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
   String: toString,
@@ -628,6 +761,20 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
+  // (the executor runs at once, with the functions that settle the promise: they are made for it)
+  [PROMISE, { outside: true, statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
+    const resolve = o.temp(), reject = o.temp(), s: Settled = { p: self, resolve, reject };
+    o.emit(["fn", resolve, o.code(1, (o, [v], d) => { settle(o, s, v!); o.emit(["undef", d]); })]);
+    o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); })]);
+    o.emit(["set", self, RESOLVE, resolve]);
+    o.emit(["set", self, REJECT, reject]);
+    calledLater(o, executor!, [resolve, reject]);
+  }], methods: [
+    [["then"], [2, (o, self, [f, g], d) => chained(o, self, f!, g!, d)]],
+    [["catch"], [1, (o, self, [g], d) => chained(o, self, undef(o), g!, d)]],
+    // (what the function gives is waited for, and then the value goes on)
+    [["finally"], [1, (o, self, [f], d) => { const r = promised(o); awaited(o, calledLater(o, f!, [])); o.emit(["set", r.p, VALUES, read(o, self, VALUES)]); o.emit(["copy", d, r.p]); }]],
+  ] }],
   // (its `constructor` is the library's `Iterator`, not the class here)
   [EACH, { fields: [0, (o, self) => { const c = o.temp(); o.emit(["outside", c]); o.emit(["set", self, "constructor", c]); }], methods: [
     [["next"], next], [[ITERATOR], itself],

@@ -95,6 +95,8 @@ const FEW = 8;
  *  it is, since one for all would mix everything that is ever kept in any: up to so many, and then one for each expression
  *  that makes them. */
 const DEEPER = 3, COLLECTIONS = 2000;
+/** The methods of the library's that are told apart by the instruction that calls them besides the object. */
+const SITED = new Set(["Promise.then", "Promise.catch", "Promise.finally"]);
 /** The first indices of an array are told apart, as of a pair. Further on it has elements. */
 const INDICES = 8;
 
@@ -504,7 +506,8 @@ class Prover {
     if (y === undefined) {
       const rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
       const key = (told: string): string => `${f} ${e} ${told}`, room = (told: string, many: number[]): boolean => this.ctxOf.has(key(told)) || many[f]! < this.calls[f]!;
-      const told = this.library.has(f) || (this.way.typed && object !== undefined && this.apart.fns.get(f) === "object") ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
+      // (what a promise's `then` gives depends on the function too, which is the call's)
+      const told = this.library.has(f) ? (SITED.has(this.p.fns[f]!.name) ? `${rough}, ${call}` : rough) : this.way.typed && object !== undefined && this.apart.fns.get(f) === "object" ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
       y = this.ctxOf.get(key(told));
       if (y === undefined) {
         // (what a method with a type parameter calls is told by where it has been called, and not by its object alone)

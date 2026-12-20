@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { EACH, GENERATOR, HELPER, KEYS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -220,8 +220,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const outer = (o: ts.Expression): ts.Expression => (ts.isOptionalChain(o.parent) && o.parent.expression === o ? outer(o.parent) : o);
     /** Can the chain be taken apart? (`(a?.b)()` takes its `this` from within, and `super` is no value.) */
     const apart = (o: ts.Expression): boolean => { if (yields(outer(o))) return false; let b: ts.Node = o; while (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isCallExpression(b) || through(b)) b = b.expression; if (b.kind === K.SuperKeyword) return false; let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
-    /** Does the expression yield, outside of the functions in it? (A chain that is taken apart becomes a function.) */
-    const yields = (n: ts.Node): boolean => ts.isYieldExpression(n) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, (c) => yields(c) || undefined) ?? false));
+    /** Does the expression yield or wait, outside of the functions in it? (A chain that is taken apart becomes a function.) */
+    const yields = (n: ts.Node): boolean => ts.isYieldExpression(n) || ts.isAwaitExpression(n) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, (c) => yields(c) || undefined) ?? false));
     /** The link without its `?.`; `n` is what has become of it. */
     const link = (o: ts.Expression, n: ts.Expression): ts.Expression => {
       const may = (o as ts.CallChain).questionDotToken !== undefined, sure = (e: ts.Expression): ts.Expression => (may ? run("$Q", e) : e);
@@ -284,8 +284,6 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isBlock(o)) {
         return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
-      // (nobody runs one in a program that is answered, and a chain in it could not be taken apart around an `await`)
-      if (ts.isFunctionLike(o) && ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async) return ts.isExpression(o) ? named(o, o) : o;
       if (ts.isCaseBlock(o)) {                       // what the first clause asks for may use a function of a later one
         const names = o.clauses.flatMap((c) => c.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s) ? [run("$F", at(s), f.createIdentifier(s.name.text))] : [])));
         const n = ts.visitEachChild(o, visit, ctx), first = n.clauses.find(ts.isCaseClause);
@@ -393,7 +391,8 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   for (const [n, c] of l.classOf) classes.set(c, where(n));
   return (v) => {
     switch (v[0]) {
-      case "fn": return [["fn", fns.get(v[1]) ?? p.fns[v[1]]!.name]];
+      // (what settles a promise is a function that Node makes for it)
+      case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name]]; }
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {
         const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
@@ -401,6 +400,9 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
+        // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
+        //  the library makes there may be what it gives, or be in that)
+        if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
@@ -463,8 +465,9 @@ export function compare(r: Result, seen: Recording): Miss[] {
   // (an array has an element at its index, or with those that may stand at any; another thing keeps apart what it has
   //  been given under numbers that nobody knew)
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
-  for (const [h, k, s] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(cert.sets[s]!));
-  for (const [h, s] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(cert.sets[s]!));
+  // (under each name that the holder may have in a run)
+  for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
+  for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
   // (nobody says what something from outside holds)
   for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });

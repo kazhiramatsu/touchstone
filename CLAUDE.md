@@ -79,6 +79,9 @@ messages are in English.
 - **The IR has no time: what runs later is written as if it ran at once.** A generator's body is lowered at its call, so
   each point where other code runs while it waits (a `yield`, and a `next`, `return` or `throw` from outside) has to be a
   call of anybody in `effect`, or what was tested on one side is read as tested on the other.
+- **What the kernel keeps open on purpose is open everywhere.** It reads any method as one that may be gone (the program
+  may delete it), so asking whether a promise's `then` is a function let every promise be its own value. What only the
+  program can have written is asked with `own`.
 - **What survives the mutation run is a test that nobody wrote**, until it is shown to change nothing. Of the survivors of
   52298f3..802be6c a reader found thirty that make a wrong "proved" (`tests/rules/changed_out_of_sight.ts` and three more).
 - **How far things are told apart must not depend on types**, but for the way that says so: `tests/properties.ts` puts `any` in

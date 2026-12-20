@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, EACH, GENERATOR, HELPER, SENT, VALUES, alike, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, RESOLVE, SENT, VALUES, alike, awaited, settle, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -312,6 +312,8 @@ class Lowering {
   private readonly choosing = new Set<number>();
   /** In a generator function, the place of its object. */
   private generator: number | undefined;
+  /** In an async function, its promise and the functions that settle it. */
+  private waiting: { p: number; resolve: number; reject: number } | undefined;
   private readonly handsOn: [by: number, to: ts.Node][] = [];
   private readonly withNew = new Map<ts.Node, boolean>();
   private readonly accessedBy = new Map<Effect, { names: readonly string[]; guard: Guard | undefined }>();
@@ -543,9 +545,12 @@ class Lowering {
   private undef(n: ts.Node): number { const d = this.temp(n); this.emit(["undef", d], n); return d; }
   private constant(k: PKind, text: string, n: ts.Node): number { const d = this.temp(n); this.emit(["const", d, k, text], n); return d; }
   private coerce(q: number, n: ts.Node): void { this.emit(["coerce", q], n); }
-  private out(n: ts.Node): Out {
-    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, emit: (i) => {
-      if (i[0] === "arr" || i[0] === "new") this.makers.add(n);
+  /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
+   *  library uses to work that out (`await` makes a promise). */
+  private out(n: ts.Node, within = false): Out {
+    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors,
+      code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret)), emit: (i) => {
+      if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.add(n);
       this.emit(i, n);
     } };
   }
@@ -1513,6 +1518,13 @@ class Lowering {
         return d;
       }
       case K.YieldExpression: return this.yield(e as ts.YieldExpression);
+      case K.AwaitExpression: {
+        // (at the top of a module it waits too. Meanwhile anything may happen: the promise that it makes says so as well, as a
+        //  `new` does, but not because that is what happens)
+        if (this.waiting === undefined && this.fn !== 0) return this.refuse(e, "await outside of an async function");
+        push(this.deletes, this.fn, { node: e, name: undefined });
+        return awaited(this.out(e, true), this.expr((e as ts.AwaitExpression).expression));
+      }
       case K.PrefixUnaryExpression: case K.PostfixUnaryExpression: return this.unary(e as ts.PrefixUnaryExpression | ts.PostfixUnaryExpression);
       case K.TypeOfExpression: {
         const of = (e as ts.TypeOfExpression).expression;
@@ -1836,6 +1848,12 @@ class Lowering {
     return ts.isBinaryExpression(e) && NO_STRING.has(e.operatorToken.kind) ? "" : undefined;
   }
 
+  /** What a function gives back: a generator's object keeps it, and an async function's promise is settled by it. */
+  private returned(v: number, at: ts.Node): void {
+    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, v], at);
+    else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);
+    else this.emit(["copy", this.fns[this.fn]!.ret, v], at);
+  }
   /** `yield x` keeps x where the generator's object gives it, and comes out as what `next(v)` hands in. Meanwhile anything may
    *  happen. `yield* xs` gives what xs gives, hands on what `next` hands in, and comes out as what xs has returned. */
   private yield(e: ts.YieldExpression): number {
@@ -2165,11 +2183,21 @@ class Lowering {
       if (!ts.isIdentifier(p.name)) this.bindName(p.name, q, p);
       else if (ts.isParameterPropertyDeclaration(p, n)) this.emit(["set", self, p.name.text, q], p);
     }
-    const generator = this.generator;
-    this.generator = undefined;
-    if (modified(n, K.AsyncKeyword)) {
+    const generator = this.generator, waiting = this.waiting;
+    this.generator = this.waiting = undefined;
+    if (modified(n, K.AsyncKeyword) && n.asteriskToken) {
       this.take(n.asteriskToken, ...(ts.getModifiers(n) ?? []));
-      this.emit(["norule", n.asteriskToken ? "an async generator" : "an async function"], n);
+      this.emit(["norule", "an async generator"], n);
+    } else if (modified(n, K.AsyncKeyword)) {
+      // (what the call gives is a promise, which what the body returns settles. The body runs until its first `await` at
+      //  once, and the rest later, which here is in any case)
+      this.take(...(ts.getModifiers(n) ?? []));
+      const p = this.temp(n), resolve = this.temp(n), reject = this.temp(n);
+      this.emit(["new", p, this.libraryClass(PROMISE), []], n);
+      this.emit(["get", resolve, p, RESOLVE], n);
+      this.emit(["get", reject, p, REJECT], n);
+      this.waiting = { p, resolve, reject };
+      this.emit(["copy", ret, p], n);
     } else if (n.asteriskToken) {
       // (what the call gives is the generator's object; the body runs when that is asked for more, which here is in any case)
       this.take(n.asteriskToken);
@@ -2179,9 +2207,10 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); this.emit(this.generator === undefined ? ["undef", ret] : ["set", this.generator, VALUES, this.undef(body)], body); }
-    else this.emit(["copy", ret, this.expr(body)], body);
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator === undefined && this.waiting === undefined) this.emit(["undef", ret], body); else this.returned(this.undef(body), body); }
+    else this.returned(this.expr(body), body);
     this.generator = generator;
+    this.waiting = waiting;
     ({ fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making, above: this.above } = outer);
     return id;
   }
@@ -2499,8 +2528,7 @@ class Lowering {
         const r = s as ts.ReturnStatement;
         const f = ts.findAncestor(s, isFunction);
         if (r.expression && f && ts.isConstructorDeclaration(f)) { this.refuse(s, "a constructor that returns a value"); return; }
-        const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);
-        this.emit(this.generator === undefined ? ["copy", this.fns[this.fn]!.ret, v] : ["set", this.generator, VALUES, v], s);
+        this.returned(this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s), s);
         return;
       }
       case K.ThrowStatement: {

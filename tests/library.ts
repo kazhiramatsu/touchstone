@@ -43,7 +43,7 @@ const ways = (m: Maker, as: readonly string[]): string[] => [filled(m, as), ...(
 /** What has a rule only where its argument is written out. */
 const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 /** What no program can have as a value. */
-const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$/;
+const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
@@ -57,10 +57,17 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
+  // (what a promise is settled with is waited for below: a thenable, another promise, and what rejects)
+  "Promise.resolve": [["K"], ["Promise.resolve(K)"], ["{ then(ok: any): void { ok(K); } }"], ["{ then: K }"], []], "Promise.reject": [["K"], []], "Promise.withResolvers": [[]],
+  // (a race of nothing never ends)
+  ...Object.fromEntries(["all", "allSettled", "race", "any"].map((k) => [`Promise.${k}`, [["[K, Promise.resolve(K)]"], ["[Promise.reject(K), K]"], ...(k === "race" ? [] : [["[]"]]), ["new Set([K])"], ["5"], []]])),
+  "Promise.try": [["F", "K"], ["G"], ["() => { throw K; }"], ["() => Promise.resolve(K)"], ["K"], []],
 };
 for (const f of libraryCalls.keys()) program(f, (m) => {
   if (f.startsWith("console.")) {
     for (const as of [["K"], ['"a"', "K"], ["1", "K"], ["[1]", "K"], ["null", "K"], ["`a`", "K"], ["-1", "K"], ["typeof 1", "K"], ["K", "1"], ...["%s", "%d", "%i", "%f", "%o", "%O", "%c", "%%", "%s %s"].flatMap((p) => [[`"${p}"`, "K"], [`"${p}"`, "[K]"], [`"${p}"`, "K", "K"]])]) m.line(`${f}(${m.args(as)});`);
+  } else if (f.startsWith("Promise.")) {
+    for (const as of given[f]!) for (const args of ways(m, as)) m.line(`const r: any = ${f}(${args}); console.log(typeof r); const v: any = await Promise.resolve(r).then((x: any) => x, (e: any) => e); console.log(typeof v); ${through("v")}`);
   } else for (const as of given[f] ?? [["K"], ['"a"', "K"], ["1", "K"], ["K", "K"], ["1", "2", "K"], ["[K]"], [], ["undefined"]]) for (const args of WRITTEN.includes(f) ? [filled(m, as)] : ways(m, as)) m.line(`const r: any = ${f}(${args}); console.log(typeof r); ${through("r")}`);
 });
 // the same functions as values

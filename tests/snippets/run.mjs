@@ -8,8 +8,8 @@
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a test
-// of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is) or born (what an instance has when
-// code first sees it). WHERE says in what each snippet is written, where that is not a function of its own: one of
+// of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is), born (what an instance has when
+// code first sees it), yields (generators) or awaits (promises and async functions). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +21,8 @@ import { EACH, ERRORS } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
 import { answers, mayNumber } from "../../src/tables.ts";
+// (a promise that a snippet rejects and nobody catches is no fault of the snippet's)
+process.on("unhandledRejection", () => { });
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
 const { Maker, HEAD: OWN } = await import(`./${grammar}.mjs`);
 
@@ -90,9 +92,10 @@ function run(snippets) {
   const saw = new Map();
   const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
   const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^[^#].*Error$/.test(k) || k === "Error") k = "outside"; s.add(k); };
-  const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } };");
+  const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;
-  try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record }, { timeout: snippets.length > 1 ? 10000 : 300 }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
+  // (what waits runs when the rest has: then everything has been seen)
+  try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record }, { timeout: snippets.length > 1 ? 10000 : 300, microtaskMode: "afterEvaluate" }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
   const out = [];
   let seen = 0;
   // (what comes from outside may be whatever the library makes of nothing of the program's)

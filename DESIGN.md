@@ -179,9 +179,9 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 428 answered, none wrongly (2,586 goals, 2,453 proved or never reached; 2,590,000 values seen); 510 "cannot tell". 14 of the 428 have open goals, and 12 of these 14 do put something else there when they run |
+| garnet's conformance fixtures, 941 programs | 451 answered, none wrongly (2,660 goals, 2,522 proved or never reached; 2,674,000 values seen); 487 "cannot tell". 15 of the 451 have open goals, and 13 of these 15 do put something else there when they run |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), and 1,900 with 19,000 for generators (`yields`) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), and 1,800 with 17,000 for promises (`awaits`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
@@ -210,8 +210,8 @@ checker followed tests better and fifty lines said what they had only meant.
    is used with.
 3. **The language**, in the order of what tsc-ts uses. Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a
    class can have; rest and spread; arrays of numbers, errors, `Object`'s functions, names made at run time, what programs
-   for the command line use of Node, several modules; generators (2026-12-21). To come: `async` and promises, methods with
-   computed names, `Proxy`. What to mind:
+   for the command line use of Node, several modules; generators, promises and async functions (2026-12-21). To come:
+   `for await` and async generators, methods with computed names, `Proxy`. What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
@@ -328,6 +328,30 @@ A generator is iteration seen from the inside: what it yields is what its `next(
 - **Asked of it**: a grammar of random snippets of its own (`yields`: what a generator yields and is handed, and a property
   that is tested on one side of a `yield` or of a `next()` and read on the other), nine faults in `tests/mutants.py`,
   and TypeScript's and garnet's test programs that have generators (250 and 90), which Node runs as the certificate says.
+
+## Promises and async functions
+
+- **A promise is an object of a class of the library's** (`Promise`, `src/library.ts`). What it is fulfilled with it keeps
+  under one name, and the functions that settle it are made for it when it is made: a function that the library makes as
+  it runs sees the places of the code that makes it, as a closure does (`Out.code`). A rejection is thrown, and whoever
+  catches anything gets what is thrown.
+- **Settling is the language's resolution.** A primitive, undefined and an object without `then` are the value. Of a
+  thenable `then` is called, later, with the promise's own functions; a promise of the library's is one, whose `then` gives
+  what it holds. Where `then` is no function the thenable is its own value. Of a promise only an own `then` can be such:
+  the library's is a function, but the kernel takes any method that is read for one that may be gone (the program may have
+  deleted it), and that would let every promise be its own value.
+- **An async function's body runs at its call**, and settles the promise that the call gives with what it returns. An
+  `await` comes out as what a promise made there is settled with, and is a call of anybody: what was tested before it is
+  read anew behind it. The functions given to `then` are called later and without a `this`; what is no function is passed
+  over, and the value goes on.
+- **Told apart** are a promise's `then`, `catch` and `finally` by the promise and by the instruction that calls them, where
+  the methods of the other classes of the library's are by the object alone: what `then` gives depends on its function.
+- **Under Node** a promise that no `new` of the program makes is Node's, and is compared by its class; the functions that
+  settle one are Node's too, and are compared as something from outside.
+- **Not yet**: `for await` and async generators.
+- **Asked of it**: a grammar of its own (`awaits`: what is waited for, settled, rejected and caught, and a property that is
+  tested on one side of an `await` or of a call of an async function and read on the other), fourteen faults in
+  `tests/mutants.py`, and the test programs of TypeScript and of garnet that have promises (623 and 113).
 
 ## What a class has
 

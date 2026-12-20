@@ -1,4 +1,4 @@
-// no rule: 7:1, 8:1, 9:6, 10:6, 11:6, 12:8, 13:8, 14:8, 15:6, 16:6, 17:6, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:6, 27:27, 28:6, 29:6, 30:1, 31:6, 32:23, 33:1, 34:1, 36:3, 37:1, 38:1, 39:1, 40:1, 41:1, 42:1, 43:1, 44:1, 46:1, 47:1, 48:5, 49:20, 49:49, 51:12, 52:79, 53:21, 54:12, 55:12, 56:53, 57:12, 58:18, 59:18, 60:29, 61:72, 62:13, 63:13, 64:61, 65:19, 66:19, 66:45, 67:39, 68:25, 69:1, 70:4, 71:1, 72:1, 73:6, 74:6, 75:6, 76:6, 77:28, 77:51, 78:33, 78:51, 78:67, 78:81, 78:113, 79:30, 79:45, 79:64, 80:38, 80:69, 80:95, 81:6, 82:1, 83:75, 84:21
+// no rule: 7:1, 8:1, 9:6, 10:6, 11:6, 12:8, 13:8, 14:8, 15:6, 16:6, 17:6, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:6, 27:27, 28:6, 29:6, 30:1, 31:6, 32:23, 33:1, 34:1, 36:3, 37:1, 38:1, 39:1, 40:1, 41:1, 42:1, 43:1, 44:1, 46:26, 47:1, 48:5, 49:49, 51:12, 52:79, 53:21, 54:12, 55:12, 56:53, 57:12, 58:18, 59:18, 60:29, 61:72, 62:13, 63:13, 64:61, 65:19, 66:19, 66:45, 67:39, 68:25, 69:1, 70:4, 71:1, 72:1, 73:6, 74:6, 75:6, 76:6, 77:28, 77:51, 78:33, 78:51, 78:67, 78:81, 78:113, 79:30, 79:45, 79:64, 80:38, 80:69, 80:95, 81:6, 82:1, 83:75, 84:21
 // Every form that the lowering has no translation for, a line each. One that is passed over without a word would make
 // whatever it does invisible, and the goals behind it proved.
 class Plain { a: string = "a"; m(): string { return this.a; } }
@@ -43,10 +43,10 @@ import same = N.n;
 export * from "node:fs";
 export default any;
 // functions
-async function waits(): Promise<void> { } waits();
+function waits(): void { await 1; } waits();
 async function* gives(): any { } gives();
 (({ m(): void }) as any).m();
-const later: any = async (): Promise<void> => { await any; }; later();
+const later: any = async (): Promise<void> => { for await (const x of list) { } }; later();
 // classes
 class C1 { [any.a](): number { return 1; } }
 class C2 extends Plain { override a: string = super["m"](); static m(): any { super.a = 1; } } C2.m();
@@ -60,7 +60,7 @@ class C9 extends RegExp { }
 class C10 { constructor() { return any; } } new C10();
 class C11 extends Plain { get n(): any { return 1; } o(): any { return (super.toLocaleString as any)(); } } new C11().o();
 class C12 { accessor x: number = 1; }
-class C13 { async m(): Promise<void> { } } new C13().m();
+class C13 { async *m(): any { } } new C13().m();
 class C14 extends Plain { static override g(): any { return super.h; } static get h(): any { return 1; } } C14.g();
 class C15 extends C15 { }
 class C16 extends C17 { } class C17 extends C16 { } class C21 extends C16 { }
