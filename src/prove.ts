@@ -5,8 +5,8 @@
 //
 // How far calls are told apart is decided here too (`context`, `site`). It is a matter of precision and of time, never of
 // truth.
-import type { AVal, Cert, Instr, PKind, Program, Test } from "./ir.ts";
-import { Tables, bag, isIndex, mayArr, mayBig, mayEq, mayStr, mayTypeof, plain } from "./tables.ts";
+import type { Args, AVal, Cert, Instr, PKind, Program, Test } from "./ir.ts";
+import { Tables, bag, isIndex, leadsToPrototype, namesElement, objectMembers, mayArr, mayBig, mayEq, mayStr, mayTypeof, plain } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -113,6 +113,9 @@ class Prover {
   private readonly evals = new Map<number, Holder>();
   private readonly field = new Map<number, Map<string, Holder>>();
   private readonly elems = new Map<number, Holder>();
+  /** The accessors that an object or a class has itself. */
+  private readonly getters = new Map<number, Map<string, Holder>>();
+  private readonly setters = new Map<number, Map<string, Holder>>();
   /** Who has looked at all that a thing has, and looks again when it has something under another name. */
   private readonly watchers = new Map<number, Set<Step>>();
   private readonly thrown: Holder;
@@ -160,14 +163,17 @@ class Prover {
   }
   proof(): Proof {
     const list = (h: Holder): number[] => [...h.values].sort((a, b) => a - b), full = (h: Holder): boolean => h.values.length > 0;
+    const named = (of: Map<number, Map<string, Holder>>): [number, string, number[]][] => [...of].flatMap(([v, m]) => [...m].filter(([, h]) => full(h)).map(([k, h]): [number, string, number[]] => [v, k, list(h)]));
     const cert: Cert = {
       vals: this.vals,
       ctxs: this.ctxs.map((c) => [c.f, c.around]),
       enter: [...this.enters.values()],
       site: [...this.siteOf].map(([k, s]) => { const [x, n] = k.split(" "); return [Number(x), Number(n), s]; }),
       place: this.ctxs.flatMap((c, x) => [...c.places].filter(([, h]) => full(h)).map(([q, h]): [number, number, number[]] => [x, q, list(h)])),
-      field: [...this.field].flatMap(([v, m]) => [...m].filter(([, h]) => full(h)).map(([k, h]): [number, string, number[]] => [v, k, list(h)])),
+      field: named(this.field),
       elems: [...this.elems].filter(([, h]) => full(h)).map(([v, h]): [number, number[]] => [v, list(h)]),
+      getters: named(this.getters),
+      setters: named(this.setters),
       thrown: list(this.thrown),
       coerced: list(this.coerced),
       evals: [...this.evals].map(([c, h]) => [c, h.values]),
@@ -210,27 +216,49 @@ class Prover {
     for (let i = this.gone.get(k) ?? 0; i < vs.length; i++) this.put(to, vs[i]!, from);
     this.gone.set(k, vs.length);
   }
-  /** What the thing has under the name. */
-  private named(v: number, k: string, is: Holder["is"]): Holder {
-    let m = this.field.get(v);
-    if (!m) this.field.set(v, (m = new Map()));
+  /** What the thing has under the name, in one of the tables. */
+  private named(of: Map<number, Map<string, Holder>>, v: number, k: string, is: Holder["is"]): Holder {
+    let m = of.get(v);
+    if (!m) of.set(v, (m = new Map()));
     let h = m.get(k);
     if (!h) { m.set(k, (h = this.holder(is))); for (const s of this.watchers.get(v) ?? []) this.wake(s); }
     return h;
   }
-  private fieldOf(v: number, k: string): Holder { return this.named(v, k, { field: v, key: k }); }
-  /** What may stand at any index. */
-  private elemsOf(v: number): Holder { let h = this.elems.get(v); if (!h) this.elems.set(v, (h = this.holder({ elem: v }))); return h; }
-  /** Where an array keeps what is stored at the index. */
-  private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(v, k, { elem: v }) : this.elemsOf(v); }
-  /** All that a thing has, at the indices or under the names that there are now and later. */
-  private every(v: number): Holder[] {
-    const a = this.vals[v]![0];
-    if (a !== "arr" && a !== "inst" && a !== "obj") return [];
+  /** All that it has there, by the names. */
+  private all(of: Map<number, Map<string, Holder>>, v: number): [string, Holder][] {
     let s = this.watchers.get(v);
     if (!s) this.watchers.set(v, (s = new Set()));
     s.add(this.now);
-    return [...(a === "arr" ? [this.elemsOf(v)] : []), ...this.field.get(v)?.values() ?? []];
+    return [...of.get(v) ?? []];
+  }
+  private fieldOf(v: number, k: string): Holder { return this.named(this.field, v, k, { field: v, key: k }); }
+  /** Where a thing keeps its own property: what a literal has made may have anything under a name that is not known. */
+  private kept(v: number, k: string): Holder[] {
+    const a = this.vals[v]![0];
+    return a === "arr" ? (namesElement(k) ? [...this.there(v, k)] : []) : a === "obj" ? [this.fieldOf(v, k), this.elemsOf(v)] : [this.fieldOf(v, k)];
+  }
+  /** Where it finds one: a class also in the classes above it. */
+  private held(v: number, k: string): Holder[] { return [...this.kept(v, k), ...this.above(v).map((c) => this.fieldOf(c, k))]; }
+  /** The classes above a class, as values. */
+  private above(v: number): number[] { const a = this.vals[v]!; return a[0] === "cls" ? this.t.chain(a[1]).slice(1).map((c) => this.val(["cls", c])) : []; }
+  /** The functions that an accessor of the object's own has. */
+  private own(of: "getters" | "setters", v: number, k: string): Holder { return this.named(this[of], v, k, undefined); }
+  /** Those that reading the property calls, or storing it. */
+  private accessors(of: "getters" | "setters", v: number, k: string): number[] {
+    const a = this.vals[v]!;
+    if (a[0] === "inst") { const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k); return m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : []; }
+    return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
+  }
+  /** What may stand at any index, or under any name. */
+  private elemsOf(v: number): Holder { let h = this.elems.get(v); if (!h) this.elems.set(v, (h = this.holder({ elem: v }))); return h; }
+  /** Where an array keeps what is stored at the index. */
+  private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(this.field, v, k, { elem: v }) : this.elemsOf(v); }
+  /** All that the array has. */
+  private every(v: number): Holder[] { return [this.elemsOf(v), ...this.all(this.field, v).map(([, h]) => h)]; }
+  /** What the array `u` has at index `drop` the array `t` has at index `to`, and so on. */
+  private move(u: number, t: number, drop: number, to: number): void {
+    this.flow(this.elemsOf(u), this.elemsOf(t));
+    for (const [k, h] of this.all(this.field, u)) if (Number(k) >= drop) this.flow(h, this.slot(t, String(Number(k) - drop + to)));
   }
   /** What it has at the index: what has been stored there, and what may stand anywhere. */
   private there(v: number, k: string): Set<Holder> { return new Set([this.slot(v, k), this.elemsOf(v)]); }
@@ -286,7 +314,7 @@ class Prover {
     const { x, f, n } = this.now, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
-    const collection = c !== undefined && this.p.classes[c]!.methods.some(([, m]) => this.library.has(m)), deep = this.library.has(f) ? DEEP : this.way.depth, text = `${f} ${n} in all`;
+    const collection = c !== undefined && this.p.classes[c]!.members.some((m) => m[1] === "method" && this.library.has(m[2])), deep = this.library.has(f) ? DEEP : this.way.depth, text = `${f} ${n} in all`;
     // (what the library makes for one of its objects belongs to that one, however many there are)
     const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.sites);
     const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;
@@ -313,8 +341,8 @@ class Prover {
       case "outside": return "a value from outside";
     }
   }
-  private needsPlain(args: number[], what: string): void {
-    for (const a of args) { const v = this.at(a).find((v) => !plain(this.vals[v]!)); if (v !== undefined) this.gap(`${this.name(v)} ${what}`); }
+  private needsPlain([fixed, more]: Args, what: string): void {
+    for (const h of [...fixed.map((a) => this.to(a)), ...(more === undefined ? [] : this.at(more).flatMap((u) => this.every(u)))]) { const v = this.look(h).find((v) => !plain(this.vals[v]!)); if (v !== undefined) this.gap(`${this.name(v)} ${what}`); }
   }
 
   // ----- what the operations do -----
@@ -323,11 +351,12 @@ class Prover {
   private reading(v: number, k: string, one: (w: number) => void, all: (h: Holder) => void): boolean {
     const a = this.vals[v]!, what = this.t.read(a, k);
     switch (what) {
-      case "own": case "library": case "made": {
+      case "own": case "library": case "static": case "made": {
         const m = what === "own" && a[0] === "inst" ? this.t.method(a[1], k) : undefined;
-        one(what === "own" ? this.flat[0]! : what === "made" && a[0] === "inst" ? this.val(["cls", a[1]]) : this.outside[0]!);
+        if (what === "library") one(this.flat[0]!);
+        if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && a[0] === "inst" ? this.val(["cls", a[1]]) : this.outside[0]!);
         if (m) for (const e of this.look(this.evalsOf(m[0]))) one(this.val(["fn", m[1], e]));
-        if (a[0] === "arr") this.there(v, k).forEach(all); else all(this.fieldOf(v, k));
+        for (const h of this.held(v, k)) all(h);
         return true;
       }
       case "size": one(this.flat[0]!); one(this.flat[1]!); return true;
@@ -337,12 +366,17 @@ class Prover {
       case "unknown": return false;
     }
   }
-  private readInto(d: Holder, v: number, k: string): void {
-    if (!this.reading(v, k, (w) => this.put(d, w), (h) => this.flow(h, d))) this.gap(`reading .${k} of ${this.name(v)}`);
+  private readInto(d: number, v: number, k: string, from?: Holder): void {
+    const to = this.to(d);
+    if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to))) this.gap(`reading .${k} of ${this.name(v)}`);
+    for (const g of this.accessors("getters", v, k)) this.enterFn(g, v, from, [[]], d);
   }
-  private storeInto(v: number, k: string, s: number): void {
+  private storeInto(v: number, k: string, s: number, from?: Holder): void {
+    for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     switch (this.t.store(this.vals[v]!, k)) {
       case "field": this.flow(this.to(s), this.vals[v]![0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k)); return;
+      // (its own property is stored where it has one)
+      case "accessor": if (this.look(this.fieldOf(v, k)).length) this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "length": this.coerce(this.to(s)); return;
       case "throws": return;
       case "unknown": this.gap(`storing .${k} on ${this.name(v)}`);
@@ -357,26 +391,53 @@ class Prover {
   }
   private primitive(v: number): void {
     if (this.vals[v]![0] === "arr") for (const h of this.every(v)) this.coerce(h);
-    if (bag(this.vals[v]!)) { this.invoke(v, null, "toString", [], undefined); this.invoke(v, null, "valueOf", [], undefined); }
+    if (bag(this.vals[v]!)) { this.invoke(v, null, "toString", [[]], undefined); this.invoke(v, null, "valueOf", [[]], undefined); }
   }
-  /** Function `g`, made in context `e`, is called with `self` for `this`; `n` is null where no instruction calls it. */
-  private enter(n: number | null, g: number, e: number, self: number, from: Holder | undefined, args: number[], d: number | undefined): void {
-    const fn = this.p.fns[g]!, y = this.context(n, g, e, self);
+  /** Function `g`, made in context `e`, is called with `self` for `this`; `n` is null where no instruction calls it. Gives
+   *  where its result stands. */
+  private enter(n: number | null, g: number, e: number, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined): Holder {
+    const fn = this.p.fns[g]!, { params, rest } = fn, y = this.context(n, g, e, self), ret = this.in(y, fn.ret);
     this.put(this.in(y, fn.self), self, from);
-    fn.params.forEach((q, j) => { const a = args[j]; if (a === undefined) this.put(this.in(y, q), this.flat[0]!); else this.flow(this.to(a), this.in(y, q)); });
-    if (d !== undefined) this.flow(this.in(y, fn.ret), this.to(d));
+    params.forEach((q, j) => { const a = fixed[j]; if (a === undefined) this.put(this.in(y, q), this.flat[0]!); else this.flow(this.to(a), this.in(y, q)); });
+    const others = more === undefined ? [] : this.arrays(this.to(more));
+    for (const u of others) params.slice(fixed.length).forEach((q, j) => { for (const h of this.there(u, String(j))) this.flow(h, this.in(y, q)); });
+    if (rest !== null) for (const t of this.arrays(this.in(y, rest))) {
+      fixed.slice(params.length).forEach((a, j) => this.flow(this.to(a), this.slot(t, String(j))));
+      for (const u of others) this.move(u, t, Math.max(0, params.length - fixed.length), Math.max(0, fixed.length - params.length));
+    }
+    if (d !== undefined) this.flow(ret, this.to(d));
+    return ret;
+  }
+  /** What stands where only an array can that the program has made. */
+  private arrays(h: Holder): number[] {
+    return this.look(h).filter((v) => { const is = this.vals[v]![0] === "arr"; if (!is) this.gap(`${this.name(v)} where the arguments of a call are kept`); return is; });
+  }
+  /** The same of a function's value, by the instruction that is looked at. */
+  private enterFn(g: number, self: number, from: Holder | undefined, args: Args, d: number | undefined): Holder | undefined {
+    const f = this.vals[g]!;
+    return f[0] === "fn" ? this.enter(this.now.n, f[1], f[2], self, from, args, d) : undefined;
+  }
+  /** The object `t` gets what the value has itself, but for these names. */
+  private assign(t: number, u: number, but: readonly string[], from: Holder): void {
+    const a = this.vals[u]!, any = this.elemsOf(t);
+    for (const w of a[0] === "outside" ? this.outside : (a[0] === "const" || a[0] === "prim") && a[1] === "str" ? [this.val(["prim", "str"])] : []) this.put(any, w);
+    if (a[0] === "obj" || a[0] === "arr") this.flow(this.elemsOf(u), any);
+    for (const [k, h] of this.all(this.field, u)) if (!but.includes(k)) this.flow(h, this.fieldOf(t, k));
+    for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, this.fieldOf(t, k)); }
+    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.look(h).length) this.put(this.fieldOf(t, k), this.flat[0]!);
   }
   /** The constructor that makes an instance of the class runs on it. */
-  private construct(c: number, v: number, n: number, args: number[], from?: Holder): void {
+  private construct(c: number, v: number, n: number, args: Args, from?: Holder): void {
     const h = this.t.ctor(c);
     if (h) for (const e of this.look(this.evalsOf(h[0]))) this.enter(n, h[1], e, v, from, args, undefined);
   }
-  private invoke(v: number, n: number | null, k: string, args: number[], d: number | undefined, from?: Holder): void {
+  private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder): void {
     const a = this.vals[v]!;
-    for (const w of this.look(this.fieldOf(v, k))) {
+    for (const h of this.held(v, k)) for (const w of this.look(h)) {
       const b = this.vals[w]!;
       if (b[0] === "fn") this.enter(n, b[1], b[2], v, from, args, d); else if (b[0] === "outside") this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
     }
+    if (this.accessors("getters", v, k).length) this.gap(`calling what the accessor .${k} of ${this.name(v)} gives`);
     const m = a[0] === "inst" ? this.t.method(a[1], k) : undefined;
     if (m) for (const e of this.look(this.evalsOf(m[0]))) this.enter(n, m[1], e, v, from, args, d);
     const gives = (vs: number[]): void => { if (d !== undefined) for (const w of vs) this.put(this.to(d), w); };
@@ -392,12 +453,13 @@ class Prover {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": return this.at(t[1]).some((e) => this.t.mayInst(a, this.vals[e]!, truth));
-      case "has": return this.t.mayHave(a, t[1], truth) || (truth && this.look(this.fieldOf(v, t[1])).length > 0);
+      case "has": return this.t.mayHave(a, t[1], truth) || (truth && (this.kept(v, t[1]).some((h) => this.look(h).length > 0) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
       case "arr": return mayArr(a, truth);
       case "typeof": return mayTypeof(a, t[1], truth);
       case "tag": {
         const es = this.at(t[2]), is = (w: number): boolean => es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth));
-        let may = false;
+        // (what a getter gives this time is not what it gave when it was asked)
+        let may = this.accessors("getters", v, t[1]).length > 0;
         this.reading(v, t[1], (w) => { may ||= is(w); }, (h) => { may ||= this.look(h).some(is); });
         return may;
       }
@@ -426,7 +488,7 @@ class Prover {
       case "obj": this.put(this.to(i[1]), this.val(["obj", this.site()])); return;
       case "arr": this.put(this.to(i[1]), this.val(["arr", this.site()])); return;
       case "outside": case "lib":
-        if (i[0] === "lib") this.needsPlain(i[2], "given to a function of the library");
+        if (i[0] === "lib") this.needsPlain([i[2]], "given to a function of the library");
         for (const v of this.outside) this.put(this.to(i[1]), v);
         return;
       case "copy": this.flow(this.to(i[2]), this.to(i[1])); return;
@@ -438,13 +500,31 @@ class Prover {
         }
         return;
       }
-      case "get": for (const v of this.at(i[2])) this.readInto(this.to(i[1]), v, i[3]); return;
-      case "set": for (const v of this.at(i[1])) this.storeInto(v, i[2], i[3]); return;
+      case "get": { const o = this.to(i[2]); for (const v of this.look(o)) this.readInto(i[1], v, i[3], o); return; }
+      case "set": { const o = this.to(i[1]); for (const v of this.look(o)) this.storeInto(v, i[2], i[3], o); return; }
+      case "own": for (const v of this.at(i[2])) for (const h of this.kept(v, i[3])) this.flow(h, this.to(i[1])); return;
+      case "define": for (const v of this.at(i[1])) {
+        if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.vals[v]![0] === "arr" ? this.slot(v, i[2]) : this.fieldOf(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
+      } return;
+      case "getter": case "setter": for (const v of this.at(i[1])) {
+        if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
+        const h = this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), s = this.to(i[3]);
+        for (const f of this.look(s)) if (this.vals[f]![0] === "fn") this.put(h, f, s);
+      } return;
+      case "getSuper": {
+        const d = this.to(i[1]), o = this.to(i[2]), m = this.t.method(i[3], i[4]), g = this.t.getter(i[3], i[4]);
+        if (leadsToPrototype(i[4])) { this.gap(`super.${i[4]}`); return; }
+        if (m) for (const e of this.look(this.evalsOf(m[0]))) this.put(d, this.val(["fn", m[1], e]));
+        for (const w of this.t.member(i[3], i[4]) || !objectMembers.has(i[4]) ? this.flat.slice(0, 1) : this.outside) this.put(d, w);
+        if (i[4] === "constructor") this.put(d, this.val(["cls", i[3]]));
+        if (g) for (const e of this.look(this.evalsOf(g[0]))) for (const v of this.look(o)) this.enter(n, g[1], e, v, o, [[]], i[1]);
+        return;
+      }
       case "index": for (const v of this.at(i[2])) for (const x of this.at(i[3])) {
         const a = this.vals[x]!, d = this.to(i[1]);
         switch (this.t.index(this.vals[v]!, a)) {
           case "elem": this.put(d, this.flat[0]!); for (const h of a[0] === "const" ? this.there(v, a[2]) : this.every(v)) this.flow(h, d); break;
-          case "key": this.put(d, this.flat[0]!); if (a[0] === "const") this.readInto(d, v, a[2]); else this.gap(`a property of ${this.name(v)} by a computed name`); break;
+          case "key": this.put(d, this.flat[0]!); if (a[0] === "const") this.readInto(i[1], v, a[2], this.to(i[2])); else this.gap(`a property of ${this.name(v)} by a computed name`); break;
           case "char": this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
           case "plain": for (const w of this.outside) this.put(d, w); break;
           case "throws": break;
@@ -455,7 +535,7 @@ class Prover {
         const a = this.vals[x]!;
         switch (this.t.index(this.vals[v]!, a)) {
           case "elem": this.flow(this.to(i[3]), a[0] === "const" ? this.slot(v, a[2]) : this.elemsOf(v)); break;
-          case "key": if (a[0] === "const") this.storeInto(v, a[2], i[3]); else this.gap(`storing a property of ${this.name(v)} by a computed name`); break;
+          case "key": if (a[0] === "const") this.storeInto(v, a[2], i[3], this.to(i[1])); else this.gap(`storing a property of ${this.name(v)} by a computed name`); break;
           case "char": case "throws": break;
           case "plain": if (this.vals[v]![0] === "outside") this.gap(`storing into ${this.name(v)}`); break;
           case "unknown": this.gap(`${this.name(v)} indexed by ${this.name(x)}`);
@@ -474,28 +554,42 @@ class Prover {
       case "putElem": for (const v of this.at(i[1])) switch (this.t.iterate(this.vals[v]!)) {
         case "elems": this.flow(this.to(i[2]), this.elemsOf(v)); break;
         case "chars": case "throws": break;
-        case "plain": this.needsPlain([i[2]], `put into ${this.name(v)}`); break;
+        case "plain": this.needsPlain([[i[2]]], `put into ${this.name(v)}`); break;
         case "unknown": this.gap(`adding an element to ${this.name(v)}`);
       } return;
+      case "spread": for (const t of this.at(i[1])) {
+        if (this.vals[t]![0] !== "arr") { this.gap(`putting elements into ${this.name(t)}`); continue; }
+        const any = this.elemsOf(t);
+        for (const u of this.at(i[2])) switch (this.t.iterate(this.vals[u]!)) {
+          case "elems": this.put(any, this.flat[0]!); this.move(u, t, i[3], i[4]); break;
+          case "chars": this.put(any, this.val(["prim", "str"])); break;
+          case "plain": for (const w of this.outside) this.put(any, w); break;
+          case "throws": break;
+          case "unknown": this.gap(`iterating over ${this.name(u)}`);
+        }
+      } return;
+      case "assign": { const s = this.to(i[2]); for (const t of this.at(i[1])) {
+        if (this.vals[t]![0] === "obj") for (const u of this.look(s)) this.assign(t, u, i[3], s); else this.gap(`giving ${this.name(t)} what another thing has`);
+      } return; }
       case "values": for (const v of this.at(i[2])) for (const h of this.every(v)) this.flow(h, this.to(i[1])); return;
       case "coerce": this.coerce(this.to(i[1])); return;
       case "call": for (const g of this.at(i[2])) {
         const a = this.vals[g]!, self = this.to(i[3]);
-        if (a[0] === "fn") for (const v of this.look(self)) this.enter(n, a[1], a[2], v, self, i[4], i[1]);
+        if (a[0] === "fn") for (const v of this.look(self)) this.enter(n, a[1], a[2], v, self, [i[4], i[5]], i[1]);
         else if (a[0] === "outside") this.gap("calling a function that came from outside the program");
       } return;
-      case "callm": { const o = this.to(i[2]); for (const v of this.look(o)) this.invoke(v, n, i[3], i[4], i[1], o); return; }
+      case "callm": { const o = this.to(i[2]); for (const v of this.look(o)) this.invoke(v, n, i[3], [i[4], i[5]], i[1], o); return; }
       case "new": for (const g of this.at(i[2])) {
         const a = this.vals[g]!;
         if (a[0] === "fn" || a[0] === "outside") this.gap(`new of ${this.name(g)}`);
         else if (a[0] === "cls") {
           const v = this.val(["inst", a[1], this.site(a[1])]);
           this.put(this.to(i[1]), v);
-          for (const q of this.t.chain(a[1])) { const h = this.p.classes[q]!.init; if (h !== null) for (const e of this.look(this.evalsOf(q))) this.enter(n, h, e, v, undefined, [], undefined); }
-          this.construct(a[1], v, n, i[3]);
+          for (const q of this.t.chain(a[1])) { const h = this.p.classes[q]!.init; if (h !== null) for (const e of this.look(this.evalsOf(q))) this.enter(n, h, e, v, undefined, [[]], undefined); }
+          this.construct(a[1], v, n, [i[3], i[4]]);
         }
       } return;
-      case "super": { const o = this.to(i[1]); for (const v of this.look(o)) this.construct(i[2], v, n, i[3], o); return; }
+      case "super": { const o = this.to(i[1]); for (const v of this.look(o)) this.construct(i[2], v, n, [i[3], i[4]], o); return; }
       case "throw": this.flow(this.to(i[1]), this.thrown); return;
       case "catch": this.flow(this.thrown, this.to(i[1])); for (const v of this.outside) this.put(this.to(i[1]), v); return;
       case "norule": this.gap(i[1]); return;

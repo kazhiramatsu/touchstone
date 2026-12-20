@@ -3,7 +3,7 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
-import { ITERATOR, sources, target, type Instr } from "../src/ir.ts";
+import { ITERATOR, sources, target, type Args, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { EACH, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
@@ -19,35 +19,41 @@ const OPEN = `class A { a: string = "a"; }\nclass B { }\nconst good: A = new A()
 const REFUSED = `const any: any = { };\ndelete any.a;\n`;
 /** Every instruction that reads something, and one function that never runs. */
 const ALL = `class P { p: any = 1; constructor(x?: any) { this.p = x; } m(x?: any): any { return x; } }
-class A extends P { constructor() { super(1); } }
+class A extends P { constructor() { super(1); } n(): any { return super.m; } }
+const held: any = { get h(): any { return 1; }, set h(v: any) { } }; held.h = held.h; void new A().n();
 const one: any = new P(2), list: any[] = [one, ...[2]], key: any = "p";
 const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]); one[key] = two; one.m(two); (one.m as any)(two); list.push(two); void one.p.toString(); void Object.keys(one);
 if (one instanceof A) one.m(); if ("p" in one) one.m(); if (one.p === 1) one.m(); if (Array.isArray(one)) two = one;
 for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
 function never(): any { return [one, two]; }
+const all = (...rest: any[]): any => { const { p, ...others } = { p: 1, ...one }, [first, ...more] = [...rest, 1]; return [p, others, first, more]; }; all(1, ...list); one.m(...list); void new P(...list); class Q extends P { constructor(...xs: any[]) { super(...(xs as [any])); } } void new Q(1);
 void new Error(\`\${two}\`); console.log(Number(two), "%j", 1); void new A();
 `;
 /** The places that an instruction reads, as ways to let it read another instead. (src/ir.ts has the same list, as `sources`.) */
 type Read = (q: number) => Instr;
 function reads(i: Instr): Read[] {
+  const given = ([fixed, more]: Args, to: (as: Args) => Instr): Read[] => [...fixed.map((_, j): Read => (q) => to(more === undefined ? [fixed.with(j, q)] : [fixed.with(j, q), more])), ...(more === undefined ? [] : [(q: number): Instr => to([fixed, q])])];
   switch (i[0]) {
     case "op": return i[2].map((_, j): Read => (q) => ["op", i[1], i[2].with(j, q), i[3]]);
     case "lib": return i[2].map((_, j): Read => (q) => ["lib", i[1], i[2].with(j, q)]);
     case "cls": return i[3] === null ? [] : [(q) => ["cls", i[1], i[2], q]];
     case "copy": return [(q) => ["copy", i[1], q]];
     case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" ? [(q: number): Instr => ["assume", i[1], i[2], ["inst", q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
-    case "get": return [(q) => ["get", i[1], q, i[3]]];
-    case "set": return [(q) => ["set", q, i[2], i[3]], (q) => ["set", i[1], i[2], q]];
+    case "get": case "own": return [(q) => [i[0], i[1], q, i[3]]];
+    case "set": case "define": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
+    case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
     case "setIndex": return [(q) => ["setIndex", q, i[2], i[3]], (q) => ["setIndex", i[1], q, i[3]], (q) => ["setIndex", i[1], i[2], q]];
     case "elem": case "values": return [(q) => [i[0], i[1], q]];
     case "putElem": return [(q) => ["putElem", q, i[2]], (q) => ["putElem", i[1], q]];
+    case "spread": return [(q) => ["spread", q, i[2], i[3], i[4]], (q) => ["spread", i[1], q, i[3], i[4]]];
+    case "assign": return [(q) => ["assign", q, i[2], i[3]], (q) => ["assign", i[1], q, i[3]]];
     case "coerce": return [(q) => ["coerce", q]];
     case "throw": return [(q) => ["throw", q]];
-    case "call": return [(q) => ["call", i[1], q, i[3], i[4]], (q) => ["call", i[1], i[2], q, i[4]], ...i[4].map((_, j): Read => (q) => ["call", i[1], i[2], i[3], i[4].with(j, q)])];
-    case "callm": return [(q) => ["callm", i[1], q, i[3], i[4]], ...i[4].map((_, j): Read => (q) => ["callm", i[1], i[2], i[3], i[4].with(j, q)])];
-    case "new": return [(q) => ["new", i[1], q, i[3]], ...i[3].map((_, j): Read => (q) => ["new", i[1], i[2], i[3].with(j, q)])];
-    case "super": return [(q) => ["super", q, i[2], i[3]], ...i[3].map((_, j): Read => (q) => ["super", i[1], i[2], i[3].with(j, q)])];
+    case "call": { const [op, d, f, self, ...as] = i; return [(q) => [op, d, q, self, ...as], (q) => [op, d, f, q, ...as], ...given(as, (as) => [op, d, f, self, ...as])]; }
+    case "callm": { const [op, d, o, k, ...as] = i; return [(q) => [op, d, q, k, ...as], ...given(as, (as) => [op, d, o, k, ...as])]; }
+    case "new": { const [op, d, f, ...as] = i; return [(q) => [op, d, q, ...as], ...given(as, (as) => [op, d, f, ...as])]; }
+    case "super": { const [op, o, c, ...as] = i; return [(q) => [op, q, c, ...as], ...given(as, (as) => [op, o, c, ...as])]; }
     case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "catch": case "norule": return [];
   }
 }
@@ -77,8 +83,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "assume typeof 0", "call 0", "call 1", "call 2", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0",
-        "elem 0", "get 0", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "super 0", "super 1", "throw 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "assume typeof 0", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {
@@ -92,9 +97,9 @@ export const parts: Record<string, () => string[]> = {
     const cases: [string, ...string[]][] = [
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; delete (f as any).a; f();", "1:24 DebuggerStatement", "1:37 DeleteExpression"],
-      ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ ...a }: any) => 1)({ });", "1:10 the rest of an object"],
-      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
-      ["class A { get a() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
+      ["debugger;", "1:1 DebuggerStatement"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
+      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { [A.name] = 1; }", "1:11 PropertyDeclaration in a class"],
+      ["class A { get [A.name]() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
       ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
     ];
@@ -121,10 +126,10 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
       `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
+      `    static { $C("0:84", this, [["m n", "30:82"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
       `    "m n"(x) { $S(3, this); $S(4, x); $S(7, $S(5, x).push($S(6, 1))); return $S(9, $M("arr", "69:79", $O("69:79", $S(8, x)).slice())); }`,
       `}`,
-      `$C("0:84", A, [["m n", "30:82"]]);`,
       `const f = $F("94:115", (y) => { $S(10, y); return $S(12, $M("arr", "111:115", [$S(11, y)])); }, "f");`,
       `$S(19, $S(13, f)($S(18, $S(15, $N("119:126", new ($S(14, A))()))["m n"]($S(17, $M("arr", "134:137", [$S(16, 2)]))))));`,
       ``]);

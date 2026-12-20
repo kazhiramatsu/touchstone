@@ -110,7 +110,13 @@ export function $S(q, v) {
   return v;
 }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
-export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, named(ms[i][0])).value, ms[i][1]); }
+export function $C(c, v, ms, fixed, name) {
+  setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
+  for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, named(ms[i][0])).value, ms[i][1]);
+  for (let i = 0; i < fixed.length; i++) setOf(fns, own(v, named(fixed[i][0])).value, fixed[i][1]);
+  const d = own(v, "name");
+  if (name !== undefined && d !== undefined && d.value === "") define(v, "name", { value: name, configurable: true });
+}
 const NOTHING = {}, apply = Reflect.apply;
 export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return v; }
 export function $X(chain) { try { return chain(); } catch (e) { if (e === NOTHING) return undefined; throw e; } }
@@ -176,8 +182,8 @@ export function instrument(r: Result): { text: string; spots: string[] } {
     };
     /** The last link of the optional chain. */
     const outer = (o: ts.Expression): ts.Expression => (ts.isOptionalChain(o.parent) && o.parent.expression === o ? outer(o.parent) : o);
-    /** Can the chain be taken apart? (`(a?.b)()` takes its `this` from within.) */
-    const apart = (o: ts.Expression): boolean => { let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
+    /** Can the chain be taken apart? (`(a?.b)()` takes its `this` from within, and `super` is no value.) */
+    const apart = (o: ts.Expression): boolean => { let b: ts.Node = o; while (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isCallExpression(b) || through(b)) b = b.expression; if (b.kind === K.SuperKeyword) return false; let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
     /** The link without its `?.`; `n` is what has become of it. */
     const link = (o: ts.Expression, n: ts.Expression): ts.Expression => {
       const may = (o as ts.CallChain).questionDotToken !== undefined, sure = (e: ts.Expression): ts.Expression => (may ? run("$Q", e) : e);
@@ -202,14 +208,17 @@ export function instrument(r: Result): { text: string; spots: string[] } {
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
     /** The methods among the members, by their names. (Of two members of one name the later is there, but for a signature,
-     *  which is nowhere.) */
-    const methods = (ms: readonly ts.NamedDeclaration[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m, i) => {
+     *  which is nowhere. A private one nobody else can name.) */
+    const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
       const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName), k = ts.isMethodDeclaration(m) && fnOf.has(m) ? name(m) : undefined;
       return k === undefined || ms.slice(i + 1).some((x) => name(x) === k && !(ts.isMethodDeclaration(x) && !x.body)) ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
     }));
     /** At the start of a function: what it was given. */
-    const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken ?
-      [f.createExpressionStatement(run("$S", spot("parameter", p), f.createIdentifier(p.name.text)))] : []));
+    const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => {
+      if (!ts.isIdentifier(p.name) || p.name.text === "this") return [];
+      const v = f.createIdentifier(p.name.text);
+      return [f.createExpressionStatement(run("$S", spot("parameter", p), p.dotDotDotToken ? run("$M", f.createStringLiteral("arr"), at(p), v) : v))];
+    });
     const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), f.createThis());
     const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [f.createExpressionStatement(itself(o))]), ...given(o)];
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
@@ -227,7 +236,6 @@ export function instrument(r: Result): { text: string; spots: string[] } {
         const v = ts.visitNode(s, visit) as ts.Statement;
         rest.push(v);
         if (s === made) rest.push(...entry);
-        if (ts.isClassDeclaration(s) && s.name && classOf.has(s)) rest.push(f.createExpressionStatement(run("$C", at(s), f.createIdentifier(s.name.text), methods(s.members))));
       }
       return [...first, ...rest];
     };
@@ -251,7 +259,13 @@ export function instrument(r: Result): { text: string; spots: string[] } {
         const body = f.createBlock([...entry(o), f.createReturnStatement(ts.visitNode(o.body, visit) as ts.Expression)]);
         return named(o, f.updateArrowFunction(o, o.modifiers, o.typeParameters, ts.visitNodes(o.parameters, visit) as ts.NodeArray<ts.ParameterDeclaration>, o.type, o.equalsGreaterThanToken, body));
       }
-      const n = ts.visitEachChild(o, visit, ctx);
+      const visited = ts.visitEachChild(o, visit, ctx);
+      // a class gets its name before anything that is static in it runs
+      const n = !ts.isClassLike(o) || !classOf.has(o) ? visited : ((): ts.Node => {
+        const c = visited as ts.ClassLikeDeclaration, name = ts.isExpression(o) && !o.name ? inferred(o) : undefined;
+        const members = [f.createClassStaticBlockDeclaration(f.createBlock([f.createExpressionStatement(run("$C", at(o), f.createThis(), methods(o.members), methods(o.members, true), ...(name === undefined ? [] : [f.createStringLiteral(name)])))])), ...c.members];
+        return ts.isClassDeclaration(c) ? f.updateClassDeclaration(c, c.modifiers, c.name, c.typeParameters, c.heritageClauses, members) : f.updateClassExpression(c, c.modifiers, c.name, c.typeParameters, c.heritageClauses, members);
+      })();
       if (ts.isFunctionExpression(o) || ts.isArrowFunction(o)) return named(o, n as ts.Expression);
       if (!ts.isExpression(o)) return n;
       let e = n as ts.Expression;
@@ -316,8 +330,8 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {
         const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
-        // (an object of the library's is what an iterator's `next()` gives)
-        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : [["obj", at]];
+        // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
+        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER ? [["inst", name]] : [["inst", `${name} ${at}`]];
@@ -346,12 +360,12 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [n, f] of l.fnOf) {
     const fn = l.program.fns[f]!;
     place("this", n, fn.self);
-    (n as ts.FunctionLikeDeclaration).parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fn.params[j]!));
+    (n as ts.FunctionLikeDeclaration).parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fn.params[j] ?? fn.rest!));
   }
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
   const made = new Map<Where, ts.Node>();
-  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
+  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isParameter(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
   walk(r.file);
   const tell = (v: Sight): string => {
     const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "fn") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];

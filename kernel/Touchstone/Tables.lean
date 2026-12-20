@@ -26,9 +26,9 @@ def plain : VSort → Bool
   | .undef | .prim _ | .outside => true
   | _ => false
 
-/-- An instance or an object literal's object: properties by name. -/
+/-- An instance, an object literal's object or a class: properties by name. -/
 def bag : VSort → Bool
-  | .inst _ | .obj => true
+  | .inst _ | .obj | .cls _ => true
   | _ => false
 
 /-- May arithmetic on it give a bigint? (An object's `valueOf` may give one.) -/
@@ -97,12 +97,18 @@ def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (
 follows that: nothing here gives the program such an object. -/
 def leadsToPrototype (k : Key) : Bool := k = "prototype" || k = "__proto__"
 
-/-- Reading a property by its name. -/
+/-- Is it a private name of a class (`#m`)? The lowering writes it with U+E001 and the class's number before it. -/
+def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator"
+
+/-- Reading a property by its name. (Where there is a getter it gives what that gives as well.) -/
 inductive Read where
   /-- the object's own property, or its class's method, or undefined -/
   | own
-  /-- the object's own property, or a function that every object has from the library -/
+  /-- the object's own property, or a function that every object has from the library, or undefined: behind an accessor of
+  its own without a getter -/
   | library
+  /-- the object's own property, or anything that a function has from the library -/
+  | static
   /-- an instance's `constructor`: its class, unless the object has a property of the name -/
   | made
   /-- a length: a number, or undefined -/
@@ -124,7 +130,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if primMembers.contains k || objectMembers.contains k || namesElement k then .plain
     else .absent
   | .inst c =>
-    if (p.method c k).isSome then .own
+    if (p.member c k).isSome then .own
     else if k = "constructor" then .made
     else if k = "__proto__" then .unknown
     else if objectMembers.contains k then .library
@@ -137,23 +143,47 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if leadsToPrototype k then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
     else .absent
-  | .fn | .cls _ | .outside => if leadsToPrototype k then .unknown else .plain
+  | .cls _ =>
+    if leadsToPrototype k then .unknown
+    else if functionMembers.contains k || objectMembers.contains k then .static
+    else .own
+  | .fn | .outside => if leadsToPrototype k then .unknown else .plain
 
 /-- Storing a property by its name. -/
 inductive Store where
   | field
+  /-- the class has an accessor there: its setter runs, or the object's own property is stored where there is one -/
+  | accessor
   /-- an array's length: the value is turned into a number, and none is kept that a read could give back -/
   | length
   | throws
   | unknown
   deriving DecidableEq, Repr
 
-def storeOf (s : VSort) (k : Key) : Store :=
+def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   match s with
-  | .inst _ | .obj => if k = "__proto__" then .unknown else .field
+  | .inst c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
+  | .obj => if k = "__proto__" then .unknown else .field
   | .arr => if isIndex k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
-  | .fn | .cls _ | .outside => .unknown
+  -- (what every function has under these names cannot be stored there)
+  | .cls _ => if leadsToPrototype k || functionMembers.contains k then .unknown else .field
+  | .fn | .outside => .unknown
+
+/-- May the object get a property of its own under the name? -/
+def definesOn (s : VSort) (k : Key) : Bool :=
+  match s with
+  | .inst _ | .obj => k ≠ "__proto__"
+  | .arr => isIndex k
+  | .cls _ => !leadsToPrototype k
+  | _ => false
+
+/-- May it get an accessor? -/
+def accessorOn (s : VSort) (k : Key) : Bool :=
+  match s with
+  | .obj => k ≠ "__proto__"
+  | .cls _ => !leadsToPrototype k
+  | _ => false
 
 /-- `o[i]`, by the sorts of both. -/
 inductive Index where
@@ -172,7 +202,8 @@ def indexOf (o i : VSort) : Index :=
   match o, i with
   | .undef, _ => .throws
   | .arr, .prim .num | .arr, .undef => .elem
-  | .inst _, .prim .num | .inst _, .prim .str | .obj, .prim .num | .obj, .prim .str => .key
+  | .inst _, .prim .num | .inst _, .prim .str | .obj, .prim .num | .obj, .prim .str | .cls _, .prim .num
+  | .cls _, .prim .str => .key
   | .prim .str, .prim .num => .char
   -- (under a number there is nothing that leads to a prototype)
   | .prim _, .prim .num | .outside, .prim .num => .plain
@@ -222,10 +253,11 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     if primToPrim.contains k then .prim
     else if primMembers.contains k || objectMembers.contains k then .unknown
     else .throws
-  | .inst c => if (p.method c k).isSome then .throws else invokeObject k
+  | .inst c => if (p.member c k).isSome then .throws else invokeObject k
   | .obj => invokeObject k
   | .fn | .cls _ =>
     if k = "toString" then .prim
+    else if k = "valueOf" then .self
     else if functionMembers.contains k || objectMembers.contains k then .unknown
     else .throws
   -- (the lowering spells out the array's methods it knows and calls only the rest by name)
@@ -246,7 +278,8 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   match v with
   | .undef | .prim _ => false
-  | .inst c => if (p.method c k).isSome || objectMembers.contains k then truth else !truth
+  -- (an instance has no private method yet while the classes above its own make it, nor one of another evaluation's)
+  | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth
   | .obj => if objectMembers.contains k then truth else !truth
   | _ => true
 

@@ -46,7 +46,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 37 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 67 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -165,16 +165,16 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 225 answered, none wrongly (1,108 goals, 1,071 proved or never reached; 918,000 values seen); 716 "cannot tell". 8 of the 225 have open goals, and in all 8 the program does put something else there |
-| random programs that run to their ends | 3,900, of which 2,448 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 52,000 with 575,000 values seen, none missing |
-| TypeScript's own test programs, with calls added | 2,891 compared, 598,000 values seen, none missing |
-| random programs held to themselves (`tests/properties.ts`) | 890, and 1,780 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 34 ways to write the type, 139 kinds of places | 5,212, all reported |
+| garnet's conformance fixtures, 941 programs | 272 answered, none wrongly (1,649 goals, 1,562 proved or never reached; 1,058,000 values seen); 669 "cannot tell". 10 of the 272 have open goals, and in all 10 the program does put something else there |
+| random programs that run to their ends | 4,700, of which 3,028 answered, none wrongly |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 66,000 with 810,000 values seen, none missing |
+| TypeScript's own test programs, with calls added | 3,581 compared, 765,000 values seen, none missing |
+| random programs held to themselves (`tests/properties.ts`) | 1,130, and 2,260 of the IR: nothing changes the answer that must not |
+| values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
 | the tables, every sort of value and every name | 105,000 questions to Node, nothing left out |
 | the library's functions and the methods of its classes, an object at every position | 146 programs, 60,000 values seen, none missing |
-| the kernel | 360 lines, its rules, tables and the form of programs 757, the proof 1,056 |
-| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.3 GB. All of tsc-ts, 180,000 lines: 57 seconds without the kernel, 5 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
+| the kernel | 472 lines, its rules, tables and the form of programs 977, the proof 1,648 |
+| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.3 GB. All of tsc-ts, 180,000 lines: five minutes without the kernel, 10 GB, with no calls told apart; it was one minute before accessors and static members had rules, for now far more of it is reached. (Neither is answered yet: they use things without a rule) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -190,14 +190,10 @@ believing any type, and slice 4 decides on it.
 2. **Calls told apart.** Done (2026-12-20), but for the goals of one call: what `T` stands for in `f<A>()`. The places
    inside of a generic are asked today only for its constraint, and garnet compiles a generic once for each type that it
    is used with.
-3. **The language**: accessors, static and private members, rest and spread, generators and `async`, class expressions,
-   `Object`'s functions, `Proxy`. (Done (2026-12-20): iteration, `Map` and `Set`, patterns.) Measured by "cannot tell"
-   over the fixtures; hardly one is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the
-   only thing without a rule). The order is tsc-ts's: of what its 180,000 lines use, the most frequent without a rule are
-   accessors (166), typed arrays and `Atomics` (147), spread and rest (57) and static members (15). What to mind:
-   - A function can have a `[Symbol.iterator]` too once it can have properties: `iterate` sends objects alone to it.
-   - With accessors a read and a store run the program's code, and what a test has read is not what the next read gives:
-     a tag behind one proves nothing.
+3. **The language**: typed arrays, what is missing of strings and `JSON`, generators and `async`, `Object`'s functions,
+   `Proxy`. (Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a class can have; rest and spread.)
+   Measured by "cannot tell" over the fixtures; hardly one is refused for one of these alone. The order is tsc-ts's: of
+   what its 180,000 lines use, the most frequent without a rule are typed arrays and `Atomics` (147). What to mind:
    - `Object.assign` takes every property of one object to another: a rule over all names, where `get` and `set` have
      one.
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
@@ -281,6 +277,46 @@ price of the coarsest way shows: values get through maps now, and of its 88,000 
 them that their types do not let in (as if everything in it had a rule; of its parser alone six of 11,500 do). What mixes
 them are tags: of several classes of nodes the certificate knows no more than that their `kind` is a number, since the
 scanner packs it into one, and then a test of the tag lets all of them through. That is slice 4.
+
+## What a class has
+
+The second part of slice 3: accessors, `static`, `#names`, class expressions and `super.k`.
+
+- **A class has members**, each a method or an accessor, and an instance finds the nearest. Reading or storing a property
+  may call a function now, so those two instructions are calls as well, and a test of a tag behind a getter lets
+  everything through: what it gives this time is not what it gave when it was asked.
+- **Defining is not storing.** A field, a property of a literal and an element of an array are defined, whatever the
+  class above has under the name, where `o.k = v` runs a setter. The two had been one instruction as long as there was no
+  difference.
+- **A class is an object too**: it has properties and accessors, and those of the classes above it until something is
+  stored on it. What is `static` is defined on its value by a function that runs once, with the class for its `this`.
+- **A private name is a name that only one class has**, so it needs no rule.
+- **A field is asked for what the object's own property holds** (`own`), an instruction that no program has. Asked by an
+  ordinary read, a type would have run the getter of another class, and types are never evidence.
+- **Node reads by name what it prints**, and an accessor can have the name: the `href` of an object, as it might be a URL,
+  the `name` of its class and of those above it, and of what nobody catches its `name`, `stack` and `message`. Which
+  names these are the tests ask Node itself (`tests/run.ts`), for the next version may have others.
+- **An object may lack what its class has.** A private method comes to an instance when the classes above have made it, so
+  `#m in this` can be false in their constructors, and it is for what another evaluation of the class has made.
+- `super.k` is what the class above has for its instances (`getSuper`), with the same `this`. In what is static it is a
+  read of the class above, and where an accessor has the name it is refused, since its `this` would be the wrong class.
+
+## Rest and spread
+
+The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }` and `{ a, ...rest } = o`.
+
+- **A call hands over its arguments and, behind them, the elements of an array.** From the first spread on nobody knows
+  which argument is which, so the lowering puts all that follows into an array made for the call. What stands in front
+  still goes to its parameter: in `error(node, message, ...args)` the `args` are no nodes.
+- **A rest parameter's array is made by the function**, by an instruction like any other, and the rule for calls puts what
+  is beyond the parameters into it, each at its index there. Which index that is takes arithmetic on names (`"3"` becomes
+  `"1"`), and the kernel a lemma: the text of a number reads as that number.
+- **An object may have something under a name that nobody knows**, as an array at an index: what comes from outside has
+  properties without saying which, and `{ ...JSON.parse(s) }` takes them over. The certificate says of an object what may
+  stand under any name, next to what stands under each that is known.
+- **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
+  give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
+  a random program found it.
 
 ## Others
 

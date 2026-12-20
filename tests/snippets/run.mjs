@@ -6,7 +6,8 @@
 // elsewhere hides it. (The kernel is not asked. The prover's answer is the least set that it would accept.)
 //
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
-// conversions) or classes. WHERE says in what each snippet is written, where that is not a function of its own: one of
+// conversions), classes, mixed (all of it, one inside of the other) or anew (classes that every call makes again, and what
+// extends the library's). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

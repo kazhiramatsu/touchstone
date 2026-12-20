@@ -1,5 +1,6 @@
-// Small programs about classes: tags handed up through `super(...)`, constructors that several classes run,
-// closures and functions inside them, classes made anew by every call, and the tests that tell their instances apart.
+// Small programs about classes: tags handed up through `super(...)`, constructors that several classes run, accessors,
+// private names, what a class has itself, `super.m()`, closures and functions inside them, classes made anew by every call
+// or written as expressions, and the tests that tell their instances apart.
 export class Maker {
   constructor(r) { this.r = r; this.id = 0; }
   snippet(i) {
@@ -37,13 +38,18 @@ export class Maker {
       if (r.chance(0.2)) inner.push("this.look();");
       parts.push(`constructor(${ps.join(", ")}) { ${inner.join(" ")} }`);
     }
+    if (r.chance(0.25)) parts.push(`#own: any = ${r.pick(["undefined", "this", ...known])}; get held2(): any { ${this.see("this")}; return this.#own; } set held2(x: any) { ${this.see("x")}; this.#own = x; } mine(o: any): any { return #own in o ? o.#own : this; }`);
+    if (r.chance(0.2)) parts.push(`get look2(): any { ${this.see("this")}; return ${r.pick(["this", "this.held", "(): any => this"])}; }`);
+    if (r.chance(0.25)) parts.push(`static one: any = ${r.pick(["undefined", "this", `(${this.see("this")}, 1)`])}; static of(x?: any): any { ${this.see("this")}; ${r.chance(0.5) ? "this.one = x; " : ""}return ${r.pick(["this.one", "this", "x", "new this(x)"])}; }`);
+    if (r.chance(0.1)) parts.push(`static { const it: any = this; ${this.see("it")}; it.two = it.one; }`);
+    if (parent && r.chance(0.3)) parts.push(`up(x?: any): any { ${this.see("super.look()")}; const f = (): any => super.look(); return x ? f() : [super.held2, super["look"]][0]; }`);
     if (!parent || r.chance(0.3)) parts.push(`look(): any { ${this.see("this")}; ${r.chance(0.5) ? `if (this.kind === ${this.tag()}) { ${this.see("this")}; } else { ${this.see("this")}; }` : ""} return ${r.pick(["this", "this.held"])}; }`);
     this.cs.push(name);
     return `class ${name}${parent ? ` extends ${parent}` : ""} { ${parts.join(" ")} }`;
   }
   v() { return this.r.pick(this.vs); }
   make() { const r = this.r, c = r.pick(this.cs), a = () => r.pick([this.tag(), this.vs.length ? this.v() : this.tag(), this.tag()]); return `new ${c}(${r.pick(["", a(), `${a()}, ${a()}`])})`; }
-  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`])(); }
+  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `${this.v()}.${r.pick(["held2", "look2", "look2?.()", "up?.()", "up?.(1)", `mine?.(${this.v()})`])}`, () => `(${r.pick(this.cs)} as any).${r.pick(["one", "two", "of?.()", `of?.(${this.v()})`])}`, () => `new (class N${this.i}_${this.n++} extends ${r.pick(this.cs)} { f: any = ${this.v()}; look(): any { return [super.look(), this.f][${r.pick([0, 1])}]; } } as any)(${this.tag()}).look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`])(); }
   test(v) {
     const r = this.r;
     return r.pick([() => `${v}.kind === ${this.tag()}`, () => `${v}.kind !== ${this.tag()}`, () => `${this.tag()} === ${v}?.kind`, () => `${v}["kind"] === ${this.tag()}`, () => `${v} instanceof ${r.pick(this.cs)}`, () => `!(${v} instanceof ${r.pick(this.cs)})`, () => `"${r.pick(["held", "look", "t", "zz"])}" in ${v}`, () => `${v}.kind === ${this.v()}.kind`, () => `(${this.test(v)} && ${this.test(v)})`, () => `(${this.test(v)} || ${this.test(v)})`, () => `${v}.constructor === ${r.pick(this.cs)}`])();
@@ -53,7 +59,7 @@ export class Maker {
     if (d <= 0) return `${this.see(this.value())};`;
     const v = this.v();
     return r.pick([
-      () => `${this.see(this.value())};`, () => `${v} = ${this.value()}; ${this.see(v)};`, () => `${v}.held = ${this.value()};`, () => `${v}.kind = ${this.tag()};`,
+      () => `${this.see(this.value())};`, () => `${v} = ${this.value()}; ${this.see(v)};`, () => `${v}.held = ${this.value()};`, () => `${v}.held2 = ${this.value()}; ${this.see(`${v}.held2`)};`, () => `(${r.pick(this.cs)} as any).one = ${this.value()};`, () => `(${v} as any).held2 ??= ${this.value()};`, () => `${v}.kind = ${this.tag()};`,
       () => `if (${this.test(v)}) { ${this.see(v)}; ${this.statement(d - 1)} } else { ${this.see(v)}; ${this.statement(d - 1)} }`, () => `if (${this.test(v)}) { ${this.see(v)}; } else { ${this.see(v)}; }`,
       () => `for (const x of [${this.value()}, ${this.value()}, ${this.v()}]) { if (${this.test("x")}) ${this.see("x")}; else if (${this.test("x")}) ${this.see("x")}; else ${this.see("x")}; }`,
       () => `for (const x of [${this.value()}, ${this.value()}, ${this.v()}]) { if (!(${this.test("x")})) continue; ${this.see("x")}; if (${this.test("x")}) break; ${this.see("x")}; }`,

@@ -1,4 +1,4 @@
-// Small programs about where values go: through arrays and their methods, objects, maps and sets, patterns, callbacks, `this`,
+// Small programs about where values go: through arrays and their methods, objects, maps and sets, patterns, rest and spread, callbacks, `this`,
 // classes as values and everything that turns an object into a primitive. Every value made is of its own class.
 export class Maker {
   constructor(r) { this.r = r; this.id = 0; }
@@ -35,6 +35,9 @@ export class Maker {
       () => `${this.map(e)}.get(${v0()})`, () => `[...${this.map(0)}${r.pick([".values()", ".keys()", ""])}][0]`, () => `[...${this.map(0)}][0]?.[${r.pick(["0", "1"])}]`, () => `${this.map(0)}.${r.pick(["keys", "values"])}().next().value`, () => `${this.map(0)}.entries().next().value?.[${r.pick(["0", "1"])}]`,
       () => `[...${this.set(e)}][${r.pick(["0", "1"])}]`, () => `${this.set(0)}.${r.pick(["values", "keys"])}().${r.pick(["next().value", "toArray()[0]", `find(${f()})`, `map(${f()}).toArray()[0]`, `filter(${f()}).next().value`])}`, () => `[${v0()}, ${v0()}][${r.pick(["0", "1", "n"])}]`,
       () => `([${this.one("v") ?? "this_"}] = ${l()})[${r.pick(["0", "1"])}]`.replace("this_", `${this.record(0)}.z`), () => `(({ a: ${this.record(0)}.q } = ${o()}) as any).a`,
+      () => `((...w: any[]): any => w${r.pick(["[0]", "[1]", "[n]", ".at(-1)"])})(${this.given()})`, () => `((x: any, ...w: any[]): any => ${r.pick(["x", "w[0]", "[x, ...w][1]"])})(${this.given()})`,
+      () => `${f()}(${this.given()})`, () => `${o()}${r.pick([".m", "?.m", "[\"m\"]"])}(${this.given()})`, () => `new (${this.klass()})(${this.given()})${r.pick(["", ".p", ".q", ".m()"])}`,
+      () => `({ ...${o()} } as any)${r.pick([".a", ".z", ".m?.()", "[1]"])}`, () => `(({ a, ...w }: any): any => ${r.pick(["w.z", "w.a ?? a", "w.m?.()", "w"])})(${o()})`,
       () => `(${this.prim(e)} ? ${v0()} : ${v0()})`, () => `(${v()} ?? ${v0()})`, () => `(${v()} || ${v0()})`, () => `(${v()} && ${v0()})`, () => `${this.record(e)}.valueOf?.()`, () => `(void ${v0()}, ${v0()})`,
     ])();
   }
@@ -43,12 +46,14 @@ export class Maker {
     if (d <= 0) return l0();
     const e = d - 1, l = () => this.list(e), v = () => this.value(0), f = () => this.fun(e);
     return r.pick([
-      l0, l0, () => `[${v()}, ${this.value(e)}]`, () => `[...${l()}, ${v()}]`, () => `[${v()}, , ...${l()}]`, () => `${l()}.concat(${r.pick([v, l])()}, ${r.pick([v, l])()})`, () => `${l()}.slice(${r.pick(["", "1", "-1", "0, 1", "undefined"])})`,
+      l0, l0, () => `((...w: any[]): any => w)(${this.given()})`, () => `((x: any, ...w: any[]): any => ${r.pick(["w", "[...w, x]"])})(${this.given()})`, () => `[...${l()}, ...${l()}]`, () => `[${v()}, ${this.value(e)}]`, () => `[...${l()}, ${v()}]`, () => `[${v()}, , ...${l()}]`, () => `${l()}.concat(${r.pick([v, l])()}, ${r.pick([v, l])()})`, () => `${l()}.slice(${r.pick(["", "1", "-1", "0, 1", "undefined"])})`,
       () => `${l()}.splice(${r.pick(["0", "0, 1", `0, 1, ${v()}`, `1, 0, ${v()}, ${v()}`])})`, () => `${l()}.fill(${v()}${r.pick(["", ", 1", ", 0, 1"])})`, () => `${l()}.${r.pick(["reverse", "toReversed"])}()`,
       () => `[...${this.map(0)}.${r.pick(["keys", "values"])}()]`, () => `[...${this.set(0)}]`, () => `[...${this.map(0)}][0]`, () => `[...${l()}.${r.pick(["values", "entries"])}()]`, () => `${this.set(0)}.values().toArray()`, () => `((${this.name("w")}x: any): any => { const [, ...w] = x; return w; })(${l()})`.replace(/\(w\d+x: any\)/, "(x: any)"),
       () => `${l()}.${r.pick(["sort", "toSorted"])}(${r.pick(["", "undefined", f()])})`, () => `${l()}.map(${f()}${r.chance(0.3) ? `, ${v()}` : ""})`, () => `${l()}.filter(${f()}${r.chance(0.3) ? `, ${v()}` : ""})`, () => `(${this.record(e)}.l ??= ${l()})`, () => `[[${v()}]][0]`, () => `(${this.prim(0)} ? ${l()} : ${l()})`,
     ])();
   }
+  /** What a call is given, with a spread somewhere. */
+  given() { const r = this.r, v = () => this.value(0), s = () => `...${r.pick([() => this.list(0), () => this.list(0), () => this.set(0), () => `${this.map(0)}.values()`])()}`; return r.pick([() => s(), () => `${v()}, ${s()}`, () => `${v()}, ${s()}`, () => `${s()}, ${v()}`, () => `${v()}, ${v()}, ${s()}`, () => `${s()}, ${s()}`])(); }
   map(d) {
     const r = this.r, m = this.one("m"), v = () => this.value(0);
     if (m && (d <= 0 || r.chance(0.6))) return m;
@@ -65,13 +70,14 @@ export class Maker {
     const inner = (deep) => (deep > 0 && r.chance(0.3) ? `${r.chance(0.5) ? `{ a: ${x()}${or()} } = ${this.record(0)}` : `[${x()}${or()}] = ${this.list(0)}`}` : `${x()}${or()}`);
     if (of === "l") return [`[${[r.chance(0.2) ? "" : inner(1), ...(r.chance(0.7) ? [r.chance(0.2) ? "" : inner(1)] : []), ...(r.chance(0.3) ? [`...[${x()}]`] : [])].join(", ")}]`, names];
     const keys = [["a", 1], ["z", 1], ["1", 0], ["\"b c\"", 0], ["[\"a\"]", 0], ["none", 1]].filter(() => r.chance(0.5));
-    return [`{ ${[...keys.map(([k, deep]) => `${k}: ${inner(deep)}`), ...(r.chance(0.3) ? [`l: [${x()}${or()}] = [${this.value(0)}]`] : [])].join(", ")} }`, names];
+    return [`{ ${[...keys.map(([k, deep]) => `${k}: ${inner(deep)}`), ...(r.chance(0.3) ? [`l: [${x()}${or()}] = [${this.value(0)}]`] : []), ...(r.chance(0.2) ? [`...${x()}`] : [])].join(", ")} }`, names];
   }
   record(d) {
     const r = this.r, o = this.one("o");
     if (o && (d <= 0 || r.chance(0.6))) return o;
     const v = () => this.value(Math.max(0, d - 1)), parts = [`a: ${v()}`], x = this.one("v");
     if (x && !/\W/.test(x)) parts.push(x);
+    if (r.chance(0.2)) parts.push(`...${o ?? this.list(0)}`);
     if (r.chance(0.3)) parts.push(`1: ${v()}`); if (r.chance(0.3)) parts.push(`"b c": ${v()}`); if (r.chance(0.3)) parts.push(`l: [${v()}]`); if (r.chance(0.2)) parts.push(`["z"]: ${v()}`);
     if (this.depth < 2) {
       parts.push(r.pick([() => this.method("m"), () => `m: ${this.fun(0)}`, () => `["m"]: ${this.fun(0)}`])());

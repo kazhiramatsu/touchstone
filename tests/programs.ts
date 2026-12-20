@@ -53,7 +53,7 @@ export class Maker {
     for (let i = 0, n = 1 + this.r.below(3); i < n; i++) out.push(this.functionText());
     for (const v of shared) out.push(`try { ${v} = new ${this.r.pick(this.classes)}(); } catch (${this.fresh("e")}) { }`);
     for (let i = 0, n = 5 + this.r.below(10); i < n; i++) {
-      const s = this.statement(2), start = "fuel = 60; level = 0;", one = /^let (\w+): ([^=]+) = (.*);$/.exec(s);
+      const s = this.statement(2), start = "fuel = 60; level = 0;", one = s.includes("; var ") ? null : /^let (\w+): ([^=]+) = (.*);$/.exec(s);
       // (what a `let` declares at the top is seen by all that follows: its value is made in a function of its own)
       out.push(one && this.r.chance(0.6) ? `${start} let ${one[1]}: ${one[2]} = ((): any => { try { return ${one[3]}; } catch (${this.fresh("e")}) { return undefined; } })();`
         : `try { ${start} ${s.replace(/^let /, "var ")} } catch (${this.fresh("e")}) { }`, "console.log(fuel);");
@@ -70,17 +70,24 @@ export class Maker {
     this.self = true;
     this.inside(() => {
       parts.push("enter = level++;");
-      for (const [k, shape] of Object.entries(FIELDS)) if (r.chance(0.45)) parts.push(`${k}: ${this.type()}${r.chance(0.85) ? ` = (level < 4 ? ${this.expr(shape, 1)} : undefined) as any` : " = undefined as any"};`);
+      const hidden = Object.keys(FIELDS).filter((k) => r.chance(0.12));
+      // (a pair of accessors over a private field, or one that gives what it likes)
+      for (const k of hidden) parts.push(r.chance(0.7) ? `#${k}: any = (level < 4 ? ${this.expr(FIELDS[k]!, 0)} : undefined) as any; get ${k}(): any { tick(); return this.#${k}; } set ${k}(x: any) { tick(); this.#${k} = x; }`
+        : this.inside(() => `get ${k}(): any { tick(); ${this.body(0, FIELDS[k]!)} }${r.chance(0.5) ? ` set ${k}(${this.add(this.fresh("p"), FIELDS[k]!)}: any) { tick(); ${this.statement(0)} }` : ""}`));
+      for (const [k, shape] of Object.entries(FIELDS)) if (!hidden.includes(k) && r.chance(0.45)) parts.push(`${k}: ${this.type()}${r.chance(0.85) ? ` = (level < 4 ? ${this.expr(shape, 1)} : undefined) as any` : " = undefined as any"};`);
       parts.push("leave = level--;");
       if (r.chance(0.6)) parts.push(this.inside(() => {
-        const ps = Array.from({ length: r.below(3) }, () => { const shape = r.pick(SHAPES); return this.add(this.fresh("p"), shape); });
-        const props = ps.map((p) => `${p}?: ${this.type()}`);
-        return `constructor(${props.join(", ")}) { ${parent ? `super(${this.args(1)}); ` : ""}tick(); (this as any).kind = "${r.pick(["a", "b", "c"])}"; ${r.chance(0.6) ? this.statement(1) : ""} }`;
+        return `constructor(${this.params(0)}) { ${parent ? `super(${this.args(1)}); ` : ""}tick(); (this as any).kind = "${r.pick(["a", "b", "c"])}"; ${r.chance(0.6) ? this.statement(1) : ""} }`;
       }));
       for (const [k, shape] of Object.entries(METHODS)) if (r.chance(0.3)) parts.push(this.inside(() => {
-        const ps = Array.from({ length: r.below(3) }, () => this.add(this.fresh("p"), r.pick(SHAPES)));
-        return `${k}(${ps.map((p) => `${p}?: ${this.type()}`).join(", ")}): any { tick(); ${this.body(1, shape)} }`;
+        const ps = this.params(0);
+        const up = parent && r.chance(0.3) ? `${this.add(this.fresh("v"), shape)}` : undefined;
+        return `${k}(${ps}): any { tick(); ${up ? `let ${up}: any = undefined; try { ${up} = (super.${k} as any)${r.pick(["", "?."])}(${this.args(0)}); } catch { } ` : ""}${this.body(1, shape)} }`;
       }));
+      // (what the class has itself: a field, a method that makes one, and a block)
+      if (r.chance(0.3)) parts.push("static shared: any = undefined;");
+      if (r.chance(0.3)) parts.push(`static make(x?: any): any { tick(); const it = new this(x) as any; ${r.chance(0.5) ? "it.other = x;" : ""} return it; }`);
+      if (r.chance(0.1)) parts.push(`static { (this as any).shared = ${r.pick(["this", "undefined", "{ kind: \"a\" }"])}; }`);
     });
     this.self = self;
     return `class ${name}${parent ? ` extends ${parent}` : ""} { ${parts.join(" ")} }`;
@@ -89,8 +96,8 @@ export class Maker {
     const name = this.add(this.fresh("g"), "fn"), self = this.self;
     this.self = false;
     const text = this.inside(() => {
-      const ps = Array.from({ length: 1 + this.r.below(3) }, () => this.add(this.fresh("p"), this.r.pick(SHAPES)));
-      return `function ${name}(${ps.map((p) => `${p}?: ${this.type()}`).join(", ")}): ${this.r.chance(0.4) ? this.type() : "any"} { tick(); ${this.body(2, "inst")} }`;
+      const ps = this.params(1);
+      return `function ${name}(${ps}): ${this.r.chance(0.4) ? this.type() : "any"} { tick(); ${this.body(2, "inst")} }`;
     });
     this.self = self;
     return text;
@@ -102,7 +109,12 @@ export class Maker {
     return text;
   }
   private block(depth: number): string { return this.inside(() => `{ ${Array.from({ length: 1 + this.r.below(2) }, () => this.statement(depth)).join(" ")} }`); }
-  private args(depth: number): string { return Array.from({ length: this.r.below(3) }, () => this.expr(this.r.pick(SHAPES), depth)).join(", "); }
+  private args(depth: number): string { return Array.from({ length: this.r.below(3) }, () => (this.r.chance(0.12) ? `...(${this.expr("arr", depth)} as any)` : this.expr(this.r.pick(SHAPES), depth))).join(", "); }
+  /** Parameters, the last of which may take all that is left. */
+  private params(least: number): string {
+    const ps = Array.from({ length: least + this.r.below(3) }, () => `${this.add(this.fresh("p"), this.r.pick(SHAPES))}?: ${this.type()}`);
+    return [...ps, ...(this.r.chance(0.2) ? [`...${this.add(this.fresh("p"), "arr")}: any[]`] : [])].join(", ");
+  }
 
   private statement(depth: number): string {
     const r = this.r, d = depth - 1;
@@ -119,7 +131,7 @@ export class Maker {
       case 17: case 18: {
         const v = this.fresh("v"), w = this.fresh("v"), or = (): string => (r.chance(0.5) ? ` = ${this.expr("inst", 0)}` : "");
         const s = r.pick([() => `let { next: ${v}${or()}, other: ${w}${or()} }: ${r.chance(0.4) ? r.pick(this.classes) : "any"} = (${this.expr("inst", 1)} ?? {}) as any;`, () => `let [${v}${or()}, ...[${w}${or()}]]: ${r.chance(0.4) ? `${r.pick(this.classes)}[]` : "any"} = (${this.expr("arr", 1)} ?? []) as any;`,
-          () => `let { next: { next: ${v}${or()} } = ${this.expr("inst", 0)}, items: [${w}${or()}] = [] }: any = (${this.expr("inst", 1)} ?? {}) as any;`, () => `let [[${v}${or()}, ${w}${or()}] = []]: any = (${this.expr("map", 1)} ?? []) as any;`])();
+          () => `let { next: { next: ${v}${or()} } = ${this.expr("inst", 0)}, items: [${w}${or()}] = [] }: any = (${this.expr("inst", 1)} ?? {}) as any;`, () => `let [[${v}${or()}, ${w}${or()}] = []]: any = (${this.expr("map", 1)} ?? []) as any;`, () => `let { next: ${v}${or()}, ...${w} }: any = (${this.expr("inst", 1)} ?? {}) as any;`, () => `var ${v}: any = undefined, ${w}: any = undefined; ({ other: ${v}${or()}, ...${w} } = (${this.expr("inst", 1)} ?? {}) as any);`])();
         this.add(v, "inst");
         this.add(w, "inst");
         return s;
@@ -170,6 +182,7 @@ export class Maker {
   /** A store into an object or an array. */
   private store(): string {
     const r = this.r;
+    if (r.chance(0.08)) return `(${r.pick(this.classes)} as any).shared = ${this.expr("inst", 0)};`;
     if (r.chance(0.25)) return `(${this.expr("arr", 0)} as any)[${r.pick(["0", "1", "fuel % 3"])}] = ${this.expr(this.lie("inst"), 1)};`;
     const k = r.pick(Object.keys(FIELDS));
     return `(${this.expr("inst", 1)} as any)${r.chance(0.15) ? `["${k}"]` : `.${k}`} = ${this.expr(this.lie(FIELDS[k]!), 1)};`;
@@ -244,7 +257,10 @@ export class Maker {
     const field = (k: string): string => `(${this.expr("inst", d)} as any)${r.chance(0.15) ? "?" : ""}.${k}`;
     const method = (k: string): string => `(${this.expr("inst", d)} as any)${this.member(k)}(${this.args(d)})`;
     switch (shape) {
-      case "inst": switch (r.below(11)) {
+      case "inst": switch (r.below(14)) {
+        case 13: return r.pick([() => `({ ...${this.expr("inst", d)}, next: ${this.expr("inst", 0)} })`, () => `({ kind: "a", ...(${this.expr(r.pick(["inst", "inst", "arr"]), d)} as any) })`, () => `((...xs: any[]): any => xs[${r.below(3)}])(${this.args(d)})`])();
+        case 11: return `(${r.pick(this.classes)} as any).${r.pick(["shared", "make?.()", `make?.(${this.expr("inst", d)})`])}`;
+        case 12: return r.chance(0.5) ? `new (${r.pick(this.classes)} as any).make(${this.expr("inst", 0)})`.replace(/^new (.*)$/, "$1") : `({ get next(): any { tick(); return ${this.expr("inst", 0).replace(/\bthis\b/g, "undefined")}; }, set other(x: any) { tick(); this.kind = x; }, kind: "a" })`;
         case 9: return `(${this.expr("map", d)} as any).get(${this.expr("prim", 0)})`;
         case 10: return r.pick([() => `[...(${this.expr("map", d)} as any).values()][0]`, () => `new Set<any>([${this.expr("inst", d)}]).values().next().value`, () => `[...new Set<any>(${this.expr("arr", d)} as any)][0]`, () => `(([${this.some("inst", true) ?? "(({}) as any).q"}] = [${this.expr("inst", d)}]) as any)[0]`])();
         case 0: case 1: case 2: return `new ${r.pick(this.classes)}(${this.args(d)})`;
@@ -261,7 +277,8 @@ export class Maker {
         case 2: return `(${this.expr("map", d)} as any).set(${this.expr("prim", 0)}, ${this.expr(this.lie("inst"), d)})`;
         default: return this.expr("map", 0);
       }
-      case "arr": switch (r.below(7)) {
+      case "arr": switch (r.below(8)) {
+        case 7: return r.pick([() => `((...xs: any[]): any => xs)(${this.args(d)})`, () => `[${this.expr("inst", 0)}, ...(${this.expr("arr", d)} as any)]`, () => `((${this.fresh("p")}: any, ...xs: any[]): any => [...xs])(${this.args(d)})`])();
         case 6: return r.pick([() => `[...(${this.expr("map", d)} as any).values()]`, () => `[...new Set<any>([${this.expr("inst", d)}])]`, () => `[...(${this.expr("arr", d)} as any).entries()].map((${this.fresh("p")}: any): any => ${this.expr("inst", 0)})`])();
         case 0: case 1: return `[${Array.from({ length: r.below(3) }, () => this.expr(this.lie("inst"), d)).join(", ")}${r.chance(0.15) ? `, ...(${this.expr("arr", 0)} as any)` : ""}]`.replace("[, ", "[");
         case 2: return field("items");

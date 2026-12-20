@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, HELPER, libraryClasses } from "../src/library.ts";
+import { EACH, HELPER, PRINTED, UNCAUGHT, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { parts } from "./parts.ts";
@@ -110,6 +110,21 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
       if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
     }
   }
+  if (failed === before) passed++;
+}
+{
+  // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it
+  const asks = (use: string): string[] => {
+    // (some names it asks for when the program has ended already: each is told at once)
+    const p = spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeSync } from "node:fs"; class C { }
+      const told = (k) => { if (typeof k === "string") writeSync(1, "\\n@" + k + "\\n"); };
+      Object.setPrototypeOf(C.prototype, new Proxy({ name: "ReferenceError", message: "require is not defined" }, { get(t, k, r) { told(k); return Reflect.get(t, k, r); } })); ${use}`], { encoding: "utf8" });
+    // (what turns an object into a primitive asks for these two, and the kernel knows it)
+    return [...new Set([...p.stdout.matchAll(/^@(.*)$/gm)].map((m) => m[1]!))].filter((k) => k !== "toString" && k !== "valueOf").sort();
+  };
+  const before = failed, printed = asks(`for (const how of ["", "%s", "%d", "%i", "%f", "%o", "%O", "%c"]) console.log(how, new C(), [{ in: new C() }], new Map([[new C(), new C()]]));`), thrown = asks("throw new C();");
+  if (printed.join() !== [...PRINTED].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
+  if (thrown.join() !== [...PRINTED, ...UNCAUGHT].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
   if (failed === before) passed++;
 }
 for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); for (const w of wrong) fail(name, w); if (wrong.length === 0) passed++; }

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load } from "../src/check.ts";
-import { spell, type AVal, type Cert, type Instr, type PKind, type Program, type Test } from "../src/ir.ts";
+import { spell, type Args, type AVal, type Cert, type Instr, type Member, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
@@ -97,13 +97,13 @@ function rewritten(text: string, r: Random): string {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o)) return o;
       let n = ts.visitEachChild(o, visit, ctx);
       const p = o.parent, chain = ts.isOptionalChain(o) && (p as { expression?: ts.Node }).expression === o;
-      if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(o) && !ts.isOptionalChain(o) && !/^(console|Array)$/.test(o.expression.getText()) && r.chance(0.3)) n = f.createElementAccessExpression(n.expression, f.createStringLiteral(o.name.text));
+      if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(o) && !ts.isOptionalChain(o) && ts.isIdentifier(o.name) && !/^(console|Array)$/.test(o.expression.getText()) && r.chance(0.3)) n = f.createElementAccessExpression(n.expression, f.createStringLiteral(o.name.text));
       if (ts.isBinaryExpression(n) && (n.operatorToken.kind === K.EqualsEqualsEqualsToken || n.operatorToken.kind === K.ExclamationEqualsEqualsToken) && ts.isStringLiteral(n.right) && r.chance(0.5)) n = f.createBinaryExpression(n.right, n.operatorToken, n.left);
       const isTest = (ts.isIfStatement(p ?? root) || ts.isWhileStatement(p ?? root)) && (p as ts.IfStatement).expression === o;
       if (isTest && r.chance(0.4)) return f.createPrefixUnaryExpression(K.ExclamationToken, f.createPrefixUnaryExpression(K.ExclamationToken, f.createParenthesizedExpression(n as ts.Expression)));
       // (around what has a value of its own: not a name in a declaration, a library's, `super` or a directive)
       const plain = ts.isExpression(o) && !(inPattern(o) && (ts.isArrayLiteralExpression(o) || ts.isObjectLiteralExpression(o) || ts.isBinaryExpression(o))) && !ts.isSpreadElement(o) && !ts.isOmittedExpression(o) && o.kind !== K.SuperKeyword && !chain && !ts.isExpressionWithTypeArguments(o) && !ts.isStringLiteral(o) &&
-        !(ts.isIdentifier(o) && (!/_\d+$/.test(o.text) || ts.isPropertyAccessExpression(p) && p.name === o || "name" in p && p.name === o || ts.isExpressionWithTypeArguments(p)));
+        !ts.isPrivateIdentifier(o) && !(ts.isIdentifier(o) && (!/_\d+$/.test(o.text) || ts.isPropertyAccessExpression(p) && p.name === o || "name" in p && p.name === o || ts.isExpressionWithTypeArguments(p)));
       return plain && r.chance(0.15) ? f.createParenthesizedExpression(n as ts.Expression) : n;
     };
     return ts.visitNode(root, visit) as ts.SourceFile;
@@ -140,36 +140,40 @@ function ir(r: Random): { program: Program; places: number } {
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
     program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6),
-      methods: own.length ? [...new Set(Array.from({ length: r.below(3) }, () => r.pick(KEYS)))].map((k): [string, number] => [k, r.pick(own)]) : [], init: maybe(), ctor: maybe() });
+      members: own.length ? [...new Set(Array.from({ length: r.below(4) }, () => r.pick(KEYS)))].map((k): Member => (r.chance(0.6) ? [k, "method", r.pick(own)] : [k, "accessor", maybe(), maybe()])) : [], init: maybe(), ctor: maybe() });
   }
   for (let f = 0; f < fns; f++) {
     const made = inside(f), evaluated = of.flatMap((g, c) => (g === f ? [c] : []));
     // (a function's places are its own for the most part, and now and then any)
     const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
+    // (what a call hands over as an array, and where the rest of it goes, has to be one that the program makes)
+    const list = f * per + r.below(per), given = (): Args => (r.chance(0.2) ? [qs(), list] : [qs()]), bag = f * per + r.below(per), small = (): number => r.below(3);
     const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "function"])]])();
     const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
     const make = (): Instr => r.pick<() => Instr>([
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
       ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
-      ...(classes ? [(): Instr => ["new", q(), q(), qs()], (): Instr => ["new", q(), q(), qs()], (): Instr => ["super", q(), r.below(classes), qs()]] : []),
+      ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["getSuper", q(), q(), r.below(classes), k()]] : []),
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
-      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
-      () => ["coerce", q()], () => ["call", q(), q(), q(), qs()], () => ["call", q(), q(), q(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["throw", q()], () => ["catch", q()],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
+      () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
+      () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
-    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), ret: q(), code: Array.from({ length: 3 + r.below(9) }, make) });
+    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make)] });
   }
   return { program, places };
 }
 /** The certificate without one of its values: what it was, and the rest. (A literal is not missed at a place that has any
- *  primitive of its kind, nor at one index of an array what may stand at any.) */
+ *  primitive of its kind, nor at one index of an array or under one name of an object what may stand at any.) */
 function* without(c: Cert): Generator<[string, Cert]> {
   const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" ");
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return v[0] === "const" && vs.some((j) => { const w = c.vals[j]!; return w[0] === "prim" && w[1] === v[1]; }); };
   for (const [n, [x, q, vs]] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q} in context ${x}`, { ...c, place: c.place.with(n, [x, q, cut(vs, i)]) }];
   const anywhere = (o: number): number[] => c.elems.find(([of]) => of === o)?.[1] ?? [];
-  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) if (!spare(vs, i) && (c.vals[o]![0] !== "arr" || !anywhere(o).includes(vs[i]!) && !spare([...anywhere(o), vs[i]!], anywhere(o).length))) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
+  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) if (!spare(vs, i) && !anywhere(o).includes(vs[i]!) && !spare([...anywhere(o), vs[i]!], anywhere(o).length)) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
   for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
+  for (const list of ["getters", "setters"] as const) for (const [n, [o, k, vs]] of c[list].entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} of the ${list} .${k} of ${is(o)}`, { ...c, [list]: c[list].with(n, [o, k, cut(vs, i)]) }];
   for (const i of c.thrown.keys()) if (!spare(c.thrown, i)) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
   for (const i of c.coerced.keys()) yield [`coerced ${is(c.coerced[i]!)}`, { ...c, coerced: cut(c.coerced, i) }];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];

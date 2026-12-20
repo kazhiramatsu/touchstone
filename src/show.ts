@@ -7,7 +7,7 @@ export function show(l: Lowered): string {
   const { fns, classes } = l.program;
   const goal = (q: number): string => { const g = l.places[q]!.goal; return g ? ` : ${g.map((c) => classes[c]!.name).join("|")}` : ""; };
   const p = (q: number): string => (l.places[q]!.kind === "value" ? `%${q}` : `${l.places[q]!.name.replace(/\s+/g, "_")}%${q}`);
-  const ps = (qs: number[]): string => qs.map(p).join(", ");
+  const ps = (qs: number[], more?: number): string => [...qs.map(p), ...(more === undefined ? [] : [`...${p(more)}`])].join(", ");
   const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "typeof" ? `a typeof ${t[1]}` : "an array");
   const text = (i: Instr): string => {
     switch (i[0]) {
@@ -25,25 +25,31 @@ export function show(l: Lowered): string {
       case "assume": return `${p(i[1])} = ${p(i[2])} where ${i[4] ? "" : "not "}${test(i[3])}`;
       case "get": return `${p(i[1])} = ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
       case "set": return `${p(i[1])}.${i[2]} = ${p(i[3])}`;
+      case "own": return `${p(i[1])} = own ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
+      case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
+      case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
+      case "getSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]} this ${p(i[2])}`;
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
       case "elem": return `${p(i[1])} = each ${p(i[2])}`;
       case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
+      case "spread": return `${p(i[1])} from ${i[4]} gets ...${p(i[2])} from ${i[3]}`;
+      case "assign": return `${p(i[1])} gets all of ${p(i[2])}${i[3].length ? ` but ${i[3].join(", ")}` : ""}`;
       case "values": return `${p(i[1])} = all in ${p(i[2])}`;
       case "coerce": return `to primitive ${p(i[1])}`;
-      case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4])}) this ${p(i[3])}`;
-      case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4])})`;
-      case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3])})`;
-      case "super": return `super ${classes[i[2]]!.name}(${ps(i[3])}) this ${p(i[1])}`;
+      case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4], i[5])}) this ${p(i[3])}`;
+      case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4], i[5])})`;
+      case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3], i[4])})`;
+      case "super": return `super ${classes[i[2]]!.name}(${ps(i[3], i[4])}) this ${p(i[1])}`;
       case "throw": return `throw ${p(i[1])}`;
       case "catch": return `${p(i[1])} = caught`;
       case "norule": return `no rule: ${i[1]}`;
     }
   };
   const out: string[] = [];
-  for (const c of classes) out.push(`class ${c.name}${c.parent === null ? "" : ` extends ${classes[c.parent]!.name}`}${c.once ? "" : " (evaluated more than once)"}: ${c.methods.map(([k]) => k).join(" ") || "no methods"}`);
+  for (const c of classes) out.push(`class ${c.name}${c.parent === null ? "" : ` extends ${classes[c.parent]!.name}`}${c.once ? "" : " (evaluated more than once)"}: ${c.members.map((m) => (m[1] === "method" ? m[0] : `${m[0]}=`)).join(" ") || "no methods"}`);
   fns.forEach((f, n) => {
-    out.push("", `${f.name}(${[`this%${f.self}${goal(f.self)}`, ...f.params.map((q) => p(q) + goal(q))].join(", ")}) -> %${f.ret}${goal(f.ret)}`);
+    out.push("", `${f.name}(${[`this%${f.self}${goal(f.self)}`, ...f.params.map((q) => p(q) + goal(q)), ...(f.rest === null ? [] : [`...${p(f.rest)}`])].join(", ")}) -> %${f.ret}${goal(f.ret)}`);
     f.code.forEach((i, j) => out.push(`  ${text(i).padEnd(66)} ${position(l.at[n]![j]!)}`));
   });
   return out.join("\n");

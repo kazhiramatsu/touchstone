@@ -2,28 +2,28 @@
 """Does the proof hold the kernel to the rules?  Each mutant is a fault a hand-written kernel could have (the first
 four are the ones that its first version did have): the kernel with the fault must not be provable.
 
-    python3 tests/mutants.py [NAME...]
+    python3 tests/mutants.py [-jN] [NAME...]             (-jN: N faults at a time)
 
-Works on a copy of the project; nothing here is changed. Exit status 1 when a faulty kernel is proved."""
-import pathlib, shutil, subprocess, sys, tempfile
+Works on copies of the project; nothing here is changed. Exit status 1 when a faulty kernel is proved."""
+import pathlib, queue, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 K = "Touchstone/Kernel.lean"
 # (name, the kernel's text, the faulty text)
 MUTANTS = [
     ("new of a function is passed over", "      | .fn _ _ | .outside => false\n", "      | .fn _ _ => true\n      | .outside => false\n"),
-    ("a store into something without a rule is passed over", "  | .throws => true\n  | .unknown => false\n\n/-- Instruction `n` of context", "  | .throws => true\n  | .unknown => true\n\n/-- Instruction `n` of context"),
+    ("a store into something without a rule is passed over", "  | .throws => true\n  | .unknown => false\n\n/-- The call of the method", "  | .throws => true\n  | .unknown => true\n\n/-- The call of the method"),
     ("an object stored as an array's length runs nothing", "  | .length => coercible c (c.seen p x s)", "  | .length => true"),
     ("a method without a rule is passed over", "gives p c x plainVals d\n  | .unknown => false", "gives p c x plainVals d\n  | .unknown => true"),
     ("a tag that cannot be read lets nobody through", "  | .tag k _ => (readSet p c a k).isSome\n", "  | .tag _ _ => true\n"),
     ("a construct without a rule is passed over", "  | .norule _ => false", "  | .norule _ => true"),
-    ("a missing argument is forgotten", "      | (q, none) => (c.seen p y q).contains .undef) &&", "      | (q, none) => true || (c.seen p y q).contains .undef) &&"),
+    ("a missing argument is forgotten", "    | (q, none) => (c.seen p y q).contains .undef) &&", "    | (q, none) => true || (c.seen p y q).contains .undef) &&"),
     ("a call's `this` is forgotten", " && decide (e < y) && sub [a] (c.seen p y fn.self) &&", " && decide (e < y) &&"),
     ("what a call gives is forgotten", "    gives p c x (c.seen p y fn.ret) d", "    true"),
     ("an element may be missing is forgotten", "      | .elem => (c.seen p x d).contains .undef &&\n          match j with", "      | .elem =>\n          match j with"),
     ("a class evaluated twice is taken for one", "fun e => mayInst p a.sort e.sort b\n", "fun e => mayInst p a.sort e.sort b && (b || !(match e, a with | .cls q, .inst r _ => p.isSub r q | _, _ => false))\n"),
     ("the engine's own errors are forgotten at a catch", "  | .catch d => sub c.thrown (c.seen p x d) && sub plainVals (c.seen p x d)", "  | .catch d => sub c.thrown (c.seen p x d)"),
-    ("an object's toString run by an operator is forgotten", "(invokeOk p c 0 none a \"toString\" [] none && invokeOk p c 0 none a \"valueOf\" [] none)", "invokeOk p c 0 none a \"valueOf\" [] none"),
+    ("an object's toString run by an operator is forgotten", "(invokeOk p c 0 none a \"toString\" ⟨[], none⟩ none && invokeOk p c 0 none a \"valueOf\" ⟨[], none⟩ none)", "invokeOk p c 0 none a \"valueOf\" ⟨[], none⟩ none"),
     ("a parent's field initializers are forgotten", "          (p.chain q).all (fun r =>", "          [q].all (fun r =>"),
     ("the library handed an object of the program is passed over", "  | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub plainVals (c.seen p x d)", "  | .lib d _ => sub plainVals (c.seen p x d)"),
     # what tells calls apart
@@ -35,43 +35,93 @@ MUTANTS = [
     ("only the module's run is gone through", "(List.range c.ctxs.size).all (ctxOk p c)", "[0].all (ctxOk p c)"),
     ("a goal is asked of one context", "  (List.range c.ctxs.size).all fun x =>\n    (c.stands x q).all fun", "  [0].all fun x =>\n    (c.stands x q).all fun"),
     ("nobody says where a class is evaluated", " && (c.evalsOf q).contains x &&", " &&"),
-    ("a method is made in one evaluation of its class", "    | some (r, g) => (c.evalsOf r).map (.fn g)", "    | some (r, g) => ((c.evalsOf r).take 1).map (.fn g)"),
+    ("a method is made in one evaluation of its class", "  | some (r, g) => (c.evalsOf r).map (.fn g)", "  | some (r, g) => ((c.evalsOf r).take 1).map (.fn g)"),
     ("a constructor is made where the class below is", "  | some (r, h) => (c.evalsOf r).all", "  | some (_, h) => (c.evalsOf q).all"),
     ("`super(...)` runs nothing", "  | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args", "  | .super _ _ _ => true"),
     ("a list that has ended has all the rest", "  | _ :: _, [] => false", "  | _ :: _, [] => true"),
     ("any primitive stands for a literal of every kind", "  | .const q => ks.contains q.kind\n", "  | .const _ => !ks.isEmpty\n"),
     ("a literal is left out where its kind is not there", "[.num, .str, .bool, .other].filter (T.contains <| .prim ·)", "[.num, .str, .bool, .other]"),
+    # accessors, classes as objects, `super`
+    ("a getter is not called", "  readOk p c x a k d && callsOk p c x (some n) (gettersOf p c a k) a ⟨[], none⟩ (some d)", "  readOk p c x a k d"),
+    ("a setter is not called", "  callsOk p c x (some n) (settersOf p c a k) a ⟨[s], none⟩ none &&\n", ""),
+    ("where a class has an accessor the object has nothing of its own", "  | .accessor => (c.fieldOf a k).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "  | .accessor => true"),
+    ("a tag behind a getter is what it was", "  | .tag k q => !(gettersOf p c a k).isEmpty ||\n", "  | .tag k q =>\n"),
+    ("what a getter gives is called without being read", "callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&", "callsOk p c x n (methodVals p c a k) a args d &&"),
+    ("a class has only what it has itself", "  | .cls q => (classesUp p q).flatMap (c.fieldOf · k)\n", "  | .cls _ => c.fieldOf a k\n"),
+    ("a property is defined where it cannot be", "definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)", "sub (c.seen p x s) (c.fieldOf a k)"),
+    ("what a field holds is asked of nobody", "  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)", "  | .own _ _ _ => true"),
+    ("the getter that `super` names is not called", "      (c.seen p x o).all fun a => callsOk p c x (some n) (madeBy c (p.getter q k)) a ⟨[], none⟩ (some d)", "      true"),
+    ("the method that `super` names is forgotten", "sub (madeBy c (p.method q k)) (c.seen p x d) &&\n", "true &&\n"),
     # an array's elements
     ("what stands at a known index is not among the elements", "Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2", "Bool := f (c.elemsOf a)"),
-    ("what may stand at any index does not at a known one", "if namesElement k then own ++ c.elemsOf a else []", "if namesElement k then own else []"),
+    ("what may stand at any index does not at a known one", "((c.fieldsOf a).lookup k).getD [] ++ c.elemsOf a", "((c.fieldsOf a).lookup k).getD []"),
     ("an index that is not known stores nothing", "          | _ => sub (c.seen p x s) (c.elemsOf a)\n", "          | _ => true\n"),
     ("a known index stores nothing", "          | .const q => sub (c.seen p x s) (c.fieldOf a q.text)\n", "          | .const _ => true\n"),
     ("an index that is not known reads only what may stand anywhere", "          | _ => everyElem c a (sub · (c.seen p x d))\n", "          | _ => sub (c.elemsOf a) (c.seen p x d)\n"),
     ("an array in a text asks only the elements that may stand anywhere", "(a.sort != .arr || everyElem c a (coercible c)) &&", "(a.sort != .arr || coercible c (c.elemsOf a)) &&"),
+    # rest parameters and spreads
+    ("an element keeps its index when it is moved", "sub e.2 (c.fieldOf t (toString (to + (j - drop))))", "sub e.2 (c.fieldOf t (toString j))"),
+    ("an element that is left out is in the way", "    | some j => decide (j < drop) || ", "    | some j => decide (j ≤ drop) || "),
+    ("what may stand at any index is not moved", "  sub (c.elemsOf u) (c.elemsOf t) && (c.fieldsOf u).all fun e =>\n    match", "  (c.fieldsOf u).all fun e =>\n    match"),
+    ("the elements behind the arguments come to no parameter", "        (fn.params.drop args.fixed.length).zipIdx.all fun q => sub (c.fieldOf u (toString q.2)) (c.seen p y q.1)) &&", "        true) &&"),
+    ("the first parameter has the first element", "(fn.params.drop args.fixed.length).zipIdx.all", "fn.params.zipIdx.all"),
+    ("what is beyond the parameters is gone", "((args.fixed.drop fn.params.length).zipIdx.all fun s => sub (c.seen p x s.1) (c.fieldOf t (toString s.2))) &&", "true &&"),
+    ("the elements beyond the parameters are gone", "          moved c u t (fn.params.length - args.fixed.length) (args.fixed.length - fn.params.length)", "          true"),
+    ("a call may take its arguments from anything", "S.all fun u => decide (u.sort = .arr) && f u", "S.all fun u => decide (u.sort ≠ .arr) || f u"),
+    ("the library is handed an array's elements unseen", "  | some m => (c.seen p x m).all fun u => everyElem c u allPlain", "  | some _ => true"),
+    ("a hole in an array is nothing to a spread", "        | .elems => (c.elemsOf t).contains .undef && moved c u t drop to", "        | .elems => moved c u t drop to"),
+    ("a text has nothing to spread", "        | .chars => (c.elemsOf t).contains (.prim .str)", "        | .chars => true"),
+    ("something from outside has nothing to spread", "        | .plain => sub plainVals (c.elemsOf t)", "        | .plain => true"),
+    ("what an object has under names that nobody knows stays behind", "  sub (c.elemsOf u) (c.elemsOf t) &&\n  (c.fieldsOf u)", "  (c.fieldsOf u)"),
+    ("an object's properties stay behind", "  (c.fieldsOf u).all (fun e => but.contains e.1 || sub e.2 (c.fieldOf t e.1)) &&", "  true &&"),
+    ("what an accessor gives in a spread is gone", "        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (c.fieldOf t e.1)", "        | some _ => true"),
+    ("behind a setter alone is the library's function", "  | .library => some (.undef :: .outside :: heldOf p c a k)", "  | .library => some (.outside :: heldOf p c a k)"),
+    ("a spread runs no accessor", "    | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&\n", "    | .fn g i =>\n"),
+    ("what can only be stored is not there", "  (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&", "  true &&"),
+    ("data from outside has no properties", " && (u.sort != .outside || sub plainVals (c.elemsOf t))", ""),
+    ("anything may be given what another thing has", "decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)", "(c.seen p x s).all (assignOk p c x n t · but)"),
     ("what a thing has itself is not asked for", "  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))", "  | .values _ _ => true"),
     ("`typeof` says of nothing that it is something else", "  | .typeof t => mayTypeof a.sort t b", "  | .typeof t => mayTypeof a.sort t b && a != .undef"),
 ]
-wanted = sys.argv[1:]
+wanted = [a for a in sys.argv[1:] if not a.startswith("-j")]
+jobs = max([int(a[2:]) for a in sys.argv[1:] if a.startswith("-j")], default=1)
 source = (HERE / K).read_text()
-survived = 0
-with tempfile.TemporaryDirectory() as tmp:
-    work = pathlib.Path(tmp) / "kernel"
-    shutil.copytree(HERE, work, symlinks=True)
-    for name, text, fault in MUTANTS:
-        if wanted and not any(w in name for w in wanted):
-            continue
-        if source.count(text) != 1:
-            sys.exit(f"the kernel no longer has the text this mutant changes: {name}")
+todo, survived, stale = queue.Queue(), [], []
+for name, text, fault in MUTANTS:
+    if source.count(text) != 1:
+        sys.exit(f"the kernel no longer has the text this mutant changes: {name}")
+    if not wanted or any(w in name for w in wanted):
+        todo.put((name, text, fault))
+
+
+def work_off(work):
+    while True:
+        try:
+            name, text, fault = todo.get_nowait()
+        except queue.Empty:
+            return
         (work / K).write_text(source.replace(text, fault))
         run = subprocess.run(["lake", "build", "Touchstone.Sound"], cwd=work, capture_output=True, text=True)
         out = run.stdout + run.stderr
         if run.returncode == 0:
-            survived += 1
-            print(f"PROVED   {name}")
+            survived.append(name)
+            print(f"PROVED   {name}", flush=True)
         elif "Building Touchstone.Kernel" in out and "Touchstone/Sound.lean" not in out:
-            sys.exit(f"the mutant does not compile, so it says nothing: {name}\n{out}")
+            stale.append(name)
+            print(f"the mutant does not compile, so it says nothing: {name}\n{out}", flush=True)
         else:
             case = next((l for l in out.splitlines() if l.startswith("error: Touchstone/Sound.lean")), "")
-            print(f"refuted  {name}   ({case.split(': ', 1)[1].split(':')[1] if case else '?'})")
-print("every faulty kernel fails its proof" if survived == 0 else f"{survived} faulty kernels were proved")
-sys.exit(1 if survived else 0)
+            print(f"refuted  {name}   ({case.split(': ', 1)[1].split(':')[1] if case else '?'})", flush=True)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    copies = [pathlib.Path(tmp) / f"kernel{n}" for n in range(jobs)]
+    for work in copies:
+        shutil.copytree(HERE, work, symlinks=True)
+    threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+print(f"{len(survived)} faulty kernels were proved" if survived else f"{len(stale)} faults say nothing" if stale else "every faulty kernel fails its proof")
+sys.exit(1 if survived or stale else 0)

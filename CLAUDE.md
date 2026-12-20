@@ -39,7 +39,9 @@ messages are in English.
   programs of one text (`src/translations.ts`, `namedOtherwise`). `--observe` says when they do not do the same.
 - **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an
   object of its own. A shared object would hide the one that is forgotten. Whatever iterates goes through `iterate`
-  (`src/library.ts`), which calls what the program has for it.
+  (`src/library.ts`), which calls what the program has for it. Since a read can run an accessor every read counts that the
+  library makes of what it is given, also one whose value nobody wants: `done` of what an iterator gives, the `href` of
+  what is printed, the `stack` of what nobody catches.
 - **A table of what is refused lets the rest through.** Tables list what is allowed.
 - **Two things that are one here are one to every question.** An iterator and what its `next()` gives had been one class,
   which saved a little: then `"next" in r` is true, and `r.constructor` the class and not `Object`. Whoever leaves a
@@ -52,6 +54,8 @@ messages are in English.
   to know which it is.
 - **A place that nobody asks about is silent, not open**, and the comparison with Node does not see it. `tests/lies.ts`
   does. It says a second time what a type asks for and where: keep it apart from the lowering, or it agrees with it.
+- **"Another place asks for the same" is a claim** about where the value goes. A field that asks itself was trusted with
+  what is stored, and an accessor of a class below took it: the field never had it.
 - **No answer must not look like one.** A crash, a refused program (`info`), a comparison that failed: each has to say
   so and has the exit status 3.
 - **A variable is one call's.** Every place belongs to a function (`home`), and code sees the one of the call that made
@@ -76,7 +80,7 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 ## Before a commit
 
 `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, `node tests/snippets/run.mjs
-GRAMMAR 10 <a new seed> 120 all` for each of the four grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
+GRAMMAR 10 <a new seed> 120 all` for each of the six grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
 tests/properties.ts 100 <a new seed>`; after a change to the
 rules or the lowering also `node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay
 at 0), `node tests/lies.ts` over the same ("not" reported stays at 0), both `mutants.py` and `npm run mutate -- --since

@@ -1,5 +1,6 @@
 import Touchstone.Rules
 import Std.Data.HashMap
+import Std.Data.String.ToNat
 /-!
 # The kernel
 
@@ -73,8 +74,11 @@ structure Cert where
   place : Std.HashMap (Ctx × PlaceId) (List AVal)
   /-- what an object keeps under each name, and an array at each index that is known -/
   fields : Std.HashMap AVal (List (Key × List AVal))
-  /-- what may stand at any index of an array -/
+  /-- what an object may keep under any name, and an array at any index -/
   elems : Std.HashMap AVal (List AVal)
+  /-- the accessors that an object or a class has itself -/
+  getters : Std.HashMap AVal (List (Key × List AVal))
+  setters : Std.HashMap AVal (List (Key × List AVal))
   thrown : List AVal
   coerced : List AVal
   /-- the contexts in which the class statement is evaluated -/
@@ -85,16 +89,17 @@ namespace Cert
 def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : AVal) : Ctx :=
   c.enter.getD (x, n, f, e, self) 0
 def siteAt (c : Cert) (x : Ctx) (n : Nat) : Nat := c.site.getD (x, n) 0
+def gettersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.getters.getD a []
+def getterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.gettersAt a).lookup k).getD []
+def settersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.setters.getD a []
+def setterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.settersAt a).lookup k).getD []
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
 def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
-/-- What the object may hold under the name: an array, where an element can have the name, also what may stand at any
-index. -/
+/-- What the object may hold under the name, with what it may hold under any: an array only where an element can have the
+name. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
-  let own := ((c.fieldsOf a).lookup k).getD []
-  match a with
-  | .arr _ => if namesElement k then own ++ c.elemsOf a else []
-  | _ => own
+  if a.sort = .arr && !namesElement k then [] else ((c.fieldsOf a).lookup k).getD [] ++ c.elemsOf a
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -140,8 +145,43 @@ def plainVals : List AVal := .outside :: flatVals
 
 def allPlain (S : List AVal) : Bool := S.all (·.sort.plain)
 
-/-- Does this hold of all that the array has, at whatever index? (Or an object, under whatever name.) -/
+/-- Does this hold of all that the array has, at whatever index? (Or the object, under whatever name.) -/
 def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2
+
+/-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
+def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
+  sub (c.elemsOf u) (c.elemsOf t) && (c.fieldsOf u).all fun e =>
+    match String.toNat? e.1 with
+    | some j => decide (j < drop) || sub e.2 (c.fieldOf t (toString (to + (j - drop))))
+    | none => true
+
+/-- A class and those above it, as values. -/
+def classesUp (p : Program) (q : ClassId) : List AVal := .cls q :: (p.chain q).map .cls
+
+/-- What the object holds under the name, a class also what those above it do. -/
+def heldOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
+  match a with
+  | .cls q => (classesUp p q).flatMap (c.fieldOf · k)
+  | _ => c.fieldOf a k
+
+/-- The functions that a class has made, for what one of its members says: wherever the class was evaluated. -/
+def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
+  | some (r, g) => (c.evalsOf r).map (.fn g)
+  | none => []
+
+/-- The functions that reading the property calls. -/
+def gettersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
+  match a with
+  | .inst q _ => madeBy c (p.getter q k)
+  | .cls q => (classesUp p q).flatMap (c.getterAt · k)
+  | _ => c.getterAt a k
+
+/-- The functions that storing it calls. -/
+def settersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
+  match a with
+  | .inst q _ => madeBy c (p.setter q k)
+  | .cls q => (classesUp p q).flatMap (c.setterAt · k)
+  | _ => c.setterAt a k
 
 /-- What the call leaves at its result, where it has one. -/
 def gives (p : Program) (c : Cert) (x : Ctx) (S : List AVal) : Option PlaceId → Bool
@@ -151,10 +191,7 @@ def gives (p : Program) (c : Cert) (x : Ctx) (S : List AVal) : Option PlaceId �
 /-- The class's own function under the name, made wherever the class was. -/
 def methodVals (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ =>
-    match p.method q k with
-    | some (r, g) => (c.evalsOf r).map (.fn g)
-    | none => []
+  | .inst q _ => madeBy c (p.method q k)
   | _ => []
 
 def classVals : AVal → List AVal
@@ -164,9 +201,10 @@ def classVals : AVal → List AVal
 /-- What reading a property can give; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
-  | .own => some (.undef :: (methodVals p c a k ++ c.fieldOf a k))
-  | .library => some (.outside :: c.fieldOf a k)
-  | .made => some (classVals a ++ c.fieldOf a k)
+  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))
+  | .library => some (.undef :: .outside :: heldOf p c a k)
+  | .static => some (plainVals ++ heldOf p c a k)
+  | .made => some (classVals a ++ heldOf p c a k)
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
   | .plain => some plainVals
@@ -181,55 +219,110 @@ def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId)
 /-- All of these may be turned into a primitive. -/
 def coercible (c : Cert) (S : List AVal) : Bool := sub (S.filter (!·.sort.plain)) c.coerced
 
-def storeOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
-  match storeOf a.sort k with
-  | .field => sub (c.seen p x s) (c.fieldOf a k)
-  | .length => coercible c (c.seen p x s)
-  | .throws => true
-  | .unknown => false
+/-- Is it a function? -/
+def isFn : AVal → Bool
+  | .fn _ _ => true
+  | _ => false
+
+/-- All that stands at the place are arrays that the program has made, and this holds of them. -/
+def arrays (S : List AVal) (f : AVal → Bool) : Bool := S.all fun u => decide (u.sort = .arr) && f u
+
+/-- What context `x` hands over comes to the parameters of context `y`, which runs the function, and what is beyond them to
+its rest array. -/
+def argsOk (p : Program) (c : Cert) (x y : Ctx) (fn : Fn) (args : Args) : Bool :=
+  (bind fn.params args.fixed).all (fun
+    | (q, some s) => sub (c.seen p x s) (c.seen p y q)
+    | (q, none) => (c.seen p y q).contains .undef) &&
+  (match args.more with
+    | none => true
+    | some m => arrays (c.seen p x m) fun u =>
+        (fn.params.drop args.fixed.length).zipIdx.all fun q => sub (c.fieldOf u (toString q.2)) (c.seen p y q.1)) &&
+  match fn.rest with
+  | none => true
+  | some r => arrays (c.seen p y r) fun t =>
+      ((args.fixed.drop fn.params.length).zipIdx.all fun s => sub (c.seen p x s.1) (c.fieldOf t (toString s.2))) &&
+      match args.more with
+      | none => true
+      | some m => (c.seen p x m).all fun u =>
+          moved c u t (fn.params.length - args.fixed.length) (args.fixed.length - fn.params.length)
 
 /-- Instruction `n` of context `x` calls function `f`, made in context `e`, with `a` for `this`: there is a context that
 this enters, and it has what the call gives. -/
-def callOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (a : AVal) (args : List PlaceId)
+def callOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (a : AVal) (args : Args)
     (d : Option PlaceId) : Bool :=
   match p.fns[f]? with
   | none => false
   | some fn =>
     let y := c.enterAt x n f e a.whole
-    decide (c.ctxs[y]? = some (f, e)) && decide (e < y) && sub [a] (c.seen p y fn.self) &&
-    (bind fn.params args).all (fun
-      | (q, some s) => sub (c.seen p x s) (c.seen p y q)
-      | (q, none) => (c.seen p y q).contains .undef) &&
+    decide (c.ctxs[y]? = some (f, e)) && decide (e < y) && sub [a] (c.seen p y fn.self) && argsOk p c x y fn args &&
     gives p c x (c.seen p y fn.ret) d
 
-/-- The call of the method `k` of `a`. -/
-def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k : Key) (args : List PlaceId)
+/-- What the call hands over holds nothing the program made. -/
+def plainArgs (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
+  args.fixed.all (fun s => allPlain (c.seen p x s)) &&
+  match args.more with
+  | none => true
+  | some m => (c.seen p x m).all fun u => everyElem c u allPlain
+
+/-- All functions among these may be called so. -/
+def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (a : AVal) (args : Args)
     (d : Option PlaceId) : Bool :=
-  (c.fieldOf a k).all (fun
+  S.all fun
     | .fn g e => callOk p c x n g e a args d
-    | .outside => false
-    | _ => true) &&
-  (methodVals p c a k).all (fun
-    | .fn g e => callOk p c x n g e a args d
-    | _ => true) &&
+    | _ => true
+
+/-- Instruction `n` of context `x` reads the property `k` of `a` into `d`. -/
+def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
+  readOk p c x a k d && callsOk p c x (some n) (gettersOf p c a k) a ⟨[], none⟩ (some d)
+
+/-- It stores what stands at `s` there. -/
+def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
+  callsOk p c x (some n) (settersOf p c a k) a ⟨[s], none⟩ none &&
+  match storeOf p a.sort k with
+  | .field => sub (c.seen p x s) (c.fieldOf a k)
+  | .accessor => (c.fieldOf a k).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
+  | .length => coercible c (c.seen p x s)
+  | .throws => true
+  | .unknown => false
+
+/-- The call of the method `k` of `a`. -/
+def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k : Key) (args : Args)
+    (d : Option PlaceId) : Bool :=
+  !(heldOf p c a k).contains .outside && callsOk p c x n (heldOf p c a k) a args d &&
+  callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&
   match invokeOf p a.sort k with
   | .throws => true
-  | .prim => args.all (fun s => allPlain (c.seen p x s)) && gives p c x flatVals d
+  | .prim => plainArgs p c x args && gives p c x flatVals d
   | .self => gives p c x [a] d
-  | .plain => args.all (fun s => allPlain (c.seen p x s)) && gives p c x plainVals d
+  | .plain => plainArgs p c x args && gives p c x plainVals d
   | .unknown => false
 
 /-- Instruction `n` of context `x` runs the constructor that makes an instance of the class, with `a` for `this`. -/
-def ctorOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal) (args : List PlaceId) : Bool :=
+def ctorOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal) (args : Args) : Bool :=
   match p.ctor q with
   | some (r, h) => (c.evalsOf r).all fun e => callOk p c x (some n) h e a args none
   | none => true
 
+/-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
+def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
+  sub (c.elemsOf u) (c.elemsOf t) &&
+  (c.fieldsOf u).all (fun e => but.contains e.1 || sub e.2 (c.fieldOf t e.1)) &&
+  (c.gettersAt u).all (fun e => but.contains e.1 || e.2.all fun
+    | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
+        match p.fns[g]? with
+        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (c.fieldOf t e.1)
+        | none => true
+    | _ => true) &&
+  (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&
+  (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside || sub plainVals (c.elemsOf t))
+
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
   | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b
-  | .tag k q => ((readSet p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
-  | .has k => mayHave p a.sort k b || (b && !(c.fieldOf a k).isEmpty)
+  | .tag k q => !(gettersOf p c a k).isEmpty ||
+      ((readSet p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
+  | .has k => mayHave p a.sort k b ||
+      (b && !((c.fieldOf a k).isEmpty && (gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty))
   | .arr => mayArr a.sort b
   | .typeof t => mayTypeof a.sort t b
 
@@ -260,8 +353,19 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub plainVals (c.seen p x d)
   | .copy d s => sub (c.seen p x s) (c.seen p x d)
   | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub ((c.seen p x s).filter (mayPass p c x b · t)) (c.seen p x d)
-  | .get d o k => (c.seen p x o).all fun a => readOk p c x a k d
-  | .set o k s => (c.seen p x o).all fun a => storeOk p c x a k s
+  | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
+  | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
+  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)
+  | .define o k s => (c.seen p x o).all fun a => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+  | .getter o k s => (c.seen p x o).all fun a =>
+      accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
+  | .setter o k s => (c.seen p x o).all fun a =>
+      accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
+  | .getSuper d o q k => !leadsToPrototype k && sub (madeBy c (p.method q k)) (c.seen p x d) &&
+      (c.seen p x d).contains .undef &&
+      ((p.member q k).isSome || !objectMembers.contains k || sub plainVals (c.seen p x d)) &&
+      (k ≠ "constructor" || (c.seen p x d).contains (.cls q)) &&
+      (c.seen p x o).all fun a => callsOk p c x (some n) (madeBy c (p.getter q k)) a ⟨[], none⟩ (some d)
   | .index d o i => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem => (c.seen p x d).contains .undef &&
@@ -270,7 +374,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | _ => everyElem c a (sub · (c.seen p x d))
       | .key => (c.seen p x d).contains .undef &&
           match j with
-          | .const q => readOk p c x a q.text d
+          | .const q => getOk p c x n a q.text d
           | _ => false
       | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
       | .plain => sub plainVals (c.seen p x d)
@@ -284,7 +388,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | _ => sub (c.seen p x s) (c.elemsOf a)
       | .key =>
           match j with
-          | .const q => storeOk p c x a q.text s
+          | .const q => storeOk p c x n a q.text s
           | _ => false
       | .char | .throws => true
       | .plain => a.sort != .outside
@@ -302,6 +406,14 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .chars | .throws => true
       | .plain => allPlain (c.seen p x s)
       | .unknown => false
+  | .spread o s drop to => arrays (c.seen p x o) (fun t => (c.seen p x s).all fun u =>
+        match iterOf u.sort with
+        | .elems => (c.elemsOf t).contains .undef && moved c u t drop to
+        | .chars => (c.elemsOf t).contains (.prim .str)
+        | .plain => sub plainVals (c.elemsOf t)
+        | .throws | .unknown => true) &&
+      (c.seen p x s).all fun u => iterOf u.sort != .unknown
+  | .assign o s but => (c.seen p x o).all fun t => decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)
   | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
   | .call d g self args => (c.seen p x g).all fun
@@ -315,7 +427,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           (c.seen p x d).contains a &&
           (p.chain q).all (fun r =>
             match p.initOf r with
-            | some h => (c.evalsOf r).all fun e => callOk p c x (some n) h e a [] none
+            | some h => (c.evalsOf r).all fun e => callOk p c x (some n) h e a ⟨[], none⟩ none
             | none => true) &&
           ctorOk p c x n q a args
       | .fn _ _ | .outside => false
@@ -329,7 +441,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
     (a.sort != .arr || everyElem c a (coercible c)) &&
-    (!a.sort.bag || (invokeOk p c 0 none a "toString" [] none && invokeOk p c 0 none a "valueOf" [] none))
+    (!a.sort.bag || (invokeOk p c 0 none a "toString" ⟨[], none⟩ none && invokeOk p c 0 none a "valueOf" ⟨[], none⟩ none))
 
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=
   (List.range code.size).all fun n =>

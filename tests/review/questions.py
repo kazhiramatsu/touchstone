@@ -38,6 +38,11 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["super", this, class, args]          the constructor of the class runs on an object that is there
   ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
   ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
+  ["define", object, name, from]        the object gets a property of its own, whatever its class has under the name
+  ["getter", object, name, function]   ["setter", object, name, function]        `{ get k() { } }`, and what is static
+  ["spread", array, iterable, drop, at]   the iterable's elements from index `drop` on come to the array from index `at` on
+  ["assign", object, from, names]       `{ ...from }`, but for these names
+  ["values", to, object]                all that the object has itself
   ["elem", to, iterable]   ["putElem", array, from]   ["undef", to]   ["prim", to, kind]   ["fn", to, function]
   ["norule", why]                       no translation: the analysis gives no answer for the program
 
@@ -71,7 +76,7 @@ P['03_calls'] = dict(area='function and method calls', code=ts(part('call', 'rec
   notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `["super", this, class, args]` runs the constructor that makes an instance of the class, its own or the nearest above, with that `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
 P['04_parameters_and_variables'] = dict(area='functions, their parameters and the declaration of variables', code=ts(part('lowerFunction', 'declarations', 'caught', 'bindName', 'variable', 'bind', 'unseen')),
   notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
-P['05_classes'] = dict(area='classes', code=ts(part('classDeclaration', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const member = ts.isPropertyAccessExpression(c)")]),
+P['05_classes'] = dict(area='classes', code=ts(part('classLike', 'superMember', 'superOfLibrary', 'privateName', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const member = ts.isPropertyAccessExpression(c)")]),
   notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then C\'s constructor with the arguments, or where it has none the nearest one above; `super(...)` does the latter for the parent class. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
 P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'property', 'element')),
   notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')
@@ -100,13 +105,13 @@ P['13_translations'] = dict(area='whether Node runs the program that TypeScript 
   question='Which program does Node run otherwise than TypeScript\'s translation of it, and the comparison finds no difference?')
 P['14_whose_variables'] = dict(area='which call of a function the variables belong to that some code uses',
   code='These are the calls as the rules know them:\n\n' + lean(between(rules, 'mutual', 'namespace Value') + '\n\n' + between(rules, '  | fn {a n d g}', '  /-- `extends` is followed') + '\n' + between(rules, '  | call {', '  -- exceptions:')) +
-    '\n\nand this is where the translation says whose a variable is (`home`, the last argument of `place`; without it the function that is being written):\n\n' + ts(part('place', 'variable', 'bind', 'lowerFunction', 'classDeclaration')),
+    '\n\nand this is where the translation says whose a variable is (`home`, the last argument of `place`; without it the function that is being written):\n\n' + ts(part('place', 'variable', 'bind', 'lowerFunction', 'classLike')),
   notes='`p.at q a` finds the call whose variable `q` is for the code that runs in the call `a`, going out from there by the calls in which the functions were made. `evaluated c a`: the call `a` has run the statement of class `c`, and so made its methods, its constructor and the function of its field initializers.',
   question='Where does JavaScript let code see the variables, the `this`, the arguments or the result of another call than these rules say? Think of closures in default values, field initializers and `extends`, of classes declared in functions and loops and handed from one call to another, of recursion through several functions, and of functions that a library calls.')
 library = open(R + 'src/library.ts').read()
 P['15_patterns'] = dict(area='destructuring: patterns in declarations, parameters, loops, `catch` and on the left of an assignment',
   code=ts(top('/** The pattern that an assignment may have', 'function push<K, V>') + '\n' + part('takeApart', 'partsOf', 'keyed', 'partTypes', 'apart', 'memberTypes', 'iteration', 'eachTypes', 'bindName', 'declarations', 'target', 'holds')),
-  notes='`iterate(out, x)` writes what `for..of` does with x and gives the place of what it gives. `relied(node, object, type, name)` asks for the class that the type names. The rest of an object (`{ ...r }`) has no translation. `holds` says up to where in the text a variable that was tested still has the value that was tested.',
+  notes='`iterate(out, x)` writes what `for..of` does with x and gives the place of what it gives. `relied(node, object, type, name)` asks for the class that the type names. `["assign", r, o, names]` is the rest of an object. `holds` says up to where in the text a variable that was tested still has the value that was tested.',
   question=Q + ' Think also of the order in which the parts are evaluated and stored, and of the types that such a place has: which of them is not asked for, or for something else?')
 P['16_iteration'] = dict(area='iteration, and the library\'s collections', code=ts(between(library, '/** Whatever `for..of` gives', '/** `args` hold') + '\n\n' + library[library.index('// ----- the classes -----'):].rstrip()),
   notes='`iterate` is used for `for..of`, for a spread in an array, for array patterns and by the constructors here. `["elem", x, e]` gives the elements of an array, the characters of a string, and something from outside for what is from outside; of any other object it gives nothing. The classes are found by `new Map`, `extends Map`, `instanceof Map` and `Map` as a value, like classes of the program: `["callm", d, o, name, args]` on an instance runs the method that its class or the nearest above has.',
@@ -115,6 +120,11 @@ P['17_elements'] = dict(area='the elements of arrays',
   code='An array keeps each element under its index, as JavaScript does. These are the rules:\n\n' + lean(between(rules, '  -- elements, and properties by a computed key', '  -- calls')) + '\n\nand this is how the methods of arrays are written out, `a` being the array:\n\n' + ts(between(library, '/** The array\'s methods, `a` the array. */', '// ----- the classes -----')),
   notes='`["set", array, "0", x]` is written for an element of a literal at a known index, `["putElem", array, x]` for one more element at an index that nobody knows; after that every index may have it. `["elem", x, array]` gives any element.',
   question=Q + ' Above all: what moves an element to another index, or puts one where the code above does not say that any index may have it?')
+P['18_rest_and_spread'] = dict(area='rest parameters, spreads in calls and in literals, and the rest of a pattern',
+  code=ts(part('given', 'oneByOne', 'fill', 'spread', 'object', 'takeApart') + '\n  // in lowerFunction, for each parameter `p` at `q`:\n' + '\n'.join(l for l in part('lowerFunction').split('\n') if 'dotDotDot' in l)) +
+    '\n\nThese are the rules that the instructions follow:\n\n' + lean(between(rules, '  | spread {', '  -- a value becomes a primitive') + '\n' + between(rules, '  | callArg {', '  | callRet {')),
+  notes='`["call", result, function, this, args, more]` hands over the arguments and behind them the elements of the array at `more`. `iterated` gives what an object\'s own `[Symbol.iterator]()` gives. `given` also asks for the class that a parameter\'s type names.',
+  question=Q + ' Think also of the order and the number of the arguments, of holes, of accessors, and of what each element or property is asked for.')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

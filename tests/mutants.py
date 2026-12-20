@@ -2,12 +2,12 @@
 """Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
 Each mutant is the checker with one fault; the programs of tests/, or the random ones, have to show it.
 
-    python3 tests/mutants.py [--random] [NAME...]       (kernel/tests/mutants.py does the same for the kernel's proof)
+    python3 tests/mutants.py [-jN] [--random] [NAME...]  (kernel/tests/mutants.py does the same for the kernel's proof)
 
---random leaves the programs of tests/ out: how much do the random ones see by themselves?
+-jN: N faults at a time. --random leaves the programs of tests/ out: how much do the random ones see by themselves?
 
-Works on a copy. Exit status 1 when a fault goes unseen."""
-import os, pathlib, shutil, subprocess, sys, tempfile
+Works on copies. Exit status 1 when a fault goes unseen."""
+import os, pathlib, queue, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts"
@@ -17,24 +17,24 @@ MUTANTS = [
     ("a tested variable is read as tested in the next round of a loop", L, "if (ts.isIterationStatement(p, false)) until = Math.min(until, p.pos);", "if (ts.isIterationStatement(p, false)) void p;"),
     ("a closure reads a variable as it was tested", L, "return this.refined.filter((r) => !this.assignments(r.place).length);", "return this.refined;"),
     ("a parameter is known by what declares the property of its name", L, "      given.push([p, q]);\n      this.bind(p, q);\n", "      given.push([p, q]);\n      this.bind(key(this.checker.getSymbolAtLocation(p.name) ?? { } as ts.Symbol) ?? p, q);\n"),
-    ("a class of a function is taken to be evaluated once", L, "once: ts.isSourceFile(d.parent)", "once: true"),
+    ("a class of a function is taken to be evaluated once", L, "const once = !ts.findAncestor(d.parent, (p) =>", "const once = true || !ts.findAncestor(d.parent, (p) =>"),
     ("what a map's callback returns is not in the array", B, 'o.emit(["putElem", r, callback(o, a, args, element(o, a))]);', "callback(o, a, args, element(o, a));"),
     ("a fold does not go round", B, '  o.emit(["copy", d, r]);\n};\nconst asks', "};\nconst asks"),
     ("`a && b` is never a", L, '      this.emit(["copy", d, l], e.left);\n      // (where', "      void l;\n      // (where"),
-    ("`a?.b` is never undefined", L, '    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return d;\n  }\n  private element', "    return d;\n  }\n  private element"),
+    ("`a?.b` is never undefined", L, '    this.emit(["get", d, o, k], e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n', '    this.emit(["get", d, o, k], e);\n'),
     ("an arrow function has a `this` of its own", L, "    if (!arrow) { this.self = self; ", "    this.self = self; if (!arrow) { "),
     ("what stands after `x instanceof A && (x = y)` is taken for an A", L, "      if (tests.some((x) => inside(a, x))) return undefined;", "      void tests;"),
     ("an enum is known by the type of what is read", L, "const of = ts.isIdentifier(e.expression) ? this.symbol(e.expression) : undefined;", "const of = this.typeOf(e.expression).getSymbol();"),
-    ("`o[k]()` has no `this`", L, 'k === undefined ? ["call", d, f!, o, args]', 'k === undefined ? ["call", d, f!, this.undef(e), args]'),
+    ("`o[k]()` has no `this`", L, '["call", d, f, o, ...args]', '["call", d, f, this.undef(e), ...args]'),
     ("a field's initializer assigns where it stands", L, "isFunction(p) || ts.isClassElement(p) ||", "isFunction(p) ||"),
     ("a function is there only from its text on", L, "        this.refined = refined.slice(0, this.known);\n", ""),
     ("a function is there only in its clause", L, "() => this.block(c.statements, known)", "() => this.block(c.statements)"),
-    ("a method written twice is the first", L, "if (cls.methods.some(([name]) => name === spell(k)))", "if (false)"),
+    ("a method written twice is the first", L, 'if (old && ts.isMethodDeclaration(m))', "if (false)"),
     ("what the binder reports is passed over", L, "[...parseDiagnostics, ...bindDiagnostics]", "[...parseDiagnostics]"),
     ("`catch (e) { var e = x; }` assigns the function's e", L, "if (this.caught(l, d)) { this.refuse(d,", "if (false) { this.refuse(d,"),
-    ("a method's `this` is its class's whatever it says", L, "thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] :", "cls !== undefined ? [cls] : thisParam ? this.goalOf(this.typeOf(thisParam)) :"),
+    ("a method's `this` is its class's whatever it says", L, "thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? (fixed ? undefined : [cls]) :", "cls !== undefined ? (fixed ? undefined : [cls]) : thisParam ? this.goalOf(this.typeOf(thisParam)) :"),
     ("an argument is asked for nothing", L, "      if (!goal || goal.join() === this.places[q]!.goal?.join()) return q;", "      if (true || !goal) return q;"),
-    ("the rest of a library's method is asked for nothing", L, "rest = i >= last && isRest(ps[last])", "rest = false"),
+    ("the rest of a library's method is asked for nothing", L, ": rest ? ask(q, a, rest, behind(i - own)) : q;", ": q;"),
     ("behind a method's type is the method that it names", L, "    if (!isFunction(f) || !f.body) return false;\n", "    if (!isFunction(f) || !f.body) return false;\n    if (!ts.isConstructorDeclaration(f)) return true;\n"),
     ("an overload's signature is the function that runs", L, "    if (!isFunction(f) || !f.body) return false;", "    if (!isFunction(f) || !f.body) return true;"),
     ("a variable keeps the function that it begins with", L, "!this.assigned.get(d)?.length && (d === f", "(d === f"),
@@ -42,7 +42,7 @@ MUTANTS = [
     ("a class has only the fields that it writes", L, "      if (goal && (own || goal.join()", "      if (goal && own && (own || goal.join()"),
     ("a generic base class has asked for what it is here", L, "above = s && this.checker.getDeclaredTypeOfSymbol(s);", "above = s && base && this.typeOf(base);"),
     ("only a function itself says what it is", L, "    return t ? this.callsOf(t) : [];\n", "    return [];\n"),
-    ("a generic's field may be given anything", L, "    if (!goal || (field && goal.join()", "    if (true || !goal || (field && goal.join()"),
+    ("a generic's field may be given anything", L, "    if (!goal || (there && goal.join()", "    if (true || !goal || (there && goal.join()"),
     ("what `declare global` declares is the program's", L, "ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;", "(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) !== 0;"),
     ("what Node reads otherwise is passed over", L, "    if (otherwise !== undefined) this.emit(", "    if (false && otherwise !== undefined) this.emit("),
     ("a name is the same in every translation", L, "    if (!this.transformed || !d) return false;", "    return false;"),
@@ -75,7 +75,7 @@ MUTANTS = [
     ("what nobody looked at counts where it stands", L, "      this.fn = 0;\n", "      for (let f: ts.Node | undefined = n.parent; f; f = f.parent) if (this.fnOf.has(f)) { this.fn = this.fnOf.get(f)![0]!; break; }\n"),
     ("`E?.K` is the constant", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before', "// (before"),
     ("an enum that is not read runs nothing", L, "if (!this.enumMembers(e)) { this.refuse(s,", "if (false) { this.refuse(s,"),
-    ("a parameter property is there with its argument", L, 'inInit(() => this.emit(["set", self, k, this.undef(p)], p));      // (there', "void k;      // (there"),
+    ("a parameter property is there with its argument", L, 'inInit((self) => this.emit(["define", self, k, this.undef(p)], p));      // (there', "void k;      // (there"),
     ("`Infinity` may be declared", L, "/^(undefined|NaN|Infinity)$/", "/^$/"),
     ("a power in an enum is the same everywhere", L, "e.operatorToken.kind !== K.AsteriskAsteriskToken && ", ""),
     ("a case is asked where it stands", L, "until = Math.min(until, p.parent.parent.pos);", "void p;"),
@@ -92,15 +92,15 @@ MUTANTS = [
     ("`+` runs no toString", L, "    this.coerce(l, e.left);\n    this.coerce(r, e.right);", ""),
     ("a case is not reached from the one before", L, "      before = last && leaves(last) ? undefined : facts;", "      void last; before = undefined;"),
     ("a thrown value stays where it is", L, '        this.emit(["throw", v], s);\n', ""),
-    ("nobody asks a thrown value for its text", L, "        this.coerce(v, s);\n        show(", "        show("),
+    ("nobody asks a thrown value for its text", L, "        this.coerce(v, s);\n        uncaught(", "        uncaught("),
     ("a `not` in a test is not seen", L, "return this.facts(c.operand, !truth);", "return this.facts(c.operand, truth);"),
     ("`if (a || b)` says both", L, "if ((op === K.AmpersandAmpersandToken) !== truth) return either(l, r);", "if (!truth) return either(l, r);"),
-    ("a method's `this` is not its object", L, '      this.emit(k === undefined ? ["call", d, f!, o, args] : ["callm", d, o, k, args], e);',
-     '      if (k === undefined) this.emit(["call", d, f!, o, args], e); else { const m = this.temp(e); this.emit(["get", m, o, k], e); this.emit(["call", d, m, this.undef(e), args], e); }'),
+    ("a method's `this` is not its object", L, '      this.emit(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);',
+     '      if (f !== undefined) this.emit(["call", d, f, o, ...args], e); else { const m = this.temp(e); this.emit(["get", m, o, k!], e); this.emit(["call", d, m, this.undef(e), ...args], e); }'),
     ("the object of a call is given to nobody", L, "      o = this.givenThis(e, of.expression, o);\n", ""),
     ("an interface that extends a class asks for nothing", L, "both(this.checker.getBaseTypes(of as ts.InterfaceType))", '"anything"'),
     ("a class value runs the constructor that its type names", L, "if (c === f || c.kind === K.SuperKeyword) return true;", "if (c === f || ts.isConstructorDeclaration(f)) return true;"),
-    ("what stands behind the open part of a tuple is one of that part", L, "Math.max(open, fromEnd)", "open"),
+    ("what stands behind the open part of a tuple is one of that part", L, "Math.max(open, of.length - (n - j))", "open"),
     ("a method in an object is declared by nothing", L, "members.getContextualTypeForObjectLiteralElement(n) : undefined;", "undefined : undefined;"),
     ("a function that stands where something else may is declared by nothing", L, "return t.isUnion() ? t.types.flatMap((u) => this.callsOf(u)) : ", "return "),
     ("a variable's second declaration asks for nothing", L, "      this.askedAgain(d);\n", ""),
@@ -109,9 +109,9 @@ MUTANTS = [
     ("a variable belongs to whoever uses it first", L, "f ? this.fnOf.get(f)! : 0);", "this.fn);"),
     ("a function's `this` belongs to the function around it", L, ": arrow ? undefined : this.thisAt(n, as), id);", ": arrow ? undefined : this.thisAt(n, as));"),
     ("what a function gives back belongs to the function around it", L, ": this.givenAbove(n), id);", ": this.givenAbove(n));"),
-    ("the `this` of a class's fields belongs to the function around it", L, 'this.place("this", "this", n, [id], cls.init);', 'this.place("this", "this", n, [id]);'),
+    ("the `this` of a class's fields belongs to the function around it", L, 'self = this.place("this", "this", node, goal, f);', 'self = this.place("this", "this", node, goal);'),
     ("`super(...)` runs the class's own constructor", L, "above = this.classes[this.making]!.parent;", "above = this.making;"),
-    ("`super(...)` after a class inside runs that one's", L, "making: this.making } = outer);\n    return id;", "} = outer);\n    return id;"),
+    ("`super(...)` after a class inside runs that one's", L, "making: this.making, above: this.above } = outer);\n    return id;", "above: this.above } = outer);\n    return id;"),
     ("a place of another function is not noticed", C, "some((q) => !inside(f, home[q]!))", "some((q) => false && !inside(f, home[q]!))"),
     # how far calls are told apart
     ("a method's calls are one for all objects", P, "object = made === undefined ? undefined : whole;", "object = undefined;"),
@@ -119,12 +119,12 @@ MUTANTS = [
     ("who runs the call does not count", P, " in ${this.ctxs[x]!.told}`;", "`;"),
     ("a call from inside of the same call is another", P, "z !== 0 && y === undefined;", "false;"),
     ("what is made is one for all calls", P, "depth < deep ? k :", "depth < 0 ? k :"),
-    ("what a class says of every name says nothing", L, "const goal = field || this.goalOf(this.typeOf(t.expression)) ?", "const goal = field ?"),
+    ("what a class says of every name says nothing", L, "|| this.goalOf(of) || this.isOfClass(of) ?", "?"),
     # arrays by their indices, iteration, collections, patterns
     ("what a `shift` leaves has kept its index", B, "shift: moving(takes)", "shift: takes"),
     ("what is sorted has kept its index", B, "asks(o, a, args); moves(o, a);", "asks(o, a, args);"),
-    ("an element behind a spread has the index that it is written at", L, 'else this.emit(open ? ["putElem", d, this.expr(x)]', 'else this.emit(false ? ["putElem", d, this.expr(x)]'),
-    ("an object that can be iterated gives nothing", B, '  return read(o, asked(r, "result"), "value");', "  return undef(o);"),
+    ("an element behind a spread has the index that it is written at", L, "this.spread(d, x, index); index = undefined; continue;", "this.spread(d, x, index); index = (index ?? 0) + 1; continue;"),
+    ("an object that can be iterated gives nothing", B, '  return read(o, s, "value");', "  return undef(o);"),
     ("an iterator is not told that it is left", B, '  o.emit(["callm", o.temp(), it, "return", []]);', "  //"),
     ("a collection is filled past the method of its class", B, '[1, (o, self, [from]) => o.emit(["callm", o.temp(), self, by, parts(o, iterate(o, from!))])]', '[1, (o, self, [from]) => { for (const x of parts(o, iterate(o, from!))) o.emit(["set", self, VALUES, x]); void by; }]'),
     ("a map's entries have the value first", B, "each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))", "each((o, self) => pair(o, read(o, self, VALUES), read(o, self, KEYS)))"),
@@ -144,8 +144,24 @@ MUTANTS = [
     ("`catch (e) { var [e] = x; }` assigns the function's e", L, ": namesIn(d.name).map((n) => n.text);", ": ts.isIdentifier(d.name) ? [d.name.text] : [];"),
     ("a name that a pattern declares again is a new one", L, "if (s && key(s) !== e) {", "if (false) {"),
     ("a text may be one of the names that are used here", L, 'if (ts.isStringLiteralLike(n) && n.text.includes("\\ue001"))', "if (false)"),
-    ("a method gives what it likes where it says nothing", L, "this.goalOf(...as.map((s) => s.getReturnType())) : this.givenAbove(n)", "this.goalOf(...as.map((s) => s.getReturnType())) : undefined"),
+    ("a method gives what it likes where it says nothing", L, " : placed ? this.goalOf(placed) : this.givenAbove(n)", " : placed ? this.goalOf(placed) : undefined"),
     ("only the next class above says what a method gives", L, "&& !up.type) ask(up);", "&& !up.type) void up;"),
+    # rest parameters and spreads
+    ("a rest parameter is another array than the call fills", L, 'this.emit(["copy", q, fn.rest], p); }', 'this.emit(["arr", q], p); }'),
+    ("a spread gives what an array has, and nothing that is iterated", L, '    this.emit(["putElem", d, this.iterated(o, [this.typeOf(e)], e, x, index === undefined ? iterate : byIterator)], x);', '    if (index === undefined) this.emit(["putElem", d, this.iterated(o, [this.typeOf(e)], e, x, iterate)], x);'),
+    ("what a spread hands to a parameter is asked for nothing", L, "for (let i = known; i < own; i++)", "for (let i = own; i < own; i++)"),
+    ("what a spread hands to a tuple's front is asked for nothing", L, "for (let j = Math.max(0, known - own); j < each; j++)", "for (let j = each; j < each; j++)"),
+    ("what a spread hands to the rest is asked for nothing", L, "      ask(q, at, rest, this.restOf(typeOf(rest), front, Infinity, true));", "      void q;"),
+    ("a library's function takes one argument from a spread", L, "return [...fixed, x, x];", "return [...fixed, x];"),
+    ("an array's method takes a spread wherever it stands", L, "fixed.length >= (alike.get(k!) ?? Infinity)", "true"),
+    ("the rest of an object has all of it", L, 'parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : []))', "[]"),
+    ("the rest of an array begins where the pattern does", L, '["spread", q, there, key.from, 0]', '["spread", q, there, 0, 0]'),
+    ("what an object takes over is not asked for its class", L, 'this.receiver(p.expression, "{ ... }")', "this.expr(p.expression)"),
+    ("`slice()` moves the elements", B, '["spread", r, a, 0, 0]); o.emit(["copy", d, r]); },', '["spread", r, a, 0, 1]); o.emit(["copy", d, r]); },'),
+    ("a class's own name is never asked for when it is printed", B, "  if (o.named) {", "  if (false as boolean) {"),
+    ("a static `name` is like any other", L, 'this.nameOf(n.name) === "name") this.staticName = true;', 'this.nameOf(n.name) === "name") this.staticName = false;'),
+    ("what an accessor of an element gives is not asked for when it is printed", B, 'for (const v of [x, read(o, x, "0"), read(o, x, "1")])', "for (const v of [x])"),
+    ("an accessor says nothing of what is above it", L, "ts.isGetAccessor(n) ? [is] : this.callsOf(is)", "ts.isGetAccessor(n) ? [] : this.callsOf(is)"),
     # what a second reader found in these
     ("a class statement's contexts are taken for values", P, "this.add(this.evalsOf(i[2]), x);", "this.put(this.evalsOf(i[2]), x);"),
     ("the library's declarations are of 2022", C, "target: ts.ScriptTarget.ESNext, module:", "target: ts.ScriptTarget.ES2022, module:"),
@@ -155,59 +171,104 @@ MUTANTS = [
     ("an iterator's methods know what its `next()` gives", B, "  const x = steps(o, self), r = o.temp();\n  o.emit([\"call\", r, args[0]!,", "  const x = read(o, self, VALUES), r = o.temp();\n  o.emit([\"call\", r, args[0]!,"),
     ("what is iterated is not told when it is left", B, '  o.emit(["callm", o.temp(), it, "return", []]);', ""),
     ("`flatMap` wants something to iterate", B, "copied(o, iterate(o, r), steps(o, r))", "iterate(o, r)"),
-    ("printing runs nothing", B, "  const kinds = [\"Map\", \"Set\"].filter((k) => o.names(k));", "  const kinds: string[] = [];"),
+    ("printing runs nothing", B, "  const kinds = [\"Map\", \"Set\"].filter((k) => o.names(k)),", "  const kinds: string[] = [],"),
     ("printing shows only what it is given", B, '  o.emit(["values", all, all]);\n', ""),
     ("a printed collection's size is a number", B, '  o.emit(["coerce", read(o, m, "size")]);\n', ""),
-    ("what nobody catches is not shown", L, "        show(this.out(s), [v]);\n", ""),
+    ("what nobody catches is not shown", L, "        uncaught(this.out(s), v);\n", ""),
     ("what stands in for nothing has no type", L, "...(initial ? [this.typeOf(initial)] : [])], 0);", "], 0);"),
     ("of two tuples the first says what a part is", L, "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types)", "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types.slice(0, 1))"),
     ("an array has no part under a number's name", L, "(/^\\d+$/.test(name) ? t.getNumberIndexType() : undefined) ??", ""),
     ("nobody asks for an iterator", L, '(q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") :', '(q, what) => (what === "iterator" ? q :'),
     ("nobody asks for what an iterator gives", L, ': this.relied(e, q, results, ".value")));', ": q));"),
+    # accessors, what a class has itself, private names, `super`
+    ("a setter is lost", L, "half === 2 ? f : null, half === 3 ? f : null]", "half === 2 ? f : null, null]"),
+    ("the second of a pair of accessors is lost", L, 'else if (old?.[1] === "accessor") old[half] = f;', 'else if (old?.[1] === "accessor") void f;'),
+    ("a field is stored by the setter of the class above", L, 'this.emit(["define", self, k, m.initializer', 'this.emit(["set", self, k, m.initializer'),
+    ("what a getter gives is what its own text says", L, "const said = n.type ?? (ts.isGetAccessor(n) ?", "const said = n.type ?? (false && ts.isGetAccessor(n) ?"),
+    ("an accessor that only a type has is asked like a function", L, "if (ts.isAccessor(d) && d.body) continue;", "if (ts.isAccessor(d)) continue;"),
+    ("a static field is asked for nothing", L, "const goal = fixed ? this.goalOf(this.typeOf(m)) : undefined;", "const goal = undefined as number[] | undefined;"),
+    ("what is stored in a class below is asked in the one above", L, "const there = field && !modified(field, K.StaticKeyword) && ", "const there = field && "),
+    ("a static method has an instance for its `this`", L, "(fixed ? undefined : [cls])", "[cls]"),
+    ("nothing runs what is static", L, 'this.emit(["call", this.temp(n), t, d, []], n); }', "}"),
+    ("`super.m()` runs the method of the object's own class", L, '["getSuper", d, this.self, up.parent, k]', '["get", d, this.self, k]'),
+    ("`super.m()` has no `this`", L, 'this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);', 'this.emit(["call", d, this.superMember(of, k), this.undef(e), ...args], e);'),
+    ("a private name is the same in every class", L, "`\\ue001${id}${n.text}`", "`\\ue001${n.text}`"),
+    ("a class is not asked for its iterator", B, 'for (const t of ["object", "function"])', 'for (const t of ["object"])'),
     ("one map is as good as another", P, "collection && this.way.sites > 0 ? COLLECTIONS : this.way.sites", "this.way.sites > 0 ? 1 : 0"),
+    # what a third reader found in these
+    ("nobody asks whether an iterator has ended", B, '  read(o, s, "done");', "  //"),
+    ("Node asks nothing of an error that nobody catches", B, "  for (const k of UNCAUGHT) if (o.accessors.has(k))", "  for (const k of UNCAUGHT) if (false as boolean)"),
+    ("an error's message stays what it is", B, '  if (o.accessors.has("message")) o.emit(["set", v, "message", prim(o, "str")]);\n', ""),
+    ("Node asks nothing of an object that it prints", B, "asked = PRINTED.filter((k) => o.accessors.has(k));", "asked: string[] = [];"),
+    ("`super.m?.()` is never undefined", L, '        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n        return d;\n      }\n      let o', "        return d;\n      }\n      let o"),
+    ("a class is shown by its own name alone", L, 'if (this.staticName) this.emit(["get", this.temp(t), sup, "name"], t);', ""),
+    ("the size of a Map is a field of its own", B, "  [\"Map\", { getters: sized, ctor:", "  [\"Map\", { fields: [0, (o, self) => o.emit([\"set\", self, \"size\", prim(o, \"num\")])], ctor:"),
+    ("the field is asked for what an accessor gets", L, " && !(k !== undefined && this.accessors.has(k)) ? field", " ? field"),
+    ("what an accessor of a literal gives is asked for nothing", L, " : placed ? this.goalOf(placed) : this.givenAbove(n)", " : this.givenAbove(n)"),
+    ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
+    ("what an object is given by an accessor of its type is asked for nothing", L, "field || (d && ts.isAccessor(d)) || this.goalOf(of)", "field || this.goalOf(of)"),
+    ("what a type adds to a class itself is asked for nothing", L, "this.goalOf(of) || this.isOfClass(of) ?", "this.goalOf(of) ?"),
+    ("a spread stands for one argument", L, "(ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);", "1 + 0 * this.lengthOf(this.typeOf(a)), 0);"),
 ]
-wanted = [a for a in sys.argv[1:] if a != "--random"]
+args = [a for a in sys.argv[1:] if a != "--random"]
+wanted = [a for a in args if not a.startswith("-j")]
+jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
-unseen = 0
-with tempfile.TemporaryDirectory() as tmp:
-    work = pathlib.Path(tmp) / "touchstone"
-    shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
-    (work / "node_modules").symlink_to(HERE / "node_modules")
-    env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
-    sources = {path: (work / path).read_text() for path in (L, B, T, C, M, P)}
+env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P)}
+todo, unseen = queue.Queue(), []
+for name, path, text, fault in MUTANTS:
+    if sources[path].count(text) != 1:
+        sys.exit(f"{path} no longer has the text this mutant changes: {name} ({sources[path].count(text)})")
+    if not wanted or any(w in name for w in wanted):
+        todo.put((name, path, text, fault))
+
+
+def seen_by(work):
     def answer(*command):
-        return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=300)
-    # (what the programs do under Node is written down once: it is not the checker's affair)
-    subprocess.run(["node", "-e", "import('./tests/checker.setup.ts').then((m) => m.default())"], cwd=work, env=env, check=True)
-    for name, path, text, fault in MUTANTS:
-        if wanted and not any(w in name for w in wanted):
-            continue
-        source = sources[path]
-        if source.count(text) != 1:
-            sys.exit(f"{path} no longer has the text this mutant changes: {name} ({source.count(text)})")
-        (work / path).write_text(source.replace(text, fault))
-        by = None
+        return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=600)
+    if not random_only:
+        run = answer("node", "tests/run.ts", "--first", "--kept")
+        if run.returncode:
+            return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
+        if answer("node", "tests/forms.ts", "plain").returncode:
+            return "the places of tests/forms.ts"
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew"):
+        if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
+            return f"random snippets ({grammar})"
+    for first in range(1, 201, 100):
+        run = answer("node", "tests/fuzz.ts", "100", str(first))
+        if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
+            return f"random programs {first}-{first + 99}"
+
+
+def work_off(work):
+    while True:
         try:
-            if not random_only:
-                run = answer("node", "tests/run.ts", "--first", "--kept")
-                if run.returncode:
-                    by = "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
-                elif answer("node", "tests/forms.ts", "plain").returncode:
-                    by = "the places of tests/forms.ts"
-            for grammar in ("flow", "names", "data", "classes"):
-                if by:
-                    break
-                if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
-                    by = f"random snippets ({grammar})"
-            for first in range(1, 201, 100):
-                if by:
-                    break
-                run = answer("node", "tests/fuzz.ts", "100", str(first))
-                if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
-                    by = f"random programs {first}-{first + 99}"
+            name, path, text, fault = todo.get_nowait()
+        except queue.Empty:
+            return
+        (work / path).write_text(sources[path].replace(text, fault))
+        try:
+            by = seen_by(work)
         except subprocess.TimeoutExpired:
             by = "a checker that does not stop"
-        (work / path).write_text(source)
-        unseen += by is None
+        (work / path).write_text(sources[path])
+        if not by:
+            unseen.append(name)
         print(f"{'seen by ' + by if by else 'UNSEEN':40} {name}", flush=True)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    copies = [pathlib.Path(tmp) / f"touchstone{n}" for n in range(jobs)]
+    for work in copies:
+        shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
+        (work / "node_modules").symlink_to(HERE / "node_modules")
+    # (what the programs do under Node is written down once: it is not the checker's affair)
+    subprocess.run(["node", "-e", "import('./tests/checker.setup.ts').then((m) => m.default())"], cwd=copies[0], env=env, check=True)
+    threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 sys.exit(1 if unseen else 0)

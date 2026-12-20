@@ -57,8 +57,8 @@ function asked(c: ts.TypeChecker, t: ts.Type, depth = 0): Asked | undefined {
 const RECORDER = `
 import { writeFileSync } from "node:fs";
 const protos = new Map(), lies = new Map(), file = process.argv[2], proto = Object.getPrototypeOf;
-const fields = new Map(), made = new Set();
-export function $K(n, c, fs) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); fields.set(c.prototype, fs); }
+const fields = new Map(), fixed = new Map(), made = new Set();
+export function $K(n, c, fs, own) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); fields.set(c.prototype, fs); fixed.set(c, own); }
 export function $I(o) { if (made.size < 20000) made.add(o); }
 function say(v) {
   if (typeof v === "function") return "a function";
@@ -70,6 +70,7 @@ function say(v) {
   return "a " + (typeof name === "string" ? name : "?");
 }
 function is(v, n) { for (let o = typeof v === "object" ? v : null; o !== null; o = proto(o)) if (protos.get(n)?.has(o)) return true; return false; }
+export const $G = (vs, looks, others) => vs.map((v, k) => (k < looks.length ? looks[k] : others)?.(v) ?? v);
 export function $W(v, iterator, result) {
   if (v === undefined || v === null || Array.isArray(v) || typeof v[Symbol.iterator] !== "function") return v;
   return { [Symbol.iterator]() { const it = iterator(v[Symbol.iterator]()); return { next: (...as) => result(it.next(...as)), get return() { const f = it.return; return f && ((...as) => f.apply(it, as)); } }; } };
@@ -82,6 +83,7 @@ export function $L(id, classes, prims, v) {
 process.on("exit", () => {
   // what every instance has in its fields at the end, by the type that each of its classes gives them
   for (const v of made) for (let o = proto(v); o !== null; o = proto(o)) for (const [k, id, classes, prims] of fields.get(o) ?? []) if (Object.hasOwn(v, k)) $L(id, classes, prims, v[k]);
+  for (const [c, own] of fixed) for (const [k, id, classes, prims] of own) if (Object.hasOwn(c, k)) $L(id, classes, prims, c[k]);
   writeFileSync(file, JSON.stringify([...lies]));
 });
 `;
@@ -211,10 +213,13 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     const parts = (t: ts.Type): ts.Type[] => (t.isUnion() ? t.types.flatMap(parts) : [t]);
     /** How the type of the place where a function stands declares it: each way to call something that the place lets in. */
     const declaring = (o: ts.FunctionLikeDeclaration): ts.Signature[] => {
-      const name = o.name?.getText(file) ?? "", whole = ts.isFunctionExpression(o) || ts.isArrowFunction(o) ? c.getContextualType(o) : undefined;
-      const object = ts.isMethodDeclaration(o) && ts.isObjectLiteralExpression(o.parent) ? c.getContextualType(o.parent) : undefined;
-      const member = (t: ts.Type): ts.Type[] => { const p = t.getProperties().find((p) => p.name === name), i = c.getIndexInfosOfType(t)[0]; return p ? [c.getTypeOfSymbolAtLocation(p, o)] : i ? [i.type] : []; };
-      return [...(whole ? [whole] : []), ...(object ? parts(object).flatMap(member) : [])].flatMap(parts).flatMap((t) => c.getSignaturesOfType(t, ts.SignatureKind.Call));
+      const whole = ts.isFunctionExpression(o) || ts.isArrowFunction(o) ? c.getContextualType(o) : undefined;
+      return [...(whole ? [whole] : []), ...(ts.isMethodDeclaration(o) ? member(o) : [])].flatMap(parts).flatMap((t) => c.getSignaturesOfType(t, ts.SignatureKind.Call));
+    };
+    /** What the place where an object literal stands says of one of its methods or accessors. */
+    const member = (o: ts.MethodDeclaration | ts.AccessorDeclaration): ts.Type[] => {
+      const object = ts.isObjectLiteralExpression(o.parent) ? c.getContextualType(o.parent) : undefined, name = o.name.getText(file);
+      return (object ? parts(object) : []).flatMap((t) => { const p = t.getProperties().find((p) => p.name === name), i = c.getIndexInfosOfType(t)[0]; return p ? [c.getTypeOfSymbolAtLocation(p, o)] : i ? [i.type] : []; });
     };
     /** What a value is that any of the types lets in. Undefined where there is none, or one that lets in anything. */
     const anyOf = (kind: Kind, node: ts.Node, types: readonly (ts.Type | undefined)[], v: ts.Expression): ts.Expression | undefined => {
@@ -241,7 +246,8 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
       const open: ts.Statement[] = [];
       const names = (p: ts.BindingPattern): ts.Identifier[] => p.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : ts.isIdentifier(e.name) ? [e.name] : names(e.name)));
       for (const p of o.parameters) {
-        if (ts.isIdentifier(p.name)) { if (p.name.text !== "this" && !p.dotDotDotToken) es.push(look("parameter", p, typeOf(p), f.createIdentifier(p.name.text))); continue; }
+        const placed = ts.isSetAccessor(o) && !p.type ? member(o) : [];
+        if (ts.isIdentifier(p.name)) { if (p.name.text !== "this" && !p.dotDotDotToken) es.push(anyOf("parameter", p, placed.length ? placed : [typeOf(p)], f.createIdentifier(p.name.text))); continue; }
         const v = whole(p);
         if (v) open.push(opening(p.name, wrap("parameter", p, typeOf(p), v), ts.NodeFlags.None)); else es.push(...names(p.name).map(named));
       }
@@ -256,27 +262,38 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     };
     const result = (o: ts.FunctionLikeDeclaration, e: ts.Expression): ts.Expression => {
       if (ts.isConstructorDeclaration(o) || o.asteriskToken || ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async) return e;
+      // (of a pair of accessors one says for both what the property is)
+      const pair = ts.isGetAccessor(o) && !o.type ? c.getSymbolAtLocation(o.name) : undefined;
+      if (pair?.declarations?.some((d) => ts.isSetAccessor(d) && d.parameters[0]?.type)) return wrap("result", o, c.getTypeOfSymbolAtLocation(pair, o), e);
       // (a method of a class that does not say it: each class and interface behind its `extends` and `implements` does)
+      const met = new Set<ts.Declaration>();
       const up = (d: ts.Declaration | undefined): ts.Symbol[] => {
-        if (!d || (d as ts.MethodDeclaration).type || !ts.isClassLike(d.parent) || ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Static) return [];
+        if (!d || met.has(d) || !met.add(d) || (d as ts.MethodDeclaration).type || !ts.isClassLike(d.parent) || ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Static) return [];
         const ps = (d.parent.heritageClauses ?? []).flatMap((h) => h.types.map((t) => c.getPropertyOfType(typeOf(t), o.name!.getText(file)))).filter((p) => p !== undefined);
         return [...ps, ...ps.flatMap((p) => up(p.valueDeclaration))];
       };
+      if (ts.isGetAccessor(o) && !o.type && member(o).length) return anyOf("result", o, member(o), e) ?? e;
       for (const p of up(o)) { const is = c.getTypeOfSymbolAtLocation(p, o); e = anyOf("result", o, ts.isGetAccessor(o) ? [is] : c.getSignaturesOfType(is, ts.SignatureKind.Call).map((s) => s.getReturnType()), e) ?? e; }
       return (o.type ? look("result", o, c.getTypeFromTypeNode(o.type), e) : anyOf("result", o, declaring(o).map((s) => s.getReturnType()), e)) ?? e;
     };
-    const classes = (ss: readonly ts.Statement[]): ts.Statement[] => ss.flatMap((s): ts.Statement[] => {
-      const v = ts.visitNode(s, visit) as ts.Statement;
-      if (!ts.isClassDeclaration(s) || !s.name || ts.getCombinedModifierFlags(s) & ts.ModifierFlags.Ambient) return [v];
-      // (an instance of a class is one of each class above it, by its prototypes)
-      const fields = c.getPropertiesOfType(typeOf(s)).flatMap((p) => {
-        const d = p.valueDeclaration ?? p.declarations?.[0], holds = (x: ts.Node): x is ts.PropertyDeclaration => ts.isPropertyDeclaration(x) || ts.isPropertySignature(x) || ts.isParameter(x);
-        // (one for what the class says of it, and one for each declaration by itself)
-        const as = [d && holds(d) ? taken("field", d, c.getTypeOfSymbolAtLocation(p, s)) : undefined, ...(p.declarations ?? []).map((x) => (x !== d && holds(x) && x.type ? taken("field", x, c.getTypeFromTypeNode(x.type)) : undefined))];
+    const classes = (ss: readonly ts.Statement[]): ts.Statement[] => ss.map((s) => ts.visitNode(s, visit) as ts.Statement);
+    /** The class, which says from within what its instances and itself should have in their fields, before anything else in
+     *  it runs. Every instance tells of itself, in a field that only its class sees. */
+    const telling = (o: ts.ClassLikeDeclaration, m: ts.ClassLikeDeclaration): ts.Node => {
+      const of = typeOf(o).getSymbol(), holds = (x: ts.Node): x is ts.PropertyDeclaration => ts.isPropertyDeclaration(x) || ts.isPropertySignature(x) || ts.isParameter(x);
+      // (one for what the class says of it, and one for each declaration by itself. An instance of a class is one of each
+      //  class above it, by its prototypes)
+      const looks = (t: ts.Type, own: (d: ts.Declaration) => boolean): ts.Expression => f.createArrayLiteralExpression(c.getPropertiesOfType(t).flatMap((p) => {
+        const d = p.valueDeclaration ?? p.declarations?.[0];
+        if (d && !own(d)) return [];
+        const as = [d && holds(d) ? taken("field", d, c.getTypeOfSymbolAtLocation(p, o)) : undefined, ...(p.declarations ?? []).map((x) => (x !== d && holds(x) && x.type ? taken("field", x, c.getTypeFromTypeNode(x.type)) : undefined))];
         return as.flatMap((a) => (a ? [f.createArrayLiteralExpression([f.createStringLiteral(p.name), ...a])] : []));
-      });
-      return [v, f.createExpressionStatement(run("$K", num(id(s)), f.createIdentifier(s.name.text), f.createArrayLiteralExpression(fields)))];
-    });
+      }));
+      const isStatic = (d: ts.Declaration): boolean => (ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Static) !== 0;
+      const say = !of ? [] : [f.createClassStaticBlockDeclaration(f.createBlock([f.createExpressionStatement(run("$K", num(id(o)), f.createThis(), looks(c.getDeclaredTypeOfSymbol(of), () => true), looks(c.getTypeOfSymbolAtLocation(of, o), (d) => d.parent === o && isStatic(d))))]))];
+      const members = [...say, f.createPropertyDeclaration(undefined, f.createPrivateIdentifier("#touchstone"), undefined, undefined, run("$I", f.createThis())), ...m.members];
+      return ts.isClassDeclaration(m) ? f.updateClassDeclaration(m, m.modifiers, m.name, m.typeParameters, m.heritageClauses, members) : f.updateClassExpression(m as ts.ClassExpression, m.modifiers, m.name, m.typeParameters, m.heritageClauses, members);
+    };
     const visit = (o: ts.Node): ts.Node => {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o) || ts.isIndexSignatureDeclaration(o)) return o;
       if (ts.canHaveModifiers(o) && ts.getModifiers(o)?.some((m) => m.kind === K.DeclareKeyword)) return o;
@@ -301,7 +318,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         const t = temp();
         return f.updateCatchClause(o, f.createVariableDeclaration(t), f.createBlock([opening(o.variableDeclaration.name, t, ts.NodeFlags.Let), ts.visitNode(o.block, visit) as ts.Block]));
       }
-      if (ts.isParameter(o)) { const v = whole(o); if (v) return f.updateParameterDeclaration(o, undefined, undefined, v, undefined, o.type, undefined); }
+      if (ts.isParameter(o)) { const v = whole(o); if (v) return f.updateParameterDeclaration(o, undefined, o.dotDotDotToken, v, undefined, o.type, undefined); }
       if (ts.isForOfStatement(o)) {
         const l = o.initializer, n = ts.visitEachChild(o, visit, ctx), over = iterated(o.expression, typeOf(o.expression), wrap("receiver", o.expression, typeOf(o.expression), n.expression));
         const p = ts.isVariableDeclarationList(l) ? undefined : through(l);
@@ -315,8 +332,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         return f.updateForOfStatement(n, n.awaitModifier, n.initializer, over, e ? f.createBlock([f.createExpressionStatement(e), n.statement]) : n.statement);
       }
       const n = ts.visitEachChild(o, visit, ctx);
-      // (every instance tells of itself, in a field that only its class sees)
-      if (ts.isClassDeclaration(o)) { const m = n as ts.ClassDeclaration; return f.updateClassDeclaration(m, m.modifiers, m.name, m.typeParameters, m.heritageClauses, [f.createPropertyDeclaration(undefined, f.createPrivateIdentifier("#touchstone"), undefined, undefined, run("$I", f.createThis())), ...m.members]); }
+      if (ts.isClassLike(o)) return telling(o, n as ts.ClassLikeDeclaration);
       if (ts.isReturnStatement(o) && o.expression) {
         const of = ts.findAncestor(o, (p): p is ts.FunctionLikeDeclaration => ts.isFunctionLike(p) && "body" in p);
         return of ? f.updateReturnStatement(n as ts.ReturnStatement, result(of, (n as ts.ReturnStatement).expression!)) : n;
@@ -332,6 +348,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         const m = n as ts.PropertyDeclaration;
         return f.updatePropertyDeclaration(m, m.modifiers, m.name, m.questionToken ?? m.exclamationToken, m.type, wrap("field", o, typeOf(o), m.initializer!));
       }
+      if (ts.isSpreadAssignment(o) && !isTarget(o)) return f.updateSpreadAssignment(n as ts.SpreadAssignment, wrap("receiver", o.expression, typeOf(o.expression), (n as ts.SpreadAssignment).expression));
       if (!ts.isExpression(o)) return n;
       if (ts.isSpreadElement(o) && !isTarget(o)) return f.updateSpreadElement(n as ts.SpreadElement, iterated(o.expression, typeOf(o.expression), wrap("receiver", o.expression, typeOf(o.expression), (n as ts.SpreadElement).expression)));
       const taken = ts.isBinaryExpression(o) && o.operatorToken.kind === K.EqualsToken && !isTarget(o) ? through(o.left) : undefined;
@@ -349,10 +366,18 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         if (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) {
           // (what is computed between the brackets has a symbol too, and it is not the field's)
           const s = ts.isPropertyAccessExpression(t) ? c.getSymbolAtLocation(t.name) : ts.isStringLiteralLike(t.argumentExpression) ? c.getSymbolAtLocation(t.argumentExpression) : undefined;
-          const d = s?.valueDeclaration ?? s?.declarations?.[0];
-          if (d && (ts.isPropertyDeclaration(d) || (ts.isParameter(d) && ts.isParameterPropertyDeclaration(d, d.parent)) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && (c.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class))) return f.updateBinaryExpression(m, m.left, m.operatorToken, look("field", d, typeOf(d), m.right) ?? wrap("stored", t, typeOf(t), m.right));
-          // (under an index signature of the class there is no field of that name, nor under one that a type adds to the class's)
-          if ((!d || ts.isPropertySignature(d)) && asked(c, typeOf(t.expression))?.classes.length) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
+          const by = s?.valueDeclaration ?? s?.declarations?.[0], d = by && ts.isIndexSignatureDeclaration(by) ? undefined : by;
+          // (a class below gets a property of its own by it)
+          if (d && ts.isPropertyDeclaration(d) && ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Static) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
+          if (d && (ts.isPropertyDeclaration(d) || (ts.isParameter(d) && ts.isParameterPropertyDeclaration(d, d.parent)) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && (c.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class))) {
+            // (where an accessor has the name too, the field may not be what gets it)
+            const setter = (x: ts.Node): boolean => (ts.isSetAccessor(x) && c.getSymbolAtLocation(x.name)?.name === s!.name) || (ts.forEachChild(x, setter) ?? false);
+            return f.updateBinaryExpression(m, m.left, m.operatorToken, (setter(file) ? undefined : look("field", d, typeOf(d), m.right)) ?? wrap("stored", t, typeOf(t), m.right));
+          }
+          // (under an index signature of the class there is no field of that name, nor under one that a type adds to the class's.
+          //  The object may be the class itself)
+          const of = typeOf(t.expression), itself = [of, ...(of.isUnionOrIntersection() ? of.types : [])].some((u) => u.symbol && u.symbol.flags & ts.SymbolFlags.Class && c.getSignaturesOfType(u, ts.SignatureKind.Construct).length > 0);
+          if ((d && ts.isAccessor(d)) || ((!d || ts.isPropertySignature(d)) && (itself || asked(c, of)?.classes.length))) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
         }
         return m;
       }
@@ -371,16 +396,30 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         return ts.isElementAccessChain(o) ? f.updateElementAccessChain(n as ts.ElementAccessChain, v, o.questionDotToken, (n as ts.ElementAccessChain).argumentExpression) : f.updateElementAccessExpression(n as ts.ElementAccessExpression, v as ts.LeftHandSideExpression, (n as ts.ElementAccessExpression).argumentExpression);
       }
       if ((ts.isCallExpression(o) || ts.isNewExpression(o)) && o.arguments?.length) {
-        const ps = c.getResolvedSignature(o)?.getParameters() ?? [], m = n as ts.CallExpression | ts.NewExpression;
-        const args = m.arguments!.map((a, i) => {
+        const ps = c.getResolvedSignature(o)?.getParameters() ?? [], m = n as ts.CallExpression | ts.NewExpression, first = o.arguments.findIndex(ts.isSpreadElement);
+        // (how many arguments there are, where each spread is of a tuple that says it)
+        const each = o.arguments.map((a) => { const t = ts.isSpreadElement(a) ? typeOf(a.expression) : undefined; return !t ? 1 : c.isTupleType(t) && !(t as ts.TupleTypeReference).target.hasRestElement && (t as ts.TupleTypeReference).target.minLength === (t as ts.TupleTypeReference).target.fixedLength ? (t as ts.TupleTypeReference).target.fixedLength : undefined; });
+        const count = each.includes(undefined) ? undefined : each.reduce((x: number, y) => x + y!, 0);
+        // (from a spread on an argument has its number when the program runs: the looks are laid out for each, and one for all
+        //  that come after those)
+        const behind = (): ts.Expression => {
+          const end = ps[ps.length - 1], d = end?.valueDeclaration, rest = d && ts.isParameter(d) && d.dotDotDotToken ? parts(c.getTypeOfSymbolAtLocation(end!, o)) : [], own = rest.length ? ps.length - 1 : ps.length, at = o.arguments![first]!;
+          const front = Math.max(0, ...rest.map((t) => (c.isTupleType(t) ? (t as ts.TupleTypeReference).target.fixedLength : 0)));
+          const by = (types: (ts.Type | undefined)[]): ts.Expression => { const x = temp(), l = types.length ? anyOf("argument", at, types, x) : undefined; return l ? f.createArrowFunction(undefined, undefined, [f.createParameterDeclaration(undefined, undefined, x)], undefined, undefined, l) : f.createIdentifier("undefined"); };
+          const looks = Array.from({ length: Math.max(0, own + front - first) }, (_, j) => { const k = first + j; return by(k < own ? [c.getTypeOfSymbolAtLocation(ps[k]!, o)] : rest.flatMap((t) => laidOut(t, 1000)[k - own] ?? [])); });
+          const others = rest.flatMap((t) => (c.isTupleType(t) ? c.getTypeArguments(t as ts.TypeReference).slice(front).map((u, j) => ((t as ts.TupleTypeReference).target.elementFlags[front + j]! & ts.ElementFlags.Variadic ? c.getIndexTypeOfType(u, ts.IndexKind.Number) : u)) : [c.getIndexTypeOfType(t, ts.IndexKind.Number)]));
+          return f.createSpreadElement(run("$G", f.createArrayLiteralExpression(m.arguments!.slice(first)), f.createArrayLiteralExpression(looks), by(others)));
+        };
+        const args = (first < 0 ? [...m.arguments!] : m.arguments!.slice(0, first)).map((a, i) => {
           const from = o.arguments![i]!;
-          if (ts.isSpreadElement(from)) return a;
           const last = ps[ps.length - 1], rest = last?.valueDeclaration && ts.isParameter(last.valueDeclaration) && last.valueDeclaration.dotDotDotToken && i >= ps.length - 1;
           const p = rest ? last : ps[i];
           if (!p) return a;
           const t = c.getTypeOfSymbolAtLocation(p, o);
-          return rest ? anyOf("argument", from, parts(t).flatMap((u) => laidOut(u, o.arguments!.length - ps.length + 1)[i - ps.length + 1] ?? []), a) ?? a : wrap("argument", from, t, a);
+          return !rest ? wrap("argument", from, t, a) : count === undefined && parts(t).some((u) => c.isTupleType(u) && laidOut(u, 1000)[i - ps.length + 1] !== laidOut(u, 1000)[999]) ? a
+            : anyOf("argument", from, parts(t).flatMap((u) => laidOut(u, (count ?? 1000) - ps.length + 1)[i - ps.length + 1] ?? []), a) ?? a;
         });
+        if (first >= 0) args.push(behind());
         if (ts.isNewExpression(o)) return f.updateNewExpression(m as ts.NewExpression, (m as ts.NewExpression).expression, m.typeArguments, args);
         return ts.isCallChain(o) ? f.updateCallChain(m as ts.CallChain, (m as ts.CallChain).expression, o.questionDotToken, m.typeArguments, args) : f.updateCallExpression(m as ts.CallExpression, (m as ts.CallExpression).expression, m.typeArguments, args);
       }
@@ -389,7 +428,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     return f.updateSourceFile(root, classes(root.statements));
   }]);
   const js = ts.transpileModule(ts.createPrinter().printFile(out.transformed[0]!), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  return { text: `import { $W, $L, $K, $I } from "./lies.mjs";\n${js.replace(/^#!.*/, "")}`, looks };
+  return { text: `import { $G, $W, $L, $K, $I } from "./lies.mjs";\n${js.replace(/^#!.*/, "")}`, looks };
 }
 
 /** What the program's types say falsely when it runs: the places with the look's kind, and what stood there. */
@@ -436,15 +475,16 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
     if (l.kind === "argument") {
       if (ts.isPropertyAccessExpression(n.parent) || ts.isElementAccessExpression(n.parent)) return !at("receiver", n) && !before(n as ts.Expression);      // (a call's `this`)
       const call = n.parent as ts.CallExpression | ts.NewExpression, i = call.arguments!.indexOf(n as ts.Expression), d = c.getResolvedSignature(call)?.declaration;
-      const p = d && "parameters" in d ? (d as ts.SignatureDeclaration).parameters.filter((q) => !(ts.isIdentifier(q.name) && q.name.text === "this"))[i] : undefined;
-      return !(p && at("parameter", p)) && !before(n as ts.Expression);
+      const ps = d && "parameters" in d ? (d as ts.SignatureDeclaration).parameters.filter((q) => !(ts.isIdentifier(q.name) && q.name.text === "this")) : [];
+      return !(ts.isSpreadElement(n) ? ps.slice(i) : ps.slice(i, i + 1)).some((p) => at("parameter", p)) && !before(n as ts.Expression);
     }
     // what is taken apart where it is given has been asked there
     if (l.kind === "receiver" && ts.isParameter(n.parent) && n.parent.name === n) return !at("parameter", n.parent);
     // (a field of a class of the program's has been asked itself)
     if (l.kind === "stored") {
       const a = ts.findAncestor(n, ts.isBinaryExpression), d = c.getSymbolAtLocation(ts.isPropertyAccessExpression(n) ? n.name : (n as ts.ElementAccessExpression).argumentExpression)?.valueDeclaration;
-      return !(a && before(a.right)) && !(d && at("field", d));
+      const set = d && c.getSymbolAtLocation((d as ts.NamedDeclaration).name!)?.declarations?.find(ts.isSetAccessor);
+      return !(a && before(a.right)) && !(d && at("field", d)) && !(set?.parameters[0] && at("parameter", set.parameters[0]));
     }
     return true;
   });

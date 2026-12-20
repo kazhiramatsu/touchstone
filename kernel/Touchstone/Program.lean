@@ -43,6 +43,13 @@ inductive Test where
   | typeof (t : String)
   deriving DecidableEq, Repr
 
+/-- What a call hands over: what stands at the places of `fixed`, and behind it the elements of the array at `more`
+(`f(a, ...xs)`), which the code has made for the call. -/
+structure Args where
+  fixed : List PlaceId
+  more : Option PlaceId := none
+  deriving Repr, Inhabited
+
 /-- `d` is the place that receives, `o` an object, `s` a source, `i` an index, `f` a function or a class value. -/
 inductive Instr where
   | prim (d : PlaceId) (k : PKind)
@@ -64,7 +71,17 @@ inductive Instr where
   | copy (d s : PlaceId)
   | assume (d s : PlaceId) (t : Test) (truth : Bool)
   | get (d o : PlaceId) (k : Key)
+  /-- `o.k = s`, which may run a setter -/
   | set (o : PlaceId) (k : Key) (s : PlaceId)
+  /-- the object gets a property of its own, whatever its class has under the name: a field, a property of a literal -/
+  | define (o : PlaceId) (k : Key) (s : PlaceId)
+  /-- what the object's own property holds: no program reads only that, but a field's type is asked of it -/
+  | own (d o : PlaceId) (k : Key)
+  /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
+  | getter (o : PlaceId) (k : Key) (s : PlaceId)
+  | setter (o : PlaceId) (k : Key) (s : PlaceId)
+  /-- `super.k` in a method of a class that extends `c`, with `this` at `o` -/
+  | getSuper (d o : PlaceId) (c : ClassId) (k : Key)
   /-- `o[i]` -/
   | index (d o i : PlaceId)
   | setIndex (o i s : PlaceId)
@@ -73,15 +90,20 @@ inductive Instr where
   | elem (d o : PlaceId)
   /-- one more element, at whatever index -/
   | putElem (o s : PlaceId)
+  /-- the array at `o` gets the elements of what is at `s`: that at index `drop` its own at index `to`, and so on
+  (`[a, ...s]`, `[a, ...o] = s`). Iterating is the library's affair here as it is for `elem` -/
+  | spread (o s : PlaceId) (drop to : Nat)
+  /-- the object at `o` gets what the value at `s` has itself, but for these names (`{ ...s }`, `{ a, ...o } = s`) -/
+  | assign (o s : PlaceId) (but : List Key)
   /-- all that the thing at `o` has itself, under whatever name -/
   | values (d o : PlaceId)
   /-- an operator or the library turns the value into a primitive, which runs its `toString` or `valueOf` -/
   | coerce (s : PlaceId)
-  | call (d f self : PlaceId) (args : List PlaceId)
-  | callm (d o : PlaceId) (k : Key) (args : List PlaceId)
-  | new (d f : PlaceId) (args : List PlaceId)
+  | call (d f self : PlaceId) (args : Args)
+  | callm (d o : PlaceId) (k : Key) (args : Args)
+  | new (d f : PlaceId) (args : Args)
   /-- `super(...)` in the constructor of a class that extends `c`, with `this` at `o` -/
-  | super (o : PlaceId) (c : ClassId) (args : List PlaceId)
+  | super (o : PlaceId) (c : ClassId) (args : Args)
   | throw (s : PlaceId)
   | catch (d : PlaceId)
   /-- a construct the lowering has no translation for -/
@@ -92,14 +114,23 @@ structure Fn where
   name : String
   self : PlaceId
   params : List PlaceId
+  /-- where the code puts the array for what a call hands over beyond the parameters -/
+  rest : Option PlaceId
   ret : PlaceId
   code : Array Instr
   deriving Repr, Inhabited
 
+/-- What a class has for its instances under a name. -/
+inductive Member where
+  | method (f : FnId)
+  /-- `get k() { }`, `set k(v) { }`, or both -/
+  | accessor (get set : Option FnId)
+  deriving Repr
+
 structure Class where
   name : String
   parent : Option ClassId
-  methods : List (Key × FnId)
+  members : List (Key × Member)
   /-- runs the field initializers -/
   init : Option FnId
   /-- the constructor that the class writes -/
@@ -142,14 +173,34 @@ def once (p : Program) (c : ClassId) : Bool :=
   | some k => k.once
   | none => false
 
-/-- The method an instance of the class finds under the name, with the class that declares it: the nearest one's. Every
-class has a `constructor` of its own, so a method that has this name (`["constructor"]() {}`) is not found from a class
+/-- What an instance of the class finds under the name, with the class that declares it: the nearest one's. Every class
+has a `constructor` of its own, so a method that has this name (`["constructor"]() {}`) is not found from a class
 below. -/
-def method (p : Program) (c : ClassId) (k : Key) : Option (ClassId × FnId) :=
+def member (p : Program) (c : ClassId) (k : Key) : Option (ClassId × Member) :=
   (if k = "constructor" then [c] else p.chain c).findSome? fun q =>
     match p.classes[q]? with
-    | some cls => (cls.methods.lookup k).map (q, ·)
+    | some cls => (cls.members.lookup k).map (q, ·)
     | none => none
+
+def method (p : Program) (c : ClassId) (k : Key) : Option (ClassId × FnId) :=
+  match p.member c k with
+  | some (q, .method f) => some (q, f)
+  | _ => none
+
+def getter (p : Program) (c : ClassId) (k : Key) : Option (ClassId × FnId) :=
+  match p.member c k with
+  | some (q, .accessor (some g) _) => some (q, g)
+  | _ => none
+
+def setter (p : Program) (c : ClassId) (k : Key) : Option (ClassId × FnId) :=
+  match p.member c k with
+  | some (q, .accessor _ (some g)) => some (q, g)
+  | _ => none
+
+def isAccessor (p : Program) (c : ClassId) (k : Key) : Bool :=
+  match p.member c k with
+  | some (_, .accessor _ _) => true
+  | _ => false
 
 def initOf (p : Program) (q : ClassId) : Option FnId :=
   match p.classes[q]? with

@@ -20,11 +20,11 @@ const PROGRAM: Program = {
   fns: [],
   home: [],
   classes: [
-    { name: "A", parent: null, methods: [["m", 1]], init: null, ctor: null, once: true },
-    { name: "B", parent: 0, methods: [["m", 2], ["n", 3]], init: null, ctor: null, once: true },
-    { name: "C", parent: null, methods: [["toString", 4], ["valueOf", 5]], init: null, ctor: null, once: true },
-    { name: "D", parent: null, methods: [["constructor", 6]], init: null, ctor: null, once: true },
-    { name: "E", parent: 3, methods: [], init: null, ctor: null, once: true },
+    { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true },
+    { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true },
+    { name: "C", parent: null, members: [["toString", "method", 4], ["valueOf", "method", 5]], init: null, ctor: null, once: true },
+    { name: "D", parent: null, members: [["constructor", "method", 6]], init: null, ctor: null, once: true },
+    { name: "E", parent: 3, members: [], init: null, ctor: null, once: true },
   ],
 };
 const CLASSES = [A, B, C, D, E];
@@ -70,7 +70,7 @@ for (const [a, make] of VALUES) {
     // reading and calling by name
     const read = t.read(a, k), key = real(k), v = tried(() => (make() as any)[key]), m = method(a, k);
     asked++;
-    const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" ? foreign(v) :
+    const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
       read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] :
       read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[key] && isPrim(v) && (a[0] === "arr" ? isIndex(k) : ["f", "q"].includes(k)) : false);
     if (!fine) say(`reading .${k} of ${of}`, read, v);
@@ -86,8 +86,10 @@ for (const [a, make] of VALUES) {
     // storing
     const store = t.store(a, k), o = make() as any;
     if (store !== "unknown") {
-      const kept = {}, w = tried(() => { o[key] = kept; return o[key]; });
+      const kept = {}, had = o !== undefined && o !== null && Object.hasOwn(o, key), w = tried(() => { o[key] = kept; return o[key]; });
       asked++;
+      // (a class is one and the same for all the questions)
+      if (a[0] === "cls" && !had) delete o[key];
       // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word)
       const ok = store === "field" ? w === kept : store === "length" ? w === THREW : w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);

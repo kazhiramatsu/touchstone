@@ -4,6 +4,9 @@ export type PKind = "num" | "str" | "bool" | "other";
 
 export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"] | ["typeof", string];
 
+/** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
+export type Args = [fixed: number[], more?: number | undefined];
+
 export type Instr =
   | ["prim", number, PKind]
   | ["const", number, PKind, string]
@@ -19,16 +22,23 @@ export type Instr =
   | ["assume", number, number, Test, boolean]
   | ["get", number, number, string]
   | ["set", number, string, number]
+  | ["own", number, number, string]
+  | ["define", number, string, number]
+  | ["getter", number, string, number]
+  | ["setter", number, string, number]
+  | ["getSuper", number, number, number, string]
   | ["index", number, number, number]
   | ["setIndex", number, number, number]
   | ["elem", number, number]
   | ["putElem", number, number]
+  | ["spread", number, number, number, number]
+  | ["assign", number, number, string[]]
   | ["values", number, number]
   | ["coerce", number]
-  | ["call", number, number, number, number[]]
-  | ["callm", number, number, string, number[]]
-  | ["new", number, number, number[]]
-  | ["super", number, number, number[]]
+  | ["call", number, number, number, ...Args]
+  | ["callm", number, number, string, ...Args]
+  | ["new", number, number, ...Args]
+  | ["super", number, number, ...Args]
   | ["throw", number]
   | ["catch", number]
   | ["norule", string];
@@ -37,14 +47,19 @@ export interface Fn {
   name: string;
   self: number;
   params: number[];
+  /** The place of the array for what a call hands over beyond the parameters. */
+  rest: number | null;
   ret: number;
   code: Instr[];
 }
 
+/** What a class has for its instances under a name. */
+export type Member = [name: string, kind: "method", f: number] | [name: string, kind: "accessor", get: number | null, set: number | null];
+
 export interface Class {
   name: string;
   parent: number | null;
-  methods: [string, number][];
+  members: Member[];
   init: number | null;
   ctor: number | null;
   once: boolean;
@@ -82,8 +97,11 @@ export interface Cert {
   place: [x: number, q: number, values: number[]][];
   /** What an object keeps under a name, and an array at an index that is known. */
   field: [number, string, number[]][];
-  /** What may stand at any index of an array. */
+  /** What may stand at any index of an array, or under any name of an object. */
   elems: [number, number[]][];
+  /** The accessors that an object or a class has itself. */
+  getters: [number, string, number[]][];
+  setters: [number, string, number[]][];
   thrown: number[];
   coerced: number[];
   /** The contexts in which each class statement is evaluated. */
@@ -100,15 +118,16 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "setIndex": case "putElem": case "coerce": case "super": case "throw": case "norule":
+    case "set": case "define": case "getter": case "setter": case "setIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "own": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
 
 /** The places that each instruction reads. */
 export function sources(i: Instr): number[] {
+  const given = (...[fixed, more]: Args): number[] => (more === undefined ? fixed : [...fixed, more]);
   switch (i[0]) {
     case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "catch": case "norule":
       return [];
@@ -116,16 +135,16 @@ export function sources(i: Instr): number[] {
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
     case "assume": return i[3][0] === "inst" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
-    case "get": return [i[2]];
-    case "set": return [i[1], i[3]];
+    case "get": case "own": case "getSuper": return [i[2]];
+    case "set": case "define": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
     case "setIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
-    case "putElem": return [i[1], i[2]];
+    case "putElem": case "spread": case "assign": return [i[1], i[2]];
     case "coerce": case "throw": return [i[1]];
-    case "call": return [i[2], i[3], ...i[4]];
-    case "callm": return [i[2], ...i[4]];
-    case "new": return [i[2], ...i[3]];
-    case "super": return [i[1], ...i[3]];
+    case "call": return [i[2], i[3], ...given(i[4], i[5])];
+    case "callm": return [i[2], ...given(i[4], i[5])];
+    case "new": return [i[2], ...given(i[3], i[4])];
+    case "super": return [i[1], ...given(i[3], i[4])];
   }
 }

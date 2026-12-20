@@ -14,6 +14,10 @@ export interface Out {
   classOf(name: string): number;
   /** Does the program name the class anywhere? (There are no instances of one that it does not name.) */
   names(name: string): boolean;
+  /** Has one of the program's classes a static `name`, in the place of the one that every function has? */
+  readonly named: boolean;
+  /** The names under which the program has an accessor somewhere. */
+  readonly accessors: ReadonlySet<string>;
 }
 
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
@@ -26,32 +30,57 @@ function steps(o: Out, it: number, asked: Asked = (q) => q): number {
   const r = o.temp();
   o.emit(["callm", r, it, "next", []]);
   o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
-  return read(o, asked(r, "result"), "value");
+  const s = asked(r, "result");
+  read(o, s, "done");                                     // (which a getter may give)
+  return read(o, s, "value");
 }
-/** Whatever `for..of` gives one by one, and what it calls for it: an array, a string and what comes from outside are the
- *  library's affair, any other object is asked for its iterator. (So would a function be, if anything could be stored on
- *  one.) */
-export function iterate(o: Out, e: number, asked: Asked = (q) => q): number {
+/** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
+export function byIterator(o: Out, e: number, asked: Asked = (q) => q): number {
   const object = o.temp(), own = o.temp(), it = o.temp();
-  o.emit(["assume", object, e, ["typeof", "object"], true]);
+  for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
   o.emit(["assume", own, object, ["arr"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
-  const x = steps(o, asked(it, "iterator"), asked);
+  return steps(o, asked(it, "iterator"), asked);
+}
+/** Whatever `for..of` gives one by one: an array, a string and what comes from outside are the library's affair. */
+export function iterate(o: Out, e: number, asked?: Asked): number {
+  const x = byIterator(o, e, asked);
   o.emit(["elem", x, e]);
   return x;
 }
 
+/** What Node asks an object that it prints for (it might be a URL), and besides that one that nobody catches. An accessor can
+ *  have the name. (Of an error it asks more: no class of a program extends those here. tests/run.ts holds this to Node's.) */
+export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
- *  its elements: what that runs a class that extends them can have written itself. */
+ *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
+ *  its name, which may be the program's. */
 export function show(o: Out, vs: number[]): void {
-  const kinds = ["Map", "Set"].filter((k) => o.names(k));
-  if (!kinds.length || !vs.length) return;
+  const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k));
+  if (!(kinds.length || o.named || asked.length) || !vs.length) return;
   const all = copied(o, ...vs);
   o.emit(["values", all, all]);
+  for (const k of asked) o.emit(["coerce", read(o, all, k)]);
+  if (o.named) {
+    const c = read(o, all, "constructor"), name = read(o, c, "name");
+    o.emit(["assume", c, all, ["typeof", "function"], true]);
+    o.emit(["coerce", name]);
+  }
+  if (!kinds.length) return;
   const m = o.temp();
   for (const k of kinds) o.emit(["assume", m, all, ["inst", o.classOf(k)], true]);
   o.emit(["coerce", read(o, m, "size")]);
-  o.emit(["copy", all, iterate(o, m)]);
+  // (of what a `Map` gives it takes the key and the value, be it by an accessor)
+  const x = iterate(o, m);
+  for (const v of [x, read(o, x, "0"), read(o, x, "1")]) o.emit(["copy", all, v]);
+}
+
+/** What nobody catches is shown. One that calls itself a `ReferenceError` may get a longer message before. (Whether somebody
+ *  catches it is not asked.) */
+export function uncaught(o: Out, v: number): void {
+  show(o, [v]);
+  for (const k of UNCAUGHT) if (o.accessors.has(k)) o.emit(["coerce", read(o, v, k)]);
+  if (o.accessors.has("message")) o.emit(["set", v, "message", prim(o, "str")]);
 }
 
 /** `args` hold the arguments; the result goes to `d`. Gives false for a use it has no translation for. `said` is the first
@@ -134,6 +163,9 @@ export const libraryConstants = new Map<string, PKind>(Object.entries({
   "Number.EPSILON": "num", "Number.POSITIVE_INFINITY": "num", "Number.NEGATIVE_INFINITY": "num", "Number.NaN": "num",
 }));
 
+/** The array's methods that take any number of arguments, and from which on they are alike. */
+export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2]]);
+
 /** The array's methods, `a` the array. */
 export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
 
@@ -196,10 +228,10 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   reduce: folds, reduceRight: folds,
   keys: (o, _a, _args, d) => through(o, prim(o, "num"), d), values: (o, a, _args, d) => through(o, element(o, a), d), [ITERATOR]: (o, a, _args, d) => through(o, element(o, a), d),
   entries: (o, a, _args, d) => through(o, pair(o, prim(o, "num"), element(o, a)), d),
-  slice: (o, a, args, d) => { coerce(o, args); const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
+  slice: (o, a, args, d) => { coerce(o, args); const r = made(o); o.emit(args.length ? ["putElem", r, element(o, a)] : ["spread", r, a, 0, 0]); o.emit(["copy", d, r]); },
   concat: (o, a, args, d) => {
     const r = made(o);
-    o.emit(["putElem", r, element(o, a)]);
+    o.emit(["spread", r, a, 0, 0]);
     for (const v of args) {                    // an array gives its elements, anything else itself
       const xs = o.temp(), one = o.temp();
       o.emit(["assume", xs, v, ["arr"], true]);
@@ -232,7 +264,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
 export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
  *  of one function of Node's, the first of which comes first there. */
-export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; methods: [names: string[], f: LibraryFunction][] }
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][] }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
@@ -256,7 +288,7 @@ const asking = (params: number, then: (o: Out, x: number, r: number, d: number) 
 const step = (value: (o: Out, self: number) => number): LibraryFunction => [0, (o, self, _args, d) => { o.emit(["obj", d]); o.emit(["set", d, "value", value(o, self)]); o.emit(["set", d, "done", prim(o, "bool")]); }];
 const next = step((o, self) => read(o, self, VALUES));
 const norule = (what: string): LibraryFunction => [0, (o) => o.emit(["norule", what])];
-const sized: LibraryFunction = [0, (o, self) => o.emit(["set", self, "size", prim(o, "num")])];
+const sized: LibraryClass["getters"] = [["size", gives("num")]];
 /** The constructor gives what it is given to the method that the instance has, which may be another class's. */
 const keeps = (by: string, parts: (o: Out, x: number) => number[]): LibraryFunction => [1, (o, self, [from]) => o.emit(["callm", o.temp(), self, by, parts(o, iterate(o, from!))])];
 const entry = (o: Out, x: number): number[] => [read(o, x, "0"), read(o, x, "1")];
@@ -274,10 +306,10 @@ const held: LibraryClass["methods"] = [
 const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [read(o, self, VALUES), read(o, self, key), self]]); o.emit(["undef", d]); }];
 
 export const libraryClasses = new Map<string, LibraryClass>([
-  ["Map", { fields: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
+  ["Map", { getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],
-  ["Set", { fields: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
+  ["Set", { getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
     [["values", "keys", ITERATOR], each((o, self) => read(o, self, VALUES))], [["entries"], each((o, self) => pair(o, read(o, self, VALUES), read(o, self, VALUES)))],
     ...["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"].map((k): LibraryClass["methods"][number] => [[k], norule(`a Set's ${k}`)])] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],

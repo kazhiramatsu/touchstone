@@ -139,7 +139,41 @@ class C107 extends Map<number, F> { } new C107().set(1, bad);
 try { throw { x: bad }; } catch ({ x }) { const v108: F = x; }
 class P126 { r(): F { return undefined as any; } } class D126 extends P126 { override r() { return bad; } } new D126().r();
 interface I127 { r(): F } class C127 implements I127 { r() { return bad; } } new C127().r();
+function p129(...xs: (F)[]): void { say(129); } p129(bad);
+function p130(n: number, ...xs: [string, F]): void { say(130); } p130(1, ...(["", bad] as [string, F]));
+p131(1, ...([bad] as [F])); function p131(n: number, x: F): void { say(131); }
+class G132<T> { constructor(n: number, x: T) { say(132); } } new G132<F>(...([1, bad] as [number, F]));
+class G133<T> { put(...xs: T[]): void { say(133); } } new G133<F>().put(undefined as any, ...([bad] as (F)[]));
+class D134 extends G21<F> { constructor(...xs: any[]) { super(...(xs as [F])); } } new D134(bad);
+const xs135: (F)[] = []; xs135.push(...[bad]);
+const f136: (...xs: (F)[]) => void = (...xs: any[]) => { say(136); }; f136(...([bad] as (F)[]));
+const { n: n137, ...r137 }: { n: number; x: F } = { n: 1, x: bad }; const v137: F = r137.x;
+const o138 = { ...({ x: bad } as { x: F }) }; const v138: F = o138.x;
+interface P139 { x: F } class P139 { } class D139 extends P139 { get x(): any { return undefined; } set x(v: any) { say(139); } } const v139: P139 = new D139(); v139.x = bad;
+class U140 { get x(): any { return undefined; } set x(v: any) { say(140); } } interface C140 { x: F } class C140 extends U140 { } new C140().x = bad;
+const o141: { readonly x: F } = { get x() { return bad; } }; void o141.x;
+const o142: { set x(v: F) } = { set x(v: any) { say(142); } }; o142.x = bad;
+class C143 { static [k: string]: F; } C143.x = bad;
+class C144 { } (C144 as typeof C144 & { z: F }).z = bad;
+const f145: (...xs: [...number[], F]) => void = (...xs: any[]) => { say(145); }; f145(bad, ...([] as []));
 abstract class P128<T> { abstract r(): T; } class D128 extends P128<F> { r() { return bad; } } new D128().r();
+class C109 { get x(): F { return bad; } } void new C109().x;
+class C110 { set x(v: F) { say(110); } } new C110().x = bad;
+class C111 { #x!: F; put(): void { this.#x = bad; } } new C111().put();
+class C112 { static x: F = bad; } void C112;
+class C113 { static x: F; } C113.x = bad;
+class C114 { static m(x: F): void { say(114); } } C114.m(bad);
+class C115 { static r(): F { return bad; } } C115.r();
+const C116 = class { f: F = bad; }; new C116();
+const o117 = { get x(): F { return bad; } }; void o117.x;
+const o118 = { set x(v: F) { say(118); } }; o118.x = bad;
+class C119 { #m(x: F): void { say(119); } run(): void { this.#m(bad); } } new C119().run();
+class G120<T> { set v(x: T) { say(120); } } const g120 = new G120<F>(); g120.v = bad;
+class C121 { get x() { return bad; } set x(v: F) { } } void new C121().x;
+class C122 { static x: F; } class D122 extends C122 { } D122.x = bad;
+class C123 { static { const x: F = bad; } } void C123;
+class C124 { m(x: F): void { say(124); } } class D124 extends C124 { override m(x: any): void { super.m(bad); } } new D124().m(1);
+class C125 { static #x: F; static { this.#x = bad; } } void C125;
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;
@@ -168,6 +202,9 @@ for (const { a } of xs as NonNullable<F>[]) say(1);
 { let a: any; [...[{ a }]] = xs as NonNullable<F>[]; }
 { let a: any; [{ a }] = xs as [NonNullable<F>] | [NonNullable<F>, number]; }
 { const k = "q"; let a: any; ({ [k]: { a } } = o as { q: NonNullable<F> }); }
+void { ...o.q! };
+{ const { ...r } = o.q!; }
+{ let r: any; ({ ...r } = o.q!); }
 try { for (const x of { [Symbol.iterator]: () => o.q! } as any as { [Symbol.iterator](): NonNullable<F> }) say(4); } catch { }
 for (const x of { [Symbol.iterator]: () => ({ n: 0, next(): any { return this.n++ ? { done: true } : o.q!; } }) } as any as { [Symbol.iterator](): { next(): NonNullable<F> } }) say(5);`;
 const NO_A = ["a generic class", "a generic class of one", "two at once", "one of two classes", "a class that is not there"];

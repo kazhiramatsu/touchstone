@@ -19,10 +19,11 @@ for (const d of [new D1(), new D2(), new D3(), new D4(), new D5(), new D6()] as 
 const make = (): any => { class Local extends Base<A> { override m() { return new B(); } } return new Local(); }; see(make().m());
 class Both { m(): A | B { return new A(); } } interface Either { m(): B | A } class D8 extends Both implements Either { m() { return {} as any; } } see(new D8().m());
 class D7 extends Above implements Three { m() { return new A() as any; } } see(new D7().m());
+class D9 implements I9 { m(x: any) { return x; } } interface I9 extends D9 { n?(): void } new D9().m(1);
 console.log("", out);
 
 /* told:
-the program: 57 goals, 40 proved, 10 never reached, 7 open
+the program: 60 goals, 43 proved, 10 never reached, 7 open
 
   13:28  the result of `D1.m` has to be A
       it can be B

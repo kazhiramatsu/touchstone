@@ -83,11 +83,13 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 Asked are the places where a class type is declared or relied on:
 
 - a function's parameters, its `this` and its result, as the function declares them or the place where it stands, and of
-  a method that does not say what it gives, as the classes and interfaces above it do;
+  a method that does not say what it gives, as the classes and interfaces above it do; methods and accessors are
+  functions;
 - variables, with the names that a pattern binds;
-- the fields of classes, with those that an interface or a generic base class gives them;
+- the fields of classes, with those that an interface or a generic base class gives them, and what classes have
+  themselves (`static`);
 - casts and `satisfies`;
-- the object of every member access, and what a pattern takes apart or `for..of` and `...` iterate;
+- the object of every member access, and what a pattern takes apart, `for..of` and `...` iterate or `{ ...o }` takes over;
 - what a call or a field is given, where the type there asks for a class and the function or the class itself may not: a
   generic's, a method's, an overload's, a function type's, a class value's (`new Kind(x)`), a class's index signature, a
   name that a type adds to a class. The object before the dot is given to a call too, where the signature says what its
@@ -131,13 +133,13 @@ It reads one file that imports nothing, as an ES module, and takes it as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is most programs: 716 of the 941 in the
-conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are accessors, static and
-private members, rest parameters, spread in calls, the rest of an object, generators and `async`, class expressions,
-classes that extend the library's other than its collections, `super.m()`, `for..in`, `delete`, computed names,
-namespaces, tagged templates, symbols but `Symbol.iterator`, and of the library all but `console`, `Math`, the
-conversions, `JSON`, errors, `Object.keys`, `Map`, `Set` and their weak kinds, and the methods of arrays and strings
-that are the most common. [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
+A program that uses something without a rule gets "cannot tell", and today that is most programs: 669 of the 941 in the
+conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are
+generators and `async`, classes that extend something else than a class of the text or a collection of the library's,
+`for..in`, `delete`, computed names, namespaces, tagged templates, symbols but `Symbol.iterator`, and of the library all
+but `console`, `Math`, the conversions, `JSON`, errors, `Object.keys`, `Map`, `Set` and their weak kinds, and the methods
+of arrays and strings that are the most common. [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each
+form.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.
@@ -149,12 +151,12 @@ node tests/run.ts                        # the programs of tests/, each against 
 node tests/library.ts                    # every function of the library, with an object at every position
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes): is a value missing?
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew): is a value missing?
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?
-python3 tests/mutants.py                 # do the tests see a fault in the translation or the report?
-python3 kernel/tests/mutants.py          # does the proof see a fault in the kernel?
+python3 tests/mutants.py -j4             # do the tests see a fault in the translation or the report? (four at a time)
+python3 kernel/tests/mutants.py -j4      # does the proof see a fault in the kernel?
 npm run mutate                           # the same for every small change to the text (Node 24 or later; a quarter of an hour)
 ```
 

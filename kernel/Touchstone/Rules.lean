@@ -98,6 +98,12 @@ inductive Fact where
   | stands (a : Act) (q : PlaceId) (v : Value)
   /-- the object's own property holds the value; an array's elements are properties under their indices -/
   | field (o : Value) (k : Key) (v : Value)
+  /-- the object itself has an accessor: the function `g` made in `env` -/
+  | hasGetter (o : Value) (k : Key) (g : FnId) (env : Act)
+  | hasSetter (o : Value) (k : Key) (g : FnId) (env : Act)
+  /-- reading the object's property calls that function, and storing it calls that function -/
+  | getter (o : Value) (k : Key) (g : FnId) (env : Act)
+  | setter (o : Value) (k : Key) (g : FnId) (env : Act)
   /-- reading the property `k` of `o` gives `v` -/
   | read (o : Value) (k : Key) (v : Value)
   | thrown (v : Value)
@@ -106,9 +112,9 @@ inductive Fact where
   /-- the activation has evaluated the class statement, and so has made the class's functions -/
   | evaluated (c : ClassId) (a : Act)
   /-- activation `a` calls the method `k` of `o`, with what stands at its places `args`; the result goes to its `d` -/
-  | invoke (a : Act) (n : Option Nat) (o : Value) (k : Key) (args : List PlaceId) (d : Option PlaceId)
+  | invoke (a : Act) (n : Option Nat) (o : Value) (k : Key) (args : Args) (d : Option PlaceId)
   /-- it calls the function `f` made in `env`, with `self` for `this` -/
-  | call (a : Act) (n : Option Nat) (f : FnId) (env : Act) (self : Value) (args : List PlaceId) (d : Option PlaceId)
+  | call (a : Act) (n : Option Nat) (f : FnId) (env : Act) (self : Value) (args : Args) (d : Option PlaceId)
   /-- something the rules do not cover happens: nothing can be said of the program -/
   | unknown
 
@@ -152,10 +158,17 @@ inductive May (p : Program) : Fact → Prop where
   /-- what the tag is cannot be said, so neither who passes the test -/
   | assumeTagUnknown {a n d s k q b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.tag k q) b) →
       May p (p.holds a s v) → readOf p v.sort k = .unknown → May p unknown
+  /-- what a getter gives this time is not what it gave when it was asked -/
+  | assumeTagGetter {a n d s k q b v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.tag k q) b) →
+      May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeHas {a n d s k b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
       May p (p.holds a s v) → mayHave p v.sort k b = true → May p (p.holds a d v)
   | assumeHasOwn {a n d s k v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
       May p (p.holds a s v) → May p (field v k w) → May p (p.holds a d v)
+  | assumeHasGetter {a n d s k v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
+      May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
+  | assumeHasSetter {a n d s k v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
+      May p (p.holds a s v) → May p (setter v k g e) → May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
       mayArr v.sort b = true → May p (p.holds a d v)
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
@@ -165,21 +178,70 @@ inductive May (p : Program) : Fact → Prop where
   | readMethod {c i b m j k q g e} : p.method c k = some (q, g) → May p (evaluated q e) →
       May p (read (.inst c i b m j) k (.fn g e))
   | readAbsent {o k} : readOf p o.sort k = .own → May p (read o k .undef)
-  | readLibrary {o k i} : readOf p o.sort k = .library → May p (read o k (.outside i))
+  | readLibrary {o k v} : readOf p o.sort k = .library → v.sort = .outside ∨ v = .undef → May p (read o k v)
   | readMade {c i b m j k} : readOf p (.inst c) k = .made → May p (read (.inst c i b m j) k (.cls c i))
   | readSize {o k v} : readOf p o.sort k = .size → v.sort = .prim .num ∨ v = .undef → May p (read o k v)
   | readNone {o k} : readOf p o.sort k = .absent → May p (read o k .undef)
   | readPlain {o k v} : readOf p o.sort k = .plain → v.plain = true → May p (read o k v)
+  | readStatic {o k v} : readOf p o.sort k = .static → v.plain = true → May p (read o k v)
+  /-- a class has what the classes above it have -/
+  | readAbove {c i c' j k v} : c' ∈ p.chain c → May p (field (.cls c' j) k v) → May p (read (.cls c i) k v)
+  -- accessors
+  | getterOf {c i b m j k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) →
+      May p (getter (.inst c i b m j) k g e)
+  | setterOf {c i b m j k q g e} : p.setter c k = some (q, g) → May p (evaluated q e) →
+      May p (setter (.inst c i b m j) k g e)
+  | getterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
+      accessorOn v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
+  | getterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
+      accessorOn v.sort k = false → May p unknown
+  | setterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+      accessorOn v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
+  | setterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+      accessorOn v.sort k = false → May p unknown
+  | getterOwn {o k g e} : May p (hasGetter o k g e) → May p (getter o k g e)
+  | setterOwn {o k g e} : May p (hasSetter o k g e) → May p (setter o k g e)
+  | getterAbove {c i c' j k g e} : c' ∈ p.chain c → May p (hasGetter (.cls c' j) k g e) →
+      May p (getter (.cls c i) k g e)
+  | setterAbove {c i c' j k g e} : c' ∈ p.chain c → May p (hasSetter (.cls c' j) k g e) →
+      May p (setter (.cls c i) k g e)
   | get {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.get d o k) → May p (p.holds a o v) →
       May p (read v k w) → May p (p.holds a d w)
+  | getCalls {a n d o k v g e} : May p (runs a) → p.instr a.fn n = some (.get d o k) → May p (p.holds a o v) →
+      May p (getter v k g e) → May p (call a (some n) g e v ⟨[], none⟩ (some d))
   | getUnknown {a n d o k v} : May p (runs a) → p.instr a.fn n = some (.get d o k) → May p (p.holds a o v) →
       readOf p v.sort k = .unknown → May p unknown
   | set {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → storeOf v.sort k = .field → May p (field v k w)
+      May p (p.holds a s w) → storeOf p v.sort k = .field → May p (field v k w)
+  /-- the object has a property of its own there, and the accessor of its class is not asked -/
+  | setOwn {a n o k s v u w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
+  | setCalls {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
+      May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setLength {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → storeOf v.sort k = .length → May p (coerced w)
+      May p (p.holds a s w) → storeOf p v.sort k = .length → May p (coerced w)
   | setUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
-      storeOf v.sort k = .unknown → May p unknown
+      storeOf p v.sort k = .unknown → May p unknown
+  | own {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
+      May p (field v k w) → May p (p.holds a d w)
+  | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → definesOn v.sort k = true → May p (field v k w)
+  | defineUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
+      definesOn v.sort k = false → May p unknown
+  -- `super.k`: what the class above has for its instances
+  | superMethod {a n d o c k q g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
+      p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
+  | superCalls {a n d o c k v q g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
+      May p (p.holds a o v) → p.getter c k = some (q, g) → May p (evaluated q e) →
+      May p (call a (some n) g e v ⟨[], none⟩ (some d))
+  | superMade {a n d o c i} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c "constructor") →
+      May p (p.holds a d (.cls c i))
+  | superNone {a n d o c k} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a d .undef)
+  /-- what every object has from the library -/
+  | superPlain {a n d o c k v} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → p.member c k = none →
+      objectMembers.contains k = true → v.plain = true → May p (p.holds a d v)
+  | superUnknown {a n d o c k} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → leadsToPrototype k = true →
+      May p unknown
   -- elements, and properties by a computed key
   | index {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .elem → x.spells k = true → May p (field v k w) →
@@ -187,6 +249,9 @@ inductive May (p : Program) : Fact → Prop where
   | indexKey {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true → May p (read v k w) →
       May p (p.holds a d w)
+  | indexCalls {a n d o i v x k g e} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
+      May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true → May p (getter v k g e) →
+      May p (call a (some n) g e v ⟨[], none⟩ (some d))
   | indexKeyUnknown {a n d o i v x k} : May p (runs a) → p.instr a.fn n = some (.index d o i) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       readOf p v.sort k = .unknown → May p unknown
@@ -205,10 +270,16 @@ inductive May (p : Program) : Fact → Prop where
       namesElement k = true → May p (field v k w)
   | setIndexKey {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf v.sort k = .field → May p (field v k w)
+      x.spells k = true → storeOf p v.sort k = .field → May p (field v k w)
+  | setIndexOwn {a n o i s v x k u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
+      x.spells k = true → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
+  | setIndexCalls {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
+      May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setIndexKeyUnknown {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
-      storeOf v.sort k = .unknown → May p unknown
+      storeOf p v.sort k = .unknown → May p unknown
   /-- an element of something from outside -/
   | setIndexPlain {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .plain → v.sort = .outside → May p unknown
@@ -231,13 +302,52 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → iterOf v.sort = .plain → w.plain = false → May p unknown
   | putElemUnknown {a n o s v} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       iterOf v.sort = .unknown → May p unknown
+  | spread {a n o s drop to v u i w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems →
+      May p (field u (toString (drop + i)) w) → v.sort = .arr → May p (field v (toString (to + i)) w)
+  | spreadHole {a n o s drop to v u i} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → v.sort = .arr →
+      May p (field v (toString (to + i)) .undef)
+  | spreadChar {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .chars → v.sort = .arr → isIndex k = true →
+      w.sort = .prim .str → May p (field v k w)
+  | spreadPlain {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .plain → v.sort = .arr → isIndex k = true →
+      w.plain = true → May p (field v k w)
+  | spreadUnknown {a n o s drop to u} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a s u) → iterOf u.sort = .unknown → May p unknown
+  /-- only an array that the program has made gets elements in this way -/
+  | spreadInto {a n o s drop to v} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → v.sort ≠ .arr → May p unknown
+  -- `{ ...s }`: what the value has itself, whatever its class has, and what its own accessors give
+  | assign {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) → May p (p.holds a o v) →
+      May p (p.holds a s u) → May p (field u k w) → k ∉ but → v.sort = .obj → May p (field v k w)
+  | assignCalls {a n o s but v u k g e} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasGetter u k g e) → k ∉ but →
+      May p (call a (some n) g e u ⟨[], none⟩ none)
+  | assignGets {a n o s but v u k g e fn w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasGetter u k g e) → k ∉ but → p.fns[g]? = some fn →
+      May p (p.holds (.call a (some n) g e u) fn.ret w) → v.sort = .obj → May p (field v k w)
+  /-- a property that can only be stored is there as well, and undefined -/
+  | assignSetter {a n o s but v u k g e} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasSetter u k g e) → k ∉ but → v.sort = .obj →
+      May p (field v k .undef)
+  | assignChar {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .prim .str → isIndex k = true → w.sort = .prim .str →
+      v.sort = .obj → May p (field v k w)
+  | assignPlain {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .outside → w.plain = true → v.sort = .obj →
+      May p (field v k w)
+  /-- only an object that a literal has made gets properties in this way -/
+  | assignInto {a n o s but v} : May p (runs a) → p.instr a.fn n = some (.assign o s but) → May p (p.holds a o v) →
+      v.sort ≠ .obj → May p unknown
   | values {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
   -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
   | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → May p (field v k w) → May p (coerced w)
   | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k = "toString" ∨ k = "valueOf" →
-      May p (invoke .main none v k [] none)
+      May p (invoke .main none v k ⟨[], none⟩ none)
   -- calls
   | callm {a n d o k args v} : May p (runs a) → p.instr a.fn n = some (.callm d o k args) → May p (p.holds a o v) →
       May p (invoke a (some n) v k args (some d))
@@ -245,6 +355,12 @@ inductive May (p : Program) : Fact → Prop where
       May p (call a n g e o args d)
   | invokeOwnOutside {a n o k args d i} : May p (invoke a n o k args d) → May p (field o k (.outside i)) →
       May p unknown
+  /-- a getter gives the method (the lowering reads a property with such a name before it calls it) -/
+  | invokeGetter {a n o k args d g e} : May p (invoke a n o k args d) → May p (getter o k g e) → May p unknown
+  | invokeAbove {a n c i c' j k args d g e} : May p (invoke a n (.cls c i) k args d) → c' ∈ p.chain c →
+      May p (field (.cls c' j) k (.fn g e)) → May p (call a n g e (.cls c i) args d)
+  | invokeAboveOutside {a n c i c' j k args d l} : May p (invoke a n (.cls c i) k args d) → c' ∈ p.chain c →
+      May p (field (.cls c' j) k (.outside l)) → May p unknown
   | invokeMethod {a n c i b m j k args d q g e} : May p (invoke a n (.inst c i b m j) k args d) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.inst c i b m j) args d)
   | invokePrim {a n o k args d w} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .prim →
@@ -255,8 +371,11 @@ inductive May (p : Program) : Fact → Prop where
       w.plain = true → May p (p.holds a d w)
   /-- the library is handed something the program made -/
   | invokeEscape {a n o k args d x w} : May p (invoke a n o k args d) →
-      invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .plain → x ∈ args → May p (p.holds a x w) →
+      invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .plain → x ∈ args.fixed → May p (p.holds a x w) →
       w.plain = false → May p unknown
+  | invokeEscapeMore {a n o k args d m u k' w} : May p (invoke a n o k args d) →
+      invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .plain → args.more = some m → May p (p.holds a m u) →
+      May p (field u k' w) → w.plain = false → May p unknown
   | invokeUnknown {a n o k args d} : May p (invoke a n o k args d) → invokeOf p o.sort k = .unknown → May p unknown
   | call {a n d g self args h e v} : May p (runs a) → p.instr a.fn n = some (.call d g self args) →
       May p (p.holds a g (.fn h e)) → May p (p.holds a self v) → May p (call a (some n) h e v args (some d))
@@ -267,7 +386,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a g (.cls c i)) → May p (p.holds a d (.inst c i a n j))
   | newInit {a n d g args c i j q h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.cls c i)) → q ∈ p.chain c → p.initOf q = some h → May p (evaluated q e) →
-      May p (call a (some n) h e (.inst c i a n j) [] none)
+      May p (call a (some n) h e (.inst c i a n j) ⟨[], none⟩ none)
   | newCtor {a n d g args c i j q h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.cls c i)) → p.ctor c = some (q, h) → May p (evaluated q e) →
       May p (call a (some n) h e (.inst c i a n j) args none)
@@ -283,9 +402,26 @@ inductive May (p : Program) : Fact → Prop where
   | callSelf {a n f e v args d fn} : May p (call a n f e v args d) → p.fns[f]? = some fn →
       May p (p.holds (.call a n f e v) fn.self v)
   | callArg {a n f e v args d fn q x w} : May p (call a n f e v args d) → p.fns[f]? = some fn →
-      (q, some x) ∈ bind fn.params args → May p (p.holds a x w) → May p (p.holds (.call a n f e v) q w)
+      (q, some x) ∈ bind fn.params args.fixed → May p (p.holds a x w) → May p (p.holds (.call a n f e v) q w)
   | callMissing {a n f e v args d fn q} : May p (call a n f e v args d) → p.fns[f]? = some fn →
-      (q, none) ∈ bind fn.params args → May p (p.holds (.call a n f e v) q .undef)
+      (q, none) ∈ bind fn.params args.fixed → May p (p.holds (.call a n f e v) q .undef)
+  /-- the parameters behind the fixed arguments have the elements of the array, each by its index -/
+  | callMore {a n f e v args d fn i q m u w} : May p (call a n f e v args d) → p.fns[f]? = some fn →
+      fn.params[args.fixed.length + i]? = some q → args.more = some m → May p (p.holds a m u) →
+      May p (field u (toString i) w) → May p (p.holds (.call a n f e v) q w)
+  /-- what is handed over beyond the parameters comes to the array that the code has made for it -/
+  | callRest {a n f e v args d fn r i x w t} : May p (call a n f e v args d) → p.fns[f]? = some fn →
+      fn.rest = some r → args.fixed[fn.params.length + i]? = some x → May p (p.holds a x w) →
+      May p (p.holds (.call a n f e v) r t) → May p (field t (toString i) w)
+  | callRestMore {a n f e v args d fn r i j m u w t} : May p (call a n f e v args d) → p.fns[f]? = some fn →
+      fn.rest = some r → args.more = some m → May p (p.holds a m u) → May p (field u (toString j) w) →
+      args.fixed.length + j = fn.params.length + i → May p (p.holds (.call a n f e v) r t) →
+      May p (field t (toString i) w)
+  /-- both are arrays that the lowering makes, and nothing else -/
+  | callMoreUnknown {a n f e v args d m u} : May p (call a n f e v args d) → args.more = some m →
+      May p (p.holds a m u) → u.sort ≠ .arr → May p unknown
+  | callRestUnknown {a n f e v args d fn r t} : May p (call a n f e v args d) → p.fns[f]? = some fn →
+      fn.rest = some r → May p (p.holds (.call a n f e v) r t) → t.sort ≠ .arr → May p unknown
   | callRet {a n f e v args d fn w} : May p (call a n f e v args (some d)) → p.fns[f]? = some fn →
       May p (p.holds (.call a n f e v) fn.ret w) → May p (p.holds a d w)
   -- exceptions: whatever was thrown anywhere, and the errors the engine makes

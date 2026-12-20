@@ -65,12 +65,12 @@ export interface Result {
 function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
   const { fns, classes, home } = l.program, written = new Set<number>(), around = new Map<number, number>();
   for (const [f, fn] of fns.entries()) {
-    written.add(fn.self); fn.params.forEach((q) => written.add(q));
+    for (const q of [fn.self, ...fn.params]) written.add(q);
     for (const i of fn.code) {
       const d = target(i);
       if (d !== undefined) written.add(d);
       if (i[0] === "fn") around.set(i[2], f);
-      if (i[0] === "cls") { const c = classes[i[2]]!; for (const g of [c.init, c.ctor, ...c.methods.map(([, m]) => m)]) if (g !== null) around.set(g, f); }
+      if (i[0] === "cls") { const c = classes[i[2]]!; for (const g of [c.init, c.ctor, ...c.members.flatMap((m) => (m[1] === "method" ? [m[2]] : [m[2], m[3]]))]) if (g !== null) around.set(g, f); }
     }
   }
   const inside = (f: number | undefined, of: number): boolean => { while (f !== undefined && f !== of) f = around.get(f); return f !== undefined; };

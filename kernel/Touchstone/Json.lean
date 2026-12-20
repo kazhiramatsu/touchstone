@@ -37,6 +37,12 @@ def test (j : Json) : M Test := do
   | [.str "typeof", .str t] => pure (.typeof t)
   | _ => throw s!"not a test: {j.compress}"
 
+/-- The places of the arguments, and behind them that of the array whose elements follow, where there is one. -/
+def args : List Json → M Args
+  | [qs] => do pure ⟨← list nat qs, none⟩
+  | [qs, m] => do pure ⟨← list nat qs, some (← nat m)⟩
+  | _ => throw "not the arguments of a call"
+
 def instr (j : Json) : M Instr := do
   match (← j.getArr?).toList with
   | [.str "prim", d, k] => pure (.prim (← nat d) (← kind k))
@@ -53,34 +59,42 @@ def instr (j : Json) : M Instr := do
   | [.str "assume", d, s, t, b] => pure (.assume (← nat d) (← nat s) (← test t) (← b.getBool?))
   | [.str "get", d, o, .str k] => pure (.get (← nat d) (← nat o) k)
   | [.str "set", o, .str k, s] => pure (.set (← nat o) k (← nat s))
+  | [.str "own", d, o, .str k] => pure (.own (← nat d) (← nat o) k)
+  | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
+  | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
+  | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
+  | [.str "getSuper", d, o, c, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat c) k)
   | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i))
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s))
   | [.str "elem", d, o] => pure (.elem (← nat d) (← nat o))
   | [.str "putElem", o, s] => pure (.putElem (← nat o) (← nat s))
+  | [.str "spread", o, s, drop, to] => pure (.spread (← nat o) (← nat s) (← nat drop) (← nat to))
+  | [.str "assign", o, s, but] => pure (.assign (← nat o) (← nat s) (← list (·.getStr?) but))
   | [.str "values", d, o] => pure (.values (← nat d) (← nat o))
   | [.str "coerce", s] => pure (.coerce (← nat s))
-  | [.str "call", d, f, self, args] => pure (.call (← nat d) (← nat f) (← nat self) (← list nat args))
-  | [.str "callm", d, o, .str k, args] => pure (.callm (← nat d) (← nat o) k (← list nat args))
-  | [.str "new", d, f, args] => pure (.new (← nat d) (← nat f) (← list nat args))
-  | [.str "super", o, c, args] => pure (.super (← nat o) (← nat c) (← list nat args))
+  | .str "call" :: d :: f :: self :: as => pure (.call (← nat d) (← nat f) (← nat self) (← args as))
+  | .str "callm" :: d :: o :: .str k :: as => pure (.callm (← nat d) (← nat o) k (← args as))
+  | .str "new" :: d :: f :: as => pure (.new (← nat d) (← nat f) (← args as))
+  | .str "super" :: o :: c :: as => pure (.super (← nat o) (← nat c) (← args as))
   | [.str "throw", s] => pure (.throw (← nat s))
   | [.str "catch", d] => pure (.catch (← nat d))
   | [.str "norule", .str w] => pure (.norule w)
   | _ => throw s!"not an instruction: {j.compress}"
 
-def method (j : Json) : M (Key × FnId) := do
+def member (j : Json) : M (Key × Member) := do
   match (← j.getArr?).toList with
-  | [.str k, f] => pure (k, ← nat f)
-  | _ => throw s!"not a method: {j.compress}"
+  | [.str k, .str "method", f] => pure (k, .method (← nat f))
+  | [.str k, .str "accessor", g, s] => pure (k, .accessor (← opt g) (← opt s))
+  | _ => throw s!"not a member of a class: {j.compress}"
 
 def fn (j : Json) : M Fn := do
   pure { name := ← (← j.getObjVal? "name").getStr?, self := ← nat (← j.getObjVal? "self"),
-         params := ← list nat (← j.getObjVal? "params"), ret := ← nat (← j.getObjVal? "ret"),
-         code := ← array instr (← j.getObjVal? "code") }
+         params := ← list nat (← j.getObjVal? "params"), rest := ← opt (← j.getObjVal? "rest"),
+         ret := ← nat (← j.getObjVal? "ret"), code := ← array instr (← j.getObjVal? "code") }
 
 def cls (j : Json) : M Class := do
   pure { name := ← (← j.getObjVal? "name").getStr?, parent := ← opt (← j.getObjVal? "parent"),
-         methods := ← list method (← j.getObjVal? "methods"), init := ← opt (← j.getObjVal? "init"),
+         members := ← list member (← j.getObjVal? "members"), init := ← opt (← j.getObjVal? "init"),
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool? }
 
 def program (j : Json) : M Program := do
@@ -136,13 +150,15 @@ def cert (j : Json) : M Cert := do
     match e with
     | [x, q, s] => place := place.insert (← nat x, ← nat q) (← set s)
     | _ => wrong "place"
-  let mut fields := {}
-  for e in ← rows "field" do
-    match e with
-    | [a, .str k, s] =>
-      let a ← val a
-      fields := fields.insert a ((k, ← set s) :: fields.getD a [])
-    | _ => wrong "field"
+  let named (name : String) : M (Std.HashMap AVal (List (Key × List AVal))) := do
+    let mut out := {}
+    for e in ← rows name do
+      match e with
+      | [a, .str k, s] =>
+        let a ← val a
+        out := out.insert a ((k, ← set s) :: out.getD a [])
+      | _ => wrong name
+    pure out
   let mut elems := {}
   for e in ← rows "elems" do
     match e with
@@ -153,7 +169,8 @@ def cert (j : Json) : M Cert := do
     match e with
     | [c, xs] => evals := evals.insert (← nat c) (← list nat xs)
     | _ => wrong "evals"
-  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, fields, elems, evals,
+  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, elems, evals,
+         fields := ← named "field", getters := ← named "getters", setters := ← named "setters",
          thrown := ← set (← j.getObjVal? "thrown"), coerced := ← set (← j.getObjVal? "coerced") }
 
 -- the program as it was understood
@@ -173,6 +190,8 @@ def ofTest : Test → Json
   | .arr => row "arr" []
   | .typeof t => row "typeof" [.str t]
 
+def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat
+
 def ofInstr : Instr → Json
   | .prim d k => row "prim" [ofNat d, ofKind k]
   | .const d q => row "const" [ofNat d, ofKind q.kind, .str q.text]
@@ -188,26 +207,37 @@ def ofInstr : Instr → Json
   | .assume d s t b => row "assume" [ofNat d, ofNat s, ofTest t, .bool b]
   | .get d o k => row "get" [ofNat d, ofNat o, .str k]
   | .set o k s => row "set" [ofNat o, .str k, ofNat s]
+  | .own d o k => row "own" [ofNat d, ofNat o, .str k]
+  | .define o k s => row "define" [ofNat o, .str k, ofNat s]
+  | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
+  | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
+  | .getSuper d o c k => row "getSuper" [ofNat d, ofNat o, ofNat c, .str k]
   | .index d o i => row "index" [ofNat d, ofNat o, ofNat i]
   | .setIndex o i s => row "setIndex" [ofNat o, ofNat i, ofNat s]
   | .elem d o => row "elem" [ofNat d, ofNat o]
   | .putElem o s => row "putElem" [ofNat o, ofNat s]
+  | .spread o s drop to => row "spread" [ofNat o, ofNat s, ofNat drop, ofNat to]
+  | .assign o s but => row "assign" [ofNat o, ofNat s, .arr (but.map .str).toArray]
   | .values d o => row "values" [ofNat d, ofNat o]
   | .coerce s => row "coerce" [ofNat s]
-  | .call d f self args => row "call" [ofNat d, ofNat f, ofNat self, ofNats args]
-  | .callm d o k args => row "callm" [ofNat d, ofNat o, .str k, ofNats args]
-  | .new d f args => row "new" [ofNat d, ofNat f, ofNats args]
-  | .super o c args => row "super" [ofNat o, ofNat c, ofNats args]
+  | .call d f self as => row "call" (ofNat d :: ofNat f :: ofNat self :: ofArgs as)
+  | .callm d o k as => row "callm" (ofNat d :: ofNat o :: .str k :: ofArgs as)
+  | .new d f as => row "new" (ofNat d :: ofNat f :: ofArgs as)
+  | .super o c as => row "super" (ofNat o :: ofNat c :: ofArgs as)
   | .throw s => row "throw" [ofNat s]
   | .catch d => row "catch" [ofNat d]
   | .norule w => row "norule" [.str w]
 
+def ofMember : Member → List Json
+  | .method f => [.str "method", ofNat f]
+  | .accessor g s => [.str "accessor", ofOpt g, ofOpt s]
+
 def ofProgram (p : Program) : Json :=
   .mkObj [
     ("fns", .arr (p.fns.map fun f => .mkObj [("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
-      ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
+      ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
     ("classes", .arr (p.classes.map fun c => .mkObj [("name", .str c.name), ("parent", ofOpt c.parent),
-      ("methods", .arr (c.methods.map fun (k, f) => .arr #[.str k, ofNat f]).toArray), ("init", ofOpt c.init),
+      ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once)])),
     ("home", .arr (p.home.map ofNat))]
 

@@ -1,4 +1,4 @@
-// open: 7:53, 7:54
+// open: 7:53, 7:54, 15:7
 // The field of a parameter property is there, and undefined, before the fields' initializers run: it hides what every
 // object has.
 class A { a = "a"; }
@@ -8,4 +8,10 @@ class C {
   constructor(public toString: () => string) { }
 }
 out += new C(() => "c").first;
+// and so it is not given to an accessor of the class above, which has none of it
+class B { b = "b"; }
+class P { get x(): any { return undefined; } set x(v: any) { out += "never"; } }
+class Q extends P { constructor(public override x: any) { super(); } }
+const q: A = (new Q(new B()) as any).x;
+out += q instanceof B;
 console.log(out);
