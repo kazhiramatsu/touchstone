@@ -177,6 +177,7 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
     // (what has no answer, and what lacks a test, is nothing to be run)
     write(refused, 3, /not written: /, false);
     write("rules/cast_where_it_is_stored.ts", 3, /not written: .*\n +no test can be put at 8:7: something is stored there\n +no test can be put at 9:2: /, false);
+    write("commands/not_written.ts", 3, /not written: .*\n +no test can be put at 5:2: something is stored there\n +no test can be put at 6:4: something is stored there\n +no test can be put at 9:36: a chain goes on behind it\n +no test can be put at 13:53: its classes cannot be named in one place\n$/, false);
     write("commands/with_a_cast/entry.ts", 0, /if 1 is tested[^]*written with 1 test: /, true);
     const again = run(["check", to]), node = spawnSync(process.execPath, ["--no-warnings", to], { encoding: "utf8" });
     if (again.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?\n$/.test(again.text)) fail(at, `what is written is not proved: ${again.text.slice(0, 300)}`);
