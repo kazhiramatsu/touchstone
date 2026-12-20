@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
 import { standing } from "../src/node.ts";
-import { EACH, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
+import { EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { forget } from "./kept.ts";
@@ -104,7 +104,7 @@ piece("the tables", () => {
   const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
     // (an error's name and message are its own here)
-    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
     for (const protos of things) {
       const node = own(...protos, ...(error ? [Error.prototype] : [])), missing = node.filter((k) => ![...here, "constructor", ...(error ? ["name", "message"] : [])].includes(k)), more = here.filter((k) => !node.includes(k));
       if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);

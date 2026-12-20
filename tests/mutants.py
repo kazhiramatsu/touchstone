@@ -15,6 +15,15 @@ import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threadin
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O, W = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts"
 MUTANTS = [
+    ("a yield changes nothing", L, "    push(this.deletes, this.fn, { node: e, name: undefined });\n    this.take(e.asteriskToken);", "    this.take(e.asteriskToken);"),
+    ("resuming a generator changes nothing", L, "...(kept.length ? [helper, generator].flatMap(", "...(kept.length ? [helper].flatMap("),
+    ("what a generator's `return(v)` is handed is not given later", B, 'o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d);', 'o.emit(["set", self, SENT, v!]); resumed(o, self, d);'),
+    ("what the iterator of a `yield*` gives is not passed on as it is", B, '    o.emit(["set", through.generator, PASSED, r]);\n', ""),
+    ("what a generator's `throw` is handed does not reach the iterator of a `yield*`", B, 'o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]);', 'o.emit(["throw", e!]);'),
+    ("a yield gives nothing of what `next` is handed", L, '      this.emit(["get", d, g, SENT], e);\n', ""),
+    ("what a generator returns is the result of its call", L, '["copy", this.fns[this.fn]!.ret, v] : ["set", this.generator, VALUES, v], s);', '["copy", this.fns[this.fn]!.ret, v] : ["copy", this.fns[this.fn]!.ret, v], s);'),
+    ("a `yield*` yields nothing of what it goes through", L, '    this.emit(["set", g, VALUES, x], e);\n    this.emit(["copy", d, returned], e);', '    this.emit(["copy", d, returned], e);'),
+    ("an object of a generator is taken for another under Node", O, '  if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];\n', ""),
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, ts.isForOfStatement(whole) ? whole.expression.end : whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
     ("a tested variable is read as tested in the next round of a loop", L, "if (ts.isIterationStatement(p, false)) until = Math.min(", "if (ts.isIterationStatement(p, false)) void Math.min("),
@@ -129,7 +138,7 @@ MUTANTS = [
     ("what is sorted has kept its index", B, "asks(o, a, args); moves(o, a);", "asks(o, a, args);"),
     ("an element behind a spread has the index that it is written at", L, "this.spread(d, x, index); index = undefined; continue;", "this.spread(d, x, index); index = (index ?? 0) + 1; continue;"),
     ("an object that can be iterated gives nothing", B, '  return read(o, s, "value");', "  return undef(o);"),
-    ("an iterator is not told that it is left", B, '  o.emit(["callm", o.temp(), it, "return", []]);', "  //"),
+    ("an iterator is not told that it is left", B, 'if (through === undefined) o.emit(["callm", o.temp(), it, "return", []]);', "if (through === undefined) void 0;"),
     ("a collection is filled past the method of its class", B, '[1, (o, self, [from]) => o.emit(["callm", o.temp(), self, by, parts(o, iterate(o, from!))])]', '[1, (o, self, [from]) => { for (const x of parts(o, iterate(o, from!))) o.emit(["set", self, VALUES, x]); void by; }]'),
     ("a map's entries have the value first", B, "each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))", "each((o, self) => pair(o, read(o, self, VALUES), read(o, self, KEYS)))"),
     ("a map keeps no keys", B, 'o.emit(["set", self, KEYS, k!]); ', "void k; "),
@@ -173,7 +182,7 @@ MUTANTS = [
     ("every iterator has a `return`", B, "    [[\"next\"], next], [[ITERATOR], itself],", "    [[\"next\"], next], [[\"return\"], itself], [[ITERATOR], itself],"),
     ("an iterator's `constructor` is a class of the program's", B, 'o.emit(["outside", c]); o.emit(["set", self, "constructor", c]);', 'o.emit(["outside", c]);'),
     ("an iterator's methods know what its `next()` gives", B, "  const x = steps(o, self), r = o.temp();\n  o.emit([\"call\", r, args[0]!,", "  const x = read(o, self, VALUES), r = o.temp();\n  o.emit([\"call\", r, args[0]!,"),
-    ("what is iterated is not told when it is left", B, '  o.emit(["callm", o.temp(), it, "return", []]);', ""),
+    ("what is iterated is not told when it is left", B, 'if (through === undefined) o.emit(["callm", o.temp(), it, "return", []]);', 'if (through !== undefined) o.emit(["callm", o.temp(), it, "return", []]);'),
     ("`flatMap` wants something to iterate", B, "copied(o, iterate(o, r), steps(o, r))", "iterate(o, r)"),
     ("printing runs nothing", B, "  const kinds = [\"Map\", \"Set\"].filter((k) => o.names(k)),", "  const kinds: string[] = [],"),
     ('printing shows only what it is given', B, '  const all = copied(o, ...vs);\n  o.emit(["values", all, all]);\n', '  const all = copied(o, ...vs);\n'),
@@ -271,7 +280,7 @@ MUTANTS = [
     ("a method of something that nobody knows leaves every property as it is", L, "        return is({ guards: [guard(i[2], ...object, ...kept),", "        return is({ guards: [],  may: [] }) ?? is({ guards: [guard(i[2], ...object, ...kept),"),
     ("what turns an object into a text runs nothing", L, 'case "coerce": return is({ guards: [guard(i[1], ...object)] });', 'case "coerce": return undefined;'),
     ("an index runs nothing", L, 'case "index": return numbered ?', 'case "index": return true ? undefined : numbered ?'),
-    ("the `map` of an iterator has called its function when it is there", L, "...(kept.length && helper !== undefined ? [guard(i[2], inst(helper, true))] : [])", ""),
+    ("the `map` of an iterator has called its function when it is there", L, "...(kept.length ? [helper, generator].flatMap(", "...(kept.length ? [generator].flatMap("),
     ("what a class does when it is written is nothing", L, 'default: return is({ any: true });\n    }\n  }\n  /** The same', 'default: return undefined;\n    }\n  }\n  /** The same'),
     ("an element that is stored leaves the length as it is", L, "names: isIndexed(i[2]) ? [i[2], INDEX] : [i[2]]", "names: [i[2]]"),
     ("what is stored where numbers are kept is asked for nothing", L, "guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [] });", "guards: [] });"),
@@ -290,12 +299,11 @@ MUTANTS = [
     ("a comparison with null says nothing", L, "const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));", "const none = [l, r].find((e) => this.isUndefined(e));"),
     ("`x.k |= y` leaves the property as it was", L, 'case "update": return is({ names: [i[3]] });', 'case "update": return undefined;'),
     ("two bits that are not 0 are both 1", L, "(t[1] & (t[1] - 1)) === 0 && (t[2] === 0 || t[2] === t[1])", "(t[2] === 0 || t[2] === t[1])"),
-    ("what another function has tested is tested here", L, "(r.chosen && this.places[r.place]!.home === this.fn ? [[r.place, r] as const] : [])", "(r.chosen ? [[r.place, r] as const] : [])"),
     ("a class with an accessor has the property itself", L, "classes.reduce((q, c) => some(q, this.classPlace(c, t), false), object)", "object"),
     ("what an accessor makes of `|=` does not come out", L, '      this.emit(["copy", d, y], t);\n    }\n    return true;', "    }\n    return true;"),
     ("`~` of a bigint is a number", L, '      this.emit(["assume", d, this.prim("other", e), ["there", big], true], e);\n', ""),
     ("behind `else if` the first test says nothing", L, "        c = ran;\n", "        c = undefined;\n"),
-    ("a branch that returns is entered in any case", L, '        this.emit(["copy", this.fns[this.fn]!.ret, this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s)], s);', '        this.emit(["copy", this.fns[this.fn]!.ret, r.expression ? this.expr(r.expression) : this.undef(s)], s);'),
+    ("a branch that returns is entered in any case", L, '        const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);', '        const v = r.expression ? this.expr(r.expression) : this.undef(s);'),
     ("what is made in a branch is made in any case", L, 'if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {', "if (false) {"),
     ("a known number is the only one", T, "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return cut(t[2], u[2]) === u[2] ?", "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return true ?"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
@@ -401,7 +409,7 @@ def seen_by(work, name):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):

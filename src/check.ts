@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { cameBy, prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
-import { EACH, HELPER, KEYS, VALUES } from "./library.ts";
+import { EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { Tables } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -186,6 +186,7 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
+    else if (is.key === SENT || is.key === PASSED) step(is.key === SENT ? "handed to the generator" : "passed on by `yield*`", node);
     else if (!l.library.has(o.f) && !own(is.field)) step(is.key === NUMBERED ? "kept under a number or a symbol" : is.key === ITERATOR ? "kept in [Symbol.iterator]" : `kept in .${is.key.replace(/^\ue001\d+/, "")}`, node);      // (`#x` has its class before it)
   }
   return steps.reverse();
@@ -198,7 +199,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
     case "fn": return `the function ${l.program.fns[v[1]]!.name}`;
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
-    case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name; }
+    case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name === GENERATOR ? "what a generator function gives" : name; }
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": return "an array of numbers of the library's";
     case "outside": return "something from outside the program";

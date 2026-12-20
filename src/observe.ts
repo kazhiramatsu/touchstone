@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { EACH, HELPER, KEYS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { EACH, GENERATOR, HELPER, KEYS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -87,9 +87,11 @@ function native(name, p) {
     if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k));
   }
 }
-for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
+for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
 for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
+const generatorProto = proto(proto((function* () { })()));
+native(${JSON.stringify(GENERATOR)}, generatorProto);
 const standing = ${STANDING};
 for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
@@ -109,6 +111,7 @@ function name(v) {
   if (isView(v)) return ["nums"];
   const p = proto(v), ks = keys(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
+  if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
 }
 export function $N(at, v) {
@@ -216,7 +219,9 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     /** The last link of the optional chain. */
     const outer = (o: ts.Expression): ts.Expression => (ts.isOptionalChain(o.parent) && o.parent.expression === o ? outer(o.parent) : o);
     /** Can the chain be taken apart? (`(a?.b)()` takes its `this` from within, and `super` is no value.) */
-    const apart = (o: ts.Expression): boolean => { let b: ts.Node = o; while (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isCallExpression(b) || through(b)) b = b.expression; if (b.kind === K.SuperKeyword) return false; let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
+    const apart = (o: ts.Expression): boolean => { if (yields(outer(o))) return false; let b: ts.Node = o; while (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isCallExpression(b) || through(b)) b = b.expression; if (b.kind === K.SuperKeyword) return false; let c = outer(o); while (through(c.parent)) c = c.parent; return !(ts.isCallExpression(c.parent) && c.parent.expression === c); };
+    /** Does the expression yield, outside of the functions in it? (A chain that is taken apart becomes a function.) */
+    const yields = (n: ts.Node): boolean => ts.isYieldExpression(n) || (!ts.isFunctionLike(n) && (ts.forEachChild(n, (c) => yields(c) || undefined) ?? false));
     /** The link without its `?.`; `n` is what has become of it. */
     const link = (o: ts.Expression, n: ts.Expression): ts.Expression => {
       const may = (o as ts.CallChain).questionDotToken !== undefined, sure = (e: ts.Expression): ts.Expression => (may ? run("$Q", e) : e);
@@ -280,7 +285,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
         return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
       // (nobody runs one in a program that is answered, and a chain in it could not be taken apart around an `await`)
-      if (ts.isFunctionLike(o) && (ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async || (o as ts.FunctionLikeDeclaration).asteriskToken)) return ts.isExpression(o) ? named(o, o) : o;
+      if (ts.isFunctionLike(o) && ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async) return ts.isExpression(o) ? named(o, o) : o;
       if (ts.isCaseBlock(o)) {                       // what the first clause asks for may use a function of a later one
         const names = o.clauses.flatMap((c) => c.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s) ? [run("$F", at(s), f.createIdentifier(s.name.text))] : [])));
         const n = ts.visitEachChild(o, visit, ctx), first = n.clauses.find(ts.isCaseClause);
@@ -396,7 +401,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
-        return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER ? [["inst", name]] : [["inst", `${name} ${at}`]];
+        return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
       case "outside": return OUTSIDE;

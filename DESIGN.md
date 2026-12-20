@@ -179,9 +179,9 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 414 answered, none wrongly (2,517 goals, 2,384 proved or never reached; 2,581,000 values seen); 527 "cannot tell". 14 of the 414 have open goals, and 12 of these 14 do put something else there when they run |
+| garnet's conformance fixtures, 941 programs | 428 answered, none wrongly (2,586 goals, 2,453 proved or never reached; 2,590,000 values seen); 510 "cannot tell". 14 of the 428 have open goals, and 12 of these 14 do put something else there when they run |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), and 1,900 with 19,000 for generators (`yields`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
@@ -210,8 +210,8 @@ checker followed tests better and fifty lines said what they had only meant.
    is used with.
 3. **The language**, in the order of what tsc-ts uses. Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a
    class can have; rest and spread; arrays of numbers, errors, `Object`'s functions, names made at run time, what programs
-   for the command line use of Node, several modules. To come: generators, `async` and promises, methods with computed
-   names, `Proxy`. What to mind:
+   for the command line use of Node, several modules; generators (2026-12-21). To come: `async` and promises, methods with
+   computed names, `Proxy`. What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
@@ -307,6 +307,27 @@ price of the coarsest way shows: values get through maps now, and of its 88,000 
 them that their types do not let in (as if everything in it had a rule; of its parser alone six of 11,500 do). What mixes
 them are tags: of several classes of nodes the certificate knows no more than that their `kind` is a number, since the
 scanner packs it into one, and then a test of the tag lets all of them through. That is slice 4.
+
+## Generators
+
+A generator is iteration seen from the inside: what it yields is what its `next()` gives.
+
+- **Its body runs at the call.** The IR has no time: a generator function makes an object of a class of the library's
+  (`(generator)`, `src/library.ts`) and gives it, and its body is lowered as if it ran then. What it yields and returns
+  the object keeps under one name, which each `next()` gives in a result of its own; what `next(v)`, `return(v)` and
+  `throw(e)` are handed it keeps under another, which is what a `yield` comes out as. What `return(v)` is handed is also
+  given later: a `finally` that yields leaves it to the next `next()` (garnet's conformance tests found that).
+- **A `yield` is a call of anybody.** While a generator waits the program goes on, so what was tested of a property before
+  a `yield` is read anew behind it, as behind a call of a function that nobody knows. Of a variable nothing changes: one of
+  the generator's own is assigned by the generator alone, unless a closure assigns it, and then no test of it holds
+  anywhere (`holds`). From the other side it is the same: `next()`, `return()` and `throw()` of a generator run its code.
+- **`yield*` is a loop that hands on what its generator is handed**, to the iterator's `next`, `return` and `throw`, and
+  passes on the results of these as they are: they are the generator's own results, and may have more than `value` and
+  `done`. It comes out as what the iterator returns, which for an array or a text is undefined.
+- **Not yet**: async generators, `for await`, and a `yield` in a parameter's default value (where there is no generator).
+- **Asked of it**: a grammar of random snippets of its own (`yields`: what a generator yields and is handed, and a property
+  that is tested on one side of a `yield` or of a `next()` and read on the other), nine faults in `tests/mutants.py`,
+  and TypeScript's and garnet's test programs that have generators (250 and 90), which Node runs as the certificate says.
 
 ## What a class has
 

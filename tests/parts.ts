@@ -5,7 +5,7 @@ import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
 import { ITERATOR, sources, target, type Args, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
-import { EACH, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
+import { EACH, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
 import { instrument } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
@@ -100,7 +100,7 @@ export const parts: Record<string, () => string[]> = {
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; void import.meta; f();", "1:24 DebuggerStatement", "1:42 MetaProperty"],
       ["debugger;", "1:1 DebuggerStatement"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
-      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
+      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(): any { } f();", "1:1 an async generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       ["class A { get [A.name]() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
       ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
@@ -172,7 +172,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   },
   // (what TypeScript's declarations do not have is an `any`, and nobody would be asked for what comes of it)
   "the types of the library's functions"() {
-    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)" };
+    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()" };
     // (TypeScript knows nothing of these three, which give primitives, nor of one that gives nothing)
     const old = new Set(["getYear", "setYear", "toGMTString", "Error.captureStackTrace"]);
     const uses = [...[...arrayCalls.keys()].map((k) => `([] as number[])${of(k)}`), ...[...libraryClasses].flatMap(([name, c]) => c.methods.flatMap(([ks]) => ks.filter((k) => !old.has(k)).map((k) => `${things[name] ?? `(null! as ${name}${/Map/.test(name) ? "<any, any>" : /Set/.test(name) ? "<any>" : ""})`}${of(k)}`))), ...[...libraryCalls.keys()].filter((k) => !old.has(k)), ...libraryConstants.keys(), ...libraryNews.keys()];

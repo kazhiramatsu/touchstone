@@ -160,9 +160,9 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is every second one: 529 of the 941 in
-the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are generators, `async` and
-promises, `import()`, a module's namespace as a value, classes that extend something else than a class of the text, an
+A program that uses something without a rule gets "cannot tell", and today that is every second one: 510 of the 941 in
+the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `async` functions and
+promises, async generators, `import()`, a module's namespace as a value, classes that extend something else than a class of the text, an
 error, a `Date` or a collection, methods and accessors with names that are made at run time, namespaces, tagged templates,
 `Proxy` and `Reflect`, `Object.defineProperty` and whatever else looks behind an object, regular expressions as more than
 things from outside, and of Node all but what programs for its command line use most (`src/node.ts`).
@@ -185,7 +185,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, yields)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

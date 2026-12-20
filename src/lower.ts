@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, EACH, HELPER, alike, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, EACH, GENERATOR, HELPER, SENT, VALUES, alike, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -310,6 +310,8 @@ class Lowering {
   /** The functions that choose by a number what they make; who hands one of its own on to which; and which functions have a
    *  `new`. */
   private readonly choosing = new Set<number>();
+  /** In a generator function, the place of its object. */
+  private generator: number | undefined;
   private readonly handsOn: [by: number, to: ts.Node][] = [];
   private readonly withNew = new Map<ts.Node, boolean>();
   private readonly accessedBy = new Map<Effect, { names: readonly string[]; guard: Guard | undefined }>();
@@ -1246,10 +1248,10 @@ class Lowering {
       // (a collection of the library's keeps and gives things, and calls nobody, unless a class below writes its own method. What
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
-        const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
-        const kept = KEEPING.has(i[3]) ? ["Map", "Set", EACH].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper) ? [] : [inst(c, false)]; }) : [];
-        // (and its own methods may have been replaced on it)
-        return is({ guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length && helper !== undefined ? [guard(i[2], inst(helper, true))] : [])] });
+        const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
+        const kept = KEEPING.has(i[3]) ? ["Map", "Set", EACH].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called)
+        return is({ guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
       }
       default: return is({ any: true });
     }
@@ -1510,6 +1512,7 @@ class Lowering {
         this.emit(["new", d, f, ...this.given(c)], e);
         return d;
       }
+      case K.YieldExpression: return this.yield(e as ts.YieldExpression);
       case K.PrefixUnaryExpression: case K.PostfixUnaryExpression: return this.unary(e as ts.PrefixUnaryExpression | ts.PostfixUnaryExpression);
       case K.TypeOfExpression: {
         const of = (e as ts.TypeOfExpression).expression;
@@ -1833,6 +1836,35 @@ class Lowering {
     return ts.isBinaryExpression(e) && NO_STRING.has(e.operatorToken.kind) ? "" : undefined;
   }
 
+  /** `yield x` keeps x where the generator's object gives it, and comes out as what `next(v)` hands in. Meanwhile anything may
+   *  happen. `yield* xs` gives what xs gives, hands on what `next` hands in, and comes out as what xs has returned. */
+  private yield(e: ts.YieldExpression): number {
+    const g = this.generator, d = this.temp(e);
+    // (an async generator has no rule, and in front of the body is no generator yet)
+    if (g === undefined) return this.refuse(e, [ts.findAncestor(e.parent, isFunction)].some((f) => f !== undefined && modified(f, K.AsyncKeyword)) ? "an async generator" : "yield outside of a generator");
+    push(this.deletes, this.fn, { node: e, name: undefined });
+    this.take(e.asteriskToken);
+    if (!e.asteriskToken) {
+      this.emit(["set", g, VALUES, e.expression ? this.expr(e.expression) : this.undef(e)], e);
+      this.emit(["get", d, g, SENT], e);
+      this.emit(["undef", d], e);
+      return d;
+    }
+    const sent = this.temp(e), of = e.expression!;
+    this.emit(["get", sent, g, SENT], e);
+    // (what an iterator has returned is what `yield*` gives; an array's and a string's give undefined)
+    let returned = 0;
+    const x = this.iterated(this.receiver(of, "[Symbol.iterator]()"), [this.typeOf(of)], of, e, (o, from, asked) => {
+      const x = o.temp();
+      o.emit(["copy", x, returned = byIterator(o, from, asked, { generator: g, sent })]);
+      o.emit(["elem", x, from]);
+      return x;
+    });
+    this.emit(["set", g, VALUES, x], e);
+    this.emit(["copy", d, returned], e);
+    this.emit(["undef", d], e);
+    return d;
+  }
   private unary(e: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression): number {
     if (e.operator === K.ExclamationToken) { this.expr(e.operand); return this.prim("bool", e); }
     const s = this.expr(e.operand);
@@ -2133,14 +2165,23 @@ class Lowering {
       if (!ts.isIdentifier(p.name)) this.bindName(p.name, q, p);
       else if (ts.isParameterPropertyDeclaration(p, n)) this.emit(["set", self, p.name.text, q], p);
     }
-    if (n.asteriskToken || modified(n, K.AsyncKeyword)) {
+    const generator = this.generator;
+    this.generator = undefined;
+    if (modified(n, K.AsyncKeyword)) {
       this.take(n.asteriskToken, ...(ts.getModifiers(n) ?? []));
-      this.emit(["norule", n.asteriskToken ? "a generator" : "an async function"], n);
+      this.emit(["norule", n.asteriskToken ? "an async generator" : "an async function"], n);
+    } else if (n.asteriskToken) {
+      // (what the call gives is the generator's object; the body runs when that is asked for more, which here is in any case)
+      this.take(n.asteriskToken);
+      this.generator = this.temp(n);
+      this.emit(["new", this.generator, this.libraryClass(GENERATOR), []], n);
+      this.emit(["copy", ret, this.generator], n);
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); this.emit(["undef", ret], body); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); this.emit(this.generator === undefined ? ["undef", ret] : ["set", this.generator, VALUES, this.undef(body)], body); }
     else this.emit(["copy", ret, this.expr(body)], body);
+    this.generator = generator;
     ({ fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making, above: this.above } = outer);
     return id;
   }
@@ -2458,7 +2499,8 @@ class Lowering {
         const r = s as ts.ReturnStatement;
         const f = ts.findAncestor(s, isFunction);
         if (r.expression && f && ts.isConstructorDeclaration(f)) { this.refuse(s, "a constructor that returns a value"); return; }
-        this.emit(["copy", this.fns[this.fn]!.ret, this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s)], s);
+        const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);
+        this.emit(this.generator === undefined ? ["copy", this.fns[this.fn]!.ret, v] : ["set", this.generator, VALUES, v], s);
         return;
       }
       case K.ThrowStatement: {

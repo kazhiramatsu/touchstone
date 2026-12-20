@@ -26,27 +26,34 @@ const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (c
 
 /** What is done with an iterator or with what its `next()` gives, where the program's types say what it is. */
 export type Asked = (q: number, what: "iterator" | "result") => number;
+/** A generator whose `yield*` goes through an iterator: it hands on what it is handed, to `next`, `return` and `throw`, and
+ *  gives on what they give. */
+export interface Through { generator: number; sent: number }
 /** What the iterator gives one by one. */
-function steps(o: Out, it: number, asked: Asked = (q) => q): number {
+function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through): number {
   const r = o.temp();
-  o.emit(["callm", r, it, "next", []]);
-  o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
+  o.emit(["callm", r, it, "next", through === undefined ? [] : [through.sent]]);
+  if (through === undefined) o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
+  else {
+    for (const m of ["return", "throw"]) o.emit(["callm", r, it, m, [through.sent]]);
+    o.emit(["set", through.generator, PASSED, r]);
+  }
   const s = asked(r, "result");
   read(o, s, "done");                                     // (which a getter may give)
   return read(o, s, "value");
 }
 /** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
-export function byIterator(o: Out, e: number, asked: Asked = (q) => q): number {
+export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?: Through): number {
   const object = o.temp(), other = o.temp(), own = o.temp(), it = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
   o.emit(["assume", other, object, ["arr"], false]);
   o.emit(["assume", own, other, ["made", "numbers"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
-  return steps(o, asked(it, "iterator"), asked);
+  return steps(o, asked(it, "iterator"), asked, through);
 }
 /** Whatever `for..of` gives one by one: an array, a string and what comes from outside are the library's affair. */
-export function iterate(o: Out, e: number, asked?: Asked): number {
-  const x = byIterator(o, e, asked);
+export function iterate(o: Out, e: number, asked?: Asked, through?: Through): number {
+  const x = byIterator(o, e, asked, through);
   o.emit(["elem", x, e]);
   return x;
 }
@@ -531,6 +538,9 @@ export const KEYS = "\ue001keys", VALUES = "\ue001values";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
  *  could use.) */
 export const EACH = "(iterator)", HELPER = "(iterator helper)";
+/** The class of what a generator function gives: what is yielded and returned it keeps under VALUES, what `next(v)` hands in
+ *  under SENT, and under PASSED what the iterators that `yield*` goes through give, which it gives on as they are. */
+export const GENERATOR = "(generator)", SENT = "\ue001sent", PASSED = "\ue001passed";
 
 const gives = (k: PKind): LibraryFunction => [0, (o, _self, _args, d) => o.emit(["prim", d, k])];
 const nothing: LibraryFunction = [0, (o, _self, _args, d) => o.emit(["undef", d])];
@@ -547,6 +557,16 @@ const asking = (params: number, then: (o: Out, x: number, r: number, d: number) 
 /** What `next()` gives: an object, a new one each time. */
 const step = (value: (o: Out, self: number) => number): LibraryFunction => [0, (o, self, _args, d) => { o.emit(["obj", d]); o.emit(["set", d, "value", value(o, self)]); o.emit(["set", d, "done", prim(o, "bool")]); }];
 const next = step((o, self) => read(o, self, VALUES));
+/** What a generator gives when it goes on: what it yields or returns, or what an iterator gives that its `yield*` goes through,
+ *  which is an object (or `yield*` has thrown). */
+const resumed = (o: Out, self: number, d: number): void => {
+  // (what it makes is filled in apart from what it passes on)
+  const made = o.temp();
+  next[1](o, self, [], made);
+  o.emit(["copy", d, made]);
+  const passed = read(o, self, PASSED);
+  for (const t of ["object", "function"]) o.emit(["assume", d, passed, ["typeof", t], true]);
+};
 const norule = (what: string): LibraryFunction => [0, (o) => o.emit(["norule", what])];
 const sized: LibraryClass["getters"] = [["size", gives("num")]];
 /** The constructor gives what it is given to the method that the instance has, which may be another class's. */
@@ -626,4 +646,11 @@ export const libraryClasses = new Map<string, LibraryClass>([
     }]],
   ] }],
   [HELPER, { above: EACH, methods: [[["next"], next], [["return"], step(undef)]] }],
+  // (what `return(v)` gives is v, or what a `finally` yields or returns, and a `finally` that yields leaves v to a later
+  //  `next`; `throw(e)` throws it where the generator stands, and what has been thrown anywhere is what any `catch` gets)
+  [GENERATOR, { above: EACH, methods: [
+    [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); resumed(o, self, d); }]],
+    [["return"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d); }]],
+    [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); resumed(o, self, d); }]],
+  ] }],
 ]);

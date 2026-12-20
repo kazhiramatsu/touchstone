@@ -9,7 +9,7 @@ import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, ERRORS, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
+import { EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
@@ -89,7 +89,11 @@ for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (
 });
 for (const [name, { ctor, methods }] of libraryClasses) {
   const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (/^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
-  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
+  // (a generator is made by a function of the program: one that is handed things and yields them, one that yields what is in
+  //  an array and in another generator, and one that catches what it is thrown and yields that)
+  const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
+    "try { yield K; } catch (e) { console.log(e); yield e; } return K;"];
+  const makers: ((m: Maker) => string)[] = name === GENERATOR ? generators.map((g) => (m: Maker) => `(function* (): Generator<any, any, any> { ${m.args([g])} })()`) : name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
   for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
     for (const as of k === "encodeInto" ? [['"ab"', "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
       for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
@@ -97,7 +101,7 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   });
   if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
-  else if (name !== EACH && name !== HELPER) program(`new ${name}`, (m) => {
+  else if (name !== EACH && name !== HELPER && name !== GENERATOR) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
     // (printed, such a thing is asked for its size and its elements)
     if (/^(Map|Set)$/.test(name)) for (const how of ["", '"%s", ', '"%o", ']) for (const own of ["size: any = K;", "[Symbol.iterator](): any { console.log(this.size); return [K].values(); }", "[Symbol.iterator](): any { return { next: () => ({ value: [K, K], done: true }), return: () => K }; }"])
