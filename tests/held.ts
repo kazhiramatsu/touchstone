@@ -51,13 +51,16 @@ export const expected = (): Map<string, string> => new Map(readFileSync(here("op
 export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "open").map((g) => `${position(g.place.node)} ${g.place.kind} ${g.place.name}: ${g.strays.map((s) => s.name).join(", ")}${g.after === undefined ? "" : " (a consequence)"}`).join("\n");
 
 /** What is wrong with the answer for the program whose casts are tests: those let through no more than the casts do, so what
- *  has been proved without them is proved with them; and it runs as the answer says. */
-function withTests(r: Result, program: ts.Program, source: ts.SourceFile, seen: Recording | undefined): string[] {
+ *  has been proved without them is proved with them; and it runs as the answer says. (`then`: what the program says itself of
+ *  the casts that have to be tested, and of the goals that are open all the same.) */
+function withTests(r: Result, program: ts.Program, source: ts.SourceFile, seen: Recording | undefined, then: string | undefined): string[] {
   const t = checkSource(program, source, Infinity, { tested: true }), key = (g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${g.place.goal!.join()}`;
   const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
   const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g)) || (isTest(g) && g.verdict === "open") || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g) && !open.has(key(g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
+  const places = (v: GoalResult["verdict"]): string => [...new Set(t.goals.flatMap((g) => (g.verdict === v ? [position(g.place.node)] : [])))].join(", "), is = `${places("tested")}${places("open") && `; open: ${places("open")}`}`;
+  if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
   if (seen?.failed) return [...wrong, `with its casts as tests it does not run: ${seen.failed}`];
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
@@ -96,7 +99,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
     const is = what === "told" ? report("the program", r) : JSON.stringify(json("the program", r), undefined, 1);
     if (is !== words) wrong.push(`it is told otherwise:\n${is}`);
   }
-  wrong.push(...withTests(r, program, source, run?.tested));
+  wrong.push(...withTests(r, program, source, run?.tested, /^\/\/ tested: (.*)$/m.exec(h.text)?.[1]));
   if (!run || r.status === "cannot tell") return { result: r, wrong };
   // nothing has shown under Node that the certificate does not have, and no type was wrong there without a word
   const { seen } = run;

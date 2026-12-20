@@ -463,7 +463,7 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
   some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
-  ...Object.fromEntries(["find", "findLast"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { finds(o, a, args, d); o.emit(["undef", d]); }])),
+  find: finds, findLast: finds,
   reduce: folds, reduceRight: folds,
   ...Object.fromEntries(["sort", "toSorted"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { asks(o, a, args); o.emit(["nums", d]); }])),
 } satisfies Record<string, ArrayCall>));

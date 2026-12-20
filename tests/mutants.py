@@ -284,6 +284,8 @@ MUTANTS = [
     ("what is taken away is still there", L, "        push(this.deletes, this.fn,", "        if (false) push(this.deletes, this.fn,"),
     ("what stands at a place of another function is asked for here", L, "guards.push(f === undefined ? g : () => this.shared(f, g));", "guards.push(g);"),
     ("what a function that is called stores is forgotten", L, "for (const c of e.calls) if (!met.has(c)) { met.add(c); for (const x of this.effects(c)) add(x, c); }", ""),
+    ("a field that is only declared is there", L, "(ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }", "false) { this.takeAll(m); continue; }"),
+    ("an instance is born with a field that is only declared", L, "!modified(m, K.StaticKeyword) && !isOnlySaid(m)) {", "!modified(m, K.StaticKeyword)) {"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
     ("only one class has the accessor", L, "for (const c of new Set(classes)) this.emit(", "for (const c of classes.slice(0, 1)) this.emit("),
     ("the methods of a collection are the library's whatever it has been given", L, "...(kept.length ? [own(i[2], i[3])] : []), ", ""),
@@ -319,7 +321,6 @@ MUTANTS = [
     ("a field that is taken away is there from the beginning", L, "!this.deleted.has(k) && !this.deleted.has(\"any\")", "true"),
     ("a field that the class below declares anew is what it was above", L, "store(k, m.initializer); else names.delete(k);", "store(k, m.initializer);"),
     ("the callback of an array of numbers is not called", B, 'filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },\n  forEach', 'filter: (o, _a, _args, d) => { o.emit(["nums", d]); },\n  forEach'),
-    ("a search in numbers always finds one", B, 'finds(o, a, args, d); o.emit(["undef", d]);', "finds(o, a, args, d);"),
     # casts that are tests
     ("a cast that is a test lets its classes' likes through", L, "private passed(q: number, goal: number[], e: ts.Node): number {\n", "private passed(q: number, goal: number[], e: ts.Node): number {\n    goal = goal.slice(0, 0);\n"),
     ("what a generic function gives is no test", L, "const d = this.call(e as ts.CallExpression), goal = this.tested ?", "const d = this.call(e as ts.CallExpression), goal = false ?"),

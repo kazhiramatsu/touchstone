@@ -1,4 +1,4 @@
-// open: 15:1, 16:37, 16:90, 19:95, 19:158, 21:1, 25:1, 26:26, 26:81, 29:32, 29:88, 34:1, 39:1, 40:56, 45:1, 47:13
+// open: 15:1, 16:37, 16:90, 19:95, 19:158, 21:1, 25:1, 26:26, 26:81, 29:32, 29:88, 34:1, 39:1, 40:56, 45:1, 47:13, 51:1, 52:13
 // What the constructors store before anybody can look at the object is never undefined there.
 class N { kind: number; constructor(kind: number) { this.kind = kind; } }
 class One extends N { one: string = "one"; constructor() { super(1); } }
@@ -45,3 +45,9 @@ class Anew extends Base { kind: any; anew: string = "anew"; }
 function g5(n: Below | Anew | Six): Six | undefined { return n.kind !== 10 ? n as any : undefined; }
 function f3(n: Below | Six): Six | undefined { return n.kind !== 10 ? n as Six : undefined; }
 console.log(g5(new Anew())?.constructor.name, g5(new Below()), f3(new Below()), f3(new Six())?.six, early.length);
+// of a field that a class only speaks of nothing is there, whatever value stands behind it
+abstract class Half { abstract kind: any = 10; abstract e: any = new Six(); }
+class Whole extends Half { whole: string = "whole"; }
+function g7(n: Whole | Six): Six | undefined { return n.kind !== 10 ? n as any : undefined; }
+console.log(g7(new Whole())?.constructor.name, g7(new Six())?.six, Object.keys(new Whole()).join());
+const none: Four = new Whole().e; console.log(none?.four);

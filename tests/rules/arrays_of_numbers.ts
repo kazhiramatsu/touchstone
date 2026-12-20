@@ -1,4 +1,4 @@
-// open: 8:7, 8:43, 8:67, 8:96, 13:7, 13:26, 13:58, 13:103, 13:154, 13:204, 18:7, 18:65, 22:7, 22:26, 22:57, 22:77, 22:93, 22:108
+// open: 8:7, 8:43, 8:67, 8:96, 13:7, 13:26, 13:58, 13:103, 13:154, 13:204, 18:7, 18:65, 22:7, 22:26, 22:57, 22:77, 22:93, 22:108, 25:7, 25:80
 // An array of numbers keeps what is stored there as a number, and under any other name as it is.
 class A { a: string = "a"; }
 const bytes = new Uint8Array(8), keys: any = JSON.parse('["undefined", 1, null, true, "01", 2.5, "1e21"]');
@@ -21,4 +21,6 @@ const down: Uint8Array = bytes.toSorted((p, q) => q - p), up = kept.sort((p, q) 
 let ended: any; bytes.forEach((n, i) => { ended = n + i; });
 const self: A = seen[0], number: A = squares[0] as any, item: A = texts[0], end: A = ended, big: A = most, same: A = up as any;
 console.log(squares.join(), texts.join(), found, last, kept.join(), sum, first.a, down.join(), self, number, item, end, big, same);
+// and what is not there is not found
+const none: A = bytes.find((n) => n > 1000) === undefined ? "none" as any : a, never: A = bytes.findLast((n) => n > 1000) === undefined ? "none" as any : a; console.log(none, never);
 console.log(bytes.some((n) => n === 5), bytes.every((n) => n < 9), bytes.findIndex((n) => n === 5), bytes.findLastIndex((n) => n === 5));

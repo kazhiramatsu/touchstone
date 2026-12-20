@@ -152,6 +152,8 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void { const a = m.get(k); if (
 
 const modified = (n: ts.Node, by: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === by) === true;
 /** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
+/** Is the field only declared? Then nothing is written for it when the program runs, not even the value in `abstract x = 1`. */
+const isOnlySaid = (m: ts.PropertyDeclaration): boolean => modified(m, K.DeclareKeyword) || modified(m, K.AbstractKeyword);
 const ambient = (d: ts.Node): boolean => ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;
 
 /** Is the text the name of a property where it stands: `x["a"]`, `{ "a": 1 }`, `{ ["a"]: 1 }`, `const { "a": y } = x`? */
@@ -2102,7 +2104,7 @@ class Lowering {
     // (a parameter that is a property is there, and undefined, before the fields get their values)
     const given = (ctor?.parameters ?? []).flatMap((p) => (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) ? [p.name.text] : []));
     for (const k of given) names.delete(k);
-    for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !modified(m, K.DeclareKeyword)) {
+    for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {
       const k = this.nameOf(m.name);
       // (a field without a value is there, and undefined, also where the class above has stored something under the name)
       if (modified(m, K.AccessorKeyword) || k === undefined) whole = false; else if (m.initializer) store(k, m.initializer); else names.delete(k);
@@ -2166,7 +2168,7 @@ class Lowering {
       const fixed = modified(m, K.StaticKeyword);
       this.take(ts.getModifiers(m as ts.PropertyDeclaration)?.find((x) => x.kind === K.StaticKeyword));
       if (ts.isSemicolonClassElement(m)) continue;
-      if (ts.isIndexSignatureDeclaration(m)) { this.takeAll(m); continue; }
+      if (ts.isIndexSignatureDeclaration(m) || (ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }
       if (ts.isClassStaticBlockDeclaration(m)) { this.take(m.body); inClass(() => this.block(m.body.statements)); continue; }
       this.above = { parent: cls.parent, value: sup, fixed };
       if (ts.isConstructorDeclaration(m)) {
