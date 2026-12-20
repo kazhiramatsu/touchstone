@@ -122,6 +122,8 @@ calls made an instance is not asked, as TypeScript's types do not ask it.
 
 Not asked are:
 
+- a type that names no class: `interface Point { x: number }`, `{ kind: string }`, `number`. "proved" says nothing of those,
+  however wrong they are. Of an `A[]` or a `HasA { item: A }` it is asked what comes out where that is used as an A;
 - a value on its way, which only passes through an expression of the type (`const v: { a: string } = make()`) or is put
   into an array or into an object without a class: it is asked where it is taken out and used;
 - a type that lets something else in besides classes (`A | string`): the member access behind a test is asked;
