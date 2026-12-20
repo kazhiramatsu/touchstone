@@ -111,6 +111,32 @@ function p79(x: any): void { var x: F; say(79); } p79(bad);
 class C80 { x: any; x: F = bad; } new C80();
 interface C81 { y: any } class C81 { y: F = bad; } new C81();
 class C82 { constructor(public z: any) { } z: F; } new C82(bad);
+const { x: v83 }: { x: F } = { x: bad };
+const [v84]: (F)[] = [bad];
+function p85({ x }: { x: F }): void { say(85); } p85({ x: bad });
+function p86([x]: (F)[]): void { say(86); } p86([bad]);
+const { y: v87 = bad }: { y?: F } = {};
+for (const { x } of [{ x: bad }] as { x: F }[]) say(88);
+for (const [k, x] of new Map<number, F>([[1, bad]])) say(89);
+for (const x of new Set<F>([bad])) say(90);
+let v91: F; [v91] = [bad];
+let v92: F; ({ v92 } = { v92: bad });
+let v93: F; for ([v93] of [[bad]]) say(93);
+class C94 { f!: F; } const c94 = new C94(); [c94.f] = [bad];
+class G95<T> { v!: T; } const g95 = new G95<F>(); ({ x: g95.v } = { x: bad });
+new Map<number, F>().set(1, bad);
+new Set<F>().add(bad);
+new Map<number, F>([[1, bad]]).forEach((x) => say(98));
+const [, ...[v99]]: [number, ...(F)[]] = [1, bad];
+const { a: { b: v100 } }: { a: { b: F } } = { a: { b: bad } };
+const { ["x"]: v101 }: { x: F } = { x: bad };
+const i102: { [Symbol.iterator](): Iterator<F> } = new Set([bad]) as any; for (const x of i102) say(102);
+var { v103 }: { v103: F } = { v103: bad };
+const f104: (o: { x: F }) => void = ({ x }) => { say(104); }; f104({ x: bad });
+let v105: F; [, [v105 = bad]] = [1, []];
+let v106: any; [(v106 as F)] = [bad];
+class C107 extends Map<number, F> { } new C107().set(1, bad);
+try { throw { x: bad }; } catch ({ x }) { const v108: F = x; }
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;
@@ -124,7 +150,14 @@ o.q!.m?.();
 o.p?.m?.();
 (o.q)!.a;
 for (const x of xs) x!.a;
-xs[0]!.a;`;
+xs[0]!.a;
+{ const { a } = o.q!; }
+{ let a: any; ({ a } = o.q!); }
+{ const [x] = xs, { a } = x!; }
+for (const { a } of xs as NonNullable<F>[]) say(1);
+{ let a: any; for ({ a } of xs as NonNullable<F>[]) say(2); }
+(({ a }: NonNullable<F>): void => { })(o.q!);
+{ const { q: { a } } = o as { q: NonNullable<F> }; }`;
 const NO_A = ["a generic class", "a generic class of one", "two at once", "one of two classes", "a class that is not there"];
 
 /** The programs by their names: for each form one with the places, and one with the objects of member accesses. */

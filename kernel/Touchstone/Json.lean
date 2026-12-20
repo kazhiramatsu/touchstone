@@ -34,6 +34,7 @@ def test (j : Json) : M Test := do
   | [.str "has", .str k] => pure (.has k)
   | [.str "tag", .str k, q] => pure (.tag k (← nat q))
   | [.str "arr"] => pure .arr
+  | [.str "typeof", .str t] => pure (.typeof t)
   | _ => throw s!"not a test: {j.compress}"
 
 def instr (j : Json) : M Instr := do
@@ -134,10 +135,12 @@ def cert (j : Json) : M Cert := do
     match e with
     | [x, q, s] => place := place.insert (← nat x, ← nat q) (← set s)
     | _ => wrong "place"
-  let mut field := {}
+  let mut fields := {}
   for e in ← rows "field" do
     match e with
-    | [a, .str k, s] => field := field.insert (← val a, k) (← set s)
+    | [a, .str k, s] =>
+      let a ← val a
+      fields := fields.insert a ((k, ← set s) :: fields.getD a [])
     | _ => wrong "field"
   let mut elems := {}
   for e in ← rows "elems" do
@@ -149,7 +152,7 @@ def cert (j : Json) : M Cert := do
     match e with
     | [c, xs] => evals := evals.insert (← nat c) (← list nat xs)
     | _ => wrong "evals"
-  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, field, elems, evals,
+  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, fields, elems, evals,
          thrown := ← set (← j.getObjVal? "thrown"), coerced := ← set (← j.getObjVal? "coerced") }
 
 -- the program as it was understood
@@ -167,6 +170,7 @@ def ofTest : Test → Json
   | .has k => row "has" [.str k]
   | .tag k q => row "tag" [.str k, ofNat q]
   | .arr => row "arr" []
+  | .typeof t => row "typeof" [.str t]
 
 def ofInstr : Instr → Json
   | .prim d k => row "prim" [ofNat d, ofKind k]

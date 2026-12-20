@@ -1,4 +1,4 @@
-// no rule: 7:1, 8:1, 9:1, 10:6, 11:6, 12:6, 13:8, 14:8, 15:8, 16:8, 17:8, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:6, 27:6, 28:6, 29:6, 30:7, 31:6, 32:6, 33:1, 34:7, 35:7, 36:1, 37:2, 38:1, 39:1, 41:1, 42:1, 43:12, 44:3, 45:1, 46:1, 47:1, 48:1, 49:1, 50:1, 51:1, 52:1, 54:1, 55:1, 56:15, 57:16, 58:5, 59:20, 59:49, 61:12, 62:12, 63:12, 64:12, 65:12, 66:12, 67:12, 68:18, 69:18, 70:29, 71:54, 72:13, 73:13, 74:45, 75:19, 76:19, 76:45, 77:39, 78:25, 79:1
+// no rule: 7:1, 8:1, 9:1, 10:6, 11:6, 12:6, 13:8, 14:8, 15:8, 16:8, 17:8, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:6, 27:6, 28:6, 29:6, 30:7, 31:6, 32:6, 33:1, 34:21, 35:14, 36:6, 37:23, 38:1, 39:1, 41:1, 42:1, 43:15, 44:3, 45:1, 46:1, 47:1, 48:1, 49:1, 50:1, 51:1, 52:1, 54:1, 55:1, 56:15, 57:18, 58:5, 59:20, 59:49, 61:12, 62:12, 63:12, 64:12, 65:12, 66:12, 67:12, 68:18, 69:18, 70:29, 71:54, 72:13, 73:13, 74:45, 75:19, 76:19, 76:45, 77:39, 78:25, 79:1
 // Every form that the lowering has no translation for, a line each. One that is passed over without a word would make
 // whatever it does invisible, and the goals behind it proved.
 class Plain { a: string = "a"; m(): string { return this.a; } }
@@ -6,7 +6,7 @@ const any: any = new Plain(), list: any[] = [any];
 // expressions
 new Error(...(list as [any]));
 any.m(...list);
-new Map<string, string>();
+new Date();
 void class { };
 void import("node:fs");
 void import.meta;
@@ -31,16 +31,16 @@ void (#secret in any);
 void nowhere;
 void arguments;
 delete any.a;
-const { a: pattern } = any;
-const [first] = list;
-[any.a] = list;
-({ a: any.a } = any);
+const { a: pattern, ...others } = any;
+({ a: any.a, ...any.b } = any);
+void "\ue001keys";
+var twice: any; var { twice } = any;
 nowhere = any;
 Math.PI = any;
 // statements
 for (any.a in any) { }
 for (const k in any) { }
-for (const [k] of any) { }
+for (const [{ ...k }] of any) { }
 { using u: any = null; }
 for (using u of list) { }
 for await (const x of list) { }
@@ -54,7 +54,7 @@ export default any;
 async function waits(): Promise<void> { } waits();
 function* gives(): any { } gives();
 function rest(...xs: any[]): void { } rest();
-function parts({ a }: any): void { } parts(any);
+function parts({ ...a }: any): void { } parts(any);
 (({ m(): void }) as any).m();
 const later: any = async (): Promise<void> => { await any; }; later();
 // classes

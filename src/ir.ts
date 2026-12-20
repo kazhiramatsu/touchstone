@@ -2,7 +2,7 @@
 
 export type PKind = "num" | "str" | "bool" | "other";
 
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"] | ["typeof", string];
 
 export type Instr =
   | ["prim", number, PKind]
@@ -79,13 +79,18 @@ export interface Cert {
   /** What the certificate calls the things that instruction `n` of context `x` makes. */
   site: [x: number, n: number, name: number][];
   place: [x: number, q: number, values: number[]][];
+  /** What an object keeps under a name, and an array at an index that is known. */
   field: [number, string, number[]][];
+  /** What may stand at any index of an array. */
   elems: [number, number[]][];
   thrown: number[];
   coerced: number[];
   /** The contexts in which each class statement is evaluated. */
   evals: [c: number, xs: number[]][];
 }
+
+/** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
+export const ITERATOR = "\ue001iterator";
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */

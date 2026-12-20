@@ -1,0 +1,36 @@
+// open: 8:15, 9:18, 9:45, 10:11, 11:26, 13:11, 13:19, 14:17, 14:25, 16:54, 17:17, 17:20, 18:39, 19:10, 21:23, 21:48, 21:73, 23:15, 23:18, 24:25, 25:18, 27:65, 27:76, 28:11, 30:15, 33:111, 33:141, 34:34, 34:73, 35:42
+// What a pattern takes out of a value, and where it goes. What is called `ok` is an A, and what is called `no` a B.
+class A { a: string = "a"; }
+class B { b: string = "b"; }
+const a: any = new A(), b: any = new B(), none: any = undefined, key: string = "k", text = (): any => "xy";
+// by name, under another name, by a name in brackets, by a number, by a computed one, deep inside, and what is not there
+const o: any = { ok: a, no: b, "two words": a, 3: b, k: a, in: { ok: a, no: [b, a] } };
+{ const { ok, no }: { ok: A; no: A } = o; void [no, ok]; }
+{ const { ok: x, "no": y, ["two words"]: z, 3: w, missing }: Record<string, A> = o; void [x, y, z, w, missing]; }
+{ const { [key]: x }: Record<string, A> = { k: b, ok: a } as any; void x; }
+{ const { in: { ok, no: [no, yes] } }: { in: { ok: A; no: A[] } } = o; void [ok, no, yes]; }
+// what stands in is there where nothing is (as far as the rules know, that can be everywhere)
+{ const { ok = b, none: x = b, no: y = a }: { ok?: A; none?: A; no?: A } = { ok: a }; void [ok, x, y]; }
+{ const [x = a, y = b, [z] = [b]]: [A?, A?, A[]?] = [a, none]; void [x, y, z]; }
+// by the index, over a hole, and the rest; a string gives characters, and something from outside what is outside
+{ const [x, , y, ...more]: A[] = [a, b, a, b]; const m: A | undefined = more[0]; void [x, y, m]; }
+{ const [x, ...[y, z]]: [A, A, A] = [a, a, b]; void [x, y, z]; }
+{ const [x, y]: any[] = text(); const z: A = x; void [y, z]; }
+{ const [x]: A[] = JSON.parse("[1]"); void x; }
+// where patterns stand
+function params({ ok, no }: { ok: A; no: A }, [x]: A[] = [b], { deep: { it } = { it: a } }: { deep?: { it: A } } = {}): void { void [ok, no, x, it]; }
+params(o); params(o, [a], { deep: { it: b } });
+const arrow = ({ ok }: { ok: A }): A => ok; arrow({ ok: a }); arrow({ ok: b });
+class C { constructor({ ok }: { ok: A }) { void ok; } m([x]: A[]): A { return x!; } } new C({ ok: b }).m([a]);
+for (const { ok, no } of [o] as { ok: A; no: A }[]) void [ok, no];
+for (const [i, x] of [[1, a], [2, a]] as [number, A][]) void [i, x];
+try { throw { ok: a, no: b }; } catch ({ ok, no }: any) { const x: B = no, y: A = no; void [x, y, ok]; }
+for (var [v1, { ok: v2 }] of [[b, o]] as [A, { ok: A }][]) { } void [v1!, v2!];
+// on the left of an assignment, with anything that can be assigned; its value is all that stood on the right
+let p: A = a, q: A = a, r: B = b, s: any;
+[p, r] = [a, b]; ({ ok: p, no: r } = o); ({ p, r = b } = { p: a } as any); [p, r] = [p, r]; [[p], { r }] = [[a], { r: b }];
+[q] = [b];
+const held: any = { f: a }; [held.f, held["g"], held[key], ...held.more] = [a, b, a, b]; const f: A = held.f, g: A = held.g, k: A = held.k, more: A = held.more[0];
+const all: any = ([s] = [b, a]), first: A = all[0], second: A = all[1], it: A = s;
+for ([s, { ok: p }] of [[b, o]]) { const x: A = s; void x; } for ({ no: s } of [o]) { }
+console.log("", p, q, r, f, g, k, more, first, second, it);

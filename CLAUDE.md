@@ -7,7 +7,9 @@ messages are in English.
 
 1. **Rules**: what JavaScript does with it, in `kernel/Touchstone/Rules.lean` (and `Tables.lean` where it depends on the
    sort of a value). Ask first whether the instructions there are can say it: the array's methods are spelled in the IR
-   itself (`src/library.ts`), and a construct that needs no rule needs no proof.
+   itself, and `Map` is a class written in it (`src/library.ts`). A construct that needs no rule needs no proof. A class
+   of the library's needs every method that Node's has, with `norule` for what has no translation: one that is missing
+   would count as a call that throws.
 2. **Kernel and proof**: `Kernel.lean`, `Sound.lean`, `Json.lean`; `npm run kernel`. No `sorry`, no new axiom.
 3. **Prover**: the same in `src/prove.ts` and `src/tables.ts`. A mistake there is refused, never believed.
 4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not. Each refusal needs a line
@@ -26,8 +28,9 @@ messages are in English.
   name mean" is suspect. `goalOf` and `typeOf` are for goals.
 - **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`
   that runs a field's initializer, by a `case` below the `default`, in the round before, by the same function called
-  again (`holds`); read by a function that is declared below the test and called above it (`known`). Where the text
-  stands is not when it runs.
+  again, by the part of a pattern before (`[x, y = x] = [v]`), by the value that a pattern to its left takes apart
+  (`holds`); read by a function that is declared below the test and called above it (`known`). Where the text stands is
+  not when it runs.
 - **TypeScript's symbols are not JavaScript's variables** where a name is declared twice, where a declaration leaves
   nothing at run time (`inProgram`), or where JavaScript does not look (`unseen`). What the binder reports is refused;
   what only the type checker would report (a method written twice) the lowering has to see itself.
@@ -35,7 +38,8 @@ messages are in English.
 - **The text is not yet the program.** TypeScript, Node without the types and Node's own translation can make three
   programs of one text (`src/translations.ts`, `namedOtherwise`). `--observe` says when they do not do the same.
 - **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an
-  object of its own. A shared object would hide the one that is forgotten.
+  object of its own. A shared object would hide the one that is forgotten. Whatever iterates goes through `iterate`
+  (`src/library.ts`), which calls what the program has for it.
 - **A table of what is refused lets the rest through.** Tables list what is allowed.
 - **A place that nobody asks about is silent, not open**, and the comparison with Node does not see it. `tests/lies.ts`
   does. It says a second time what a type asks for and where: keep it apart from the lowering, or it agrees with it.

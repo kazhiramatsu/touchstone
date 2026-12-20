@@ -14,8 +14,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spell, type AVal, type PKind } from "./ir.ts";
+import { ITERATOR, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
+import { EACH, KEYS, VALUES, libraryClasses } from "./library.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
@@ -24,14 +25,16 @@ import { javascript, nodes } from "./translations.ts";
 /** Something that is written in the text, by where it stands. */
 type Where = string;
 const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
-/** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. */
-type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["outside"];
+/** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. Of the library's
+ *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
+ *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. */
+type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["outside"];
 
 export interface Recording extends Outcome {
   /** What stood at an expression (`value`), was a function's `this` or a parameter: `["value 12:20", sight]`. */
   stood: [spot: string, sight: Sight][];
-  /** What the things that the program made held at the end: the holder, the property's name (null: an element), the value. */
-  held: [holder: Sight, key: string | null, sight: Sight][];
+  /** What the things that the program made held at the end: the holder, the property's name or the index, the value. */
+  held: [holder: Sight, key: string, sight: Sight][];
 }
 interface Outcome {
   /** It did not run at all. */
@@ -48,9 +51,9 @@ export interface Miss { seen: string; at: string; where: string }
 export interface Observation extends Outcome { values: number; misses: Miss[] }
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
- *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C` and `$M` name functions, classes and what
- *  literals and library calls make; `$O` looks at the object of such a call first: what another object's `map` gives was
- *  not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
+ *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C`, `$M` and `$N` name functions, classes, what
+ *  literals and library calls make, and instances of the library's classes; `$O` looks at the object of such a call first:
+ *  what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
  *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. */
 const RECORDER = `
 import { writeFileSync } from "node:fs";
@@ -59,7 +62,18 @@ const call = Function.prototype.call, bound = (f) => call.bind(f);
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-const isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys;
+const isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, ownKeys = Reflect.ownKeys;
+const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
+const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k);
+function native(name, p) {
+  setOf(protos, p, name);
+  for (let o = p; o !== null && o !== Object.prototype; o = proto(o)) for (const k of ownKeys(o)) {
+    const d = own(o, k), f = d.value;
+    if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k));
+  }
+}
+for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH).join(", ")}]) { setOf(classes, c, c.name); native(c.name, c.prototype); }
+for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator](), [].keys().map((x) => x)]) native(${JSON.stringify(EACH)}, proto(it));
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
 const kept = [], known = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
@@ -73,8 +87,15 @@ function name(v) {
     case "function": return hasOf(classes, v) ? ["cls", getOf(classes, v)] : hasOf(fns, v) ? ["fn", getOf(fns, v)] : ["outside"];
   }
   if (hasOf(made, v)) return getOf(made, v);
+  if (isArray(v)) return ["arr", "?"];
+  const p = proto(v), ks = keys(v);
+  if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
+  return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
+}
+export function $N(at, v) {
   const p = proto(v);
-  return p !== null && hasOf(protos, p) ? ["inst", getOf(protos, p)] : ["outside"];
+  if (p !== null && hasOf(protos, p) && typeof getOf(protos, p) === "string" && hasOf(classes, p.constructor) && getOf(classes, p.constructor) === p.constructor.name && !hasOf(made, v)) { setOf(made, v, ["inst", getOf(protos, p) + " " + at]); keep(v); }
+  return v;
 }
 export function $S(q, v) {
   let d = name(v);
@@ -87,7 +108,7 @@ export function $S(q, v) {
   return v;
 }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
-export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, ms[i][0]).value, ms[i][1]); }
+export function $C(c, v, ms) { setOf(classes, v, c); setOf(protos, v.prototype, c); for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, named(ms[i][0])).value, ms[i][1]); }
 const NOTHING = {}, apply = Reflect.apply;
 export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return v; }
 export function $X(chain) { try { return chain(); } catch (e) { if (e === NOTHING) return undefined; throw e; } }
@@ -97,17 +118,18 @@ export function $O(at, v) { called[at] = isArray(v); return v; }
 export function $M(kind, at, v, ms) {
   if (called[at] === false) return v;
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
-  if (ms) for (let i = 0; i < ms.length; i++) setOf(fns, own(v, ms[i][0]).value, ms[i][1]);
+  if (ms) for (let i = 0; i < ms.length; i++) setOf(fns, own(v, named(ms[i][0])).value, ms[i][1]);
   return v;
 }
-/** What the things that were made hold when the program ends: \`[holder, key or null, value]\`. */
+/** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
 function contents() {
   const out = Object.create(null);
   for (let i = 0; i < kept.length; i++) {
     const o = kept[i], d = name(o), ks = keys(o);
+    for (let j = 0; j < 2; j++) try { let n = 0; eachOf[j](o, (v, k) => { if (n++ < 300) { out[json([d, ${JSON.stringify(VALUES)}, name(v)])] = 1; if (j === 0) out[json([d, ${JSON.stringify(KEYS)}, name(k)])] = 1; } }); } catch { }
     for (let j = 0; j < ks.length && j < 300; j++) {
       const p = own(o, ks[j]);
-      if (p !== undefined && "value" in p) out[json([d, d[0] === "arr" ? null : ks[j], name(p.value)])] = 1;
+      if (p !== undefined && "value" in p) out[json([d, ks[j], name(p.value)])] = 1;
     }
   }
   return keys(out);
@@ -133,7 +155,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: "$S" | "$F" | "$C" | "$M" | "$O" | "$Q" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    const run = (name: "$S" | "$F" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
@@ -170,11 +192,12 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       const p = o.parent;
       if (through(p)) return inferred(p);
       if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) return nameOf(p.name);
-      if ((ts.isVariableDeclaration(p) || ts.isParameter(p)) && p.initializer === o && ts.isIdentifier(p.name)) return p.name.text;
+      if ((ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) && p.initializer === o && ts.isIdentifier(p.name)) return p.name.text;
+      if (ts.isShorthandPropertyAssignment(p) && p.objectAssignmentInitializer === o) return p.name.text;
       if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
       return undefined;
     };
-    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
+    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : n.text);
     /** The methods among the members, by their names. (Of two members of one name the later is there, but for a signature,
      *  which is nowhere.) */
     const methods = (ms: readonly ts.NamedDeclaration[]): ts.Expression => f.createArrayLiteralExpression(ms.flatMap((m, i) => {
@@ -234,6 +257,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
       if (!wraps(o)) return e;
+      if (ts.isNewExpression(o)) e = run("$N", at(o), e);
       if (makers.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
       if (valueOf.has(o)) e = run("$S", spot("value", o), e);
       // the object of a call that may make an array (the library itself, in `Object.keys(x)`, has no value here)
@@ -252,7 +276,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "C", "M", "O", "Q", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  const prelude = `import { ${["S", "F", "C", "M", "N", "O", "Q", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
 }
 
@@ -278,17 +302,25 @@ export function record(r: Result, timeout = 20_000): Recording {
   }
 }
 
-/** The certificate's values as a run shows them. */
-function sights(l: Lowered, proof: Proof): (v: AVal) => Sight {
-  const fns = new Map<number, Where>(), classes = new Map<number, Where>();
+/** The certificate's values as a run may show them. */
+function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
+  const fns = new Map<number, Where>(), classes = new Map<number, Where>(), { program: p } = l;
   for (const [n, f] of l.fnOf) fns.set(f, where(n));
   for (const [n, c] of l.classOf) classes.set(c, where(n));
   return (v) => {
     switch (v[0]) {
-      case "fn": return ["fn", fns.get(v[1]) ?? "?"];
-      case "cls": case "inst": return [v[0], classes.get(v[1]) ?? "?"];
-      case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return [v[0], where(l.at[f]![n]!)]; }
-      default: return v;
+      case "fn": return [["fn", fns.get(v[1]) ?? p.fns[v[1]]!.name]];
+      case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
+      case "inst": case "obj": case "arr": {
+        const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
+        if (v[0] === "obj") return [["obj", at]];
+        if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
+        const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
+        return own !== undefined ? [["inst", own]] : name === EACH ? [["inst", EACH], ["step"]] : [["inst", `${name} ${at}`]];
+      }
+      // (an array, or an iterator, of the library's own)
+      case "outside": return [["outside"], ["arr", "?"], ["inst", EACH], ["step"]];
+      default: return [v];
     }
   };
 }
@@ -304,7 +336,7 @@ const push = <K, V>(m: Map<K, V[]>, k: K, vs: V[]): void => { const a = m.get(k)
 /** What the run showed and the certificate does not have. */
 export function compare(r: Result, seen: Recording): Miss[] {
   const l = r.lowered, { cert } = r.proof, sight = sights(l, r.proof), places = new Map<string, number>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
-  const values = (vs: number[]): Sight[] => vs.map((i) => sight(cert.vals[i]!));
+  const values = (vs: number[]): Sight[] => vs.flatMap((i) => sight(cert.vals[i]!));
   const place = (what: string, n: ts.Node, q: number): void => { places.set(`${what} ${where(n)}`, q); nodes.set(`${what} ${where(n)}`, n); };
   for (const [n, q] of l.valueOf) place("value", n, q);
   for (const [n, f] of l.fnOf) {
@@ -315,32 +347,35 @@ export function compare(r: Result, seen: Recording): Miss[] {
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
   const made = new Map<Where, ts.Node>();
-  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
+  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
   walk(r.file);
   const tell = (v: Sight): string => {
-    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(v[1]) : undefined, name = n && (n as ts.NamedDeclaration).name?.getText(r.file);
+    const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "fn") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
+    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
     switch (v[0]) {
       case "undef": return "undefined";
       case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
       case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
       case "fn": return `the function ${name ?? "(function)"}`;
       case "cls": return `the class ${name ?? "(class)"}`;
-      case "inst": return name ?? "(class)";
+      case "inst": return at && n ? `the ${name} made at ${position(n)}` : name ?? "(class)";
       case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
+      case "step": return "what an iterator gave";
       case "outside": return "something from outside the program";
     }
   };
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
-    if (q !== undefined && among(spelled(v), r.proof.at(q).map((h) => sight(h.value)))) continue;
+    if (q !== undefined && among(spelled(v), r.proof.at(q).flatMap((h) => sight(h.value)))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }
+  // (an array has an element at its index, or with those that may stand at any)
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
-  for (const [h, k, vs] of cert.field) push(inside, key(sight(cert.vals[h]!), k), values(vs));
-  for (const [h, vs] of cert.elems) push(inside, key(sight(cert.vals[h]!), null), values(vs));
-  for (const [h, k, v] of seen.held) if (!among(spelled(v), inside.get(key(h, k === null ? null : spell(k))) ?? []))
-    out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: k === null ? `an element of ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
+  for (const [h, k, vs] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(vs));
+  for (const [h, vs] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(vs));
+  for (const [h, k, v] of seen.held) if (!among(spelled(v), [...inside.get(key(h, spell(k))) ?? [], ...inside.get(key(h, null)) ?? []]))
+    out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }
 

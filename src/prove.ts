@@ -6,7 +6,7 @@
 // How far calls are told apart is decided here too (`context`, `site`). It is a matter of precision and of time, never of
 // truth.
 import type { AVal, Cert, Instr, PKind, Program, Test } from "./ir.ts";
-import { Tables, bag, mayArr, mayBig, mayEq, mayStr, plain } from "./tables.ts";
+import { Tables, bag, isIndex, mayArr, mayBig, mayEq, mayStr, mayTypeof, plain } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -16,14 +16,16 @@ export interface Holder {
   id: number;
   values: number[];
   origins: Map<number, Origin>;
+  /** How many numbers and texts are told by themselves. */
+  literals: number;
   /** Whoever has looked at it looks again when it has grown. */
   readers: Set<Step>;
 }
 /** An instruction in one of its contexts; or what happens when `value`, at the instruction, becomes a primitive. */
 interface Step { x: number; f: number; n: number; value: number | undefined; waits: boolean }
 
-/** An instruction for which there is no rule, and why. */
-export interface Gap { f: number; n: number; why: string }
+/** An instruction for which there is no rule, and why; `at`: where the program calls for it, when it is the library's. */
+export interface Gap { f: number; n: number; why: string; at: { f: number; n: number } }
 /** A value with its number, and how it first came to where it stands. */
 export interface Held { value: AVal; id: number; origin: Origin }
 
@@ -40,39 +42,63 @@ export interface Proof {
   madeAt(name: number): { f: number; n: number };
 }
 
-/** `told`: which of its function's calls it is for, roughly. `by`: the context that entered it first. `self`: the object
- *  that its method was called on. */
-interface Context { f: number; around: number; depth: number; told: string; by: number; self: number | undefined; places: Map<number, Holder> }
+/** `told`: which of its function's calls it is for, roughly. `by`: the context that entered it first, and where (outside of
+ *  the library). `self`: the object that its method was called on. */
+interface Context { f: number; around: number; depth: number; told: string; by: number; at: { f: number; n: number }; self: number | undefined; places: Map<number, Holder> }
 
-/** Objects made inside of methods of objects made inside of methods ... are one from here on. */
-const DEPTH = 2;
-/** The calls of a function are told apart while its contexts have no more than so many instructions together, and so many
- *  calls in any case: hundreds of a small function's, four of a large one's. (Then as many again, more roughly.) */
-const ROOM_FOR_CALLS = 1000, CALLS = 4;
-/** And so many places where instances of one class are made. */
-const SITES = 48;
-/** What is told apart multiplies what is kept. Where that comes to so many values, the search begins again and tells
- *  nothing apart. (34,000 lines of a compiler in one file come to 7 million, all 180,000 to more than there is memory.) */
-const ROOM = 10_000_000;
+/** How far things are told apart, and how many values that may come to: where it is more, the search begins again with the
+ *  next. (What is told apart multiplies what is kept. 34,000 lines of a compiler in one file come to 7 million values in the
+ *  second way, all 180,000 to more than there is memory, but for the last.) */
+interface Way {
+  /** The calls of a function are told apart while its contexts have no more than so many instructions together, and `CALLS`
+   *  in any case: hundreds of a small function's, four of a large one's. (Then as many again, more roughly.) */
+  calls: number;
+  /** Objects made inside of methods of objects made inside of methods ... are one from here on. (An iterator's result is
+   *  the third.) */
+  depth: number;
+  /** In so many places instances of one class are made. */
+  sites: number;
+  /** Where there are more literals than that, it is any number or any text. (In a large program every text gets to where a
+   *  path goes, and that was four fifths of all there was.) */
+  literals: number;
+  room: number;
+}
+const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, room: 3_000_000 }, { calls: 1000, depth: 2, sites: 48, literals: 100, room: 10_000_000 }, { calls: 0, depth: 2, sites: 0, literals: 32, room: Infinity }];
+const CALLS = 4;
+/** What the library makes is told apart further: its iterators and pairs are made in methods of methods. So is which `Map`
+ *  it is, since one for all would mix everything that is ever kept in any: up to so many, and then one for each expression
+ *  that makes them. */
+const DEEP = 6, COLLECTIONS = 2000;
+/** The first indices of an array are told apart, as of a pair. Further on it has elements. */
+const INDICES = 8;
 
-/** `limit`: how many values may be kept. (The tests ask for certificates that are not finished, and for little room.) */
-export const prove = (p: Program, limit = Infinity, room = ROOM): Proof =>
-  search(p, p.fns.map((f) => Math.max(CALLS, Math.floor(ROOM_FOR_CALLS / (f.code.length + 1)))), SITES, limit, room) ?? search(p, p.fns.map(() => 0), 0, limit, Infinity)!;
+/** `library`: the functions that belong to the library's classes. `limit`: how many values may be kept. (The tests ask for
+ *  certificates that are not finished, and for little room.) */
+export interface Wanted { library?: ReadonlySet<number>; limit?: number; room?: number }
+export function prove(p: Program, { library = new Set(), limit = Infinity, room = Infinity }: Wanted = {}): Proof {
+  for (const way of WAYS) { const most = way.calls > 0 ? Math.min(way.room, room) : Infinity, found = search(p, library, way, limit, most); if (found) return found; }
+  throw new Error("the last way has room for everything");
+}
 /** (What is too much is let go of before the search begins again.) */
-function search(p: Program, calls: number[], places: number, limit: number, room: number): Proof | undefined {
-  const s = new Prover(p, calls, places, Math.min(limit, room));
+function search(p: Program, library: ReadonlySet<number>, way: Way, limit: number, room: number): Proof | undefined {
+  const s = new Prover(p, library, way, Math.min(limit, room));
   s.run();
   return s.size < room ? s.proof() : undefined;
 }
 
 class Prover {
   private readonly p: Program;
+  private readonly library: ReadonlySet<number>;
   private readonly t: Tables;
+  /** The constructors, and the functions that set an instance's fields. */
+  private readonly builds: ReadonlySet<number>;
   /** For each function how many of its calls are told apart. */
   private readonly calls: readonly number[];
-  private readonly places: number;
+  private readonly way: Way;
   private readonly limit: number;
   private readonly vals: AVal[] = [];
+  /** Of each value what it is without a literal's text. */
+  private readonly whole: number[] = [];
   private readonly ids = new Map<string, number>();
   private readonly ctxs: Context[] = [];
   private readonly ctxOf = new Map<string, number>();
@@ -87,6 +113,8 @@ class Prover {
   private readonly evals = new Map<number, Holder>();
   private readonly field = new Map<number, Map<string, Holder>>();
   private readonly elems = new Map<number, Holder>();
+  /** The indices of an array that are told apart, for whoever looks at all that it has. */
+  private readonly indices = new Map<number, Holder>();
   private readonly thrown: Holder;
   private readonly coerced: Holder;
   private readonly gaps = new Map<string, Gap>();
@@ -101,10 +129,12 @@ class Prover {
   /** How what the step puts somewhere has come there (one object for all that comes from one holder). */
   private origin: Origin | undefined;
 
-  constructor(p: Program, calls: readonly number[], places: number, limit: number) {
+  constructor(p: Program, library: ReadonlySet<number>, way: Way, limit: number) {
     this.p = p;
-    this.calls = calls;
-    this.places = places;
+    this.library = library;
+    this.builds = new Set(p.classes.flatMap((c) => [c.ctor, c.init]).filter((f) => f !== null));
+    this.calls = p.fns.map((f) => (way.calls > 0 ? Math.max(CALLS, Math.floor(way.calls / (f.code.length + 1))) : 0));
+    this.way = way;
     this.limit = limit;
     this.t = new Tables(p);
     this.full = p.fns.map(() => 0);
@@ -154,13 +184,15 @@ class Prover {
   private val(v: AVal): number {
     const k = v.join("\u0000");
     let i = this.ids.get(k);
-    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); }
+    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" ? this.val(["prim", v[1]]) : i); }
     return i;
   }
-  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: [], origins: new Map(), readers: new Set() }; }
+  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: [], origins: new Map(), literals: 0, readers: new Set() }; }
   private look(h: Holder): readonly number[] { h.readers.add(this.now); return h.values; }
   private put(h: Holder, v: number, from?: Holder): void {
-    if (h.origins.has(v) || this.size >= this.limit) return;
+    const whole = this.whole[v]!;
+    if (h.origins.has(v) || (whole !== v && h.origins.has(whole)) || this.size >= this.limit) return;
+    if (whole !== v && h.literals++ >= this.way.literals) v = whole;
     this.size++;
     if (!this.origin || this.origin.from !== from) this.origin = { f: this.now.f, n: this.now.n, from };
     h.values.push(v);
@@ -181,14 +213,32 @@ class Prover {
     if (!h) m.set(k, (h = this.holder({ field: v, key: k })));
     return h;
   }
+  /** What may stand at any index. */
   private elemsOf(v: number): Holder { let h = this.elems.get(v); if (!h) this.elems.set(v, (h = this.holder({ elem: v }))); return h; }
+  private indicesOf(v: number): Holder { let h = this.indices.get(v); if (!h) this.indices.set(v, (h = this.holder(undefined))); return h; }
+  /** Where an array keeps what is stored at the index. */
+  private slot(v: number, k: string): Holder {
+    if (!isIndex(k) || Number(k) >= INDICES) return this.elemsOf(v);
+    let m = this.field.get(v);
+    if (!m) this.field.set(v, (m = new Map()));
+    let h = m.get(k);
+    if (!h) { m.set(k, (h = this.holder({ elem: v }))); this.put(this.indicesOf(v), this.val(["const", "num", k])); }
+    return h;
+  }
+  /** All that the array has. */
+  private *every(v: number): Generator<Holder> {
+    yield this.elemsOf(v);
+    for (const k of this.look(this.indicesOf(v))) yield this.slot(v, (this.vals[k] as ["const", PKind, string])[2]);
+  }
+  /** What it has at the index: what has been stored there, and what may stand anywhere. */
+  private there(v: number, k: string): Set<Holder> { return new Set([this.slot(v, k), this.elemsOf(v)]); }
   /** The contexts in which the class statement runs: they have made its functions. */
   private evalsOf(c: number): Holder { let h = this.evals.get(c); if (!h) this.evals.set(c, (h = this.holder(undefined))); return h; }
 
   // ----- contexts -----
 
   private begin(f: number, around: number, depth: number, told: string, self: number | undefined): number {
-    const x = this.ctxs.push({ f, around, depth, told, by: this.now.x, self, places: new Map() }) - 1;
+    const x = this.ctxs.push({ f, around, depth, told, by: this.now.x, at: this.told(), self, places: new Map() }) - 1;
     this.p.fns[f]!.code.forEach((_, n) => this.wake({ x, f, n, value: undefined, waits: false }));
     return x;
   }
@@ -202,11 +252,15 @@ class Prover {
   }
   private to(q: number): Holder { return this.in(this.now.x, q); }
   private at(q: number): readonly number[] { return this.look(this.to(q)); }
+  /** The instruction, or where the program called for it when it is the library's. */
+  private told(): { f: number; n: number } { const { x, f, n } = this.now; return this.library.has(f) && this.ctxs[x]!.f === f ? this.ctxs[x]!.at : { f, n }; }
   /** The context that the call enters. Calls are told apart by the instruction that calls and by who runs it, a method's
    *  also by the object; when there are too many of those, by the instruction or the object alone; then not at all. A call
-   *  from inside of the same function's call stays in there. */
+   *  from inside of the same function's call stays in there. What the library's classes do depends on the object alone, and
+   *  of that each is told apart. What makes an instance is told apart by its class in any case: what a constructor hands to
+   *  `super(...)` is most often the tag by which the class is known. */
   private context(n: number | null, f: number, e: number, self: number): number {
-    const a = this.vals[self]!, whole = a[0] === "const" ? this.val(["prim", a[1]]) : self, x = n === null ? 0 : this.now.x, k = `${x} ${n} ${f} ${e} ${whole}`;
+    const a = this.vals[self]!, whole = this.whole[self]!, x = n === null ? 0 : this.now.x, k = `${x} ${n} ${f} ${e} ${whole}`;
     const known = this.enters.get(k);
     if (known) return known[5];
     const made = a[0] === "inst" ? a[2] : a[0] === "obj" ? a[1] : undefined, object = made === undefined ? undefined : whole;
@@ -215,7 +269,7 @@ class Prover {
     if (y === undefined) {
       const call = n === null ? "a conversion" : `${this.now.f} ${n}`, rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
       const key = (told: string): string => `${f} ${e} ${told}`, room = (told: string, many: number[]): boolean => this.ctxOf.has(key(told)) || many[f]! < this.calls[f]!;
-      const told = room(full, this.full) ? full : room(rough, this.rough) ? rough : "";
+      const told = this.library.has(f) ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
       y = this.ctxOf.get(key(told));
       if (y === undefined) {
         this.ctxOf.set(key(told), (y = this.begin(f, e, made === undefined ? 1 : this.made[made]!.depth, rough, object)));
@@ -230,9 +284,12 @@ class Prover {
     const { x, f, n } = this.now, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
-    const key = of && of.size >= this.places ? `class ${c}` : depth < DEPTH ? k : `${f} ${n} in all`;
+    const collection = c !== undefined && this.p.classes[c]!.methods.some(([, m]) => this.library.has(m)), deep = this.library.has(f) ? DEEP : this.way.depth, text = `${f} ${n} in all`;
+    // (what the library makes for one of its objects belongs to that one, however many there are)
+    const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.sites);
+    const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;
     let s = this.sites.get(key);
-    if (s === undefined) { this.sites.set(key, (s = this.made.length)); this.made.push({ f, n, depth: Math.min(depth + 1, DEPTH) }); }
+    if (s === undefined) { this.sites.set(key, (s = this.made.length)); this.made.push({ f, n, depth: Math.min(depth + 1, deep) }); }
     if (of) this.instances.set(c!, of.add(s));
     this.siteOf.set(k, s);
     return s;
@@ -240,7 +297,7 @@ class Prover {
 
   // ----- what there is no rule for -----
 
-  private gap(why: string): void { const { f, n } = this.now; this.gaps.set(`${f} ${n} ${why}`, { f, n, why }); }
+  private gap(why: string): void { const { f, n } = this.now, at = this.told(); this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at }); }
   private name(v: number): string {
     const a = this.vals[v]!;
     switch (a[0]) {
@@ -268,7 +325,7 @@ class Prover {
         const m = what === "own" && a[0] === "inst" ? this.t.method(a[1], k) : undefined;
         one(what === "own" ? this.flat[0]! : what === "made" && a[0] === "inst" ? this.val(["cls", a[1]]) : this.outside[0]!);
         if (m) for (const e of this.look(this.evalsOf(m[0]))) one(this.val(["fn", m[1], e]));
-        all(this.fieldOf(v, k));
+        if (a[0] === "arr") this.there(v, k).forEach(all); else all(this.fieldOf(v, k));
         return true;
       }
       case "size": one(this.flat[0]!); one(this.flat[1]!); return true;
@@ -283,7 +340,7 @@ class Prover {
   }
   private storeInto(v: number, k: string, s: number): void {
     switch (this.t.store(this.vals[v]!, k)) {
-      case "field": this.flow(this.to(s), this.fieldOf(v, k)); return;
+      case "field": this.flow(this.to(s), this.vals[v]![0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k)); return;
       case "length": this.coerce(this.to(s)); return;
       case "throws": return;
       case "unknown": this.gap(`storing .${k} on ${this.name(v)}`);
@@ -293,11 +350,11 @@ class Prover {
   private coerce(h: Holder): void {
     for (const v of this.look(h)) if (!plain(this.vals[v]!) && !this.coerced.origins.has(v)) {
       this.put(this.coerced, v, h);
-      this.wake({ x: 0, f: this.now.f, n: this.now.n, value: v, waits: false });      // (what runs then is told of where that was first asked)
+      this.wake({ x: 0, ...this.told(), value: v, waits: false });      // (what runs then is told of where that was first asked)
     }
   }
   private primitive(v: number): void {
-    this.coerce(this.elemsOf(v));
+    if (this.vals[v]![0] === "arr") for (const h of this.every(v)) this.coerce(h);
     if (bag(this.vals[v]!)) { this.invoke(v, null, "toString", [], undefined); this.invoke(v, null, "valueOf", [], undefined); }
   }
   /** Function `g`, made in context `e`, is called with `self` for `this`; `n` is null where no instruction calls it. */
@@ -335,6 +392,7 @@ class Prover {
       case "inst": return this.at(t[1]).some((e) => this.t.mayInst(a, this.vals[e]!, truth));
       case "has": return this.t.mayHave(a, t[1], truth) || (truth && this.look(this.fieldOf(v, t[1])).length > 0);
       case "arr": return mayArr(a, truth);
+      case "typeof": return mayTypeof(a, t[1], truth);
       case "tag": {
         const es = this.at(t[2]), is = (w: number): boolean => es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth));
         let may = false;
@@ -383,7 +441,7 @@ class Prover {
       case "index": for (const v of this.at(i[2])) for (const x of this.at(i[3])) {
         const a = this.vals[x]!, d = this.to(i[1]);
         switch (this.t.index(this.vals[v]!, a)) {
-          case "elem": this.put(d, this.flat[0]!); this.flow(this.elemsOf(v), d); break;
+          case "elem": this.put(d, this.flat[0]!); for (const h of a[0] === "const" ? this.there(v, a[2]) : this.every(v)) this.flow(h, d); break;
           case "key": this.put(d, this.flat[0]!); if (a[0] === "const") this.readInto(d, v, a[2]); else this.gap(`a property of ${this.name(v)} by a computed name`); break;
           case "char": this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
           case "plain": for (const w of this.outside) this.put(d, w); break;
@@ -394,7 +452,7 @@ class Prover {
       case "setIndex": for (const v of this.at(i[1])) for (const x of this.at(i[2])) {
         const a = this.vals[x]!;
         switch (this.t.index(this.vals[v]!, a)) {
-          case "elem": this.flow(this.to(i[3]), this.elemsOf(v)); break;
+          case "elem": this.flow(this.to(i[3]), a[0] === "const" ? this.slot(v, a[2]) : this.elemsOf(v)); break;
           case "key": if (a[0] === "const") this.storeInto(v, a[2], i[3]); else this.gap(`storing a property of ${this.name(v)} by a computed name`); break;
           case "char": case "throws": break;
           case "plain": if (this.vals[v]![0] === "outside") this.gap(`storing into ${this.name(v)}`); break;
@@ -404,7 +462,7 @@ class Prover {
       case "elem": for (const v of this.at(i[2])) {
         const d = this.to(i[1]);
         switch (this.t.iterate(this.vals[v]!)) {
-          case "elems": this.put(d, this.flat[0]!); this.flow(this.elemsOf(v), d); break;
+          case "elems": this.put(d, this.flat[0]!); for (const h of this.every(v)) this.flow(h, d); break;
           case "chars": this.put(d, this.val(["prim", "str"])); break;
           case "plain": for (const w of this.outside) this.put(d, w); break;
           case "throws": break;

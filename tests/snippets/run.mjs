@@ -14,6 +14,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { load } from "../../src/check.ts";
+import { EACH } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
@@ -62,16 +63,17 @@ function run(snippets) {
   writeFileSync(file, text);
   const { program, source } = load(file);
   if (source.parseDiagnostics.length) return { refused: "parse: " + source.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ") + " at " + JSON.stringify(text.slice(Math.max(0, d.start - 60), d.start + 20)))[0] };
-  const l = lower(program, source), proof = prove(l.program);
+  const l = lower(program, source), proof = prove(l.program, l);
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
   // what the certificate has at each `see`
   const has = new Map();
-  const name = (v) => (v[0] === "inst" ? l.program.classes[v[1]].name : v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]);
+  // (what an iterator gives is itself here, and an object in Node)
+  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : [l.program.classes[v[1]].name]) : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
   const walk = (n) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "see" && n.arguments.length === 2 && ts.isNumericLiteral(n.arguments[0])) {
       const set = new Set();
       const q = l.valueOf.get(n.arguments[1]);
-      if (q !== undefined) for (const { value } of proof.at(q)) set.add(name(value));
+      if (q !== undefined) for (const { value } of proof.at(q)) for (const k of name(value)) set.add(k);
       has.set(Number(n.arguments[0].text), set);
     }
     ts.forEachChild(n, walk);

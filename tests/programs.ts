@@ -13,9 +13,9 @@ export class Random {
 }
 
 /** What a variable or a member mostly holds. The programs keep to it most of the time, and then do not. */
-type Shape = "inst" | "arr" | "fn" | "prim";
-const SHAPES: readonly Shape[] = ["inst", "inst", "inst", "arr", "fn", "prim"];
-const FIELDS: Record<string, Shape> = { kind: "prim", next: "inst", items: "arr", f: "fn", other: "inst" };
+type Shape = "inst" | "arr" | "fn" | "prim" | "map";
+const SHAPES: readonly Shape[] = ["inst", "inst", "inst", "arr", "fn", "prim", "map"];
+const FIELDS: Record<string, Shape> = { kind: "prim", next: "inst", items: "arr", f: "fn", other: "inst", table: "map" };
 const METHODS: Record<string, Shape> = { run: "inst", get: "inst", with: "inst", count: "prim", toString: "prim" as Shape, valueOf: "prim" as Shape, list: "arr" };
 
 /** Writes a program: `new Maker(new Random(seed)).program()`. */
@@ -35,7 +35,7 @@ export class Maker {
     return vs.length ? this.r.pick(vs).name : undefined;
   }
   private inside<T>(f: () => T): T { this.scope.push([]); try { return f(); } finally { this.scope.pop(); } }
-  private type(): string { const c = this.r.pick(this.classes); return this.r.pick([c, c, c, "any", "number", `${c}[]`, "unknown", `${c} | undefined`]); }
+  private type(): string { const c = this.r.pick(this.classes); return this.r.pick([c, c, c, "any", "number", `${c}[]`, "unknown", `${c} | undefined`, `Map<any, ${c}>`]); }
   /** What an array or a function is taken for where it is used: anything, or something whose arguments have types. */
   private asArray(): string { return this.r.chance(0.3) ? `${this.r.pick(this.classes)}[]` : "any"; }
   private asFunction(): string { return this.r.chance(0.3) ? `((a?: ${this.type()}, ...b: ${this.r.pick(this.classes)}[]) => any)` : "any"; }
@@ -107,7 +107,23 @@ export class Maker {
   private statement(depth: number): string {
     const r = this.r, d = depth - 1;
     if (depth <= 0) return r.chance(0.5) ? this.store() : `${this.call(1)};`;
-    switch (r.below(17)) {
+    switch (r.below(21)) {
+      case 20: {
+        // what is tested, and then taken apart by a pattern that assigns it or whose value does
+        const v = this.some("inst", true), k = this.add(this.fresh("v"), "inst"), w = this.add(this.fresh("v"), "inst");
+        if (!v) return this.store();
+        const e = (): string => this.expr("inst", 0), [pattern, from] = r.pick([[`[${v}, ${k} = ${v}]`, `[${e()}]`], [`[${k} = ${v}]`, `[(${v} = ${e()}, undefined)]`], [`{ next: ${k} = ${v}, other: ${v} }`, `{ other: ${e()} }`], [`[${k}, { next: ${v} }]`, `[${v}, { next: ${e()} }]`]] as const);
+        return `var ${k}: any = undefined, ${w}: any = undefined; if (${this.testOf(v, 0)}) { (${pattern} = ${from} as any); ${w} = ${v}; (${w} as any).${r.pick(["run", "get", "count"])}(); (${k} as any)?.run(); }`;
+      }
+      case 19: { const v = this.fresh("x"), k = this.fresh("x"); return `for (const [${k}, ${v}] of (${this.expr("map", 1)}) as ${r.chance(0.4) ? `Map<any, ${r.pick(this.classes)}>` : "any"}) ${this.inside(() => { this.add(v, "inst"); this.add(k, "inst"); return `{ tick(); ${this.block(d)} }`; })}`; }
+      case 17: case 18: {
+        const v = this.fresh("v"), w = this.fresh("v"), or = (): string => (r.chance(0.5) ? ` = ${this.expr("inst", 0)}` : "");
+        const s = r.pick([() => `let { next: ${v}${or()}, other: ${w}${or()} }: ${r.chance(0.4) ? r.pick(this.classes) : "any"} = (${this.expr("inst", 1)} ?? {}) as any;`, () => `let [${v}${or()}, ...[${w}${or()}]]: ${r.chance(0.4) ? `${r.pick(this.classes)}[]` : "any"} = (${this.expr("arr", 1)} ?? []) as any;`,
+          () => `let { next: { next: ${v}${or()} } = ${this.expr("inst", 0)}, items: [${w}${or()}] = [] }: any = (${this.expr("inst", 1)} ?? {}) as any;`, () => `let [[${v}${or()}, ${w}${or()}] = []]: any = (${this.expr("map", 1)} ?? []) as any;`])();
+        this.add(v, "inst");
+        this.add(w, "inst");
+        return s;
+      }
       case 16: {
         // a function that is called before the test above its text has come out, or from another clause
         const v = this.some("inst"), h = this.fresh("h");
@@ -178,7 +194,7 @@ export class Maker {
       case 1: return `(${this.expr("arr", d)} as ${this.asArray()}).${r.pick(["push", "unshift", "push", "includes", "fill"])}(${this.expr(this.lie("inst"), d)})`;
       case 2: return `(${this.expr("arr", d)} as any).${r.pick(["pop", "shift", "reverse", "slice", "join"])}()`;
       case 3: return `(${this.expr("fn", d)} as ${this.asFunction()})(${this.args(d)})`;
-      case 4: return `(${this.expr("arr", d)} as any).${r.pick(["reduce", "sort"])}((${this.arrow(0, "fn")}), ${this.expr("inst", 0)})`;
+      case 4: if (r.chance(0.5)) return `(${this.expr("map", d)} as ${r.chance(0.4) ? `Map<any, ${r.pick(this.classes)}>` : "any"}).${r.pick([`set(${this.expr("prim", 0)}, ${this.expr(this.lie("inst"), d)})`, `forEach(${this.expr("fn", d)})`, `delete(1)`])}`; return `(${this.expr("arr", d)} as any).${r.pick(["reduce", "sort"])}((${this.arrow(0, "fn")}), ${this.expr("inst", 0)})`;
       default: { const k = r.pick(Object.keys(METHODS)); return `(${this.expr("inst", d)} as any)${this.member(k)}(${k === "toString" || k === "valueOf" ? "" : this.args(d)})`; }
     }
   }
@@ -193,7 +209,8 @@ export class Maker {
   private testOf(v: string, depth: number): string {
     const r = this.r;
     const one = (): string => {
-      switch (r.below(8)) {
+      switch (r.below(9)) {
+        case 8: return `typeof ${v} ${r.pick(["===", "!=="])} "${r.pick(["object", "function", "string", "undefined"])}"`;
         case 0: case 1: case 2: return `(${v} as any) instanceof ${r.pick(this.classes)}`;
         case 3: case 4: return `(${v} as any).kind ${r.pick(["===", "!=="])} "${r.pick(["a", "b"])}"`;
         case 5: return `"${r.pick(["kind", "next", "run", "get"])}" in (${v} as any)`;
@@ -215,6 +232,7 @@ export class Maker {
         case "inst": return this.self && r.chance(0.4) ? "this" : r.chance(0.1) ? "undefined" : `new ${r.pick(this.classes)}()`;
         case "arr": return r.chance(0.5) ? "([] as any[])" : `[new ${r.pick(this.classes)}()]`;
         case "fn": return `((${this.fresh("p")}: any): any => undefined)`;
+        case "map": return r.chance(0.3) ? "new Map<any, any>()" : `new Map<any, any>([[1, new ${r.pick(this.classes)}()]])`;
         case "prim": return r.pick(["1", "0", "\"a\"", "\"b\"", "true"]);
       }
     }
@@ -226,7 +244,9 @@ export class Maker {
     const field = (k: string): string => `(${this.expr("inst", d)} as any)${r.chance(0.15) ? "?" : ""}.${k}`;
     const method = (k: string): string => `(${this.expr("inst", d)} as any)${this.member(k)}(${this.args(d)})`;
     switch (shape) {
-      case "inst": switch (r.below(9)) {
+      case "inst": switch (r.below(11)) {
+        case 9: return `(${this.expr("map", d)} as any).get(${this.expr("prim", 0)})`;
+        case 10: return r.pick([() => `[...(${this.expr("map", d)} as any).values()][0]`, () => `new Set<any>([${this.expr("inst", d)}]).values().next().value`, () => `[...new Set<any>(${this.expr("arr", d)} as any)][0]`, () => `(([${this.some("inst", true) ?? "(({}) as any).q"}] = [${this.expr("inst", d)}]) as any)[0]`])();
         case 0: case 1: case 2: return `new ${r.pick(this.classes)}(${this.args(d)})`;
         case 3: return field(r.pick(["next", "other"]));
         case 4: return method(r.pick(["run", "get", "with"]));
@@ -235,7 +255,14 @@ export class Maker {
         case 7: return `({ kind: "${r.pick(["a", "b", "z"])}", next: ${this.expr("inst", d)}, items: ${this.expr("arr", 0)}${r.chance(0.5) ? `, ${this.literalMethod(d)}` : ""} })`;
         default: return this.expr("inst", 0);
       }
-      case "arr": switch (r.below(6)) {
+      case "map": switch (r.below(5)) {
+        case 0: return field("table");
+        case 1: return `(new Map<any, any>(${this.expr("map", d)} as any))`;
+        case 2: return `(${this.expr("map", d)} as any).set(${this.expr("prim", 0)}, ${this.expr(this.lie("inst"), d)})`;
+        default: return this.expr("map", 0);
+      }
+      case "arr": switch (r.below(7)) {
+        case 6: return r.pick([() => `[...(${this.expr("map", d)} as any).values()]`, () => `[...new Set<any>([${this.expr("inst", d)}])]`, () => `[...(${this.expr("arr", d)} as any).entries()].map((${this.fresh("p")}: any): any => ${this.expr("inst", 0)})`])();
         case 0: case 1: return `[${Array.from({ length: r.below(3) }, () => this.expr(this.lie("inst"), d)).join(", ")}${r.chance(0.15) ? `, ...(${this.expr("arr", 0)} as any)` : ""}]`.replace("[, ", "[");
         case 2: return field("items");
         case 3: return `(${this.expr("arr", d)} as any).${r.pick(["map", "filter"])}(${this.expr("fn", d)})`;

@@ -76,7 +76,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "call 0", "call 1", "call 2", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0",
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume tag 0", "assume tag 1", "assume typeof 0", "call 0", "call 1", "call 2", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0",
         "elem 0", "get 0", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "super 0", "super 1", "throw 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
@@ -91,7 +91,7 @@ export const parts: Record<string, () => string[]> = {
     const cases: [string, ...string[]][] = [
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; delete (f as any).a; f();", "1:24 DebuggerStatement", "1:37 DeleteExpression"],
-      ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ a }: any) => 1)({ });", "1:8 a parameter that is a pattern"],
+      ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ ...a }: any) => 1)({ });", "1:10 the rest of an object"],
       ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
       ["class A { get a() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
@@ -118,14 +118,14 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
-      `import { $S as $S, $F as $F, $C as $C, $M as $M, $O as $O, $Q as $Q, $X as $X, $Z as $Z } from "./recorder.mjs";`,
+      `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
       `    "m n"(x) { $S(3, this); $S(4, x); $S(7, $S(5, x).push($S(6, 1))); return $S(9, $M("arr", "69:79", $O("69:79", $S(8, x)).slice())); }`,
       `}`,
       `$C("0:84", A, [["m n", "30:82"]]);`,
       `const f = $F("94:115", (y) => { $S(10, y); return $S(12, $M("arr", "111:115", [$S(11, y)])); }, "f");`,
-      `$S(19, $S(13, f)($S(18, $S(15, new ($S(14, A))())["m n"]($S(17, $M("arr", "134:137", [$S(16, 2)]))))));`,
+      `$S(19, $S(13, f)($S(18, $S(15, $N("119:126", new ($S(14, A))()))["m n"]($S(17, $M("arr", "134:137", [$S(16, 2)]))))));`,
       ``]);
   },
   "what is said where there is no answer"() {

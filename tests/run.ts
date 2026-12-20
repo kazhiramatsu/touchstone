@@ -23,6 +23,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ITERATOR } from "../src/ir.ts";
+import { EACH, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { parts } from "./parts.ts";
@@ -69,14 +71,14 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 }
 {
   const lean = readFileSync(here("../kernel/Touchstone/Tables.lean"), "utf8");
-  const listed = (name: string): Set<string> => new Set([...(new RegExp(`def ${name} : List Key :=\\s*([^\\]]*)\\]`).exec(lean)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!));
-  const own = (...os: object[]): string[] => os.flatMap((o) => Object.getOwnPropertyNames(o));
+  const listed = (name: string): Set<string> => new Set([...(new RegExp(`def ${name} : List Key :=\\s*([^\\]]*)\\]`).exec(lean)?.[1] ?? "").matchAll(/"[^"]+"/g)].map((m) => JSON.parse(m[0]) as string));
+  const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...(Object.hasOwn(o, Symbol.iterator) ? [ITERATOR] : [])]);
   const object = listed("objectMembers");
   const of: [string, Set<string>, string[]][] = [
     ["objectMembers", tables.objectMembers, own(Object.prototype)],
     ["primMembers", tables.primMembers, own(String.prototype, Number.prototype, Boolean.prototype, Symbol.prototype, BigInt.prototype)],
     ["arrayMembers", tables.arrayMembers, own(Array.prototype)],
-    ["functionMembers", tables.functionMembers, own(Function.prototype)],
+    ["functionMembers", tables.functionMembers, own(Function.prototype, Map, Set, WeakMap, WeakSet)],
     ["primToPrim", tables.primToPrim, []],
   ];
   const before = failed;
@@ -86,6 +88,13 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
     if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
   }
   for (const b of answer.bad) fail("tables", b);
+  // a method that one of the library's classes here does not have would be one that nothing is said of
+  const each = (o: object): object[] => { const p = Object.getPrototypeOf(o) as object, up = Object.getPrototypeOf(p) as object; return [p, up, Object.getPrototypeOf(([].keys() as unknown as { map(f: () => 0): object }).map(() => 0)) as object]; };
+  for (const [name, c] of libraryClasses) {
+    const there = new Set(["constructor", "size", ...c.methods.flatMap(([ks]) => ks)]), protos = name === EACH ? [...each(new Map().keys()), ...each([].keys())] : [(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype];
+    const missing = own(...protos).filter((k) => !there.has(k));
+    if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
+  }
   if (failed === before) passed++;
 }
 for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); for (const w of wrong) fail(name, w); if (wrong.length === 0) passed++; }

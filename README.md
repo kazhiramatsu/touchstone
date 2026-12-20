@@ -51,9 +51,10 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 
 Some goals are reported though nothing is wrong. The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. A variable holds
-everything that is ever assigned to it, the later values too. And only what a tag's test lets through counts, not what
-it rules out: in the `else` of `if (node.kind === Kind.Name)` a Name may still stand, since an object can be looked at
-before it has its kind.
+everything that is ever assigned to it, the later values too. An array has the first of its elements under their
+indices until something moves them, and a `Map` is one bag of keys and one of values. And only what a tag's test lets
+through counts, not what it rules out: in the `else` of `if (node.kind === Kind.Name)` a Name may still stand, since an
+object can be looked at before it has its kind.
 
 ## Running it
 
@@ -82,10 +83,10 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 Asked are the places where a class type is declared or relied on:
 
 - a function's parameters, its `this` and its result, as the function declares them or the place where it stands;
-- variables;
+- variables, with the names that a pattern binds;
 - the fields of classes, with those that an interface or a generic base class gives them;
 - casts and `satisfies`;
-- the object of every member access;
+- the object of every member access, and what a pattern takes apart or `for..of` and `...` iterate;
 - what a call or a field is given, where the type there asks for a class and the function or the class itself may not: a
   generic's, a method's, an overload's, a function type's, a class value's (`new Kind(x)`), a class's index signature, a
   name that a type adds to a class. The object before the dot is given to a call too, where the signature says what its
@@ -129,11 +130,12 @@ It reads one file that imports nothing, as an ES module, and takes it as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is most programs: 741 of the 941 in the
+A program that uses something without a rule gets "cannot tell", and today that is most programs: 716 of the 941 in the
 conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are accessors, static and
-private members, patterns, rest parameters and spread, generators and `async`, class expressions, classes that extend
-the library's, `super.m()`, `for..in`, `delete`, computed names, namespaces, tagged templates, symbols, and of the
-library all but `console`, `Math`, the conversions, `JSON`, errors, `Object.keys`, and the methods of arrays and strings
+private members, rest parameters, spread in calls, the rest of an object, generators and `async`, class expressions,
+classes that extend the library's other than its collections, `super.m()`, `for..in`, `delete`, computed names,
+namespaces, tagged templates, symbols but `Symbol.iterator`, and of the library all but `console`, `Math`, the
+conversions, `JSON`, errors, `Object.keys`, `Map`, `Set` and their weak kinds, and the methods of arrays and strings
 that are the most common. [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a

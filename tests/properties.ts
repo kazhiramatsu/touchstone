@@ -41,7 +41,7 @@ function values(text: string): Answer | undefined {
   writeFileSync(file, text);
   const { program, source } = load(file);
   if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
-  const l = lower(program, source), proof = prove(l.program);
+  const l = lower(program, source), proof = prove(l.program, l);
   if (proof.gaps.length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
@@ -52,20 +52,23 @@ function values(text: string): Answer | undefined {
     ts.forEachChild(n, walk);
   };
   walk(source);
-  // (a function, an object and an array are known by which of them they are in the text: a call makes arrays too)
-  const fns = new Map<number, ts.Node>();
+  // (a function, an object and an array are known by which of them they are in the text: a call makes arrays too. The
+  //  library's classes and functions are known by their names, for their numbers depend on when they are first named)
+  const fns = new Map<number, ts.Node>(), own = new Set(l.classOf.values());
   for (const [n, f] of l.fnOf) fns.set(f, n);
-  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${order.get(fns.get(v[1])!)}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" ? `inst ${v[1]}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
+  const ofClass = (c: number): string => (own.has(c) ? String(c) : l.program.classes[c]!.name);
+  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" ? `inst ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
   return { seen, nodes, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
- *  round. */
+ *  round. (Any text has each in it, and it depends on which came first whether both are told.) */
 function lacks(a: Answer, b: Answer, of: "seen" | "nodes", same: boolean): string | undefined {
   if (same && a[of].length !== b[of].length) return `${a[of].length} expressions and ${b[of].length}`;
   for (const [i, n] of a[of].entries()) {
-    const x = a.at.get(n) ?? new Set(), y = b.at.get(b[of][i]!) ?? new Set(), gone = [...x].filter((v) => !y.has(v)), more = same ? [...y].filter((v) => !x.has(v)) : [];
+    const without = (x: Set<string>, y: Set<string>): string[] => [...x].filter((v) => !y.has(v) && !y.has(v.replace(/^const (\w+) [^]*$/, "prim $1")));
+    const x = a.at.get(n) ?? new Set(), y = b.at.get(b[of][i]!) ?? new Set(), gone = without(x, y), more = same ? without(y, x) : [];
     if (gone.length || more.length) return `\`${n.getText().slice(0, 60)}\`${gone.length ? ` no longer has ${gone.join(", ")}` : ""}${more.length ? ` also has ${more.join(", ")}` : ""}`;
   }
   return undefined;
@@ -78,6 +81,13 @@ const erased = (text: string): string => printed(parse(text), (ctx) => (root) =>
   const visit = (n: ts.Node): ts.Node => (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n) ? ctx.factory.createKeywordTypeNode(K.AnyKeyword) : ts.visitEachChild(n, visit, ctx));
   return ts.visitNode(root, visit) as ts.SourceFile;
 });
+/** Is it a pattern on the left of an assignment, or a part of one? (Parentheses may stand there around a name only.) */
+function inPattern(n: ts.Node): boolean {
+  const p = n.parent;
+  if (p === undefined) return false;
+  if (ts.isBinaryExpression(p) && p.left === n) return p.operatorToken.kind === K.EqualsToken;
+  return (ts.isForOfStatement(p) && p.initializer === n) || ((ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) || ts.isSpreadElement(p) || (ts.isPropertyAssignment(p) && p.initializer === n)) && inPattern(p));
+}
 /** The program written in another way that means the same. */
 function rewritten(text: string, r: Random): string {
   const other = text.replace(/\b([vpgCxekh])(\d+)\b/g, "$1_$2");
@@ -92,7 +102,7 @@ function rewritten(text: string, r: Random): string {
       const isTest = (ts.isIfStatement(p ?? root) || ts.isWhileStatement(p ?? root)) && (p as ts.IfStatement).expression === o;
       if (isTest && r.chance(0.4)) return f.createPrefixUnaryExpression(K.ExclamationToken, f.createPrefixUnaryExpression(K.ExclamationToken, f.createParenthesizedExpression(n as ts.Expression)));
       // (around what has a value of its own: not a name in a declaration, a library's, `super` or a directive)
-      const plain = ts.isExpression(o) && !ts.isSpreadElement(o) && !ts.isOmittedExpression(o) && o.kind !== K.SuperKeyword && !chain && !ts.isExpressionWithTypeArguments(o) && !ts.isStringLiteral(o) &&
+      const plain = ts.isExpression(o) && !(inPattern(o) && (ts.isArrayLiteralExpression(o) || ts.isObjectLiteralExpression(o) || ts.isBinaryExpression(o))) && !ts.isSpreadElement(o) && !ts.isOmittedExpression(o) && o.kind !== K.SuperKeyword && !chain && !ts.isExpressionWithTypeArguments(o) && !ts.isStringLiteral(o) &&
         !(ts.isIdentifier(o) && (!/_\d+$/.test(o.text) || ts.isPropertyAccessExpression(p) && p.name === o || "name" in p && p.name === o || ts.isExpressionWithTypeArguments(p)));
       return plain && r.chance(0.15) ? f.createParenthesizedExpression(n as ts.Expression) : n;
     };
@@ -136,7 +146,7 @@ function ir(r: Random): { program: Program; places: number } {
     const made = inside(f), evaluated = of.flatMap((g, c) => (g === f ? [c] : []));
     // (a function's places are its own for the most part, and now and then any)
     const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
-    const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"]])();
+    const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "function"])]])();
     const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
     const make = (): Instr => r.pick<() => Instr>([
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
@@ -152,14 +162,15 @@ function ir(r: Random): { program: Program; places: number } {
   return { program, places };
 }
 /** The certificate without one of its values: what it was, and the rest. (A literal is not missed at a place that has any
- *  primitive of its kind.) */
+ *  primitive of its kind, nor at one index of an array what may stand at any.) */
 function* without(c: Cert): Generator<[string, Cert]> {
   const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" ");
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return v[0] === "const" && vs.some((j) => { const w = c.vals[j]!; return w[0] === "prim" && w[1] === v[1]; }); };
   for (const [n, [x, q, vs]] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q} in context ${x}`, { ...c, place: c.place.with(n, [x, q, cut(vs, i)]) }];
-  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
-  for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
-  for (const i of c.thrown.keys()) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
+  const anywhere = (o: number): number[] => c.elems.find(([of]) => of === o)?.[1] ?? [];
+  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) if (!spare(vs, i) && (c.vals[o]![0] !== "arr" || !anywhere(o).includes(vs[i]!) && !spare([...anywhere(o), vs[i]!], anywhere(o).length))) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
+  for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
+  for (const i of c.thrown.keys()) if (!spare(c.thrown, i)) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
   for (const i of c.coerced.keys()) yield [`coerced ${is(c.coerced[i]!)}`, { ...c, coerced: cut(c.coerced, i) }];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
   for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
@@ -174,7 +185,7 @@ function ofTheIr(seed: number): void {
   const gaps = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`)), unknown = v.refused.find(([f, n]) => !gaps.has(`${f}:${n}`));
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
   // (with no room for more, the search tells nothing apart)
-  const coarse = prove(program, Infinity, 0), answers = coarse.gaps.length === 0;
+  const coarse = prove(program, { room: 0 }), answers = coarse.gaps.length === 0;
   const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${Object.values(of.madeAt(x[1])).join(" ")}` : x.join(" "))));
   for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x)); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
   if (answers !== ask(program, [], coarse.cert).accepted || (answers && gaps.size > 0)) fail(`seed ${seed}: with no calls told apart the search has ${coarse.gaps.length} gaps, with them ${gaps.size}, and the kernel ${answers ? "refuses" : "accepts"}`, text());

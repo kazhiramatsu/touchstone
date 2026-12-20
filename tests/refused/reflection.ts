@@ -1,4 +1,4 @@
-// no rule: 7:1, 8:16, 9:1, 9:6, 10:1, 11:1, 12:1, 13:1, 14:7, 14:20, 15:16, 16:1, 17:1, 18:1, 19:1, 20:1, 21:1, 22:1, 22:15, 23:1, 24:1, 25:1, 26:1, 27:1, 28:1, 29:4, 30:4, 31:4, 32:4, 33:11, 33:38, 33:56, 34:1, 35:1, 36:1, 37:1, 38:1, 39:1, 40:1, 40:5, 41:4, 42:4, 43:1, 44:1, 45:1, 46:1, 47:1, 48:1, 49:1, 50:1, 51:1, 52:1, 53:1, 54:1
+// no rule: 7:1, 8:16, 9:1, 9:6, 10:1, 11:1, 12:1, 13:1, 14:20, 15:16, 16:1, 17:1, 18:1, 19:1, 20:1, 21:1, 22:1, 22:15, 23:1, 24:1, 25:1, 26:1, 27:1, 28:1, 29:4, 30:4, 31:4, 32:4, 33:11, 33:38, 33:56, 34:1, 35:1, 36:1, 37:1, 38:1, 39:1, 40:1, 40:5, 41:4, 42:4, 43:1, 44:1, 45:1, 46:1, 47:1, 48:1, 49:1, 50:1, 51:1, 52:1, 53:1, 54:1
 // What looks into objects, or changes what reading, storing or calling means: a proxy, accessors, prototypes, the functions
 // of `Object` and `Reflect`, symbols, code from a text. None has a rule, by whatever way the program comes to it.
 class A { a: string = "a"; }
@@ -32,13 +32,13 @@ x.__defineSetter__("a", (v: any) => { });
 ({ [keys[0]!]: y });
 class G { get a(): any { return y; } set a(v: any) { } static get s(): any { return y; } }
 structuredClone(x);
-new Map([["a", y]]);
-new WeakMap();
-new Set([y]);
+Map.groupBy([y], (v: any) => v);
+(Map as any).groupBy([y], (v: any) => v);
+new WeakRef(y);
 Array.from([y]);
 Array.of(y);
-[y][Symbol.iterator]();
-({ [Symbol.iterator]: null });
+[y][Symbol.unscopables as any];
+({ [Symbol.hasInstance]: () => true });
 ({ [Symbol.toPrimitive]: () => y });
 A.prototype.a = y;
 (A as any).prototype.m = () => y;

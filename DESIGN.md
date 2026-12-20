@@ -165,16 +165,16 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 200 answered, none wrongly (1,072 goals, 1,035 proved or never reached; 625,000 values seen); 741 "cannot tell". 8 of the 200 have open goals, and in all 8 the program does put something else there |
-| random programs that run to their ends | 2,540, of which 1,424 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 30,400 with 333,600 values seen, none missing |
-| TypeScript's own test programs, with calls added | 2,707 compared, 567,000 values seen, none missing |
-| random programs held to themselves (`tests/properties.ts`) | 300, and 600 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 34 ways to write the type, 94 kinds of places | 3,607, all reported |
-| the tables, every sort of value and every name | 100,000 questions to Node, nothing left out |
-| the library's functions, an object at every position | 97 programs, 22,000 values seen, none missing |
-| the kernel | 327 lines, its rules, tables and the form of programs 725, the proof 979 |
-| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.9 GB. All of tsc-ts, 180,000 lines: 45 seconds, 7 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
+| garnet's conformance fixtures, 941 programs | 225 answered, none wrongly (1,108 goals, 1,071 proved or never reached; 918,000 values seen); 716 "cannot tell". 8 of the 225 have open goals, and in all 8 the program does put something else there |
+| random programs that run to their ends | 3,300, of which 1,989 answered, none wrongly |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 43,000 with 470,000 values seen, none missing |
+| TypeScript's own test programs, with calls added | 2,891 compared, 598,000 values seen, none missing |
+| random programs held to themselves (`tests/properties.ts`) | 660, and 1,320 of the IR: nothing changes the answer that must not |
+| values that their types do not have: 34 ways to write the type, 127 kinds of places | 4,849, all reported |
+| the tables, every sort of value and every name | 105,000 questions to Node, nothing left out |
+| the library's functions and the methods of its classes, an object at every position | 145 programs, 56,000 values seen, none missing |
+| the kernel | 359 lines, its rules, tables and the form of programs 753, the proof 1,048 |
+| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.3 GB. All of tsc-ts, 180,000 lines: 57 seconds without the kernel, 5 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -190,14 +190,12 @@ believing any type, and slice 4 decides on it.
 2. **Calls told apart.** Done (2026-12-20), but for the goals of one call: what `T` stands for in `f<A>()`. The places
    inside of a generic are asked today only for its constraint, and garnet compiles a generic once for each type that it
    is used with.
-3. **The language**: accessors, static and private members, patterns, rest and spread, generators and `async`, class
-   expressions, `Map` and `Set`, `Object`'s functions, `Proxy`. Measured by "cannot tell" over the fixtures; hardly one
-   is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the only thing without a rule).
-   The order is tsc-ts's: in all its 180,000 lines 38 kinds of things have no rule, and the most frequent are `new Map`
-   and `new Set` (617 times), accessors (166), typed arrays and `Atomics` (147), patterns (106), spread and rest (57)
-   and static members (15). What to mind:
-   - A pattern assigns in the middle of its own evaluation, and runs after the value that stands to its right: `holds`
-     goes by the text and has to end what was tested where such a statement begins.
+3. **The language**: accessors, static and private members, rest and spread, generators and `async`, class expressions,
+   `Object`'s functions, `Proxy`. (Done (2026-12-20): iteration, `Map` and `Set`, patterns.) Measured by "cannot tell"
+   over the fixtures; hardly one is refused for one of these alone (accessors are in 92 of the 941, in 10 they are the
+   only thing without a rule). The order is tsc-ts's: of what its 180,000 lines use, the most frequent without a rule are
+   accessors (166), typed arrays and `Atomics` (147), spread and rest (57) and static members (15). What to mind:
+   - A function can have a `[Symbol.iterator]` too once it can have properties: `iterate` sends objects alone to it.
    - With accessors a read and a store run the program's code, and what a test has read is not what the next read gives:
      a tag behind one proves nothing.
    - `Object.assign` takes every property of one object to another: a rule over all names, where `get` and `set` have
@@ -233,14 +231,49 @@ had every tag.
 - **How far**: calls are told apart by the instruction that calls and by who runs it, a method's also by the object.
   A small function can have hundreds of such contexts and a large one four; then come as many by the instruction or the
   object alone, and then one for the rest. A call from inside of the same function's call stays in its context, so a
-  recursion is one with the call that began it. Where all this comes to more than 10 million values, the search begins
-  again and tells nothing apart.
+  recursion is one with the call that began it. Where all this comes to too many values, the search begins again and
+  tells less apart, and in the end nothing.
 - **Not told apart**: the evaluations of a class, what is thrown (one set for the program), and before and after.
 
 Two fixtures that were open though nothing is wrong are proved by it, and nothing that was proved is lost. In a large
 program it hardly matters: of the parser of tsc-ts in one file (34,000 lines, 11,500 goals) the same six goals stay open
 with it and without, and of the whole compiler hardly fewer. What mixes values there are type guards that are functions
 and tags that are tested as ranges or bits, which is slice 4. (Both were counted as if everything in them had a rule.)
+
+## Iteration, `Map` and `Set`, patterns
+
+The first part of slice 3, in one go: `for (const [k, v] of m)` needs all of it.
+
+- **An array's elements are properties under their indices**, as they are in JavaScript. A certificate says of an array
+  what stands at an index that is known, and what may stand at any. `push`, and whatever moves elements (`shift`, `sort`,
+  `splice`), puts them under "any". It is there for pairs: without it the key of an entry comes out as its value, and
+  every `v` of a `Map<string, A>` is open. Which indices are worth telling apart is the search's affair: the first eight.
+- **Iterating is written out as the language has it**: `x[Symbol.iterator]()`, `next()`, `value`, and `return()`, by
+  instructions that were there. Only what the library iterates itself, an array, a string and what comes from outside, has
+  a rule (`elem`). To send each the right way the rules got the test `typeof x === "..."`, which programs make anyway.
+- **`Map` and `Set` are classes, written in the IR** (`src/library.ts`) as the array's methods are: a property that holds
+  all keys, one that holds all values, and what each method does with them. Nothing had to be proved for it, and
+  `class Names extends Map`, `x instanceof Map` and `m.get` as a value are what they are for any class. What `m.values()`
+  gives is one more such class, and its `next()` gives the iterator itself, whose `value` has all of them. Each class has
+  every name that Node's has; what is not translated says so when it is called. The names of the two properties begin with
+  U+E001, and a program with that character in a text is refused.
+- **A pattern is reads and copies.** Each part is stored before the next is read, and all of them after the value to
+  their right has been evaluated, which stands behind them in the text: what was tested ends accordingly.
+- **Asked are** the names that a pattern binds, for what their types say, and the object that is taken apart or iterated,
+  as the object of a member access is: garnet reads both by their layouts.
+- **Any text stands for each.** Where more than a thousand different literals come together the certificate says "any
+  text", and the kernel takes that for all of them. In a large program every text gets to where a path goes: that was
+  four fifths of what was kept.
+- **In the search** the functions of these classes are told apart by the object alone, and without a limit: what `m.get`
+  gives depends on nothing but `m`. Constructors are told apart by the class that is made in any case: what one hands to
+  `super(...)` is most often the tag by which that is known. The search goes from fine to coarse in three steps now, each with more room. The first
+  tells what is made in methods of methods apart, as the result of an iterator's `next()` is.
+
+For tsc-ts this means that nothing in it that has to do with `Map`, `Set` or patterns is without a rule, and that the
+price of the coarsest way shows: values get through maps now, and of its 88,000 class-typed places 29% have something in
+them that their types do not let in (as if everything in it had a rule; of its parser alone six of 11,500 do). What mixes
+them are tags: of several classes of nodes the certificate knows no more than that their `kind` is a number, since the
+scanner packs it into one, and then a test of the tag lets all of them through. That is slice 4.
 
 ## Others
 

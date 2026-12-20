@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import type { AVal, Program } from "./ir.ts";
+import { ITERATOR, type AVal, type Program } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -11,13 +11,13 @@ export const primMembers = new Set(["length", "anchor", "at", "big", "blink", "b
   "link", "localeCompare", "match", "matchAll", "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll",
   "search", "slice", "small", "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toWellFormed", "trim",
   "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase",
-  "toExponential", "toFixed", "toPrecision", "description"]);
+  "toExponential", "toFixed", "toPrecision", "description", ITERATOR]);
 
 export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
   "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes",
   "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce",
-  "reduceRight", "toReversed", "toSorted", "toSpliced", "with"]);
-export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype"]);
+  "reduceRight", "toReversed", "toSorted", "toSpliced", "with", ITERATOR]);
+export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]);
 
 export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd",
@@ -26,10 +26,12 @@ export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at"
   "toPrecision"]);
 
 export const dataMethods = new Set([...primToPrim, "hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice",
-  "fill", "copyWithin", "join", "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec"]);
+  "fill", "copyWithin", "join", "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", ITERATOR, "next", "return"]);
 
 /** May an array keep something under the name with its elements? */
 export const namesElement = (k: string): boolean => /^[0-9-]/.test(k) || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
+/** Is it an element that the name stands for? */
+export const isIndex = (k: string): boolean => /^(0|[1-9][0-9]*)$/.test(k);
 
 const leadsToPrototype = (k: string): boolean => k === "prototype" || k === "__proto__";
 
@@ -65,14 +67,14 @@ export class Tables {
       case "const": case "prim": return k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : primMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "plain" : "absent";
       case "inst": return this.method(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
-      case "arr": return k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : namesElement(k) ? "unknown" : "absent";
+      case "arr": return isIndex(k) ? "own" : namesElement(k) ? "unknown" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
       case "fn": case "cls": case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
     }
   }
   store(a: AVal, k: string): "field" | "length" | "throws" | "unknown" {
     switch (a[0]) {
       case "inst": case "obj": return k === "__proto__" ? "unknown" : "field";
-      case "arr": return k === "length" ? "length" : "unknown";
+      case "arr": return isIndex(k) ? "field" : k === "length" ? "length" : "unknown";
       case "undef": case "const": case "prim": return "throws";
       case "fn": case "cls": case "outside": return "unknown";
     }
@@ -130,6 +132,16 @@ export class Tables {
 export const plain = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim" || a[0] === "outside";
 export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "obj";
 export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" ? true : !truth);
+export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
+  const sure = (is: string): boolean => (t === is) === truth, either = (...may: string[]): boolean => !truth || may.includes(t);
+  switch (v[0]) {
+    case "undef": return either("undefined", "object");
+    case "const": case "prim": return v[1] === "num" ? sure("number") : v[1] === "str" ? sure("string") : v[1] === "bool" ? sure("boolean") : either("bigint", "symbol");
+    case "fn": case "cls": return sure("function");
+    case "inst": case "obj": case "arr": return sure("object");
+    case "outside": return true;
+  }
+}
 export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "other"));
 export const mayStr = (a: AVal): boolean => !(a[0] === "undef" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "str"));
 /** May `a === b` come out as `truth`? */

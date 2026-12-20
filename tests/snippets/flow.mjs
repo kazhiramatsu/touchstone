@@ -27,8 +27,17 @@ export class Maker {
   v() { return this.r.pick(this.vars); }
   see(e) { const id = this.id++; this.ids.add(id); return `see(${id}, ${e})`; }
   target() { const m = this.vars.filter((v) => !this.fixed.has(v) && (this.by.get(v) ?? this.owner) === this.owner); return m.length ? this.r.pick(m) : undefined; }
-  make() { return this.r.chance(0.9) ? this.alloc() : this.r.chance(0.6) ? this.v() : "undefined"; }
-  set() { const w = this.target(); return w ? `(${w} = ${this.make()})` : this.r.pick(this.calls) ?? "0"; }
+  make() { return this.r.chance(0.9) ? this.alloc() : this.r.chance(0.6) ? this.v() : this.r.pick(["undefined", "\"s\"", "1"]); }
+  set() { const w = this.target(); return w ? (this.r.chance(0.75) ? `(${w} = ${this.make()})` : this.apart(w)) : this.r.pick(this.calls) ?? "0"; }
+  /** An assignment by a pattern, which reads variables before, between and after what it stores. */
+  apart(w) {
+    const r = this.r, s = () => this.see(this.v()), z = this.target() ?? w;
+    return r.pick([
+      () => `([${w}] = [${this.make()}])`, () => `({ k: ${w} } = { k: ${this.make()} })`, () => `({ ${w} } = { ${w}: ${this.make()} })`, () => `([${w} = ${this.make()}] = [])`, () => `([, ...[${w}]] = [0, ${this.make()}])`,
+      () => `([${w}, ${z}] = [${z}, ${w}])`, () => `([${w}, this_.q = ${s()}] = [${this.make()}])`, () => `([this_.q = ${s()}, ${w}] = [undefined, ${this.make()}])`, () => `([this_.q = ${s()}] = [(${w} = ${this.make()}, undefined)])`,
+      () => `({ k: this_.q = ${s()}, l: { m: ${w} }, n: this_.r = ${s()} } = { l: { m: ${this.make()} } })`, () => `([{ k: this_.q = ${s()} } = (${w} = ${this.make()}, {})] = [])`, () => `([this_[(${s()}, "q")], this_.r = (${w} = ${this.make()}, ${s()})] = [0])`,
+    ])().replace(/this_/g, "(({}) as any)");
+  }
   scope(f) { const v = this.vars; this.vars = [...v]; try { return f(); } finally { this.vars = v; } }
   inside(o, f) { const k = [this.owner, this.fn, this.loop, this.sw, this.labels]; this.owner = o; this.fn++; this.loop = 0; this.sw = 0; this.labels = []; try { return this.scope(f); } finally { [this.owner, this.fn, this.loop, this.sw, this.labels] = k; } }
   statements(n, d) { return Array.from({ length: n }, () => this.statement(d)).join(" "); }
@@ -54,6 +63,18 @@ export class Maker {
       () => { const w = this.target(); return w ? `if (n === ${r.below(2)}) ${w} = ${this.make()};` : `${this.effect(1)};`; },
       () => `${this.effect(2)}; ${this.see(this.v())};`,
       () => { const v = this.name("v"), k = r.pick(["let", "const", "var"]), s = `${k} ${v}: any = ${this.expr(1)};`; this.vars.push(v); this.by.set(v, this.owner); if (k === "const") this.fixed.add(v); return s; },
+      () => {
+        const v = this.name("v"), w = this.name("v"), k = r.pick(["let", "const", "var"]), x = this.v(), t = this.target(), or = t && r.chance(0.5) ? `(${t} = ${this.make()}, undefined)` : "undefined";
+        const s = r.pick([() => `${k} [${v}, ${w} = ${x}]: any = [${this.expr(1)}, ${or}];`, () => `${k} { k: ${v}, l: { m: ${w} = ${x} } = {} }: any = { k: ${this.expr(1)}, l: ${or} };`, () => `${k} { k: ${v} = ${x}, [${this.see(this.v())} ? "l" : "m"]: ${w} = ${v} }: any = { k: ${or} };`])();
+        this.vars.push(v, w); for (const n of [v, w]) { this.by.set(n, this.owner); if (k === "const") this.fixed.add(n); }
+        return `${s} ${this.see(v)}; ${this.see(w)};`;
+      },
+      () => {
+        this.sw++;
+        const v = this.v(), t = this.scope(() => `switch (typeof ${v}) { ${["case \"object\":", "case \"string\":", "default:"].filter(() => r.chance(0.85)).sort(() => r.next() - 0.5).map((k) => `${k} ${this.see(v)}; ${r.chance(0.6) ? this.statement(e) : ""} ${r.chance(0.5) ? "break;" : ""}`).join(" ")} }`);
+        this.sw--;
+        return t;
+      },
       () => this.looped(e), () => this.looped(e),
       () => {
         this.sw++;
@@ -86,6 +107,7 @@ export class Maker {
       () => `do { tick(); ${b()} } while (${this.test(1)});`,
       () => `for (; ${this.test(0)}; ${this.effect(1)}) { tick(); ${b()} }`,
       () => { const v = this.name("v"), k = r.pick(["let", "const", "var"]), xs = `[${this.expr(0)}, ${this.expr(0)}]`; this.by.set(v, this.owner); if (k === "const") this.fixed.add(v); const vars = this.vars; this.vars = [...vars, v]; const s = `for (${k} ${v} of ${xs}) { tick(); ${this.see(v)}; ${b()} }`; this.vars = k === "var" ? this.vars : vars; return s; },
+      () => { const w = this.target(); return w ? `for (${r.pick([`[${w}]`, `{ 0: ${w} }`, `[, ${w} = ${this.v()}]`])} of [[${this.expr(0)}], [${this.expr(0)}, ${this.expr(0)}]]) { tick(); ${this.see(w)}; ${b()} }` : `for (let i = 0; i < 2; i++) { tick(); ${b()} }`; },
       () => { const w = this.target(); return w ? `for (${w} of [${this.expr(0)}, ${this.expr(0)}]) { tick(); ${this.see(w)}; ${b()} }` : `for (let i = 0; i < 2; i++) { tick(); ${b()} }`; },
       () => { const v = this.name("v"), init = this.expr(0); this.by.set(v, this.owner); const vars = this.vars; this.vars = [...vars, v]; const s = `for (let ${v}: any = ${init}; ${this.about(v)}; ${r.chance(0.8) ? `${v} = ${this.make()}` : this.effect(1)}) { tick(); ${this.see(v)}; ${b()} }`; this.vars = vars; return s; },
     ])();
@@ -107,7 +129,7 @@ export class Maker {
     ])();
   }
   expr(d) { const r = this.r; return d <= 0 ? (r.chance(0.5) ? this.v() : this.make()) : r.pick([() => this.v(), () => this.make(), () => this.effect(1), () => { const v = this.v(); return `(${this.about(v)} ? ${v} : ${this.make()})`; }, () => r.pick(this.calls)])(); }
-  about(v) { const r = this.r; return r.pick([() => `${v} instanceof ${r.pick(C)}`, () => `${v} instanceof ${r.pick(C)}`, () => `!(${v} instanceof ${r.pick(C)})`, () => `${v}.t === ${r.pick(["\"a\"", "E.b", "undefined"])}`, () => `${v}.t !== ${r.pick(["\"a\"", "E.b"])}`, () => `"${r.pick(["own", "t", "zz"])}" in ${v}`])(); }
+  about(v) { const r = this.r; return r.pick([() => `typeof ${v} ${r.pick(["===", "!==", "=="])} "${r.pick(["object", "object", "string", "undefined", "number"])}"`, () => `"object" !== typeof ${v}`, () => `${v} instanceof ${r.pick(C)}`, () => `${v} instanceof ${r.pick(C)}`, () => `!(${v} instanceof ${r.pick(C)})`, () => `${v}.t === ${r.pick(["\"a\"", "E.b", "undefined"])}`, () => `${v}.t !== ${r.pick(["\"a\"", "E.b"])}`, () => `"${r.pick(["own", "t", "zz"])}" in ${v}`])(); }
   test(d) {
     const r = this.r, t = () => this.about(this.v());
     if (d <= 0 || r.chance(0.5)) return t();

@@ -1,4 +1,4 @@
-// no rule: 7:9, 14:5, 20:9
+// no rule: 7:9, 14:5, 20:9, 26:9
 // `var e` under `catch (e)` declares a variable of the function, and assigns the one of the clause.
 class A { a = "a"; }
 class B { b = "b"; }
@@ -21,4 +21,10 @@ function h(): string {
     return String((e as A).a);
   }
 }
-console.log(f(), g(), h());
+function i(): string {
+  try { throw new A(); } catch (e) {
+    var [e] = [new B()] as any[];
+    return String((e as A).a);
+  }
+}
+console.log(f(), g(), h(), i());

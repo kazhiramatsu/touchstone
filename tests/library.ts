@@ -6,7 +6,8 @@
 // written for it.
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
-import { arrayCalls, libraryCalls, libraryConstants, libraryNews } from "../src/library.ts";
+import { ITERATOR } from "../src/ir.ts";
+import { EACH, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { observe } from "../src/observe.ts";
 
 /** A program in the making: `object()` is an instance of a new class, every other one of which answers itself when it is
@@ -37,12 +38,33 @@ for (const f of libraryCalls.keys()) program(f, (m) => {
   } else for (const as of PLAIN[f] ?? [["K"], ['"a"', "K"], ["1", "K"], ["K", "K"], ["1", "2", "K"], ["[K]"], [], ["undefined"]]) m.line(`console.log(typeof (${f} as any)(${m.args(as)}));`.replace(`(${f} as any)`, f));
 });
 const back = "((a: any, b: any, c: any, d: any): any => a)", gives = (m: Maker): string => `((a: any, b: any): any => ${m.object()})`;
-for (const f of arrayCalls.keys()) program(`an array's ${f}`, (m) => {
+const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`);
+for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
   for (const as of [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["0", "K"], ["K", "K"], ["1", "1", "K"], ["0", "1", "K", "K"], [], ["undefined"], ["undefined", "K"], ["[K]"], ["[K]", "K"]]) {
     const xs = m.args(["K"]), args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
-    m.line(`const xs: any[] = [${xs}, 2, , undefined]; const r: any = (xs as any).${f}(${args.join(", ")}); console.log(typeof r, Array.isArray(r), r === xs, xs.length); for (const x of xs) void x; if (Array.isArray(r)) for (const x of r) void x;`);
+    m.line(`const xs: any[] = [${xs}, 2, , undefined]; const r: any = (xs as any)${call(f)}(${args.join(", ")}); console.log(typeof r, Array.isArray(r), r === xs, xs.length); for (const x of xs) void x; if (Array.isArray(r) || typeof r === "object" && r !== null && typeof r.next === "function") for (const x of r) void x;`);
   }
 });
+/** What has no translation yet, whose call is refused. */
+const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
+/** Goes through what a call gives, if that can be iterated, one step into each part. */
+const through = (r: string): string => `if (typeof ${r} === "object" && ${r} !== null && (${r} as any)[Symbol.iterator]) for (const x of ${r} as any) { void x; if (Array.isArray(x)) void [x[0], x[1]]; }`;
+const given = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
+for (const [name, { ctor, methods }] of libraryClasses) {
+  const pairs = ctor && /Map/.test(name), filled = (m: Maker): string => `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`;
+  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : [filled];
+  for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
+    for (const as of given) for (const make of makers) {
+      const args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
+      m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args.join(", ")}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
+    }
+  });
+  if (name !== EACH) program(`new ${name}`, (m) => {
+    const one = pairs ? "[K, K]" : "K";
+    for (const from of ["", "null", `[${one}]`, `[${one}, ${one}]`, `new Map([[K, K]])`, `new Set([${one}])`, `[${one}].values()`, "[]", "[K]", "5", '"ab"', "[undefined]", "{ [Symbol.iterator]: () => [K].values() }"])
+      m.line(`const c: any = new (${name} as any)(${m.args([from])}); console.log(typeof c, c instanceof ${name}, c.constructor === ${name}); ${through("c")}`);
+  });
+}
 for (const c of libraryNews) program(`new ${c}`, (m) => { m.line(`const e: any = new ${c}("a"); console.log(e.message, String(e), e instanceof ${c}, typeof e.stack);`); m.line(`throw new ${c}(${m.args(['"b"'])});`); });
 
 program("the constants", (m) => { for (const c of libraryConstants.keys()) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });

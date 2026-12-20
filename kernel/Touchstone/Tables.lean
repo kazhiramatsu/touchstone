@@ -48,22 +48,25 @@ def objectMembers : List Key :=
   ["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
    "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"]
 
-/-- The members of the primitives' prototypes besides those (Node 25). -/
+/-- The members of the primitives' prototypes besides those (Node 25). `\uE001iterator` stands for `[Symbol.iterator]`: the
+lowering refuses a program with U+E001 in a text, so no name of a program's own is this one. -/
 def primMembers : List Key :=
   ["length", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith",
    "fontcolor", "fontsize", "fixed", "includes", "indexOf", "isWellFormed", "italics", "lastIndexOf", "link",
    "localeCompare", "match", "matchAll", "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll", "search",
    "slice", "small", "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toWellFormed", "trim",
    "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase",
-   "toUpperCase", "toExponential", "toFixed", "toPrecision", "description"]
+   "toUpperCase", "toExponential", "toFixed", "toPrecision", "description", "\uE001iterator"]
 
-/-- The members of `Array.prototype` and of `Function.prototype` besides the objects' (Node 25). -/
+/-- The members of `Array.prototype` and of `Function.prototype` besides the objects' (Node 25). With the latter stands what
+the library's classes have themselves. -/
 def arrayMembers : List Key :=
   ["length", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast", "findLastIndex", "lastIndexOf", "pop",
    "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes", "indexOf", "join", "keys", "entries",
    "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed",
-   "toSorted", "toSpliced", "with"]
-def functionMembers : List Key := ["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype"]
+   "toSorted", "toSpliced", "with", "\uE001iterator"]
+def functionMembers : List Key :=
+  ["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]
 
 /-- A primitive's methods that answer a primitive when their arguments are plain. -/
 def primToPrim : List Key :=
@@ -72,19 +75,23 @@ def primToPrim : List Key :=
    "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase",
    "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
 
-/-- What something from outside can be asked to do: the methods of strings, numbers, arrays and regular expressions that
-work on their object alone and call nothing they are given. Any other name is refused. `x.constructor` gives a program
+/-- What something from outside can be asked to do: the methods of strings, numbers, arrays, regular expressions and
+iterators that work on their object alone and call nothing they are given. Any other name is refused. `x.constructor` gives a program
 `Object` or `Function`, and by `Object.defineProperty`, by `f.call` or by a callback
 (`[Object.prototype, data].reduce(Object.assign)`) it could change what every object has. -/
 def dataMethods : List Key :=
   primToPrim ++ ["hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice", "fill", "copyWithin", "join",
-   "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec"]
+   "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", "\uE001iterator", "next",
+   "return"]
 
 /-- May an array keep an element, or what was stored under a computed index, by the name? (`xs["0"]`, `xs[-1]`) -/
 def namesElement (k : Key) : Bool :=
   match k.toList with
   | c :: _ => c.isDigit || c = '-' || ["NaN", "Infinity", "undefined", "null"].contains k
   | [] => false
+
+/-- Is it an element that the name stands for? (`xs["0"]`, and not `xs["00"]`) -/
+def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (k = "0" || k.toList.head? ≠ some '0')
 
 /-- The two names that lead to a prototype. A store into one of the library's would show in every object, and no rule
 follows that: nothing here gives the program such an object. -/
@@ -125,10 +132,10 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
   -- (nothing is kept under another name: `storeOf` refuses it)
   | .arr =>
-    if k = "length" then .size
+    if namesElement k then if isIndex k then .own else .unknown
+    else if k = "length" then .size
     else if leadsToPrototype k then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
-    else if namesElement k then .unknown
     else .absent
   | .fn | .cls _ | .outside => if leadsToPrototype k then .unknown else .plain
 
@@ -144,13 +151,13 @@ inductive Store where
 def storeOf (s : VSort) (k : Key) : Store :=
   match s with
   | .inst _ | .obj => if k = "__proto__" then .unknown else .field
-  | .arr => if k = "length" then .length else .unknown
+  | .arr => if isIndex k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
   | .fn | .cls _ | .outside => .unknown
 
-/-- `o[i]`, by the sorts of both. What an array keeps under an index that is no element's (`-1`, `undefined`) is kept
-with its elements. -/
+/-- `o[i]`, by the sorts of both. -/
 inductive Index where
+  /-- what an array has under the index, be it an element's or not (`-1`, `undefined`) -/
   | elem
   /-- the property the index spells -/
   | key
@@ -172,7 +179,7 @@ def indexOf (o i : VSort) : Index :=
   | .prim _, .prim .str | .outside, .prim .str => .key
   | _, _ => .unknown
 
-/-- What iterating over a value gives. -/
+/-- What iterating over a value gives, where that is the library's affair. -/
 inductive Iter where
   | elems
   | chars
@@ -185,7 +192,7 @@ def iterOf : VSort → Iter
   | .arr => .elems
   | .prim .str => .chars
   | .outside => .plain
-  -- (what makes an object iterable is a property under a symbol, which no instruction stores)
+  -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
   | .undef | .prim _ | .fn | .cls _ | .inst _ | .obj => .throws
 
 /-- Calling a method by its name, besides the program's own functions found as a property or a class's method. -/
@@ -249,5 +256,17 @@ def mayArr (v : VSort) (truth : Bool) : Bool :=
   | .arr => truth
   | .outside => true
   | _ => !truth
+
+/-- May `typeof v === t` come out as `truth`? (Undefined and null are one value here, and have two types.) -/
+def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
+  match v with
+  | .undef => !truth || t = "undefined" || t = "object"
+  | .prim .num => decide (t = "number") == truth
+  | .prim .str => decide (t = "string") == truth
+  | .prim .bool => decide (t = "boolean") == truth
+  | .prim .other => !truth || t = "bigint" || t = "symbol"
+  | .fn | .cls _ => decide (t = "function") == truth
+  | .inst _ | .obj | .arr => decide (t = "object") == truth
+  | .outside => true
 
 end Touchstone

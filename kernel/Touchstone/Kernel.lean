@@ -71,7 +71,9 @@ structure Cert where
   /-- what the things are called that instruction `n` of context `x` makes -/
   site : Std.HashMap (Ctx × Nat) Nat
   place : Std.HashMap (Ctx × PlaceId) (List AVal)
-  field : Std.HashMap (AVal × Key) (List AVal)
+  /-- what an object keeps under each name, and an array at each index that is known -/
+  fields : Std.HashMap AVal (List (Key × List AVal))
+  /-- what may stand at any index of an array -/
   elems : Std.HashMap AVal (List AVal)
   thrown : List AVal
   coerced : List AVal
@@ -84,8 +86,15 @@ def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : A
   c.enter.getD (x, n, f, e, self) 0
 def siteAt (c : Cert) (x : Ctx) (n : Nat) : Nat := c.site.getD (x, n) 0
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
-def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal := c.field.getD (a, k) []
+def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
+/-- What the object may hold under the name: an array, where an element can have the name, also what may stand at any
+index. -/
+def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
+  let own := ((c.fieldsOf a).lookup k).getD []
+  match a with
+  | .arr _ => if namesElement k then own ++ c.elemsOf a else []
+  | _ => own
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -109,14 +118,30 @@ def along : List AVal → List AVal → Bool
   | a :: S, b :: T => if a = b then along S (b :: T) else along (a :: S) T
 termination_by S T => S.length + T.length
 
-/-- Is all of the first list in the second? -/
-def sub (S T : List AVal) : Bool := along S T || S.all T.contains
+/-- The kinds of primitives of which any may be in the list. -/
+def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .other].filter (T.contains <| .prim ·)
+
+/-- Is it a primitive of one of these kinds? -/
+def ofKind (ks : List PKind) : AVal → Bool
+  | .const q => ks.contains q.kind
+  | _ => false
+
+/-- Is all of the first list in the second, where every primitive of a kind has those that are named? (Beside each other
+first, and only then in another order.) -/
+def sub (S T : List AVal) : Bool :=
+  along S T ||
+  let ks := kindsIn T
+  let rest := S.filter (!ofKind ks ·)
+  along rest T || rest.all T.contains
 
 /-- Every primitive, and undefined. -/
 def flatVals : List AVal := [.undef, .prim .num, .prim .str, .prim .bool, .prim .other]
 def plainVals : List AVal := .outside :: flatVals
 
 def allPlain (S : List AVal) : Bool := S.all (·.sort.plain)
+
+/-- Does this hold of all that the array has, at whatever index? -/
+def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2
 
 /-- What the call leaves at its result, where it has one. -/
 def gives (p : Program) (c : Cert) (x : Ctx) (S : List AVal) : Option PlaceId → Bool
@@ -171,7 +196,7 @@ def callOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : C
   | none => false
   | some fn =>
     let y := c.enterAt x n f e a.whole
-    decide (c.ctxs[y]? = some (f, e)) && decide (e < y) && (c.seen p y fn.self).contains a &&
+    decide (c.ctxs[y]? = some (f, e)) && decide (e < y) && sub [a] (c.seen p y fn.self) &&
     (bind fn.params args).all (fun
       | (q, some s) => sub (c.seen p x s) (c.seen p y q)
       | (q, none) => (c.seen p y q).contains .undef) &&
@@ -206,6 +231,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
   | .tag k q => ((readSet p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
   | .has k => mayHave p a.sort k b || (b && !(c.fieldOf a k).isEmpty)
   | .arr => mayArr a.sort b
+  | .typeof t => mayTypeof a.sort t b
 
 /-- Can what the test asks for be read at all? -/
 def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
@@ -238,7 +264,10 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x a k s
   | .index d o i => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
-      | .elem => (c.seen p x d).contains .undef && sub (c.elemsOf a) (c.seen p x d)
+      | .elem => (c.seen p x d).contains .undef &&
+          match j with
+          | .const q => sub (c.fieldOf a q.text) (c.seen p x d)
+          | _ => everyElem c a (sub · (c.seen p x d))
       | .key => (c.seen p x d).contains .undef &&
           match j with
           | .const q => readOk p c x a q.text d
@@ -249,7 +278,10 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .unknown => false
   | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
-      | .elem => sub (c.seen p x s) (c.elemsOf a)
+      | .elem =>
+          match j with
+          | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
+          | _ => sub (c.seen p x s) (c.elemsOf a)
       | .key =>
           match j with
           | .const q => storeOk p c x a q.text s
@@ -259,7 +291,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .unknown => false
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with
-      | .elems => (c.seen p x d).contains .undef && sub (c.elemsOf a) (c.seen p x d)
+      | .elems => (c.seen p x d).contains .undef && everyElem c a (sub · (c.seen p x d))
       | .chars => (c.seen p x d).contains (.prim .str)
       | .plain => sub plainVals (c.seen p x d)
       | .throws => true
@@ -295,7 +327,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 /-- What is turned into a primitive: an array asks its elements, an object its methods. -/
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
-    coercible c (c.elemsOf a) &&
+    (a.sort != .arr || everyElem c a (coercible c)) &&
     (!a.sort.bag || (invokeOk p c 0 none a "toString" [] none && invokeOk p c 0 none a "valueOf" [] none))
 
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=

@@ -39,6 +39,8 @@ inductive Test where
   | tag (k : Key) (q : PlaceId)
   /-- the value is an array (`Array.isArray`, and the split the lowering makes before an array's method) -/
   | arr
+  /-- `typeof x === t` -/
+  | typeof (t : String)
   deriving DecidableEq, Repr
 
 /-- `d` is the place that receives, `o` an object, `s` a source, `i` an index, `f` a function or a class value. -/
@@ -66,8 +68,10 @@ inductive Instr where
   /-- `o[i]` -/
   | index (d o i : PlaceId)
   | setIndex (o i s : PlaceId)
-  /-- an element as iteration gives it (`for..of`, an array method's callback) -/
+  /-- an element as iteration gives it, where the library iterates: an array's, a string's. (What makes another object
+  iterable is the program's own code, which the lowering calls by name.) -/
   | elem (d o : PlaceId)
+  /-- one more element, at whatever index -/
   | putElem (o s : PlaceId)
   /-- an operator or the library turns the value into a primitive, which runs its `toString` or `valueOf` -/
   | coerce (s : PlaceId)

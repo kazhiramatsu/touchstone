@@ -67,6 +67,7 @@ function say(v) {
   return Array.isArray(v) ? "an array" : p === null || p === Object.prototype ? "an object" : "a " + (p.constructor?.name ?? "?");
 }
 function is(v, n) { for (let o = typeof v === "object" ? v : null; o !== null; o = proto(o)) if (protos.get(n)?.has(o)) return true; return false; }
+export function $A(v, look) { look(); return v; }
 export function $L(id, classes, prims, v) {
   if (v === undefined || v === null || prims.includes(typeof v) || classes.some((all) => all.every((n) => is(v, n)))) return v;
   if (!lies.has(id)) lies.set(id, say(v));
@@ -99,12 +100,55 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     /** The declaration that a name's variable or parameter has, and its declared type. */
     const declared = (n: ts.Identifier): { kind: Kind; node: ts.Declaration; type: ts.Type } | undefined => {
       const d = c.getSymbolAtLocation(n)?.valueDeclaration;
-      return d && (ts.isVariableDeclaration(d) || ts.isParameter(d)) ? { kind: ts.isParameter(d) ? "parameter" : "variable", node: d, type: typeOf(d) } : undefined;
+      return d && (ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d)) ? { kind: ts.isParameter(d) ? "parameter" : "variable", node: d, type: typeOf(d) } : undefined;
     };
+    const named = (n: ts.Identifier): ts.Expression | undefined => { const d = declared(n); return d && look(d.kind, d.node, d.type, f.createIdentifier(n.text)); };
+    let temps = 0;
+    const temp = (): ts.Identifier => f.createIdentifier(`$t${temps++}`);
+    /** \`const { a: { b } } = v\` as \`const { a: t } = v, { b } = t\`, with a look at v, at t and at b. */
+    const opened = (p: ts.BindingPattern, v: ts.Expression): ts.VariableDeclaration[] => {
+      const inner: [ts.BindingPattern, ts.Identifier][] = [], names: ts.Expression[] = [];
+      const element = (e: ts.BindingElement): ts.BindingElement => {
+        const n = e.name, t = ts.isIdentifier(n) ? n : temp();
+        if (ts.isIdentifier(n)) names.push(...[named(n)].filter((x) => x !== undefined)); else inner.push([n, t]);
+        return f.updateBindingElement(e, e.dotDotDotToken, e.propertyName && (ts.visitNode(e.propertyName, visit) as ts.PropertyName), t, e.initializer && (ts.visitNode(e.initializer, visit) as ts.Expression));
+      };
+      const q = ts.isObjectBindingPattern(p) ? f.updateObjectBindingPattern(p, p.elements.map(element)) : f.updateArrayBindingPattern(p, p.elements.map((e) => (ts.isOmittedExpression(e) ? e : element(e))));
+      const declare = (n: ts.BindingName, v: ts.Expression): ts.VariableDeclaration => f.createVariableDeclaration(n, undefined, undefined, v);
+      return [declare(q, wrap("receiver", p, typeOf(p), v)), ...inner.flatMap(([n, t]) => opened(n, t)), ...(names.length ? [declare(temp(), f.createArrayLiteralExpression(names))] : [])];
+    };
+    const opening = (p: ts.BindingPattern, v: ts.Expression, flags: ts.NodeFlags): ts.Statement => f.createVariableStatement(undefined, f.createVariableDeclarationList(opened(p, v), flags));
+    /** The names of parameters that are patterns: what is given can be looked at as a whole where no default value needs a
+     *  name of the pattern's. */
+    const given = new Map<ts.ParameterDeclaration, ts.Identifier>();
+    const whole = (p: ts.ParameterDeclaration): ts.Identifier | undefined => {
+      if (ts.isIdentifier(p.name) || p.parent.parameters.some((q) => q.initializer)) return undefined;
+      if (!given.has(p)) given.set(p, temp());
+      return given.get(p);
+    };
+    /** What the targets of an assignment's pattern have been given, where looking again runs nothing. */
+    const stored = (t: ts.Expression): ts.Expression[] => {
+      const whole = t;
+      t = through(t);
+      if ((ts.isPropertyAccessExpression(t) || (ts.isElementAccessExpression(t) && ts.isStringLiteralLike(t.argumentExpression))) && (ts.isIdentifier(t.expression) || t.expression.kind === K.ThisKeyword)) {
+        const name = ts.isPropertyAccessExpression(t) ? t.name : t.argumentExpression, v = f.createElementAccessExpression(t.expression, f.createStringLiteral((name as ts.Identifier).text));
+        return [wrap("stored", t, typeOf(t), v)];
+      }
+      if (whole !== t && ts.isIdentifier(t)) return [throughCasts(whole, f.createIdentifier(t.text)), ...stored(t)];
+      if (ts.isBinaryExpression(t) && t.operatorToken.kind === K.EqualsToken) return stored(t.left);
+      if (ts.isArrayLiteralExpression(t)) return t.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : stored(ts.isSpreadElement(e) ? e.expression : e)));
+      if (ts.isObjectLiteralExpression(t)) return t.properties.flatMap((p) => (ts.isPropertyAssignment(p) ? stored(p.initializer) : ts.isShorthandPropertyAssignment(p) ? stored(p.name) : []));
+      const s = ts.isIdentifier(t) && ts.isShorthandPropertyAssignment(t.parent) ? c.getShorthandAssignmentValueSymbol(t.parent)?.valueDeclaration : undefined;
+      const e = s && (ts.isVariableDeclaration(s) || ts.isBindingElement(s) || ts.isParameter(s)) ? look(ts.isParameter(s) ? "parameter" : "variable", s, typeOf(s), f.createIdentifier((t as ts.Identifier).text)) : ts.isIdentifier(t) ? named(t) : undefined;
+      return e ? [e] : [];
+    };
+    const isPattern = (e: ts.Expression): boolean => ts.isArrayLiteralExpression(e) || ts.isObjectLiteralExpression(e);
     /** Is the expression what an assignment stores into? */
     const isTarget = (n: ts.Node): boolean => {
       const p = n.parent;
       if (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p)) return isTarget(p);
+      // (a part of a pattern is one, with or without a value for where there is nothing)
+      if (ts.isSpreadElement(p) || ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) || ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && p.initializer === n)) return isTarget(p);
       return (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) || (ts.isForOfStatement(p) && p.initializer === n);
     };
     /** What is stored through the casts on the left of an assignment. */
@@ -145,7 +189,13 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     };
     const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => {
       const es: (ts.Expression | undefined)[] = [];
-      for (const p of o.parameters) if (ts.isIdentifier(p.name) && p.name.text !== "this" && !p.dotDotDotToken) es.push(look("parameter", p, typeOf(p), f.createIdentifier(p.name.text)));
+      const open: ts.Statement[] = [];
+      const names = (p: ts.BindingPattern): ts.Identifier[] => p.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : ts.isIdentifier(e.name) ? [e.name] : names(e.name)));
+      for (const p of o.parameters) {
+        if (ts.isIdentifier(p.name)) { if (p.name.text !== "this" && !p.dotDotDotToken) es.push(look("parameter", p, typeOf(p), f.createIdentifier(p.name.text))); continue; }
+        const v = whole(p);
+        if (v) open.push(opening(p.name, wrap("parameter", p, typeOf(p), v), ts.NodeFlags.None)); else es.push(...names(p.name).map(named));
+      }
       if (!ts.isArrowFunction(o) && !ts.isConstructorDeclaration(o)) {
         const own = o.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this");
         const first = (n: ts.Node): ts.Node | undefined => (n.kind === K.ThisKeyword ? n : (ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassLike(n) ? undefined : ts.forEachChild(n, first));
@@ -153,7 +203,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         if (of) es.push(look("this", own ?? o, typeOf(of), f.createThis()));
         if (!there.includes(undefined)) es.push(anyOf("this", o, there.map((s) => c.getTypeOfSymbolAtLocation(s!, o)), f.createThis()));
       }
-      return es.filter((e) => e !== undefined).map((e) => f.createExpressionStatement(e));
+      return [...open, ...es.filter((e) => e !== undefined).map((e) => f.createExpressionStatement(e))];
     };
     const result = (o: ts.FunctionLikeDeclaration, e: ts.Expression): ts.Expression => {
       if (ts.isConstructorDeclaration(o) || o.asteriskToken || ts.getCombinedModifierFlags(o) & ts.ModifierFlags.Async) return e;
@@ -183,12 +233,30 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         const e = result(o, ts.visitNode(o.body, visit) as ts.Expression);
         return f.updateArrowFunction(o, o.modifiers, o.typeParameters, ts.visitNodes(o.parameters, visit) as ts.NodeArray<ts.ParameterDeclaration>, o.type, o.equalsGreaterThanToken, f.createBlock([...entry(o), f.createReturnStatement(e)]));
       }
+      const decl = ts.isForOfStatement(o) && ts.isVariableDeclarationList(o.initializer) ? o.initializer.declarations[0]!.name : undefined;
+      if (ts.isForOfStatement(o) && decl && !ts.isIdentifier(decl)) {
+        const l = o.initializer as ts.VariableDeclarationList, t = temp();
+        return f.updateForOfStatement(o, o.awaitModifier, f.createVariableDeclarationList([f.createVariableDeclaration(t)], ts.NodeFlags.Const), wrap("receiver", o.expression, typeOf(o.expression), ts.visitNode(o.expression, visit) as ts.Expression),
+          f.createBlock([opening(decl, t, l.flags & ts.NodeFlags.BlockScoped), ts.visitNode(o.statement, visit) as ts.Statement]));
+      }
+      if (ts.isVariableDeclarationList(o) && o.declarations.some((d) => !ts.isIdentifier(d.name)))
+        return f.updateVariableDeclarationList(o, o.declarations.flatMap((d) => (ts.isIdentifier(d.name) ? [ts.visitNode(d, visit) as ts.VariableDeclaration] : opened(d.name, ts.visitNode(d.initializer!, visit) as ts.Expression))));
+      if (ts.isCatchClause(o) && o.variableDeclaration && !ts.isIdentifier(o.variableDeclaration.name)) {
+        const t = temp();
+        return f.updateCatchClause(o, f.createVariableDeclaration(t), f.createBlock([opening(o.variableDeclaration.name, t, ts.NodeFlags.Let), ts.visitNode(o.block, visit) as ts.Block]));
+      }
+      if (ts.isParameter(o)) { const v = whole(o); if (v) return f.updateParameterDeclaration(o, undefined, undefined, v, undefined, o.type, undefined); }
       if (ts.isForOfStatement(o)) {
-        const l = o.initializer, n = ts.visitEachChild(o, visit, ctx);
+        const l = o.initializer, n = ts.visitEachChild(o, visit, ctx), over = wrap("receiver", o.expression, typeOf(o.expression), n.expression);
+        if (!ts.isVariableDeclarationList(l) && isPattern(through(l))) {
+          const t = temp(), of = c.getIndexTypeOfType(typeOf(o.expression), ts.IndexKind.Number), assign = f.createBinaryExpression(n.initializer as ts.Expression, K.EqualsToken, of ? wrap("receiver", through(l), of, t) : t);
+          return f.updateForOfStatement(n, n.awaitModifier, f.createVariableDeclarationList([f.createVariableDeclaration(t)], ts.NodeFlags.Const), over,
+            f.createBlock([f.createExpressionStatement(f.createParenthesizedExpression(assign)), f.createExpressionStatement(f.createArrayLiteralExpression(stored(l))), n.statement]));
+        }
         const target = ts.isVariableDeclarationList(l) ? l.declarations[0]!.name : through(l);
-        const d = ts.isIdentifier(target) ? declared(target) : undefined, named = (): ts.Expression => f.createIdentifier((target as ts.Identifier).text);
-        const cast = ts.isIdentifier(target) && !ts.isVariableDeclarationList(l) ? throughCasts(l, named()) : undefined, e = (d && look(d.kind, d.node, d.type, cast ?? named())) ?? (cast && ts.isCallExpression(cast) ? cast : undefined);
-        return e ? f.updateForOfStatement(n, n.awaitModifier, n.initializer, n.expression, f.createBlock([f.createExpressionStatement(e), n.statement])) : n;
+        const d = ts.isIdentifier(target) ? declared(target) : undefined, itself = (): ts.Expression => f.createIdentifier((target as ts.Identifier).text);
+        const cast = ts.isIdentifier(target) && !ts.isVariableDeclarationList(l) ? throughCasts(l, itself()) : undefined, e = (d && look(d.kind, d.node, d.type, cast ?? itself())) ?? (cast && ts.isCallExpression(cast) ? cast : undefined);
+        return f.updateForOfStatement(n, n.awaitModifier, n.initializer, over, e ? f.createBlock([f.createExpressionStatement(e), n.statement]) : n.statement);
       }
       const n = ts.visitEachChild(o, visit, ctx);
       // (every instance tells of itself, in a field that only its class sees)
@@ -209,6 +277,11 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
         return f.updatePropertyDeclaration(m, m.modifiers, m.name, m.questionToken ?? m.exclamationToken, m.type, wrap("field", o, typeOf(o), m.initializer!));
       }
       if (!ts.isExpression(o)) return n;
+      if (ts.isSpreadElement(o) && !isTarget(o)) return f.updateSpreadElement(n as ts.SpreadElement, wrap("receiver", o.expression, typeOf(o.expression), (n as ts.SpreadElement).expression));
+      if (ts.isBinaryExpression(o) && o.operatorToken.kind === K.EqualsToken && isPattern(through(o.left)) && !isTarget(o)) {
+        const m = n as ts.BinaryExpression, names = stored(o.left);
+        return run("$A", f.createParenthesizedExpression(f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("receiver", through(o.left), typeOf(o.right), m.right))), f.createArrowFunction(undefined, undefined, [], undefined, undefined, f.createArrayLiteralExpression(names)));
+      }
       if (ts.isBinaryExpression(o) && (o.operatorToken.kind === K.EqualsToken || (o.operatorToken.kind >= K.BarBarEqualsToken && o.operatorToken.kind <= K.QuestionQuestionEqualsToken))) {
         const t = through(o.left);
         let m = n as ts.BinaryExpression;
@@ -259,7 +332,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     return f.updateSourceFile(root, classes(root.statements));
   }]);
   const js = ts.transpileModule(ts.createPrinter().printFile(out.transformed[0]!), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  return { text: `import { $L, $K, $I } from "./lies.mjs";\n${js.replace(/^#!.*/, "")}`, looks };
+  return { text: `import { $A, $L, $K, $I } from "./lies.mjs";\n${js.replace(/^#!.*/, "")}`, looks };
 }
 
 /** What the program's types say falsely when it runs: the places with the look's kind, and what stood there. */
@@ -309,7 +382,13 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
       const p = d && "parameters" in d ? (d as ts.SignatureDeclaration).parameters.filter((q) => !(ts.isIdentifier(q.name) && q.name.text === "this"))[i] : undefined;
       return !(p && at("parameter", p)) && !before(n as ts.Expression);
     }
-    if (l.kind === "stored") { const a = ts.findAncestor(n, ts.isBinaryExpression); return !(a && before(a.right)); }
+    // what is taken apart where it is given has been asked there
+    if (l.kind === "receiver" && ts.isParameter(n.parent) && n.parent.name === n) return !at("parameter", n.parent);
+    // (a field of a class of the program's has been asked itself)
+    if (l.kind === "stored") {
+      const a = ts.findAncestor(n, ts.isBinaryExpression), d = c.getSymbolAtLocation(ts.isPropertyAccessExpression(n) ? n.name : (n as ts.ElementAccessExpression).argumentExpression)?.valueDeclaration;
+      return !(a && before(a.right)) && !(d && at("field", d));
+    }
     return true;
   });
 }

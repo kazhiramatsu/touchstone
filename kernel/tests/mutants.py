@@ -18,9 +18,9 @@ MUTANTS = [
     ("a tag that cannot be read lets nobody through", "  | .tag k _ => (readSet p c a k).isSome\n", "  | .tag _ _ => true\n"),
     ("a construct without a rule is passed over", "  | .norule _ => false", "  | .norule _ => true"),
     ("a missing argument is forgotten", "      | (q, none) => (c.seen p y q).contains .undef) &&", "      | (q, none) => true || (c.seen p y q).contains .undef) &&"),
-    ("a call's `this` is forgotten", " && decide (e < y) && (c.seen p y fn.self).contains a &&", " && decide (e < y) &&"),
+    ("a call's `this` is forgotten", " && decide (e < y) && sub [a] (c.seen p y fn.self) &&", " && decide (e < y) &&"),
     ("what a call gives is forgotten", "    gives p c x (c.seen p y fn.ret) d", "    true"),
-    ("an element may be missing is forgotten", "      | .elem => (c.seen p x d).contains .undef && sub (c.elemsOf a) (c.seen p x d)\n      | .key", "      | .elem => sub (c.elemsOf a) (c.seen p x d)\n      | .key"),
+    ("an element may be missing is forgotten", "      | .elem => (c.seen p x d).contains .undef &&\n          match j with", "      | .elem =>\n          match j with"),
     ("a class evaluated twice is taken for one", "fun e => mayInst p a.sort e.sort b\n", "fun e => mayInst p a.sort e.sort b && (b || !(match e, a with | .cls q, .inst r _ => p.isSub r q | _, _ => false))\n"),
     ("the engine's own errors are forgotten at a catch", "  | .catch d => sub c.thrown (c.seen p x d) && sub plainVals (c.seen p x d)", "  | .catch d => sub c.thrown (c.seen p x d)"),
     ("an object's toString run by an operator is forgotten", "(invokeOk p c 0 none a \"toString\" [] none && invokeOk p c 0 none a \"valueOf\" [] none)", "invokeOk p c 0 none a \"valueOf\" [] none"),
@@ -39,6 +39,16 @@ MUTANTS = [
     ("a constructor is made where the class below is", "  | some (r, h) => (c.evalsOf r).all", "  | some (_, h) => (c.evalsOf q).all"),
     ("`super(...)` runs nothing", "  | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args", "  | .super _ _ _ => true"),
     ("a list that has ended has all the rest", "  | _ :: _, [] => false", "  | _ :: _, [] => true"),
+    ("any primitive stands for a literal of every kind", "  | .const q => ks.contains q.kind\n", "  | .const _ => !ks.isEmpty\n"),
+    ("a literal is left out where its kind is not there", "[.num, .str, .bool, .other].filter (T.contains <| .prim ·)", "[.num, .str, .bool, .other]"),
+    # an array's elements
+    ("what stands at a known index is not among the elements", "Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2", "Bool := f (c.elemsOf a)"),
+    ("what may stand at any index does not at a known one", "if namesElement k then own ++ c.elemsOf a else []", "if namesElement k then own else []"),
+    ("an index that is not known stores nothing", "          | _ => sub (c.seen p x s) (c.elemsOf a)\n", "          | _ => true\n"),
+    ("a known index stores nothing", "          | .const q => sub (c.seen p x s) (c.fieldOf a q.text)\n", "          | .const _ => true\n"),
+    ("an index that is not known reads only what may stand anywhere", "          | _ => everyElem c a (sub · (c.seen p x d))\n", "          | _ => sub (c.elemsOf a) (c.seen p x d)\n"),
+    ("an array in a text asks only the elements that may stand anywhere", "(a.sort != .arr || everyElem c a (coercible c)) &&", "(a.sort != .arr || coercible c (c.elemsOf a)) &&"),
+    ("`typeof` says of nothing that it is something else", "  | .typeof t => mayTypeof a.sort t b", "  | .typeof t => mayTypeof a.sort t b && a != .undef"),
 ]
 wanted = sys.argv[1:]
 source = (HERE / K).read_text()
