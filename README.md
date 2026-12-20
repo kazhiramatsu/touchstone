@@ -59,15 +59,23 @@ a class whose flags are put together step by step may still stand.
 ## Casts that are tests
 
 ```
-$ node src/cli.ts check --tested-casts FILE
-FILE: 91107 goals, 88285 proved, 2238 never reached, if 584 are tested as the program runs
+$ node src/cli.ts check --tested-casts --write=OUT.ts FILE
+FILE: 91055 goals, 88234 proved, 2238 never reached, if 583 are tested as the program runs
+  ...
+  written with 583 tests: OUT.ts
+$ node src/cli.ts check OUT.ts
+OUT.ts: 89730 goals, 87535 proved, 2195 never reached
 ```
 
 A large program has casts that nothing can show to hold. With this option touchstone answers another question: what holds
 of the program if `x as A` throws a `TypeError` where x is no A, and not null or undefined? Then a wrong value ends there
-and spoils no place after it. The casts that can throw are listed, to be tested by whoever compiles the program; the others
-are proved like everything else. The same goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is
-a cast that nobody has written. The exit status counts these as no open goals.
+and spoils no place after it. The casts that can throw are listed, and the others are proved like everything else. The same
+goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. The exit
+status counts these as no open goals.
+
+`--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, and `$isA` gives back what it is given or
+throws. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
+file without an option.
 
 ## Running it
 
@@ -158,9 +166,10 @@ things from outside, and of Node all but what programs for its command line use 
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some fifty lines changed) has its answer in 40 seconds with 4 GB,
-7 of them the kernel's: nothing is open, and 584 casts are left to be tested. As it stands, with casts that let everything through, more comes
-together in it than there is room for.
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some fifty lines changed) has its answer in 40 seconds with 4 GB:
+nothing is open, and 583 casts are left to be tested. With these tests written down every goal of it is proved, it did the
+same as before with 600 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
+everything through, more comes together in it than there is room for.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

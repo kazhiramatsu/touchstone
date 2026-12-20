@@ -10,7 +10,7 @@ class Base {
   constructor(x: any, y: A) {
     show(x.b); show((x as A).a); this.kept = x; this.proved = y;
     const held: A = x; show(held === this.kept);
-    if (x === undefined) { const never: A = x; show(never); }
+    if (show(1) != null) { const never: A = x; show(never); }
   }
 }
 class First extends Base { constructor() { super(new A(), new A()); } }

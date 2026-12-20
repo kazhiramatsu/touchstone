@@ -93,7 +93,7 @@ native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const standing = ${STANDING};
 for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
-const kept = [], known = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
+const kept = [], known = new WeakSet(), whole = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
 function name(v) {
   if (v === undefined || v === null) return ["undef"];
@@ -115,6 +115,7 @@ export function $N(at, v) {
   // (nothing is read from the object: a class of the program's may have an accessor under any name)
   const p = proto(v), c = p === null ? undefined : getOf(library, p);
   if (c !== undefined && !hasOf(made, v)) { setOf(made, v, ["inst", c + " " + at]); keep(v); }
+  know(whole, v);
   return v;
 }
 export function $S(q, v) {
@@ -168,7 +169,8 @@ function contents() {
     for (let j = 0; j < 2; j++) try { let n = 0; eachOf[j](o, (v, k) => { if (n++ < 300) { out[json([d, ${JSON.stringify(VALUES)}, name(v)])] = 1; if (j === 0) out[json([d, ${JSON.stringify(KEYS)}, name(k)])] = 1; } }); } catch { }
     for (let j = 0; j < ks.length && j < 300; j++) {
       const p = own(o, ks[j]);
-      if (p !== undefined && "value" in p) out[json([d, ks[j], name(p.value)])] = 1;
+      // (one whose constructor has thrown is nobody's, and has not got all that it would have been born with)
+      if (p !== undefined && "value" in p && !(p.value === undefined && d[0] === "inst" && !knownTo(whole, o))) out[json([d, ks[j], name(p.value)])] = 1;
     }
   }
   return keys(out);
@@ -458,11 +460,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
   for (const [h, k, s] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(cert.sets[s]!));
-  // (a constructor in which a test has thrown leaves an object behind that no code has looked at: it lacks what each has from
-  //  its beginning on)
-  const unfinished = (h: Sight, k: string, v: Sight): boolean => { const c = seen.threw !== undefined && h[0] === "inst" && v[0] === "undef" ? made.get(h[1]) : undefined, id = c && l.classOf.get(c); return id !== undefined && l.program.classes[id]!.born.includes(spell(k)); };
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !unfinished(h, k, v) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

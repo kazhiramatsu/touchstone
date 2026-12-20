@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // touchstone: can anything else stand where the program's types name a class?
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { joinOf } from "./bundle.ts";
 import { check, describe, load, position, type Result } from "./check.ts";
@@ -8,12 +8,14 @@ import { observe, type Observation } from "./observe.ts";
 import { asked, json, report } from "./report.ts";
 import { show } from "./show.ts";
 import { lower } from "./lower.ts";
+import { withTests } from "./write.ts";
 
 const USAGE = `touchstone check FILE...     what each place that is typed with a class can hold
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
   --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, and so does a generic function
                              where it gives one for its T. It says which of them have to be tested
+  --write=OUT                with --tested-casts: writes the program, as one file, with those tests in it
 touchstone info FILE:L:C     what can stand at the expression or the declaration there
   in ENTRY                   in the program that begins with that file, of which FILE is a module
 touchstone ir FILE           the program as the checker sees it
@@ -73,6 +75,16 @@ function told(r: Result, o: Observation): void {
   if (r.status !== "cannot tell") for (const x of o.misses.slice(0, 10)) console.log(`    ${x.at}  ${x.where} was ${x.seen}`);
 }
 
+/** Writes the program with its tests. Gives the exit status that this calls for. */
+function write(r: Result, to: string): number {
+  if (r.status === "cannot tell") { console.log(`  not written: ${to}`); return 3; }
+  const { text, tests, without } = withTests(r);
+  if (without.length) { console.log([`  not written: ${to}`, ...without.map(({ node, why }) => `    no test can be put at ${position(node)}: ${why}`)].join("\n")); return 3; }
+  writeFileSync(to, text);
+  console.log(`  written with ${tests} ${tests === 1 ? "test" : "tests"}: ${to}`);
+  return 0;
+}
+
 /** Why there is no answer. */
 const stopped = (e: unknown): string => (e instanceof RangeError ? `the program is nested too deeply for it (${e.message})` : e instanceof Error ? e.message : String(e));
 /** The exit status for the file, with what it prints or what it adds to `out`. */
@@ -82,7 +94,8 @@ function checked(f: string, flags: Set<string>, out: unknown[]): number {
     const r = check(path, Infinity, { tested: flags.has("--tested-casts") }), o = flags.has("--observe") ? observe(r) : undefined;
     if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
     else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
-    return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" ? 1 : 0;
+    const to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length), wrote = to === undefined ? 0 : write(r, to);
+    return wrote || (r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" ? 1 : 0);
   } catch (e) {
     const why = stopped(e);
     if (flags.has("--json")) out.push({ file: path, status: "cannot tell", fault: why, gaps: [], goals: [] });
@@ -91,13 +104,16 @@ function checked(f: string, flags: Set<string>, out: unknown[]): number {
   }
 }
 
+const WRITE = "--write=";
 function wrong(what: string): number { console.error(`touchstone: ${what}`); return 2; }
 function usage(): number { console.error(USAGE); return 2; }
 
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => command !== "check" || !["--observe", "--json", "--tested-casts"].includes(f))) return usage();
+  if (files.length === 0 || [...flags].some((f) => command !== "check" || !(["--observe", "--json", "--tested-casts"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE)))) return usage();
+  const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
+  if (to.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   if (command !== "check" && (command !== "ir" || files.length > 1)) return usage();
   for (const f of files) { const why = unfit(f); if (why) return wrong(`${f}: ${why}`); }

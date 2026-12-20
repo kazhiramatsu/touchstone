@@ -13,7 +13,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts"
+L, B, T, C, M, P, U, N, O, W = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts"
 MUTANTS = [
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, ts.isForOfStatement(whole) ? whole.expression.end : whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
@@ -67,7 +67,7 @@ MUTANTS = [
     ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
     ("a certificate that is refused is accepted", C, "  if (!verdict.accepted || proof.gaps.length > 0) {", "  if (proof.gaps.length > 0) {"),
     ("what can stand at an open goal is not said", C, "all = here.filter(({ value: v }) => v[0] !== \"undef\"", "all = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
-    ("a program that stops the checker has an open goal", M, "    return 3;\n  }\n}", "    return 1;\n  }\n}"),
+    ("a program that stops the checker has an open goal", M, "${why}`);\n    return 3;\n", "${why}`);\n    return 1;\n"),
     ("`info` does not say that the program is refused", M, "  if (refused) console.log(", "  if (false) console.log("),
     ("a type that has to be worked out asks for nothing", L, "if (t.flags & ts.TypeFlags.Instantiable) return worked();", "if (t.flags & ts.TypeFlags.TypeParameter) return worked();"),
     ("a narrowed `this` is not asked again", L, "this.places[this.self]!.goal?.join() === goal.join()", "true"),
@@ -286,6 +286,8 @@ MUTANTS = [
     ("what a function that is called stores is forgotten", L, "for (const c of e.calls) if (!met.has(c)) { met.add(c); for (const x of this.effects(c)) add(x, c); }", ""),
     ("a field that is only declared is there", L, "(ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }", "false) { this.takeAll(m); continue; }"),
     ("an instance is born with a field that is only declared", L, "!modified(m, K.StaticKeyword) && !isOnlySaid(m)) {", "!modified(m, K.StaticKeyword)) {"),
+    ("what is not undefined is undefined", L, "if (none) return same === truth ? one(", "if (none) return true ? one("),
+    ("a comparison with null says nothing", L, "const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));", "const none = [l, r].find((e) => this.isUndefined(e));"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
     ("only one class has the accessor", L, "for (const c of new Set(classes)) this.emit(", "for (const c of classes.slice(0, 1)) this.emit("),
     ("the methods of a collection are the library's whatever it has been given", L, "...(kept.length ? [own(i[2], i[3])] : []), ", ""),
@@ -350,6 +352,15 @@ MUTANTS = [
     ("the memory is enough", P, "if (cramped()) throw NO_ROOM;", "if (cramped() && false) throw NO_ROOM;"),
     ("a place is one of the text that the modules have become", M, "whole ? whole.position(file, there) : there : undefined", "there : undefined"),
     ("a spread stands for one argument", L, "(ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);", "1 + 0 * this.lengthOf(this.typeOf(a)), 0);"),
+    ("what is cast on the left is not tested", W, "if (ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind === K.EqualsToken) return p.right;", ""),
+    ("a test is written where a pattern stores", W, "if (stored || ts.isDeleteExpression(p) || !l.valueOf.has(n)) throw", "if (stored || ts.isDeleteExpression(p)) throw"),
+    ("the function of a test stands where its class is not", W, "at: inner ? inner.by.end : file.end", "at: file.end"),
+    ("a class is named where something else has its name", W, "if (inner && all.some((c) => declared.get(c.name) !== 1)) throw", "if (false) throw"),
+    ("a class is named where it is not known", W, "if (!inside(place.node, block)) throw", "if (false) throw"),
+    ("a test for two classes asks for one", W, "...names.map((c) => `x instanceof ${c}`)", "...names.slice(0, 1).map((c) => `x instanceof ${c}`)"),
+    ("what ends behind what begins there", W, "(a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end)", "(b.end - a.end)"),
+    ("a program without all of its tests is written", M, "if (without.length) {", "if (false) {"),
+    ("an object that nobody got has all that it was to have", O, "!knownTo(whole, o)", "knownTo(whole, o)"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -359,7 +370,7 @@ random_only = "--random" in sys.argv
 env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"), TOUCHSTONE_JOBS="1")
 HINTS = HERE / "tests/mutants.seen.json"
 hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W)}
 todo, unseen = queue.Queue(), []
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:

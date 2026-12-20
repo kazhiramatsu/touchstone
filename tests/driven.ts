@@ -46,7 +46,7 @@ function calls(text: string): string | undefined {
 const args = process.argv.slice(2), option = (name: string): number | undefined => { const i = args.indexOf(name); return i < 0 ? undefined : Number(args.splice(i, 2)[1]); }, part = option("--one-in") ?? 1, seed = option("--seed") ?? 0;
 const chosen = (name: string): boolean => [...`${seed} ${name}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5) % part === 0;
 const files = args.flatMap((p) => (statSync(p).isDirectory() ? (readdirSync(p, { recursive: true }) as string[]).filter((f) => /\.m?ts$/.test(f) && !/\.d\.m?ts$/.test(f) && chosen(f)).sort().map((f) => join(p, f)) : [p]));
-const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "does not parse": 0, "do not run": 0, "stop TypeScript itself": 0, stopped: 0, WRONG: 0 };
+const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "does not parse": 0, "do not run": 0, "nests too deeply": 0, "stop TypeScript itself": 0, stopped: 0, WRONG: 0 };
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 let values = 0;
 interface Made { is: (keyof typeof count)[]; says: string[]; values?: number }
@@ -64,7 +64,7 @@ await shared(files.length, (k): Made => {
     const o = observe(r, 4000, keeper), otherwise = o.otherwise ? [`otherwise in Node's own translation  ${name}`] : [];
     if (o.failed) return { is: ["do not run"], says: [] };
     return o.misses.length ? { is: ["compared", "WRONG"], values: o.values, says: [`WRONG  ${name}: ${o.misses.slice(0, 2).map((m) => `${m.where} (${m.at}) was ${m.seen}`).join("; ")}`, ...otherwise] } : { is: ["compared"], values: o.values, says: otherwise };
-  } catch (e) { return { is: [/^\s+at .*typescript\.js/m.exec((e as Error).stack?.split("\n").find((l) => /^\s+at /.test(l)) ?? "") ? "stop TypeScript itself" : "stopped"], says: [`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`] }; }
+  } catch (e) { return { is: [e instanceof RangeError ? "nests too deeply" : /^\s+at .*typescript\.js/m.exec((e as Error).stack?.split("\n").find((l) => /^\s+at /.test(l)) ?? "") ? "stop TypeScript itself" : "stopped"], says: [`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`] }; }
 }, (m) => { for (const c of m.is) count[c]++; for (const s of m.says) console.log(s); values += m.values ?? 0; });
 console.log(`${files.length} programs: ${Object.entries(count).map(([k, n]) => `${k} ${n}`).join(", ")}; ${values} values seen`);
 process.exitCode = count.WRONG || count.stopped ? 1 : 0;

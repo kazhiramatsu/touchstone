@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { checkSource, load, position, type GoalResult, type Result } from "../src/check.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
+import { withTests as write, type Written } from "../src/write.ts";
 import { formPrograms } from "./forms.ts";
 import { libraryPrograms } from "./library.ts";
 import { keeper } from "./kept.ts";
@@ -28,11 +29,18 @@ export const held = (...kinds: Kind[]): Held[] => kinds.flatMap((kind): Held[] =
 const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.modules ? here(h.name) : h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);
 
 /** What a run under Node showed: what stood where, and which types were wrong; and of several modules the text that ran.
- *  `tested`: the same of the program with a test in the place of each cast, if it has one. */
-export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording }
+ *  `tested`: the same of the program with a test in the place of each cast, if it has one, and `written`: with the tests
+ *  written down that it calls for. */
+export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording }
 export function shown(h: Held): Shown {
-  const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true });
-  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some(isTest) && { tested: record(tested, undefined, keeper) }) };
+  const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested);
+  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some(isTest) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper) }) };
+}
+/** The answer for the program with its tests written down, and the casts that are without one. */
+function written(t: Result): { result: Result; without: Written["without"] } | undefined {
+  if (!t.goals.some((g) => g.verdict === "tested")) return undefined;
+  const { text, without } = write(t), { program, source } = load("written.ts", text);
+  return { result: checkSource(program, source), without };
 }
 const isTest = (g: GoalResult): boolean => g.place.kind === "claim" || g.place.kind === "given";
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
@@ -53,17 +61,26 @@ export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "
 /** What is wrong with the answer for the program whose casts are tests: those let through no more than the casts do, so what
  *  has been proved without them is proved with them; and it runs as the answer says. (`then`: what the program says itself of
  *  the casts that have to be tested, and of the goals that are open all the same.) */
-function withTests(r: Result, program: ts.Program, source: ts.SourceFile, seen: Recording | undefined, then: string | undefined): string[] {
+function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: Shown | undefined, then: string | undefined): string[] {
+  const seen = run?.tested;
   const t = checkSource(program, source, Infinity, { tested: true }), key = (g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${g.place.goal!.join()}`;
   const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
   const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g)) || (isTest(g) && g.verdict === "open") || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g) && !open.has(key(g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
-  const places = (v: GoalResult["verdict"]): string => [...new Set(t.goals.flatMap((g) => (g.verdict === v ? [position(g.place.node)] : [])))].join(", "), is = `${places("tested")}${places("open") && `; open: ${places("open")}`}`;
+  const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
+  const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
   if (seen?.failed) return [...wrong, `with its casts as tests it does not run: ${seen.failed}`];
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
+  // what is written down says by itself what the option has said of it
+  const many = (x: Result): number => x.goals.filter((g) => g.verdict === "open").length;
+  if (!w) return wrong;
+  if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
+  if (many(w.result) > many(t) + w.without.length) wrong.push(`with its tests written down ${many(w.result)} goals are open, with its casts as tests ${many(t)}`);
+  if (run?.written?.failed) return [...wrong, `with its tests written down it does not run: ${run.written.failed}`];
+  for (const m of run?.written ? compare(w.result, run.written).slice(0, 5) : []) wrong.push(`with its tests written down ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   return wrong;
 }
 
@@ -99,7 +116,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
     const is = what === "told" ? report("the program", r) : JSON.stringify(json("the program", r), undefined, 1);
     if (is !== words) wrong.push(`it is told otherwise:\n${is}`);
   }
-  wrong.push(...withTests(r, program, source, run?.tested, /^\/\/ tested: (.*)$/m.exec(h.text)?.[1]));
+  wrong.push(...withTests(r, program, source, run, /^\/\/ tested: (.*)$/m.exec(h.text)?.[1]));
   if (!run || r.status === "cannot tell") return { result: r, wrong };
   // nothing has shown under Node that the certificate does not have, and no type was wrong there without a word
   const { seen } = run;

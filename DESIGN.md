@@ -189,7 +189,8 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 497 programs, 247,000 values seen, none missing |
 | the kernel | 617 lines, its rules, tables and the form of programs 1,228, the proof 2,463 |
-| tsc-ts, 180,000 lines in its modules, with fifty of them changed and its casts as tests | 91,107 goals: none open, 2,238 never reached, 584 casts to be tested. 40 seconds and 3.9 GB, of which the kernel has 7 seconds and 0.7 GB |
+| tsc-ts, 180,000 lines in its modules, with fifty of them changed and its casts as tests | 91,055 goals: none open, 2,238 never reached, 583 casts to be tested. 40 seconds and 3.9 GB, of which the kernel has 7 seconds and 0.7 GB |
+| the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 34 seconds. Under Node it gives the same as before for 600 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -214,7 +215,7 @@ checker followed tests better and fifty lines said what they had only meant.
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
-   casts that are tests; tsc-ts whole. Done (2026-12-21) but for the last 584 casts. Most of them ask for one of the classes
+   casts that are tests; tsc-ts whole. Done (2026-12-21) but for the last 583 casts, which are tested. Most of them ask for one of the classes
    of types by bits that come together by `|=`, the others for a class that only the program's author knows to stand there.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
@@ -389,6 +390,8 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
 
 - **A tag may be a range or a few bits of a number**: `kind <= LastToken`, `(flags & Flags.Union) !== 0`, with the constants
   worked out that stand there. The rules say it of whole numbers; what else a number can be comes out both ways.
+- **What is equal to undefined or null is nothing at all**, and what is not equal to the one may be the other: the kernel has
+  one value for both.
 - **A test that a function makes says the same where the function is asked**, as long as no other function can stand there:
   `isCall(node)` is read like the text of `isCall`, through `if`, `switch` and the calls in it. Its declared type
   (`node is Call`) is not looked at. So is a test of what was read before (`const { kind } = node`).
@@ -426,6 +429,12 @@ something else than an A, null or undefined, and in which a call that gives a `T
   room. With the tests the search ends by itself after ten seconds.
 - **The comparison with Node runs that other program**: the recorder puts the tests in. What throws there has to be among
   those that are told, and what stood anywhere until then in the certificate.
+- **`--write` makes it a program of its own** (`src/write.ts`), with a function for each set of classes that is asked for:
+  `$isA(x) as A`. The function's parameter is a `T | {} | null | undefined`: from that TypeScript still knows what it gives,
+  and nobody has claimed yet that it is an A. Asked without the option, the checker has to find every one of those tests in
+  the text, follow it like any other and come to the same answer. `tests/run.ts` wants that of each program it has, and so
+  holds the option to what it says. There is no test for a cast where a pattern or a loop stores something, and none for a
+  class that cannot be named there; then nothing is written, and the places are told.
 
 ## Others
 

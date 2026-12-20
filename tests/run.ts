@@ -20,7 +20,7 @@
 // program reaches (parts.ts), and at the end the command itself: what it prints, and the exit status.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -149,6 +149,7 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
     [["info", "joined/lines_that_end/other.ts:3:46", "in", "joined/lines_that_end/entry.ts"], 0, /variable `y`, which has to be A\n[^]*  B, by/], [["info", "joined/lines_that_end/other.ts:9:1", "in", "joined/lines_that_end/entry.ts"], 2, /no such place/],
     [["info", "joined/names_that_meet/first.ts:1:1", "in", "joined/lines_that_end/entry.ts"], 2, /no module of/], [["info", "joined/lines_that_end/entry.ts:6:7"], 0, /entry.ts:6:7  `new B\(\)`\n  B, by/],
     [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/], [["check", "commands/much_to_tell_apart.ts"], 1, /the variable `x` has to be A/, { NODE_OPTIONS: "--max-old-space-size=600" }],
+    [["check", "--write=out.ts", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=out.ts", closed, open], 2, /Exit status/],
     [["check"], 2, /Exit status/], [["check", "--nonsense", closed], 2, /Exit status/], [["nonsense", closed], 2, /Exit status/],
   ];
   const run = (args: string[], env: Record<string, string> = {}): { status: number | null; text: string; out: string } => {
@@ -166,6 +167,21 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
       for (const x of all) if (new Set(x.goals.map((g) => [g.kind, g.name, g.at, g.to].join())).size !== x.goals.length) fail("touchstone check --json", "two goals that nothing tells apart");
       if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
     } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
+  });
+  piece("touchstone check --write", () => {
+    const dir = mkdtempSync(join(tmpdir(), "touchstone-written-")), to = join(dir, "out.ts"), at = "touchstone check --write";
+    const write = (f: string, status: number, prints: RegExp, there: boolean): void => {
+      const p = run(["check", "--tested-casts", `--write=${to}`, f]);
+      if (p.status !== status || !prints.test(p.text) || existsSync(to) !== there) fail(at, `${f}: exit status ${p.status}, ${existsSync(to) ? "written" : "not written"}; it prints ${JSON.stringify(p.text.slice(-300))}`);
+    };
+    // (what has no answer, and what lacks a test, is nothing to be run)
+    write(refused, 3, /not written: /, false);
+    write("rules/cast_where_it_is_stored.ts", 3, /not written: .*\n +no test can be put at 8:7: something is stored there\n +no test can be put at 9:2: /, false);
+    write("commands/with_a_cast/entry.ts", 0, /if 1 is tested[^]*written with 1 test: /, true);
+    const again = run(["check", to]), node = spawnSync(process.execPath, ["--no-warnings", to], { encoding: "utf8" });
+    if (again.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?\n$/.test(again.text)) fail(at, `what is written is not proved: ${again.text.slice(0, 300)}`);
+    if (node.stdout !== "kept\nundefined\nTypeError\n") fail(at, `what is written does something else: ${node.stdout}${node.stderr}`);
+    rmSync(dir, { recursive: true, force: true });
   });
   piece("tests/review/questions.py", () => {
   // the questions for a reader show parts of the checker by their names

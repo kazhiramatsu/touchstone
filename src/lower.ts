@@ -918,6 +918,9 @@ class Lowering {
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
       const l = bare(c.left), r = bare(c.right), [of, type] = ts.isTypeOfExpression(l) ? [l, r] : [r, l];
       if (ts.isTypeOfExpression(of) && ts.isStringLiteralLike(type)) return one(of.expression, ["typeof", type.text], same === truth);
+      // (undefined and null are one here: what is not the one may be the other, so the other answer says nothing)
+      const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));
+      if (none) return same === truth ? one(none === l ? r : l, ["typeof", "undefined"], true) : new Map();
     }
     if (strictly) { const l = this.tag(c.left, c.right, same === truth); return l.size > 0 ? l : this.tag(c.right, c.left, same === truth); }
     return new Map();
