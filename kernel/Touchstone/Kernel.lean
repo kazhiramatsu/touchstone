@@ -29,6 +29,7 @@ inductive AVal where
   | inst (c : ClassId) (s : Nat)
   | obj (s : Nat)
   | arr (s : Nat)
+  | nums
   | outside
   deriving DecidableEq, Repr, Hashable, Inhabited
 
@@ -43,6 +44,7 @@ def sort : AVal → VSort
   | inst c _ => .inst c
   | obj _ => .obj
   | arr _ => .arr
+  | nums => .nums
   | outside => .outside
 
 /-- The name without a primitive's text. -/
@@ -96,10 +98,14 @@ def setterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.settersAt a).loo
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
 def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
+/-- Where an object keeps what has been stored under a number that nobody knows. No property has this name. -/
+def numbered : Key := "\uE001#"
+def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbered).getD []
 /-- What the object may hold under the name, with what it may hold under any: an array only where an element can have the
 name. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
-  if a.sort = .arr && !namesElement k then [] else ((c.fieldsOf a).lookup k).getD [] ++ c.elemsOf a
+  if a.sort = .arr && !namesElement k then [] else
+    ((c.fieldsOf a).lookup k).getD [] ++ c.elemsOf a ++ if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -126,9 +132,9 @@ termination_by S T => S.length + T.length
 /-- The kinds of primitives of which any may be in the list. -/
 def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .other].filter (T.contains <| .prim ·)
 
-/-- Is it a primitive of one of these kinds? -/
+/-- Is it a primitive of one of these kinds, and one that those stand for? -/
 def ofKind (ks : List PKind) : AVal → Bool
-  | .const q => ks.contains q.kind
+  | .const q => ks.contains q.kind && q.made q.kind
   | _ => false
 
 /-- Is all of the first list in the second, where every primitive of a kind has those that are named? (Beside each other
@@ -141,7 +147,7 @@ def sub (S T : List AVal) : Bool :=
 
 /-- Every primitive, and undefined. -/
 def flatVals : List AVal := [.undef, .prim .num, .prim .str, .prim .bool, .prim .other]
-def plainVals : List AVal := .outside :: flatVals
+def foreignVals : List AVal := .outside :: flatVals
 
 def allPlain (S : List AVal) : Bool := S.all (·.sort.plain)
 
@@ -157,6 +163,21 @@ def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
 
 /-- A class and those above it, as values. -/
 def classesUp (p : Program) (q : ClassId) : List AVal := .cls q :: (p.chain q).map .cls
+
+/-- The names of the members that a class and those above it have for their instances. -/
+def memberNames (p : Program) (q : ClassId) : List Key :=
+  (p.chain q).flatMap fun r => match p.classes[r]? with | some k => k.members.map (·.1) | none => []
+
+/-- What the object is looked up in: a class in those above it too. -/
+def lookedUp (p : Program) : AVal → List AVal
+  | .cls q => classesUp p q
+  | a => [a]
+
+/-- The names under which there may be something special: under any other the object has only what it may have under every
+name. -/
+def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
+  objectMembers ++ functionMembers ++ (match a with | .inst q _ => memberNames p q | _ => []) ++
+    (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
 /-- What the object holds under the name, a class also what those above it do. -/
 def heldOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
@@ -203,11 +224,11 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
   match readOf p a.sort k with
   | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))
   | .library => some (.undef :: .outside :: heldOf p c a k)
-  | .static => some (plainVals ++ heldOf p c a k)
+  | .static => some (foreignVals ++ heldOf p c a k)
   | .made => some (classVals a ++ heldOf p c a k)
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
-  | .plain => some plainVals
+  | .plain => some foreignVals
   | .throws => some []
   | .unknown => none
 
@@ -218,6 +239,13 @@ def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId)
 
 /-- All of these may be turned into a primitive. -/
 def coercible (c : Cert) (S : List AVal) : Bool := sub (S.filter (!·.sort.plain)) c.coerced
+
+/-- The names that the value may spell as an index; `none` where that may be any. -/
+def keysOf : AVal → Option (List Key)
+  | .undef => some ["undefined", "null"]
+  | .const q => some (if q.kind = .bool then ["true", "false"] else [q.text])
+  | .prim .bool => some ["true", "false"]
+  | _ => none
 
 /-- Is it a function? -/
 def isFn : AVal → Bool
@@ -285,16 +313,39 @@ def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s
   | .throws => true
   | .unknown => false
 
+/-- The kind of the text that an index spells, where nobody knows more of it. -/
+def kindOf : AVal → PKind
+  | .prim w => w
+  | _ => .str
+
+/-- It reads a property whose name nobody knows, only the kind of the index that spells it. -/
+def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (d : PlaceId) : Bool :=
+  if a.sort.bag then
+    (namesOf p c a).all (fun k => !maySpell w k || getOk p c x n a k d) && (c.seen p x d).contains .undef &&
+    (lookedUp p a).all fun b => sub (c.elemsOf b) (c.seen p x d) && sub (c.numberedOf b) (c.seen p x d)
+  else (a.sort != .arr || everyElem c a (sub · (c.seen p x d))) && sub foreignVals (c.seen p x d)
+
+/-- It stores under such a name. -/
+def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
+  if a.sort.bag then
+    (match a with | .cls q => !p.fromOutside q | _ => true) &&
+    (namesOf p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
+    sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
+  else match a.sort with
+    | .undef | .prim _ => true
+    | _ => false
+
 /-- The call of the method `k` of `a`. -/
 def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k : Key) (args : Args)
     (d : Option PlaceId) : Bool :=
-  !(heldOf p c a k).contains .outside && callsOk p c x n (heldOf p c a k) a args d &&
+  (heldOf p c a k).all (fun g => !callsLibrary p g.sort) && callsOk p c x n (heldOf p c a k) a args d &&
   callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&
   match invokeOf p a.sort k with
   | .throws => true
   | .prim => plainArgs p c x args && gives p c x flatVals d
   | .self => gives p c x [a] d
-  | .plain => plainArgs p c x args && gives p c x plainVals d
+  | .nums => plainArgs p c x args && gives p c x [.nums] d
+  | .plain => plainArgs p c x args && gives p c x foreignVals d
   | .unknown => false
 
 /-- Instruction `n` of context `x` runs the constructor that makes an instance of the class, with `a` for `this`. -/
@@ -306,7 +357,7 @@ def ctorOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal)
 /-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
 def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   sub (c.elemsOf u) (c.elemsOf t) &&
-  (c.fieldsOf u).all (fun e => but.contains e.1 || sub e.2 (c.fieldOf t e.1)) &&
+  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.numbered || sub e.2 (c.fieldOf t e.1)) &&
   (c.gettersAt u).all (fun e => but.contains e.1 || e.2.all fun
     | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
         match p.fns[g]? with
@@ -314,7 +365,8 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
         | none => true
     | _ => true) &&
   (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&
-  (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside || sub plainVals (c.elemsOf t))
+  (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside || sub foreignVals (c.elemsOf t)) &&
+  (u.sort != .nums || (c.elemsOf t).contains (.prim .num))
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
@@ -325,6 +377,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
       (b && !((c.fieldOf a k).isEmpty && (gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty))
   | .arr => mayArr a.sort b
   | .typeof t => mayTypeof a.sort t b
+  | .made m => isMade a.sort m == b
 
 /-- Can what the test asks for be read at all? -/
 def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
@@ -334,7 +387,7 @@ def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
 /-- Instruction `n` of the context's function. -/
 def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .prim d k => (c.seen p x d).contains (.prim k)
-  | .const d q => (c.seen p x d).contains (.const q) || (c.seen p x d).contains (.prim q.kind)
+  | .const d q => (c.seen p x d).contains (.const q) || q.made q.kind && (c.seen p x d).contains (.prim q.kind)
   | .undef d => (c.seen p x d).contains .undef
   | .op d args plus => (c.seen p x d).contains (.prim .num) &&
       (args.all fun s => (c.seen p x s).all fun a =>
@@ -349,8 +402,9 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | _ => false
   | .obj d => (c.seen p x d).contains (.obj (c.siteAt x n))
   | .arr d => (c.seen p x d).contains (.arr (c.siteAt x n))
-  | .outside d => sub plainVals (c.seen p x d)
-  | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub plainVals (c.seen p x d)
+  | .outside d => sub foreignVals (c.seen p x d)
+  | .nums d => (c.seen p x d).contains .nums
+  | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub foreignVals (c.seen p x d)
   | .copy d s => sub (c.seen p x s) (c.seen p x d)
   | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub ((c.seen p x s).filter (mayPass p c x b · t)) (c.seen p x d)
   | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
@@ -363,7 +417,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o q k => !leadsToPrototype k && sub (madeBy c (p.method q k)) (c.seen p x d) &&
       (c.seen p x d).contains .undef &&
-      ((p.member q k).isSome || !objectMembers.contains k || sub plainVals (c.seen p x d)) &&
+      ((p.member q k).isSome || !objectMembers.contains k || sub foreignVals (c.seen p x d)) &&
       (k ≠ "constructor" || (c.seen p x d).contains (.cls q)) &&
       (c.seen p x o).all fun a => callsOk p c x (some n) (madeBy c (p.getter q k)) a ⟨[], none⟩ (some d)
   | .index d o i => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
@@ -372,32 +426,38 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           match j with
           | .const q => sub (c.fieldOf a q.text) (c.seen p x d)
           | _ => everyElem c a (sub · (c.seen p x d))
-      | .key => (c.seen p x d).contains .undef &&
-          match j with
-          | .const q => getOk p c x n a q.text d
-          | _ => false
+      | .key => (c.seen p x d).contains .undef && coercible c [j] &&
+          match keysOf j with
+          | some ks => ks.all (getOk p c x n a · d)
+          | none => getAnyOk p c x n a (kindOf j) d
       | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
-      | .plain => sub plainVals (c.seen p x d)
+      | .number => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .num)
+      | .plain => sub foreignVals (c.seen p x d)
       | .throws => true
-      | .unknown => false
   | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
           match j with
           | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
           | _ => sub (c.seen p x s) (c.elemsOf a)
-      | .key =>
-          match j with
-          | .const q => storeOk p c x n a q.text s
-          | _ => false
+      | .key => coercible c [j] &&
+          match keysOf j with
+          | some ks => ks.all (storeOk p c x n a · s)
+          | none => storeAnyOk p c x n a (kindOf j) s
       | .char | .throws => true
-      | .plain => a.sort != .outside
-      | .unknown => false
+      | .number => coercible c (c.seen p x s)
+      | .plain => a.sort != .outside || allPlain (c.seen p x s)
+  | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&
+      match keysOf j with
+      | some ks => ks.all fun k => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+      | none => a.sort.bag &&
+          sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with
       | .elems => (c.seen p x d).contains .undef && everyElem c a (sub · (c.seen p x d))
       | .chars => (c.seen p x d).contains (.prim .str)
-      | .plain => sub plainVals (c.seen p x d)
+      | .numbers => (c.seen p x d).contains (.prim .num)
+      | .plain => sub foreignVals (c.seen p x d)
       | .throws => true
       | .unknown => false
   | .putElem o s => (c.seen p x o).all fun a =>
@@ -405,20 +465,21 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .elems => sub (c.seen p x s) (c.elemsOf a)
       | .chars | .throws => true
       | .plain => allPlain (c.seen p x s)
-      | .unknown => false
+      | .numbers | .unknown => false
   | .spread o s drop to => arrays (c.seen p x o) (fun t => (c.seen p x s).all fun u =>
         match iterOf u.sort with
         | .elems => (c.elemsOf t).contains .undef && moved c u t drop to
         | .chars => (c.elemsOf t).contains (.prim .str)
-        | .plain => sub plainVals (c.elemsOf t)
+        | .numbers => (c.elemsOf t).contains (.prim .num)
+        | .plain => sub foreignVals (c.elemsOf t)
         | .throws | .unknown => true) &&
       (c.seen p x s).all fun u => iterOf u.sort != .unknown
   | .assign o s but => (c.seen p x o).all fun t => decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)
   | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
-  | .call d g self args => (c.seen p x g).all fun
+  | .call d g self args => (c.seen p x g).all fun f => !callsLibrary p f.sort &&
+      match f with
       | .fn h e => (c.seen p x self).all fun a => callOk p c x (some n) h e a args (some d)
-      | .outside => false
       | _ => true
   | .callm d o k args => (c.seen p x o).all fun a => invokeOk p c x (some n) a k args (some d)
   | .new d g args => (c.seen p x g).all fun
@@ -434,7 +495,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | _ => true
   | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args
   | .throw s => sub (c.seen p x s) c.thrown
-  | .catch d => sub c.thrown (c.seen p x d) && sub plainVals (c.seen p x d)
+  | .catch d => sub c.thrown (c.seen p x d) && sub foreignVals (c.seen p x d)
   | .norule _ => false
 
 /-- What is turned into a primitive: an array asks its elements, an object its methods. -/

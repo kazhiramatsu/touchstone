@@ -72,12 +72,12 @@ the program: 47 goals, 10 proved, 3 never reached, 34 open
         made 5:1, `B` 5:1, `x` 8:34
       it can be the class A
         made 4:1, `A` 4:1, `x` 8:34
+      it can be the function named
+        made 10:18, `named` 10:18, `x` 8:34
       it can be a string
         made 8:88
       it can be something from outside the program
         made 8:132
-      it can be the function named
-        made 10:18, `named` 10:18, `x` 8:34
 
   12:7  the variable `less` has to be A
       it can be a number

@@ -296,6 +296,8 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     };
     const visit = (o: ts.Node): ts.Node => {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o) || ts.isIndexSignatureDeclaration(o)) return o;
+      // (as in src/observe.ts)
+      if (ts.isBigIntLiteral(o) && (ts.isBindingElement(o.parent) ? o.parent.propertyName : (o.parent as ts.NamedDeclaration).name) === o) return f.createStringLiteral(String(BigInt(o.text.slice(0, -1))));
       if (ts.canHaveModifiers(o) && ts.getModifiers(o)?.some((m) => m.kind === K.DeclareKeyword)) return o;
       if (ts.isBlock(o)) {
         const p = o.parent, start = ts.isFunctionLike(p) && "body" in p ? entry(p as ts.FunctionLikeDeclaration) : [];

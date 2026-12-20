@@ -2,7 +2,7 @@
 
 export type PKind = "num" | "str" | "bool" | "other";
 
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"] | ["typeof", string];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
@@ -17,6 +17,7 @@ export type Instr =
   | ["obj", number]
   | ["arr", number]
   | ["outside", number]
+  | ["nums", number]
   | ["lib", number, number[]]
   | ["copy", number, number]
   | ["assume", number, number, Test, boolean]
@@ -29,6 +30,7 @@ export type Instr =
   | ["getSuper", number, number, number, string]
   | ["index", number, number, number]
   | ["setIndex", number, number, number]
+  | ["defineIndex", number, number, number]
   | ["elem", number, number]
   | ["putElem", number, number]
   | ["spread", number, number, number, number]
@@ -63,6 +65,8 @@ export interface Class {
   init: number | null;
   ctor: number | null;
   once: boolean;
+  /** One of the library's of which there are instances that the program did not make. */
+  outside: boolean;
 }
 
 export interface Program {
@@ -83,6 +87,7 @@ export type AVal =
   | ["inst", number, number]
   | ["obj", number]
   | ["arr", number]
+  | ["nums"]
   | ["outside"];
 
 /** Values are told by their numbers in `vals`, contexts by theirs in `ctxs`. */
@@ -110,6 +115,9 @@ export interface Cert {
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
 export const ITERATOR = "\ue001iterator";
+/** Where a certificate keeps what has been stored on an object under a number that nobody knows. (No property has this
+ *  name either.) */
+export const NUMBERED = "\ue001#";
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */
@@ -118,9 +126,9 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "getter": case "setter": case "setIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
+    case "set": case "define": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "own": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
@@ -129,7 +137,7 @@ export function target(i: Instr): number | undefined {
 export function sources(i: Instr): number[] {
   const given = (...[fixed, more]: Args): number[] => (more === undefined ? fixed : [...fixed, more]);
   switch (i[0]) {
-    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "catch": case "norule":
+    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule":
       return [];
     case "op": case "lib": return i[2];
     case "cls": return i[3] === null ? [] : [i[3]];
@@ -138,7 +146,7 @@ export function sources(i: Instr): number[] {
     case "get": case "own": case "getSuper": return [i[2]];
     case "set": case "define": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
-    case "setIndex": return [i[1], i[2], i[3]];
+    case "setIndex": case "defineIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
     case "putElem": case "spread": case "assign": return [i[1], i[2]];
     case "coerce": case "throw": return [i[1]];

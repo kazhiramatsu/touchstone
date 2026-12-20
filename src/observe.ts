@@ -14,12 +14,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ITERATOR, spell, type AVal, type PKind } from "./ir.ts";
+import { fileURLToPath } from "node:url";
+import { joinOf } from "./bundle.ts";
+import { ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { EACH, HELPER, KEYS, VALUES, libraryClasses } from "./library.ts";
+import { EACH, HELPER, KEYS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
+import { namesElement } from "./tables.ts";
 import { javascript, nodes } from "./translations.ts";
 
 /** Something that is written in the text, by where it stands. */
@@ -28,7 +32,7 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
 /** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. Of the library's
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. */
-type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["outside"];
+type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
 
 export interface Recording extends Outcome {
   /** What stood at an expression (`value`), was a function's `this` or a parameter: `["value 12:20", sight]`. */
@@ -45,24 +49,30 @@ interface Outcome {
   changed: boolean;
   /** In Node's own translation it did: what is checked is the program as TypeScript translates it. */
   otherwise: boolean;
+  /** Run as the modules that it is made of it did: then the one text that is checked is not the program. */
+  apart: boolean;
 }
 /** A value that stood where the certificate does not have it. */
 export interface Miss { seen: string; at: string; where: string }
 export interface Observation extends Outcome { values: number; misses: Miss[] }
+
+/** The library's functions that a program can hold as values, each by one name. */
+const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys()].map(oneName))];
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
  *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C`, `$M` and `$N` name functions, classes, what
  *  literals and library calls make, and instances of the library's classes; `$O` looks at the object of such a call first:
  *  what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
  *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. */
-const RECORDER = `
+export const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
 const call = Function.prototype.call, bound = (f) => call.bind(f);
+const sourceOf = bound(Function.prototype.toString), includes = bound(String.prototype.includes);
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-const isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, ownKeys = Reflect.ownKeys;
+const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, ownKeys = Reflect.ownKeys;
 const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
 const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k);
 function native(name, p) {
@@ -75,6 +85,8 @@ function native(name, p) {
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
 for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
+const standing = ${STANDING};
+for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
 const kept = [], known = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
@@ -89,6 +101,7 @@ function name(v) {
   }
   if (hasOf(made, v)) return getOf(made, v);
   if (isArray(v)) return ["arr", "?"];
+  if (isView(v)) return ["nums"];
   const p = proto(v), ks = keys(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
@@ -109,11 +122,14 @@ export function $S(q, v) {
   seen[q + " " + json(d)] = 1;
   return v;
 }
+// (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
+//  it has its own name already, or is no function)
+function method(d, at) { const f = d !== undefined && d.value; if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
-  for (let i = 0; i < ms.length; i++) setOf(fns, own(v.prototype, named(ms[i][0])).value, ms[i][1]);
-  for (let i = 0; i < fixed.length; i++) setOf(fns, own(v, named(fixed[i][0])).value, fixed[i][1]);
+  for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1]);
+  for (let i = 0; i < fixed.length; i++) method(own(v, named(fixed[i][0])), fixed[i][1]);
   const d = own(v, "name");
   if (name !== undefined && d !== undefined && d.value === "") define(v, "name", { value: name, configurable: true });
 }
@@ -122,11 +138,13 @@ export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return
 export function $X(chain) { try { return chain(); } catch (e) { if (e === NOTHING) return undefined; throw e; } }
 export function $Z(o, k) { const m = $Q(o[k]); return (...given) => apply(m, o, given); }
 const called = Object.create(null);
-export function $O(at, v) { called[at] = isArray(v); return v; }
+// (an array that nobody here has made may be from outside, and then what its methods give is too)
+export function $O(at, v) { called[at] = isArray(v) && hasOf(made, v); return v; }
 export function $M(kind, at, v, ms) {
   if (called[at] === false) return v;
+  if (kind === "arr" && v !== null && typeof v === "object") $N(at, v);
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
-  if (ms) for (let i = 0; i < ms.length; i++) setOf(fns, own(v, named(ms[i][0])).value, ms[i][1]);
+  if (ms) for (let i = 0; i < ms.length; i++) method(own(v, named(ms[i][0])), ms[i][1]);
   return v;
 }
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
@@ -241,6 +259,8 @@ export function instrument(r: Result): { text: string; spots: string[] } {
     };
     const visit = (o: ts.Node): ts.Node => {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o) || ts.isIndexSignatureDeclaration(o)) return o;
+      // (`{ 1n: x }`: TypeScript reads it, and where NODE_ENV says that somebody develops it does not let it pass as a name)
+      if (ts.isBigIntLiteral(o) && (ts.isBindingElement(o.parent) ? o.parent.propertyName : (o.parent as ts.NamedDeclaration).name) === o) return f.createStringLiteral(nameOf(o)!);
       if (ts.isBlock(o)) {
         return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
@@ -297,27 +317,35 @@ export function instrument(r: Result): { text: string; spots: string[] } {
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
 }
 
+/** What lets Node run a program of several modules as TypeScript translates them, each by itself. */
+export const MODULES = fileURLToPath(new URL("modules.mjs", import.meta.url));
 /** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */
 export function record(r: Result, timeout = 20_000): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
-    const out = join(dir, "seen.json"), { text, spots } = instrument(r), source = r.file.text;
-    const run = (name: string, text: string): ReturnType<typeof spawnSync> => {
-      writeFileSync(join(dir, name), text);
-      return spawnSync(process.execPath, ["--no-warnings", join(dir, name), out], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
-    };
+    const out = join(dir, "seen.json"), { text, spots } = instrument(r), source = r.file.text, all = joinOf(r.file);
+    const start = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args, out], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
+    const run = (name: string, text: string): ReturnType<typeof spawnSync> => { writeFileSync(join(dir, name), text); return start(join(dir, name)); };
     writeFileSync(join(dir, "recorder.mjs"), RECORDER);
     const p = run("program.mjs", text);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
-    if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false };
+    if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false, apart: false };
     const [stood, held] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[]];
     const plain = run("plain.mjs", javascript(source)), own = nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
+    // (what it prints may have a name in it that was given where they became one text)
+    const modules = all && start("--import", MODULES, r.file.fileName), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
     return { stood: stood.map((s) => { const i = s.indexOf(" "); return [spots[Number(s.slice(0, i))]!, JSON.parse(s.slice(i + 1)) as Sight]; }), held: held.map((s) => JSON.parse(s) as Recording["held"][number]),
-      failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status };
+      failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
+      apart: modules !== undefined && (known(modules.stdout) !== known(plain.stdout) || modules.status !== plain.status) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function or a
+ *  class of the library's, whoever has it there. */
+const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
+  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name]] as Sight[] : []), ...c.methods.map(([ks]): Sight => ["fn", `${name}.${ks[0]}`])])];
 
 /** The certificate's values as a run may show them. */
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
@@ -337,7 +365,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
-      case "outside": return [["outside"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"]];
+      case "outside": return OUTSIDE;
       default: return [v];
     }
   };
@@ -379,6 +407,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
       case "inst": return at && n ? `the ${name} made at ${position(n)}` : name ?? "(class)";
       case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
       case "step": return "what an iterator gave";
+      case "nums": return "an array of numbers of the library's";
       case "outside": return "something from outside the program";
     }
   };
@@ -388,11 +417,13 @@ export function compare(r: Result, seen: Recording): Miss[] {
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }
-  // (an array has an element at its index, or with those that may stand at any)
+  // (an array has an element at its index, or with those that may stand at any; another thing keeps apart what it has
+  //  been given under numbers that nobody knew)
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
   for (const [h, k, vs] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(vs));
   for (const [h, vs] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(vs));
-  for (const [h, k, v] of seen.held) if (!among(spelled(v), [...inside.get(key(h, spell(k))) ?? [], ...inside.get(key(h, null)) ?? []]))
+  // (nobody says what something from outside holds)
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

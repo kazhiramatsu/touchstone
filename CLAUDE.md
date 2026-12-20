@@ -15,15 +15,18 @@ messages are in English.
 4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not. Each refusal needs a line
    in `tests/refused/forms.ts` or a program beside it: `tests/run.ts` fails for one that no program meets.
 5. **Tests**: a program in `tests/rules/` with the goals that stay open on its first line, worked out by hand before the
-   checker is asked, and one in `tests/refused/` for a form that has to be refused; a line in `tests/forms.ts` for a new
-   kind of place, or for a new way to name a class; the construct in a grammar of
-   `tests/snippets/` and in that of `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one
-   can be thought of.
+   checker is asked, and one in `tests/refused/` for a form that has to be refused; a program of several modules in
+   `tests/joined/`; a line in `tests/forms.ts` for a new kind of place, or for a new way to name a class; a function of
+   Node's with what it takes in `tests/library.ts`; the construct in a grammar of `tests/snippets/` and in that of
+   `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one can be thought of.
 
 ## What has gone wrong here
 
 - **An empty set is an instance of everything.** A flow that is forgotten makes a goal proved, not open. Look at what a
   new case leaves out before looking at what it gives.
+- **What is kept under one name and asked for under another is proved.** A field under a symbol was asked for by the name
+  that TypeScript has for it, and `f[0] = x` on a function went nowhere. Whoever adds a store has to say where a read finds
+  it (`tests/tables.ts` stores and reads back).
 - **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this
   name mean" is suspect. `goalOf` and `typeOf` are for goals.
 - **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`
@@ -47,7 +50,14 @@ messages are in English.
   which saved a little: then `"next" in r` is true, and `r.constructor` the class and not `Object`. Whoever leaves a
   difference out has to go through `in`, `instanceof`, `constructor`, what can be stored on it, and what replaces a method.
 - **What the library does is in its source, not in its manual.** `console.log` iterates a `Set`, by the method that its
-  class has; `process.binding("natives")` has Node's own text.
+  class has; `process.binding("natives")` has Node's own text. Ask of each function what it reads beside what it is for,
+  what it keeps of what it is given and where the program finds that again (`timer._timerArgs`), and which values it calls
+  the program with that the program has made itself (a listener of `uncaughtException`).
+- **A spread hands over any argument**: an entry that looks at its third argument gets it from `f(...xs)` too (`more`).
+- **Nothing that a program names is evaluated here.** Looking up what stands under a path of Node's ran a getter of the
+  program's name in the checker's own process: only paths that have an entry are looked up (`src/node.ts`).
+- **A name that replaces another has to be asked for all that may catch it** (`src/bundle.ts`): inner variables, an enum's
+  members, a `var` in a statement, globals, the module itself when it is its own import.
 - **What has no type is asked for nothing.** The library's declarations that the checker loads have to have everything that
   is translated (`tests/parts.ts`).
 - **Numbers of two kinds** (contexts and values) go through the same holders in `src/prove.ts`: what looks a number up has
@@ -69,6 +79,7 @@ messages are in English.
   one go four things did (an assignment to a name without a declaration, `super` recorded as a value, what is read in
   `(x) = x.next`, a table that only `tests/properties.ts` used). Look for users in `tests/` too, read what is left, and
   run everything below before it goes out.
+- **A test that fails anyway sees every fault.** `tests/mutants.py` runs the tests without one first.
 - **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
 
 ## A second reader
@@ -80,9 +91,10 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 ## Before a commit
 
 `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, `node tests/snippets/run.mjs
-GRAMMAR 10 <a new seed> 120 all` for each of the six grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
-tests/properties.ts 100 <a new seed>`; after a change to the
-rules or the lowering also `node tests/fixtures.ts ~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay
-at 0), `node tests/lies.ts` over the same ("not" reported stays at 0), both `mutants.py` and `npm run mutate -- --since
-main`: a change to the text that no test notices either needs a test, or the code can go, or it is written down with its
-reason (`npx mutator accept KEY... --reason "..."`). The machine is shared: put `taskpolicy -b` before the long ones.
+GRAMMAR 10 <a new seed> 120 all` for each of the seven grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
+tests/properties.ts 100 <a new seed>`, `node tests/tables.ts`; after a change to the joining of modules `node
+tests/bundle.ts ~/dev/garnet/tests/bundler`; after a change to the rules or the lowering also `node tests/fixtures.ts
+~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0), `node tests/lies.ts` over the same ("not"
+reported stays at 0), both `mutants.py` and `npm run mutate -- --since main`: a change to the text that no test notices
+either needs a test, or the code can go, or it is written down with its reason (`npx mutator accept KEY... --reason
+"..."`). The machine is shared: put `taskpolicy -b` before the long ones.

@@ -1,9 +1,11 @@
 // One program from its source to its verdicts.
+import { dirname, relative } from "node:path";
 import ts from "typescript";
+import { joinOf, joined, tell } from "./bundle.ts";
 import { lower, type Lowered, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
-import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { sources, target, type AVal } from "./ir.ts";
+import { cameBy, prove, type Held, type Origin, type Proof } from "./prove.ts";
+import { ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
 import { EACH, HELPER, KEYS, VALUES } from "./library.ts";
 import { Tables } from "./tables.ts";
 
@@ -17,8 +19,19 @@ export const OPTIONS: ts.CompilerOptions = {
 };
 
 const libraries = new Map<string, ts.SourceFile | undefined>();
-/** The program of the file; with `text` that instead of what the file holds. */
+/** The program of the file; with `text` that instead of what the file holds. With modules of the program that it imports it
+ *  is one text (bundle.ts), under the name of the file. */
 export function load(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
+  const one = modules(file, text);
+  if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier)) return one;
+  const all = joined(one.program, one.source);
+  if (all.files.length === 1) return one;
+  const whole = modules(file, all.text);
+  tell(whole.source, all);
+  return whole;
+}
+/** The program with its modules as they are. */
+export function modules(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
   const host = ts.createCompilerHost(OPTIONS), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
   host.getSourceFile = (f, v, e, fresh) => {
     if (f === file && text !== undefined) return ts.createSourceFile(f, text, v);
@@ -83,10 +96,11 @@ function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
   return asked && `the lowering asks about the ${asked.kind} ${asked.name} at ${position(asked.node)}, and never writes to it`;
 }
 
-export function position(n: ts.Node): string {
-  const f = n.getSourceFile();
-  const { line, character } = f.getLineAndCharacterOfPosition(n.getStart(f));
-  return `${line + 1}:${character + 1}`;
+/** Where the node begins, or ends: with the module, where the program has several. */
+export function position(n: ts.Node, end = false): string {
+  const f = n.getSourceFile(), join = joinOf(f), at = end ? n.getEnd() - 1 : n.getStart(f), { file, pos } = join?.origin(at, end) ?? { file: f, pos: at };
+  const { line, character } = file.getLineAndCharacterOfPosition(end ? pos + 1 : pos);
+  return `${join ? `${relative(dirname(f.fileName), file.fileName)}:` : ""}${line + 1}:${character + 1}`;
 }
 
 export function check(path: string, limit = Infinity): Result {
@@ -99,8 +113,9 @@ export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
-  const proof = prove(p, { library: lowered.library, limit });
+  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit });
   const base = { file, lowered, proof };
+  if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
@@ -145,7 +160,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
 function passed(l: Lowered, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
   const key = v.value.join(" ");
   // (a value has come from where it was before: the way back ends)
-  for (let from = v.origin.from; from; from = from.origins.get(v.id)?.from) {
+  for (let from = v.origin.from; from; from = cameBy(from, v.id)?.from) {
     const g = from.is && "place" in from.is ? wrong.get(l.places[from.is.place]!) : undefined;
     if (g?.values.has(key)) return g.id;
   }
@@ -157,16 +172,20 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
   const steps: Step[] = [], step = (what: string, node: ts.Node): void => { const s = steps.at(-1); if (s?.what !== what || s.node !== node) steps.push({ what, node }); };
   // (what the library's iterators give holds the value under a name that nobody has written)
   const own = (of: number): boolean => { const a = proof.cert.vals[of]!; return a[0] === "obj" && l.library.has(proof.madeAt(a[1]).f); };
-  for (let o: Origin | undefined = origin; o; o = o.from?.origins.get(v)) {
+  let asked: ts.Node | undefined;
+  for (let o: Origin | undefined = origin; o; o = o.from && cameBy(o.from, v)) {
     const is = o.from?.is;
-    // (what a class of the library's does is told of where it was called)
+    // (what a class of the library's does is told of where it was called, and what has been put together of where it was
+    //  asked for)
     if (!l.library.has(o.f)) node = l.at[o.f]![o.n]!;
+    if (asked) { node = asked; asked = undefined; }
+    if (is && "all" in is) { asked = node; continue; }
     if (!o.from) step("made", node);
     else if (!is) step("caught", node);
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
-    else if (!l.library.has(o.f) && !own(is.field)) step(`kept in .${is.key}`, node);
+    else if (!l.library.has(o.f) && !own(is.field)) step(is.key === NUMBERED ? "kept under a number or a symbol" : is.key === ITERATOR ? "kept in [Symbol.iterator]" : `kept in .${is.key.replace(/^\ue001\d+/, "")}`, node);      // (`#x` has its class before it)
   }
   return steps.reverse();
 }
@@ -180,6 +199,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
     case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name; }
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
+    case "nums": return "an array of numbers of the library's";
     case "outside": return "something from outside the program";
   }
 }

@@ -1,5 +1,5 @@
 // What a result says, for people and for programs.
-import type ts from "typescript";
+import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", receiver: "the object of", argument: "the argument", stored: "what is stored in" };
@@ -45,13 +45,15 @@ export function report(name: string, r: Result): string {
     }
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
   }
-  return out.join("\n");
+  return named(r, out.join("\n"));
 }
 
-const end = (n: ts.Node): string => { const { line, character } = n.getSourceFile().getLineAndCharacterOfPosition(n.getEnd()); return `${line + 1}:${character + 1}`; };
-export function json(path: string, r: Result): object {
+/** The text with the names that the modules have themselves. */
+const named = (r: Result, text: string): string => { const names = joinOf(r.file)?.names; return names?.size ? text.replace(/[\w$]+/g, (w) => names.get(w) ?? w) : text; };
+export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
+function entry(path: string, r: Result): object {
   return { file: path, status: r.status, fault: r.fault, gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
-    goals: r.goals.map((g) => ({ at: position(g.place.node), to: end(g.place.node), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
+    goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
       strays: g.strays.map((s) => ({ value: s.name, route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }

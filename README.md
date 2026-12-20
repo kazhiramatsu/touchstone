@@ -10,8 +10,8 @@ on with an object that has no such method, or another field under the name.
 touchstone does not believe the types. It follows the values through the program, and a small kernel written in
 [Lean](https://lean-lang.org) checks the answer. Lean has checked a proof that this kernel keeps to the rules.
 
-It is an experiment. It reads one file, in a part of the language, and says "cannot tell" of the rest
-([what it does not do yet](#what-it-does-not-do-yet)).
+It is an experiment. It reads a file with the modules of the program that it imports, in a part of the language, and says
+"cannot tell" of the rest ([what it does not do yet](#what-it-does-not-do-yet)).
 
 ## An example
 
@@ -67,6 +67,7 @@ npm install
 npm run kernel                           # builds kernel/.lake/build/bin/touchstone-kernel and checks the proof
 
 node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs
+                                         # (of a program of several modules: the one that Node is started with)
 node src/cli.ts info FILE:LINE:COL       # what can stand there
 node src/cli.ts ir FILE                  # the program as the checker sees it
 ```
@@ -124,22 +125,27 @@ undefined or null. The proof uses no `sorry` and no axiom but Lean's three usual
 
 Two things it does not cover: that those rules are JavaScript's, and that the translation from the syntax tree says what
 the program says. Both are tested against Node. `--observe` runs the program with the value of every expression recorded
-and holds each against the answer, and runs it as Node itself translates it, which should do the same. See
-[DESIGN.md](DESIGN.md), "What is trusted", for the whole list.
+and holds each against the answer, and runs it as Node itself translates it, which should do the same. Two things are
+assumed: that no program puts the text `__proto__` or `prototype` together as it runs and takes it for the name of a
+property, and that none gets at the library's own symbols but by writing them. See [DESIGN.md](DESIGN.md), "What is
+trusted", for the whole list.
 
 ## What it does not do yet
 
-It reads one file that imports nothing, as an ES module, and takes it as TypeScript translates it. Where other tools are
+It reads ES modules, those of the program as one text, and takes them as TypeScript translates them. Where other tools are
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is most programs: 669 of the 941 in the
-conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are
-generators and `async`, classes that extend something else than a class of the text or a collection of the library's,
-`for..in`, `delete`, computed names, namespaces, tagged templates, symbols but `Symbol.iterator`, and of the library all
-but `console`, `Math`, the conversions, `JSON`, errors, `Object.keys`, `Map`, `Set` and their weak kinds, and the methods
-of arrays and strings that are the most common. [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each
-form.
+A program that uses something without a rule gets "cannot tell", and today that is every second one: 529 of the 941 in
+the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are generators, `async` and
+promises, `import()`, a module's namespace as a value, classes that extend something else than a class of the text, an
+error, a `Date` or a collection, methods and accessors with names that are made at run time, namespaces, tagged templates,
+`Proxy` and `Reflect`, `Object.defineProperty` and whatever else looks behind an object, regular expressions as more than
+things from outside, and of Node all but what programs for its command line use most (`src/node.ts`).
+[`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
+
+Nor is it made for large programs yet. A compiler of 180,000 lines is read in a minute, and then more comes together in
+it than there is room for.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.
@@ -151,7 +157,8 @@ node tests/run.ts                        # the programs of tests/, each against 
 node tests/library.ts                    # every function of the library, with an object at every position
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew): is a value missing?
+node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys): is a value missing?
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

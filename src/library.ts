@@ -21,6 +21,7 @@ export interface Out {
 }
 
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
+export const foreign = (o: Out): number => { const d = o.temp(); o.emit(["outside", d]); return d; };
 const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (const v of vs) o.emit(["copy", d, v]); return d; };
 
 /** What is done with an iterator or with what its `next()` gives, where the program's types say what it is. */
@@ -36,9 +37,10 @@ function steps(o: Out, it: number, asked: Asked = (q) => q): number {
 }
 /** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
 export function byIterator(o: Out, e: number, asked: Asked = (q) => q): number {
-  const object = o.temp(), own = o.temp(), it = o.temp();
+  const object = o.temp(), other = o.temp(), own = o.temp(), it = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
-  o.emit(["assume", own, object, ["arr"], false]);
+  o.emit(["assume", other, object, ["arr"], false]);
+  o.emit(["assume", own, other, ["made", "numbers"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
   return steps(o, asked(it, "iterator"), asked);
 }
@@ -50,17 +52,25 @@ export function iterate(o: Out, e: number, asked?: Asked): number {
 }
 
 /** What Node asks an object that it prints for (it might be a URL), and besides that one that nobody catches. An accessor can
- *  have the name. (Of an error it asks more: no class of a program extends those here. tests/run.ts holds this to Node's.) */
-export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"];
+ *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
+export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
  *  its name, which may be the program's. */
 export function show(o: Out, vs: number[]): void {
-  const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k));
-  if (!(kinds.length || o.named || asked.length) || !vs.length) return;
+  const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k)), errors = ERRORS.some((k) => o.names(k));
+  if (!(kinds.length || o.named || asked.length || errors) || !vs.length) return;
   const all = copied(o, ...vs);
   o.emit(["values", all, all]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
+  if (errors) {
+    const e = o.temp();
+    o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
+    // (its name and its message have been asked for their texts since it was made, and here how long they are. Where the stack
+    //  is no text it is shown as well)
+    for (const k of ["name", "message"]) o.emit(["coerce", read(o, read(o, e, k), "length")]);
+    for (const k of ["stack", ...OF_AN_ERROR]) o.emit(["copy", all, read(o, e, k)]);
+  }
   if (o.named) {
     const c = read(o, all, "constructor"), name = read(o, c, "name");
     o.emit(["assume", c, all, ["typeof", "function"], true]);
@@ -80,12 +90,90 @@ export function show(o: Out, vs: number[]): void {
 export function uncaught(o: Out, v: number): void {
   show(o, [v]);
   for (const k of UNCAUGHT) if (o.accessors.has(k)) o.emit(["coerce", read(o, v, k)]);
-  if (o.accessors.has("message")) o.emit(["set", v, "message", prim(o, "str")]);
+  if (!o.accessors.has("message")) return;
+  const own = o.temp();
+  o.emit(["assume", own, v, ["made", "outside"], false]);
+  o.emit(["set", own, "message", prim(o, "str")]);
 }
 
-/** `args` hold the arguments; the result goes to `d`. Gives false for a use it has no translation for. `said` is the first
- *  argument's text where it is written out, "" where it is no string, and undefined where nothing is known. */
-export type LibraryCall = (o: Out, args: number[], d: number, said?: string) => boolean;
+/** All that can be reached from these through objects and arrays, with what their accessors give on the way. */
+export function reached(o: Out, vs: readonly number[]): number {
+  const all = copied(o, ...vs), own = o.temp();
+  o.emit(["obj", own]);
+  o.emit(["assign", own, all, []]);
+  o.emit(["values", all, own]);
+  o.emit(["values", all, all]);
+  return all;
+}
+/** What the library only reads, with all that is in it: options, a list. Nothing but objects and arrays of plain things may
+ *  be in there, for what is of a class could be asked for anything. */
+export function data(o: Out, vs: readonly number[]): void {
+  if (!vs.length) return;
+  const all = reached(o, vs), rest = o.temp(), others = o.temp();
+  o.emit(["assume", rest, all, ["made", "literal"], false]);
+  o.emit(["assume", others, rest, ["arr"], false]);
+  o.emit(["lib", o.temp(), [others]]);
+}
+/** What goes to another thread is cloned: that reads all of it, and of an error in it the texts, be they its class's. */
+export function cloned(o: Out, vs: readonly number[]): void {
+  const all = reached(o, vs);
+  if (!ERRORS.some((k) => o.names(k))) return;
+  const e = o.temp();
+  o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
+  for (const k of UNCAUGHT) o.emit(["coerce", read(o, e, k)]);
+}
+/** The text that `JSON.stringify` and `%j` make of a value: they ask it, and all that is in it, for its `toJSON`. `by`: what
+ *  is called with each, or names those that count. */
+function serialized(o: Out, v: number, by?: number): void {
+  const all = reached(o, [v]), key = prim(o, "str"), json = o.temp();
+  o.emit(["callm", json, all, "toJSON", [key]]);
+  o.emit(["copy", all, json]);
+  if (by === undefined) return;
+  // (what holds the first value is an object that is made for it)
+  const f = o.temp(), r = o.temp(), outer = o.temp(), holder = copied(o, all);
+  o.emit(["obj", outer]);
+  o.emit(["define", outer, "", v]);
+  o.emit(["copy", holder, outer]);
+  o.emit(["assume", f, by, ["typeof", "function"], true]);
+  o.emit(["call", r, f, holder, [key, all]]);
+  o.emit(["copy", all, r]);
+}
+/** The library calls it later, as a function that it was given: with these, or with `more` by their indices. Only a function
+ *  may be there, or something that is plain. (A class would throw, but who was given it could also look into it.) */
+export function later(o: Out, f: number, args: number[], more?: number | undefined): void {
+  const g = o.temp(), other = o.temp();
+  o.emit(["assume", g, f, ["made", "function"], true]);
+  o.emit(more === undefined ? ["call", o.temp(), g, foreign(o), args] : ["call", o.temp(), g, foreign(o), args, more]);
+  o.emit(["assume", other, f, ["made", "function"], false]);
+  o.emit(["lib", o.temp(), [other]]);
+}
+/** The function listens to the event, of something from outside. Where that is an error that nobody catches it gets what
+ *  the program has thrown, and where it is another listener that comes or goes it gets that: there is no rule for it. */
+export function listener(o: Out, event: number, f: number): void {
+  const both = o.temp(), where = (name: string): number => {
+    const k = o.temp(), is = o.temp();
+    o.emit(["const", k, "str", name]);
+    o.emit(["assume", is, both, ["tag", "event", k], true]);
+    return read(o, is, "f");
+  };
+  o.emit(["obj", both]);
+  o.emit(["define", both, "event", event]);
+  o.emit(["define", both, "f", f]);
+  later(o, f, [], unknown(o));
+  for (const k of ["uncaughtException", "uncaughtExceptionMonitor", "unhandledRejection"]) { const e = o.temp(); o.emit(["catch", e]); later(o, where(k), [e, foreign(o)]); }
+  o.emit(["lib", o.temp(), [where("newListener"), where("removeListener")]]);
+}
+/** Arguments that come from outside, however many. */
+export const unknown = (o: Out): number => { const xs = made(o); o.emit(["putElem", xs, foreign(o)]); return xs; };
+
+/** `args` hold the arguments; the result goes to `d`. Gives false for a use it has no translation for. `said` has the
+ *  arguments' texts where they are written out, null for a `null`, "" where one is no string, and undefined where nothing is
+ *  known. Where a
+ *  spread hands them over nobody knows how many there are: `args` has the first APART of those one by one, and ends with
+ *  `more`, which is what any of the others may be. */
+export type LibraryCall = (o: Out, args: number[], d: number, said: readonly (string | null | undefined)[], more?: number) => boolean;
+/** How many arguments the functions here tell apart at most. */
+export const APART = 4;
 
 const all = (o: Out, args: number[], d: number, ...kinds: PKind[]): boolean => {
   for (const a of args) o.emit(["coerce", a]);
@@ -102,66 +190,176 @@ const math = Object.fromEntries(
    "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
    "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
 
-/** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too; a `%j` asks for its
- *  `toJSON` and for those of all it holds, so then it has to be plain. */
-const print: LibraryCall = (o, args, d, said) => {
-  const rest = args.slice(1);
+/** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too, and after one with a `%j`
+ *  a text of JSON. */
+const print: LibraryCall = (o, args, d, [first]) => {
+  const rest = args.slice(1), said = (k: string): boolean => first === undefined || (first ?? "").includes(k);
   show(o, args);
-  if (said === undefined || said.includes("%j")) o.emit(["lib", o.temp(), rest]);
-  else if (said.includes("%")) for (const a of rest) o.emit(["coerce", a]);
+  if (rest.length && said("%j")) serialized(o, copied(o, ...rest));
+  if (said("%")) for (const a of rest) o.emit(["coerce", a]);
   o.emit(["undef", d]);
   return true;
 };
+
+/** The classes of what is thrown. */
+export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError"];
+/** The arrays that hold numbers and nothing else. (Those that hold bigints have no rule.) */
+const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array"];
+/** What such an array is filled with: what can be iterated gives, or what is there under the indices. It becomes a number. */
+export function numbers(o: Out, from: number): number { const x = elements(o, from); o.emit(["coerce", x]); return x; }
+/** What `Array.from` takes: what iterating gives, and of what cannot be iterated the elements under their indices, as many
+ *  as its `length` says. */
+function elements(o: Out, from: number): number {
+  const x = iterate(o, from), like = o.temp();
+  o.emit(["assume", like, from, ["has", ITERATOR], false]);
+  o.emit(["coerce", read(o, like, "length")]);
+  o.emit(["index", x, like, prim(o, "num")]);
+  return x;
+}
+/** Each value that an object has itself, with what its own accessors give. */
+const owned = (o: Out, v: number): number => { const own = o.temp(), x = o.temp(); o.emit(["obj", own]); o.emit(["assign", own, v, []]); o.emit(["values", x, own]); return x; };
+/** A new array of as many of it as there may be. */
+export const listOf = (o: Out, x: number): number => { const r = made(o); o.emit(["putElem", r, x]); return r; };
+/** The same of the last arguments that a spread hands over, if one does. */
+export const others = (o: Out, more: number | undefined): number | undefined => (more === undefined ? undefined : listOf(o, more));
+/** The value, where there is something at the other place. (`x.length !== a` is true of every x if there is an a.) */
+const where = (o: Out, q: number, a: number): number => { const t = o.temp(); o.emit(["assume", t, q, ["tag", "length", a], false]); return t; };
+
+const itsArgument: LibraryCall = (o, [v], d) => { o.emit(v === undefined ? ["undef", d] : ["copy", d, v]); return true; };
+/** A question that turns nothing into a primitive. */
+const isIt: LibraryCall = (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; };
+const clock: LibraryCall = (o, _args, d) => { o.emit(["prim", d, "num"]); return true; };
+/** (Node reads and writes what a timer of its own has there.) */
+export const forgets: LibraryCall = (o, args, d) => { o.emit(["lib", o.temp(), args]); o.emit(["undef", d]); return true; };
+/** What is behind the time is given to the function, and the timer keeps it, where the program can find it. */
+const timer: LibraryCall = (o, [f, ms, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); if (ms !== undefined) o.emit(["coerce", ms]); o.emit(["lib", d, args]); return true; };
 
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...math,
   "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
   String: toString,
   Number: toNumber,
-  Boolean: (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
+  Boolean: isIt,
   parseInt: toNumber, parseFloat: toNumber, isNaN: toBoolean, isFinite: toBoolean,
   "Number.parseInt": toNumber, "Number.parseFloat": toNumber,
   // (these four look at the value's kind and turn nothing into a primitive)
-  "Number.isInteger": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
-  "Number.isSafeInteger": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
-  "Number.isNaN": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
-  "Number.isFinite": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
-  "Object.is": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
-  "Array.isArray": (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; },
+  "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt,
   "String.fromCharCode": toString, "String.fromCodePoint": toString,
-  "Date.now": (o, _args, d) => { o.emit(["prim", d, "num"]); return true; },
-  "JSON.parse": (o, args, d) => {
-    if (args.length !== 1) return false;      // (a reviver sees every value)
-    o.emit(["coerce", args[0]!]);
+  "Date.now": clock, "performance.now": clock,
+  "JSON.parse": (o, [text, by], d) => {
+    if (text !== undefined) o.emit(["coerce", text]);
+    if (by !== undefined) {
+      // (it is given each value with what holds it and the text it was read from, and what it makes of one stands there
+      //  afterwards)
+      const f = o.temp(), r = o.temp();
+      o.emit(["assume", f, by, ["typeof", "function"], true]);
+      o.emit(["call", r, f, foreign(o), [prim(o, "str"), foreign(o), foreign(o)]]);
+      o.emit(["lib", o.temp(), [r]]);
+    }
     o.emit(["outside", d]);
     return true;
   },
-  "JSON.stringify": (o, args, d) => {
-    o.emit(["lib", o.temp(), args]);          // (it would call `toJSON` and read every property)
+  "JSON.stringify": (o, [v, by], d) => {
+    if (v !== undefined) serialized(o, v, by);
     o.emit(["prim", d, "str"]);
     o.emit(["undef", d]);
     return true;
   },
-  "Object.keys": (o, args, d) => {
-    if (args.length !== 1) return false;
-    const k = o.temp();
-    o.emit(["arr", d]);
-    o.emit(["prim", k, "str"]);
-    o.emit(["putElem", d, k]);
+  "Object.keys": (o, args, d) => { o.emit(["copy", d, listOf(o, prim(o, "str"))]); return args.length > 0; },
+  "Object.values": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },
+  "Object.entries": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, pair(o, prim(o, "str"), owned(o, v)))]); return true; },
+  // (what is stored in a frozen object later throws: that it goes there all the same is more than happens)
+  "Object.freeze": itsArgument, "Object.seal": itsArgument, "Object.preventExtensions": itsArgument,
+  "Object.assign": (o, [to, ...from], d) => {
+    if (to === undefined) return false;
+    // (an object that a literal has made gets each value under its own name, as long as no such object has a setter)
+    const literal = o.temp(), other = o.temp(), name = prim(o, "str");
+    o.emit(["assume", literal, to, ["made", "literal"], true]);
+    o.emit(["assume", other, to, ["made", "literal"], false]);
+    for (const s of from) {
+      if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
+      o.emit(["setIndex", other, name, owned(o, s)]);
+    }
+    for (const t of ["object", "function"]) o.emit(["assume", d, to, ["typeof", t], true]);
+    // (a primitive is given back in a wrapper: something of the library's, as its constructor is, which has what it is given)
+    const alone = o.temp(), wrapper = o.temp();
+    for (const t of ["string", "number", "boolean", "bigint"]) o.emit(["assume", alone, to, ["typeof", t], true]);
+    o.emit(["get", wrapper, alone, "constructor"]);
+    for (const s of from) o.emit(["setIndex", wrapper, prim(o, "num"), owned(o, s)]);      // (which may be nothing but plain)
+    o.emit(["copy", d, wrapper]);
     return true;
   },
+  "Object.fromEntries": (o, [from], d) => {
+    if (from === undefined) return false;
+    const x = iterate(o, from);
+    o.emit(["obj", d]);
+    o.emit(["setIndex", d, read(o, x, "0"), read(o, x, "1")]);
+    return true;
+  },
+  // (what inherits from another object finds all that this has: only what inherits nothing has a rule)
+  "Object.create": (o, args, d, said) => { o.emit(["obj", d]); return args.length === 1 && said[0] === null; },
+  "Error.isError": isIt, "Error.captureStackTrace": (o, [e], d) => { if (e !== undefined) { o.emit(["define", e, "stack", prim(o, "str")]); headed(o, e); } o.emit(["undef", d]); return true; },
+  "Object.isFrozen": isIt, "Object.isSealed": isIt, "Object.isExtensible": isIt,
+  "Object.hasOwn": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  "Array.from": (o, [from, f, self], d) => {
+    if (from === undefined) return false;
+    const x = elements(o, from);
+    o.emit(["undef", x]);
+    const y = f === undefined ? x : o.temp();
+    if (f !== undefined) {
+      // (it may be undefined, and then there are the elements themselves)
+      const none = o.temp();
+      o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]);
+      o.emit(["assume", none, f, ["typeof", "undefined"], true]);
+      o.emit(["copy", y, where(o, x, none)]);
+    }
+    o.emit(["copy", d, listOf(o, y)]);
+    return true;
+  },
+  "Array.of": (o, args, d) => { const r = made(o); for (const a of args) o.emit(["putElem", r, a]); o.emit(["copy", d, r]); return true; },
+  BigInt: (o, args, d) => all(o, args, d, "other"),
+  // (Node asks objects for what they have under some of its own symbols, which are `Symbol.for("nodejs...")`: the text has to
+  //  stand there)
+  Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d, [said]) => all(o, args, d, "other") && Boolean(said) && !said!.startsWith("nodejs."),
+  "Symbol.keyFor": (o, _args, d) => { o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; },
+  "Date.UTC": toNumber, "Date.parse": toNumber, Date: (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
+  encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString,
+  setTimeout: timer, setInterval: timer, clearTimeout: forgets, clearInterval: forgets,
+  queueMicrotask: (o, [f], d) => { if (f !== undefined) later(o, f, []); o.emit(["undef", d]); return true; },
+  // (an array of numbers is shared by threads, and each of these gives what it has had there)
+  ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, toNumber])),
+  "Atomics.wait": toString, "Atomics.isLockFree": toBoolean,
+  ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, [message, options], d) => { o.emit(["new", d, o.classOf(k), [message ?? undef(o), options ?? undef(o)]]); return true; }])),
+  ...Object.fromEntries(NUMBERS.flatMap((k): [string, LibraryCall][] => [
+    [`${k}.from`, (o, [from, f, self], d) => {
+      if (from === undefined) return false;
+      const x = numbers(o, from);
+      if (f !== undefined) { const y = o.temp(); o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]); o.emit(["coerce", y]); }
+      o.emit(["nums", d]);
+      return true;
+    }],
+    [`${k}.of`, (o, args, d) => { coerce(o, args); o.emit(["nums", d]); return true; }],
+  ])),
 } satisfies Record<string, LibraryCall>));
 
 /** `new X(...)` of the library's, where the result holds nothing the program made. */
-export const libraryNews = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError"]);
+export const libraryNews = new Map<string, LibraryCall>(Object.entries({
+  ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
+  // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
+  ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
+} satisfies Record<string, LibraryCall>));
 
-export const libraryConstants = new Map<string, PKind>(Object.entries({
-  NaN: "num", Infinity: "num",
+/** What stands under a name: a primitive of a kind, something from outside, or what is made once and is the same thing
+ *  wherever it is named. */
+export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
+export const libraryConstants = new Map<string, Constant>(Object.entries({
+  NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
+  ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",
   "Number.MAX_SAFE_INTEGER": "num", "Number.MIN_SAFE_INTEGER": "num", "Number.MAX_VALUE": "num", "Number.MIN_VALUE": "num",
   "Number.EPSILON": "num", "Number.POSITIVE_INFINITY": "num", "Number.NEGATIVE_INFINITY": "num", "Number.NaN": "num",
-}));
+} satisfies Record<string, Constant>));
 
 /** The array's methods that take any number of arguments, and from which on they are alike. */
 export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2]]);
@@ -258,13 +456,63 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 
+/** The methods of a string that do more than give a primitive for plain arguments. */
+const matches: ArrayCall = (o, _s, args, d) => o.emit(["lib", d, args]);
+const replaces: ArrayCall = (o, _s, [what, by], d) => {
+  coerce(o, [what]);
+  if (by !== undefined) {
+    const f = o.temp(), text = o.temp(), r = o.temp(), more = made(o);
+    o.emit(["assume", f, by, ["typeof", "function"], true]);
+    // (the match, its groups, where it stands, the whole text, and the groups by their names)
+    for (const x of [prim(o, "str"), undef(o), prim(o, "num"), foreign(o)]) o.emit(["putElem", more, x]);
+    o.emit(["call", r, f, undef(o), [prim(o, "str")], more]);
+    o.emit(["coerce", r]);
+    o.emit(["assume", text, by, ["typeof", "function"], false]);
+    o.emit(["coerce", text]);
+  }
+  o.emit(["prim", d, "str"]);
+};
+export const stringCalls = new Map<string, ArrayCall>(Object.entries({
+  // (a group that is not there is undefined among the parts)
+  split: (o, _s, args, d) => { coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
+  match: matches, matchAll: matches, replace: replaces, replaceAll: replaces,
+} satisfies Record<string, ArrayCall>));
+
+/** What something from outside is asked for and given more than plain things: a listener, a message, a callback. It may be an
+ *  array, an array of numbers, an iterator or a collection. */
+const listens: ArrayCall = (o, p, [event, f, ...rest], d) => { coerce(o, [event]); if (f !== undefined) listener(o, event!, f); if (rest.length) o.emit(["lib", o.temp(), rest]); o.emit(["copy", d, p]); };
+const visited = (then: (o: Out, r: number, d: number) => void): ArrayCall => (o, a, args, d) => {
+  const r = o.temp();
+  o.emit(["call", r, args[0] ?? undef(o), args[1] ?? undef(o), [foreign(o), foreign(o), a]]);
+  then(o, r, d);
+};
+const found = visited((o, _r, d) => o.emit(["outside", d]));
+/** A new array of what there is there, or something else that gives it. */
+const chosen = visited((o, _r, d) => { o.emit(["copy", d, listOf(o, foreign(o))]); o.emit(["outside", d]); });
+const folded: ArrayCall = (o, a, [f, first], d) => {
+  const r = o.temp();
+  o.emit(["outside", d]);
+  if (first !== undefined) o.emit(["copy", d, first]);
+  o.emit(["call", r, f ?? undef(o), undef(o), [d, foreign(o), foreign(o), a]]);
+  o.emit(["copy", d, r]);
+};
+export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
+  on: listens, once: listens, addListener: listens,
+  postMessage: (o, _p, [message, ...options], d) => { if (message !== undefined) cloned(o, [message]); data(o, options); o.emit(["undef", d]); },
+  map: visited((o, r, d) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); o.emit(["nums", d]); }),
+  filter: chosen, forEach: found, some: found, every: found, find: found, findLast: found, findIndex: found, findLastIndex: found,
+  reduce: folded, reduceRight: folded,
+  sort: (o, a, [f], d) => { const r = o.temp(); if (f !== undefined) { o.emit(["call", r, f, undef(o), [foreign(o), foreign(o)]]); o.emit(["coerce", r]); } o.emit(["copy", d, a]); },
+} satisfies Record<string, ArrayCall>));
+
 // ----- the classes -----
 
 /** A function with so many parameters of interest, called with the instance at `self`. What it gives back goes to `d`. */
 export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
- *  of one function of Node's, the first of which comes first there. */
-export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][] }
+ *  of one function of Node's, the first of which comes first there. `statics`: what the class has itself, besides what every
+ *  function has. `outside`: there are instances that the program did not make (a message of another thread may hold one). */
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; outside?: true }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
@@ -305,13 +553,47 @@ const held: LibraryClass["methods"] = [
 /** `m.forEach(f, t)` */
 const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [read(o, self, VALUES), read(o, self, key), self]]); o.emit(["undef", d]); }];
 
+/** An error's own property, which no accessor of a class below sees being made. */
+const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define", e, k, v]);
+/** The first line of a stack is made when somebody reads it, of the name and the message that are there then, as the text of
+ *  the error is: so they are asked for at any time from here on. */
+function headed(o: Out, e: number): void { for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }
+
 export const libraryClasses = new Map<string, LibraryClass>([
-  ["Map", { getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
+  // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
+  ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"],
+    ctor: [2, (o, self, [message, options]) => {
+      const object = o.temp(), text = prim(o, "str");
+      o.emit(["coerce", message!]);
+      for (const k of ["name", "message", "stack"]) has(o, self, k, text);
+      for (const t of ["object", "function"]) o.emit(["assume", object, options!, ["typeof", t], true]);
+      has(o, self, "cause", read(o, object, "cause"));
+      headed(o, self);
+    }],
+    methods: [[["toString"], gives("str")]] }],
+  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, methods: [] }]),
+  ["Map", { outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],
-  ["Set", { getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
+  ["Set", { outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
     [["values", "keys", ITERATOR], each((o, self) => read(o, self, VALUES))], [["entries"], each((o, self) => pair(o, read(o, self, VALUES), read(o, self, VALUES)))],
     ...["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"].map((k): LibraryClass["methods"][number] => [[k], norule(`a Set's ${k}`)])] }],
+  // (asked for its text of JSON it asks itself for its `toISOString`)
+  ["Date", { outside: true, statics: ["now", "parse", "UTC"], ctor: [7, (o, _self, args) => coerce(o, args)], methods: [
+    [["getDate", "getDay", "getFullYear", "getHours", "getMilliseconds", "getMinutes", "getMonth", "getSeconds", "getTime", "getTimezoneOffset", "getUTCDate", "getUTCDay", "getUTCFullYear", "getUTCHours", "getUTCMilliseconds", "getUTCMinutes", "getUTCMonth", "getUTCSeconds", "getYear"], gives("num")],
+    [["valueOf"], gives("num")],
+    [["setDate", "setFullYear", "setHours", "setMilliseconds", "setMinutes", "setMonth", "setSeconds", "setTime", "setUTCDate", "setUTCFullYear", "setUTCHours", "setUTCMilliseconds", "setUTCMinutes", "setUTCMonth", "setUTCSeconds", "setYear"], [4, (o, _self, args, d) => { coerce(o, args); o.emit(["prim", d, "num"]); }]],
+    [["toString", "toDateString", "toTimeString", "toISOString", "toUTCString", "toGMTString"], gives("str")],
+    [["toLocaleString", "toLocaleDateString", "toLocaleTimeString"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
+    [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["undef", d]); }]],
+  ] }],
+  ["TextEncoder", { getters: [["encoding", gives("str")]], methods: [
+    [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
+    [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["coerce", text!]); o.emit(["lib", o.temp(), [into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
+  ] }],
+  ["TextDecoder", { ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
+    [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
+  ] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (its `constructor` is the library's `Iterator`, not the class here)

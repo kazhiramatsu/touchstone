@@ -12,7 +12,7 @@ enum Power { a = 10 ** -5 }               // the last digit depends on who compu
 enum Early { a = b, b = 1 }               // b is not there yet: undefined, where TypeScript reads a 0
 enum Earlier { a = Earlier.b, b = 1 }
 enum Sorted { a = 5 }
-enum Borrowed { a = 1, b = Sorted.a }     // a name from outside, though this one has an `a` too
+enum Borrowed { a = 1, b = Early.a }      // of another whose members are not known
 enum Indexed { a, b }
 declare enum Declared { a = 1 }
 enum Written { a = 1 } const other: any = Written;

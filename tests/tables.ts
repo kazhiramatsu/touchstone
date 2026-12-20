@@ -5,7 +5,7 @@
 // takes to throw and that does not, and a function of the program that runs where the table says none does.
 import { fileURLToPath } from "node:url";
 import { ITERATOR, type AVal, type Program } from "../src/ir.ts";
-import { Tables, isIndex, mayArr, mayBig, mayEq, mayStr, mayTypeof, plain } from "../src/tables.ts";
+import { Tables, mayArr, mayBig, mayEq, mayStr, mayTypeof, namesElement, plain } from "../src/tables.ts";
 
 /** Runs of the program's own functions. */
 let ran = 0;
@@ -20,11 +20,11 @@ const PROGRAM: Program = {
   fns: [],
   home: [],
   classes: [
-    { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true },
-    { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true },
-    { name: "C", parent: null, members: [["toString", "method", 4], ["valueOf", "method", 5]], init: null, ctor: null, once: true },
-    { name: "D", parent: null, members: [["constructor", "method", 6]], init: null, ctor: null, once: true },
-    { name: "E", parent: 3, members: [], init: null, ctor: null, once: true },
+    { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false },
+    { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false },
+    { name: "C", parent: null, members: [["toString", "method", 4], ["valueOf", "method", 5]], init: null, ctor: null, once: true, outside: false },
+    { name: "D", parent: null, members: [["constructor", "method", 6]], init: null, ctor: null, once: true, outside: false },
+    { name: "E", parent: 3, members: [], init: null, ctor: null, once: true, outside: false },
   ],
 };
 const CLASSES = [A, B, C, D, E];
@@ -42,10 +42,11 @@ const VALUES: [AVal, () => unknown][] = [
   [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
   [["obj", 0], () => ({})], [["obj", 0], () => ({ q: 1 })],
   [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
+  [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
   ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => ({}).constructor, () => [].constructor, () => own.constructor, () => "a".constructor,
     () => (5).constructor, () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
 ];
-const protos = [Object, Function, Array, String, Number, Boolean, Symbol, BigInt, Error, RegExp, Map, Set, Date, Promise].flatMap((c) => [c.prototype as object, c]);
+const protos = [Object, Function, Array, String, Number, Boolean, Symbol, BigInt, Error, RegExp, Map, Set, Date, Promise, Object.getPrototypeOf(Uint8Array) as { prototype: object }, Uint8Array, Buffer, ArrayBuffer, DataView, TextDecoder, TextEncoder].flatMap((c) => [c.prototype as object, c]);
 const NAMES = [...new Set([...protos.flatMap((o) => Object.getOwnPropertyNames(o)), "a", "b", "q", "f", "m", "n", "foo", "0", "1", "-1", "1.5", "NaN", "Infinity", "undefined", "null", "true", "then", "index", "input", "groups", "stack", "message", "next", "", " ", "toJSON", "callee", "lastIndex", "raw", "return", ITERATOR])];
 /** The property that the name stands for. */
 const real = (k: string): PropertyKey => (k === ITERATOR ? Symbol.iterator : k);
@@ -72,14 +73,14 @@ for (const [a, make] of VALUES) {
     asked++;
     const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
       read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] :
-      read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[key] && isPrim(v) && (a[0] === "arr" ? isIndex(k) : ["f", "q"].includes(k)) : false);
+      read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[key] && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
     if (!fine) say(`reading .${k} of ${of}`, read, v);
     const call = t.invoke(a, k);
     if (call !== "unknown" && m === undefined) for (const args of ARGS) {
       const o = make(), before = ran, r = tried(() => (o as any)[key](...args()));
       asked++;
       // (an object's method may be asked with plain arguments only, where the table does not say that it throws)
-      const ok = r === THREW || (call === "prim" ? isPrim(r) : call === "self" ? r === o : call === "plain" ? foreign(r) : false);
+      const ok = r === THREW || (call === "prim" ? isPrim(r) : call === "self" ? r === o : call === "nums" ? ArrayBuffer.isView(r) && foreign(r) : call === "plain" ? foreign(r) : false);
       if (!ok) say(`calling .${k}() of ${of}`, call, r);
       if (ran !== before) say(`calling .${k}() of ${of}`, `${call}, nothing of the program's runs`, "a function of the program's ran");
     }
@@ -98,13 +99,19 @@ for (const [a, make] of VALUES) {
     if (here !== THREW && !t.mayHave(a, k, here as boolean) && !(here === true && Object.hasOwn(make() as object, key))) say(`"${k}" in ${of}`, "the other answer", here);
   }
   for (const [b, index] of VALUES) {
-    if (typeof index() === "symbol") continue;
+    if (index() === Symbol.iterator) continue;               // (which is no value for a program here)
     const how = t.index(a, b), i = index(), before = ran, v = tried(() => (make() as any)[i as string]);
     asked++;
     if (b[0] === "outside" && !isPrim(i)) continue;
-    const ok = v === THREW || how === "unknown" || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "plain" ? foreign(v) : how === "key" ? true : false);
+    const ok = v === THREW || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "number" ? v === undefined || typeof v === "number" : how === "plain" ? foreign(v) : how === "key" ? true : false);
     if (!ok) say(`${of}[${text(i)}]`, how, v);
-    if (how !== "unknown" && ran !== before) say(`${of}[${text(i)}]`, `${how}, nothing of the program's runs`, "a function of the program's ran");
+    // (an object on the right is asked for its text, and one on the left may have a getter there)
+    if (how !== "key" && ran !== before) say(`${of}[${text(i)}]`, `${how}, nothing of the program's runs`, "a function of the program's ran");
+    // what is stored there: the table knows where it is kept, or says that it is not
+    const o = make() as any, kept = {}, w = tried(() => { const at = index() as any; o[at] = kept; return o[at]; });
+    asked++;
+    if (a[0] === "cls") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
+    if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
     // tests
     const e = index(), inst = tried(() => (make() as any) instanceof (e as any));
     if (inst !== THREW && !t.mayInst(a, b, inst as boolean)) say(`${of} instanceof ${text(e)}`, "the other answer", inst);
@@ -118,7 +125,7 @@ for (const [a, make] of VALUES) {
     }
   }
   const each = t.iterate(a), xs = tried(() => [...(make() as any)]);
-  if (each === "throws" ? xs !== THREW : each === "chars" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "string") : each === "plain" ? xs !== THREW && !foreign(xs) : false) say(`iterating over ${of}`, each, xs);
+  if (each === "throws" ? xs !== THREW : each === "chars" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "string") : each === "numbers" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "number") : each === "plain" ? xs !== THREW && !foreign(xs) : false) say(`iterating over ${of}`, each, xs);
   for (const type of ["undefined", "object", "boolean", "number", "bigint", "string", "symbol", "function", "none"]) {
     const is = typeof make() === type;
     asked++;

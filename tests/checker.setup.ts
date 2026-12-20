@@ -2,4 +2,4 @@
 // what it shows is kept.
 import { held, keep } from "./held.ts";
 
-export default function setup(): void { for (const h of held("rules", "open", "closed", "library", "forms")) keep(h); }
+export default function setup(): void { for (const h of held("rules", "open", "closed", "joined", "library", "forms")) keep(h); }

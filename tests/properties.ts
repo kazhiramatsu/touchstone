@@ -1,9 +1,10 @@
-// What has to hold of every program, whatever it does.    node tests/properties.ts [COUNT] [SEED]
+// What has to hold of every program, whatever it does.    node tests/properties.ts [COUNT] [SEED] [PROGRAMS OF THE IR]
 //
 // tests/fuzz.ts holds random programs to Node, and sees what one run shows. These hold the checker to itself, over every
 // path at once:
 //  - Types are never evidence: with `any` for every type each expression can have the same values.
 //  - More program never takes a value away: what can stand at an expression can stand there with more statements after it.
+//    (Where no calls are told apart: how many are depends on how much there is to tell apart.)
 //  - Writing the same thing in another way changes nothing: other names, parentheses, `x["k"]` for `x.k`, `!!t` for `t`,
 //    `"a" === x.k` for `x.k === "a"`.
 //  - Telling calls apart only takes values away, and the kernel accepts what comes of not doing it as well.
@@ -37,11 +38,11 @@ const isNot = (n: ts.Node): boolean => ts.isPrefixUnaryExpression(n) && n.operat
 
 /** What can stand at every expression, or undefined where something has no rule. What other ways to write a program add or
  *  move (parentheses, casts, literals, `!`) is left out of `seen`, types are nowhere. */
-function values(text: string): Answer | undefined {
+function values(text: string, room = Infinity): Answer | undefined {
   writeFileSync(file, text);
   const { program, source } = load(file);
   if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
-  const l = lower(program, source), proof = prove(l.program, l);
+  const l = lower(program, source), proof = prove(l.program, { ...l, room });
   if (proof.gaps.length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
@@ -122,7 +123,7 @@ function ofPrograms(seed: number): void {
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);
     const other = rewritten(text, r), again = values(other), w = again ? lacks(all, again, "seen", true) : "something has no rule";
     if (w) fail(`seed ${seed}: written in another way ${w}`, `${plain}\n// ----- and the other way:\n${other}`);
-    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), less = values(first), m = less ? lacks(less, all, "seen", false) : "something has no rule";
+    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), less = values(first, 0), more = values(plain, 0), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
     if (m) fail(`seed ${seed}: with more statements after it ${m}`, `${first}\n// ----- and then:\n${lines.slice(first.split("\n").length - 1).join("\n")}`);
   }
 }
@@ -139,7 +140,7 @@ function ir(r: Random): { program: Program; places: number } {
   const program: Program = { fns: [], classes: [], home: Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))) };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
-    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6),
+    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3),
       members: own.length ? [...new Set(Array.from({ length: r.below(4) }, () => r.pick(KEYS)))].map((k): Member => (r.chance(0.6) ? [k, "method", r.pick(own)] : [k, "accessor", maybe(), maybe()])) : [], init: maybe(), ctor: maybe() });
   }
   for (let f = 0; f < fns; f++) {
@@ -156,7 +157,7 @@ function ir(r: Random): { program: Program; places: number } {
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
       ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["getSuper", q(), q(), r.below(classes), k()]] : []),
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
-      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
       () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
@@ -191,7 +192,7 @@ function ofTheIr(seed: number): void {
   // (with no room for more, the search tells nothing apart)
   const coarse = prove(program, { room: 0 }), answers = coarse.gaps.length === 0;
   const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${of.madeAt(x[1]).f} ${of.madeAt(x[1]).n}` : x.join(" "))));
-  for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x)); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
+  for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x) && !all.has(x.replace(/^const (\w+) [^]*$/, "prim $1"))); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
   if (answers !== ask(program, [], coarse.cert).accepted || (answers && gaps.size > 0)) fail(`seed ${seed}: with no calls told apart the search has ${coarse.gaps.length} gaps, with them ${gaps.size}, and the kernel ${answers ? "refuses" : "accepts"}`, text());
   if (answers) kernel.coarse++;
   if (!v.accepted) return;
@@ -209,10 +210,10 @@ function ofTheIr(seed: number): void {
   }
 }
 
-const count = Number(process.argv[2] ?? 100), begin = Number(process.argv[3] ?? 1);
+const count = Number(process.argv[2] ?? 100), begin = Number(process.argv[3] ?? 1), small = Number(process.argv[4] ?? 2 * count);
 try {
   for (let seed = begin; seed < begin + count; seed++) ofPrograms(seed);
-  for (let seed = begin; seed < begin + 2 * count; seed++) ofTheIr(seed);
+  for (let seed = begin; seed < begin + small; seed++) ofTheIr(seed);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 console.log(`${tally.programs} programs, ${tally.answered} answered for, ${tally.expressions} expressions: without their types, with less after them, written in another way`);
 console.log(`${kernel.programs} programs of the IR, ${kernel.accepted} accepted by the search and the kernel (${kernel.coarse} with no calls told apart); ${kernel.taken} values taken out of their certificates, each of them missed`);

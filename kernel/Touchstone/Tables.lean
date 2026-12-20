@@ -16,15 +16,20 @@ inductive VSort where
   | inst (c : ClassId)
   | obj
   | arr
+  /-- an array of numbers of the library's -/
+  | nums
   | outside
   deriving DecidableEq, Repr
 
 namespace VSort
 
-/-- Holds nothing the program made and runs none of its code. -/
-def plain : VSort → Bool
+/-- What something from outside may give. -/
+def foreign : VSort → Bool
   | .undef | .prim _ | .outside => true
   | _ => false
+
+/-- Holds nothing the program made and runs none of its code. -/
+def plain (s : VSort) : Bool := s.foreign || s = .nums
 
 /-- An instance, an object literal's object or a class: properties by name. -/
 def bag : VSort → Bool
@@ -33,7 +38,7 @@ def bag : VSort → Bool
 
 /-- May arithmetic on it give a bigint? (An object's `valueOf` may give one.) -/
 def mayBig : VSort → Bool
-  | .undef | .prim .num | .prim .str | .prim .bool => false
+  | .undef | .prim .num | .prim .str | .prim .bool | .nums => false
   | _ => true
 
 /-- May `+` on it give a string? -/
@@ -48,15 +53,21 @@ def objectMembers : List Key :=
   ["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
    "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"]
 
-/-- The members of the primitives' prototypes besides those (Node 25). `\uE001iterator` stands for `[Symbol.iterator]`: the
-lowering refuses a program with U+E001 in a text, so no name of a program's own is this one. -/
-def primMembers : List Key :=
+/-- The members of a string besides those (Node 25). `\uE001iterator` stands for `[Symbol.iterator]`: the lowering refuses a
+program with U+E001 in a text, so no name of a program's own is this one. -/
+def stringMembers : List Key :=
   ["length", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith",
    "fontcolor", "fontsize", "fixed", "includes", "indexOf", "isWellFormed", "italics", "lastIndexOf", "link",
    "localeCompare", "match", "matchAll", "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll", "search",
    "slice", "small", "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toWellFormed", "trim",
    "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase",
-   "toUpperCase", "toExponential", "toFixed", "toPrecision", "description", "\uE001iterator"]
+   "toUpperCase", "\uE001iterator"]
+/-- Those of a primitive, by its kind. -/
+def primMembers : PKind → List Key
+  | .str => stringMembers
+  | .num => ["toExponential", "toFixed", "toPrecision"]
+  | .bool => []
+  | .other => ["description"]
 
 /-- The members of `Array.prototype` and of `Function.prototype` besides the objects' (Node 25). With the latter stands what
 the library's classes have themselves. -/
@@ -68,6 +79,12 @@ def arrayMembers : List Key :=
 def functionMembers : List Key :=
   ["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]
 
+/-- What the library's functions have themselves that a program can hold as values: `String`, `Number`, `BigInt`, `Symbol`.
+(A class of the library's has its own written out.) -/
+def libraryStatics : List Key :=
+  ["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt",
+   "asUintN", "asIntN", "for", "keyFor"]
+
 /-- A primitive's methods that answer a primitive when their arguments are plain. -/
 def primToPrim : List Key :=
   ["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes",
@@ -75,14 +92,23 @@ def primToPrim : List Key :=
    "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase",
    "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
 
-/-- What something from outside can be asked to do: the methods of strings, numbers, arrays, regular expressions and
-iterators that work on their object alone and call nothing they are given. Any other name is refused. `x.constructor` gives a program
+/-- The methods of an array of numbers that give another one or itself, and those that give a number, a text or nothing.
+(Those that take a function are not here, nor those of Node's `Buffer` but the few that are used.) -/
+def numsToNums : List Key :=
+  ["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]
+def numsToPrim : List Key :=
+  ["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]
+
+/-- What something from outside can be asked to do: the methods of strings, numbers, arrays, regular expressions, iterators,
+and of what Node's files, streams, processes and threads are, that work on their object alone and call nothing they are
+given that is no function of the library's. Any other name is refused. `x.constructor` gives a program
 `Object` or `Function`, and by `Object.defineProperty`, by `f.call` or by a callback
 (`[Object.prototype, data].reduce(Object.assign)`) it could change what every object has. -/
 def dataMethods : List Key :=
   primToPrim ++ ["hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice", "fill", "copyWithin", "join",
    "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", "\uE001iterator", "next",
-   "return"]
+   "return", "split", "match", "matchAll", "replace", "replaceAll", "getTime", "toISOString", "toJSON", "isDirectory",
+   "isFile", "isSymbolicLink", "write", "end", "close", "kill", "ref", "unref", "postMessage", "terminate"]
 
 /-- May an array keep an element, or what was stored under a computed index, by the name? (`xs["0"]`, `xs[-1]`) -/
 def namesElement (k : Key) : Bool :=
@@ -96,6 +122,17 @@ def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (
 /-- The two names that lead to a prototype. A store into one of the library's would show in every object, and no rule
 follows that: nothing here gives the program such an object. -/
 def leadsToPrototype (k : Key) : Bool := k = "prototype" || k = "__proto__"
+
+/-- May a primitive of the kind have this text, when it has been made as the program ran? A number has a number's, and a text
+may be any but `__proto__` and `prototype`: that no program makes one of those and takes it for the name of a property is
+assumed, here and nowhere else. (Where it stands in the program there is no rule for it.) -/
+def maySpell (k : PKind) (t : Key) : Bool :=
+  match k with
+  | .num | .other => namesElement t
+  | .str => !leadsToPrototype t
+  | .bool => true
+
+def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind = k) && maySpell k q.text
 
 /-- Is it a private name of a class (`#m`)? The lowering writes it with U+E001 and the class's number before it. -/
 def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator"
@@ -111,7 +148,7 @@ inductive Read where
   | static
   /-- an instance's `constructor`: its class, unless the object has a property of the name -/
   | made
-  /-- a length: a number, or undefined -/
+  /-- a length, or an element of an array of numbers: a number, or undefined -/
   | size
   | absent
   /-- something from outside -/
@@ -123,11 +160,11 @@ inductive Read where
 def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   match s with
   | .undef => .throws
-  | .prim _ =>
-    if k = "length" then .size
-    else if leadsToPrototype k then .unknown
+  | .prim q =>
+    if leadsToPrototype k then .unknown
+    else if q = .str && k = "length" then .size
     -- (`"abc"["0"]` is a character)
-    else if primMembers.contains k || objectMembers.contains k || namesElement k then .plain
+    else if (primMembers q).contains k || objectMembers.contains k || q = .str && namesElement k then .plain
     else .absent
   | .inst c =>
     if (p.member c k).isSome then .own
@@ -138,7 +175,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
   -- (nothing is kept under another name: `storeOf` refuses it)
   | .arr =>
-    if namesElement k then if isIndex k then .own else .unknown
+    if namesElement k then .own
     else if k = "length" then .size
     else if leadsToPrototype k then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
@@ -147,6 +184,10 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     if leadsToPrototype k then .unknown
     else if functionMembers.contains k || objectMembers.contains k then .static
     else .own
+  | .nums =>
+    if leadsToPrototype k then .unknown
+    else if namesElement k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
+    else .plain
   | .fn | .outside => if leadsToPrototype k then .unknown else .plain
 
 /-- Storing a property by its name. -/
@@ -166,9 +207,10 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .obj => if k = "__proto__" then .unknown else .field
   | .arr => if isIndex k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
-  -- (what every function has under these names cannot be stored there)
-  | .cls _ => if leadsToPrototype k || functionMembers.contains k then .unknown else .field
-  | .fn | .outside => .unknown
+  -- (what every function has under these names cannot be stored there, and what comes from outside leads to a class of
+  -- the library's again: what the program had stored there would be found in it)
+  | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c then .unknown else .field
+  | .fn | .nums | .outside => .unknown
 
 /-- May the object get a property of its own under the name? -/
 def definesOn (s : VSort) (k : Key) : Bool :=
@@ -193,27 +235,31 @@ inductive Index where
   | key
   /-- a character, or undefined -/
   | char
+  /-- a number, or undefined -/
+  | number
   | plain
   | throws
-  | unknown
   deriving DecidableEq, Repr
 
+/-- (An index that is a bigint spells a number, as one that is a number does. An object is asked for a text. There are no
+symbols: the lowering refuses a program that makes one.) -/
 def indexOf (o i : VSort) : Index :=
   match o, i with
   | .undef, _ => .throws
-  | .arr, .prim .num | .arr, .undef => .elem
-  | .inst _, .prim .num | .inst _, .prim .str | .obj, .prim .num | .obj, .prim .str | .cls _, .prim .num
-  | .cls _, .prim .str => .key
+  | .arr, .prim .num | .arr, .prim .other | .arr, .undef => .elem
+  -- (under any other name than a number's it can have a property, as a function can under any)
+  | .nums, .prim .num => .number
   | .prim .str, .prim .num => .char
-  -- (under a number there is nothing that leads to a prototype)
-  | .prim _, .prim .num | .outside, .prim .num => .plain
-  | .prim _, .prim .str | .outside, .prim .str => .key
-  | _, _ => .unknown
+  -- (no such name leads to a prototype, and nothing can be stored there)
+  | .prim _, .prim .num | .prim _, .prim .other | .prim _, .prim .bool | .prim _, .undef => .plain
+  | .outside, .prim .num | .outside, .prim .other | .outside, .prim .bool | .outside, .undef => .plain
+  | _, _ => .key
 
 /-- What iterating over a value gives, where that is the library's affair. -/
 inductive Iter where
   | elems
   | chars
+  | numbers
   | plain
   | throws
   | unknown
@@ -222,6 +268,7 @@ inductive Iter where
 def iterOf : VSort → Iter
   | .arr => .elems
   | .prim .str => .chars
+  | .nums => .numbers
   | .outside => .plain
   -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
   | .undef | .prim _ | .fn | .cls _ | .inst _ | .obj => .throws
@@ -234,6 +281,8 @@ inductive Invoke where
   | prim
   /-- `valueOf`: the object itself -/
   | self
+  /-- an array of numbers; plain arguments -/
+  | nums
   /-- a method of something from outside: plain arguments, something from outside back -/
   | plain
   | unknown
@@ -249,30 +298,55 @@ def invokeObject (k : Key) : Invoke :=
 def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
   match s with
   | .undef => .throws
-  | .prim _ =>
-    if primToPrim.contains k then .prim
-    else if primMembers.contains k || objectMembers.contains k then .unknown
-    else .throws
+  | .prim q =>
+    if !((primMembers q).contains k || objectMembers.contains k) then .throws
+    else if primToPrim.contains k then .prim
+    else .unknown
   | .inst c => if (p.member c k).isSome then .throws else invokeObject k
   | .obj => invokeObject k
-  | .fn | .cls _ =>
+  | .fn =>
+    if k = "toString" then .prim
+    else if k = "valueOf" then .self
+    else if functionMembers.contains k || objectMembers.contains k || libraryStatics.contains k then .unknown
+    else .throws
+  | .cls _ =>
     if k = "toString" then .prim
     else if k = "valueOf" then .self
     else if functionMembers.contains k || objectMembers.contains k then .unknown
     else .throws
   -- (the lowering spells out the array's methods it knows and calls only the rest by name)
   | .arr => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .unknown else .throws
+  | .nums =>
+    if k = "valueOf" then .self
+    else if numsToNums.contains k then .nums
+    else if numsToPrim.contains k then .prim
+    else if ["keys", "values", "entries", "\uE001iterator", "toJSON"].contains k then .plain
+    else .unknown
   | .outside => if dataMethods.contains k then .plain else .unknown
 
+/-- Is it a function of the library's that nobody knows more of? (Some of its classes can be called as well: `Error("x")`.) -/
+def callsLibrary (p : Program) : VSort → Bool
+  | .outside => true
+  | .cls c => p.fromOutside c
+  | _ => false
+
 /-- May `v instanceof e` come out as `truth`, `e` the value on its right? An instance made by another evaluation of a
-class answers no, so an instance is sure to answer yes only for a class evaluated once. -/
+class answers no, so an instance is sure to answer yes only for a class evaluated once. A function of the library's may be
+a constructor of things from outside (`String`); one of the program's has made none. -/
 def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   match e, v with
   | .cls c, .inst c' => if p.isSub c' c then truth || !p.once c else !truth
-  | .cls _, _ => !truth
-  | .fn, _ => !truth
+  | .cls c, .outside => !truth || p.fromOutside c
+  | .fn, .outside => true
+  | .cls _, _ | .fn, _ => !truth
   | .outside, _ => true
   | _, _ => false
+
+def isMade (v : VSort) : Made → Bool
+  | .outside => v = .outside
+  | .literal => v = .obj
+  | .function => v = .fn
+  | .numbers => v = .nums
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
@@ -280,7 +354,8 @@ def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   | .undef | .prim _ => false
   -- (an instance has no private method yet while the classes above its own make it, nor one of another evaluation's)
   | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth
-  | .obj => if objectMembers.contains k then truth else !truth
+  -- (one that `Object.create(null)` has made has nothing)
+  | .obj => objectMembers.contains k || !truth
   | _ => true
 
 /-- May `v` be what an array test says? Data from outside may be an array. -/
@@ -299,7 +374,7 @@ def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .prim .bool => decide (t = "boolean") == truth
   | .prim .other => !truth || t = "bigint" || t = "symbol"
   | .fn | .cls _ => decide (t = "function") == truth
-  | .inst _ | .obj | .arr => decide (t = "object") == truth
+  | .inst _ | .obj | .arr | .nums => decide (t = "object") == truth
   | .outside => true
 
 end Touchstone

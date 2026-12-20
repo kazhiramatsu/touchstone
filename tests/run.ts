@@ -7,6 +7,7 @@
 //                since): each is reported as tests/open/expected.txt has it. --write writes that file anew.
 // tests/closed   the same programs mended: every goal is proved.
 // tests/rules    one program for each thing the rules say, all goals proved or open as their first line says.
+// tests/joined   the same for programs of several modules. (bundle.ts: each does what its modules do, with the same types.)
 // tests/refused  programs with something there is no rule for, at the places their first line says. Each refusal that is
 //                written in the lowering has to be met by one of them: one that is lost makes what it stood for invisible.
 //
@@ -25,7 +26,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, HELPER, PRINTED, UNCAUGHT, libraryClasses } from "../src/library.ts";
+import { standing } from "../src/node.ts";
+import { EACH, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { parts } from "./parts.ts";
@@ -37,13 +39,13 @@ let failed = 0, passed = 0;
 const fail = (name: string, what: string): void => { failed++; console.log(`FAIL  ${name}: ${what}`); if (process.argv.includes("--first")) process.exit(1); };
 
 const write = process.argv.includes("--write"), lines: string[] = [], met = new Set<string>(), want = expected();
-for (const h of held("open", "closed", "rules", "refused")) {
+for (const h of held("open", "closed", "rules", "joined", "refused")) {
   const { result: r, wrong } = judge(h, h.kind === "refused" ? undefined : process.argv.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
   if (h.kind === "open") {
     lines.push(`${h.name.slice(5)}\n${told(r).replace(/^/gm, "  ")}\n`);
     if (r.status !== "open") fail(h.name, `${r.status}, not open`);
   }
-  if (h.kind === "refused") for (const g of r.gaps) met.add(g.why);
+  if (r.status === "cannot tell") for (const g of r.gaps) met.add(g.why);
   for (const w of wrong) if (!write || !w.startsWith("reported otherwise")) fail(h.name, w);
   if (wrong.length === 0) passed++;
 }
@@ -86,10 +88,13 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
   const object = listed("objectMembers");
   const of: [string, Set<string>, string[]][] = [
     ["objectMembers", tables.objectMembers, own(Object.prototype)],
-    ["primMembers", tables.primMembers, own(String.prototype, Number.prototype, Boolean.prototype, Symbol.prototype, BigInt.prototype)],
+    ["stringMembers", tables.stringMembers, own(String.prototype)],
     ["arrayMembers", tables.arrayMembers, own(Array.prototype)],
-    ["functionMembers", tables.functionMembers, own(Function.prototype, Map, Set, WeakMap, WeakSet)],
-    ["primToPrim", tables.primToPrim, []],
+    ["functionMembers", tables.functionMembers, own(Function.prototype, ...[...libraryClasses].flatMap(([k, c]) => { const f = (globalThis as unknown as Record<string, object>)[k]; return f ? [Object.fromEntries(own(f).filter((x) => !c.statics?.includes(x)).map((x) => [x, 0]))] : []; }))],
+    // (those of the library's functions that a program can hold as a value)
+    ["libraryStatics", tables.libraryStatics, [...libraryCalls.keys()].flatMap((k) => { const f = standing(k); return typeof f === "function" && !libraryClasses.has(k) ? own(f).filter((x) => typeof (f as unknown as Record<string, unknown>)[x] === "function" && !tables.functionMembers.has(x)) : []; })],
+    ["primToPrim", tables.primToPrim, []], ["dataMethods", new Set([...tables.dataMethods].filter((k) => !tables.primToPrim.has(k))), []],
+    ["numsToNums", tables.numsToNums, []], ["numsToPrim", tables.numsToPrim, []],
   ];
   const before = failed;
   for (const [name, copy, node] of of) {
@@ -101,11 +106,12 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
   // a method that one of the library's classes here does not have would be one that nothing is said of, and one that Node's
   // does not have would be found in it (`"return" in xs.values()`)
   const up = (o: object, n: number): object[] => Array.from({ length: n }, () => (o = Object.getPrototypeOf(o) as object)), helper = ([].keys() as unknown as { map(f: () => 0): object }).map(() => 0);
-  const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
+  const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
-    const things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    // (an error's name and message are its own here)
+    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
     for (const protos of things) {
-      const node = own(...protos), missing = node.filter((k) => ![...here, "constructor", "size"].includes(k)), more = here.filter((k) => !node.includes(k));
+      const node = own(...protos, ...(error ? [Error.prototype] : [])), missing = node.filter((k) => ![...here, "constructor", ...(error ? ["name", "message"] : [])].includes(k)), more = here.filter((k) => !node.includes(k));
       if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
       if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
     }
@@ -114,18 +120,26 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 }
 {
   // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it
-  const asks = (use: string): string[] => {
+  const asks = (use: string, made = "class C { }", up = '{ name: "ReferenceError", message: "require is not defined" }'): string[] => {
     // (some names it asks for when the program has ended already: each is told at once)
-    const p = spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeSync } from "node:fs"; class C { }
+    const p = spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeSync } from "node:fs"; ${made}
       const told = (k) => { if (typeof k === "string") writeSync(1, "\\n@" + k + "\\n"); };
-      Object.setPrototypeOf(C.prototype, new Proxy({ name: "ReferenceError", message: "require is not defined" }, { get(t, k, r) { told(k); return Reflect.get(t, k, r); } })); ${use}`], { encoding: "utf8" });
+      Object.setPrototypeOf(C.prototype, new Proxy(${up}, { get(t, k, r) { told(k); return Reflect.get(t, k, r); } })); ${use}`], { encoding: "utf8" });
     // (what turns an object into a primitive asks for these two, and the kernel knows it)
     return [...new Set([...p.stdout.matchAll(/^@(.*)$/gm)].map((m) => m[1]!))].filter((k) => k !== "toString" && k !== "valueOf").sort();
   };
-  const before = failed, printed = asks(`for (const how of ["", "%s", "%d", "%i", "%f", "%o", "%O", "%c"]) console.log(how, new C(), [{ in: new C() }], new Map([[new C(), new C()]]));`), thrown = asks("throw new C();");
+  const print = `for (const how of ["", "%s", "%d", "%i", "%f", "%o", "%O", "%c"]) console.log(how, new C(), [{ in: new C() }], new Map([[new C(), new C()]]));`;
+  const before = failed, printed = asks(print), thrown = asks("throw new C();");
+  // (an error, with what it has itself and without)
+  const errors = new Set(["", "delete this.stack; delete this.message;"].flatMap((less) => [print, "throw new C();"].flatMap((use) => asks(use, `class C extends Error { constructor() { super("x"); ${less} } }`, "Error.prototype"))));
+  if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
   if (printed.join() !== [...PRINTED].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
   if (thrown.join() !== [...PRINTED, ...UNCAUGHT].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
   if (failed === before) passed++;
+}
+{
+  const p = spawnSync(process.execPath, [here("bundle.ts"), here("joined")], { encoding: "utf8" });
+  if (p.status !== 0) fail("the modules as one text", p.stdout + p.stderr); else passed++;
 }
 for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); for (const w of wrong) fail(name, w); if (wrong.length === 0) passed++; }
 {
@@ -138,6 +152,10 @@ for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); fo
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],
     [["ir", closed], 0, /class B extends P/], [["info", `${open}:900:1`], 2, /no such place/], [["info", open], 2, /Exit status/],
     [["check", "open/nowhere.ts"], 2, /no such file/], [["check", "open"], 2, /not a file/], [["check", "commands/common.cts"], 2, /not a module in TypeScript/],
+    // (a place of a program of several modules is one of the file that it names)
+    [["info", "joined/lines_that_end/other.ts:3:46", "in", "joined/lines_that_end/entry.ts"], 0, /variable `y`, which has to be A\n[^]*  B, by/], [["info", "joined/lines_that_end/other.ts:9:1", "in", "joined/lines_that_end/entry.ts"], 2, /no such place/],
+    [["info", "joined/names_that_meet/first.ts:1:1", "in", "joined/lines_that_end/entry.ts"], 2, /no module of/], [["info", "joined/lines_that_end/entry.ts:6:7"], 0, /entry.ts:6:7  `new B\(\)`\n  B, by/],
+    [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/], [["check", "commands/much_to_tell_apart.ts"], 1, /the variable `x` has to be A/, { NODE_OPTIONS: "--max-old-space-size=600" }],
     [["check"], 2, /Exit status/], [["check", "--nonsense", closed], 2, /Exit status/], [["nonsense", closed], 2, /Exit status/],
   ];
   const run = (args: string[], env: Record<string, string> = {}): { status: number | null; text: string; out: string } => {

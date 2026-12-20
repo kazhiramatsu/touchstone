@@ -29,6 +29,16 @@ structure Prim where
   text : String
   deriving DecidableEq, Repr, Inhabited, Hashable
 
+/-- What a value may be that no test of a program's tells, and that the library has to know. -/
+inductive Made where
+  | outside
+  /-- an object that a literal has made -/
+  | literal
+  | function
+  /-- an array of numbers of the library's -/
+  | numbers
+  deriving DecidableEq, Repr
+
 /-- A test the program makes at run time. -/
 inductive Test where
   /-- `x instanceof E`, the value of `E` at `q` -/
@@ -41,6 +51,8 @@ inductive Test where
   | arr
   /-- `typeof x === t` -/
   | typeof (t : String)
+  /-- the value is made so (the lowering sends it another way by it) -/
+  | made (m : Made)
   deriving DecidableEq, Repr
 
 /-- What a call hands over: what stands at the places of `fixed`, and behind it the elements of the array at `more`
@@ -65,6 +77,8 @@ inductive Instr where
   | arr (d : PlaceId)
   /-- a value from outside the program (JSON, an object of the library): nothing the program made is in it -/
   | outside (d : PlaceId)
+  /-- an array of numbers of the library's (`new Int32Array(8)`): whatever is stored there becomes a number -/
+  | nums (d : PlaceId)
   /-- a function or a constructor of the library, which the lowering names, is given `args`. It may look into them, so
   they have to be plain -/
   | lib (d : PlaceId) (args : List PlaceId)
@@ -85,6 +99,8 @@ inductive Instr where
   /-- `o[i]` -/
   | index (d o i : PlaceId)
   | setIndex (o i s : PlaceId)
+  /-- the object gets a property of its own under the name that `i` spells: a field whose name is worked out -/
+  | defineIndex (o i s : PlaceId)
   /-- an element as iteration gives it, where the library iterates: an array's, a string's. (What makes another object
   iterable is the program's own code, which the lowering calls by name.) -/
   | elem (d o : PlaceId)
@@ -137,6 +153,9 @@ structure Class where
   ctor : Option FnId
   /-- a statement of the module outside every loop: evaluated once -/
   once : Bool
+  /-- one of the library's of which there are instances that the program did not make: a file has a `Date`, and V8 throws
+  a `TypeError` -/
+  outside : Bool
   deriving Repr, Inhabited
 
 /-- Function 0 is the module's own code. -/
@@ -160,7 +179,7 @@ def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>
     c :: match p.classes[c]? with
-      | some ⟨_, some q, _, _, _, _⟩ => p.chainFrom fuel q
+      | some ⟨_, some q, _, _, _, _, _⟩ => p.chainFrom fuel q
       | _ => []
 
 /-- The class and its ancestors, nearest first. -/
@@ -171,6 +190,11 @@ def isSub (p : Program) (c' c : ClassId) : Bool := (p.chain c').contains c
 def once (p : Program) (c : ClassId) : Bool :=
   match p.classes[c]? with
   | some k => k.once
+  | none => false
+
+def fromOutside (p : Program) (c : ClassId) : Bool :=
+  match p.classes[c]? with
+  | some k => k.outside
   | none => false
 
 /-- What an instance of the class finds under the name, with the class that declares it: the nearest one's. Every class

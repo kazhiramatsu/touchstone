@@ -7,7 +7,8 @@
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
+import { EACH, ERRORS, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
+import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
 /** A program in the making: `object()` is an instance of a new class, every other one of which answers itself when it is
@@ -29,15 +30,43 @@ class Maker {
 export const libraryPrograms = new Map<string, string>();
 const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); libraryPrograms.set(name, m.text()); };
 
-const PLAIN: Record<string, string[][]> = {        // what they take only so
-  "JSON.parse": [["K"], ['"[1]"']], "Object.keys": [["K"], ['"ab"'], ["[K]"]], "JSON.stringify": [["1"], ['"a"', "undefined", "2"], ["undefined"]],
+const back = "((a: any, b: any, c: any, d: any): any => a)", gives = (m: Maker): string => `((a: any, b: any): any => ${m.object()})`;
+/** Goes through what a call gives, if that can be iterated, one step into each part. */
+const through = (r: string): string => `if (typeof ${r} === "object" && ${r} !== null && (${r} as any)[Symbol.iterator]) for (const x of ${r} as any) { void x; if (Array.isArray(x)) void [x[0], x[1]]; }`;
+/** The arguments with "K" for such an object, "F" for a function that gives its first argument, "G" for one that gives such
+ *  an object, and "ASKED" for options that say when they are read. */
+const filled = (m: Maker, as: readonly string[]): string => as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a.replace(/\bASKED\((\w+): (.*)\)$/, '{ get $1(): any { console.log("$1"); return $2; } }')]))).join(", ");
+/** The arguments as they are, all of them from a spread, and from a spread behind the first. */
+const ways = (m: Maker, as: readonly string[]): string[] => [filled(m, as), ...(as.length ? [`...([${filled(m, as)}] as any)`] : []), ...(as.length > 1 ? [`${filled(m, as.slice(0, 1))}, ...([${filled(m, as.slice(1))}] as any)`] : [])];
+/** What has a rule only where its argument is written out. */
+const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
+/** What no program can have as a value. */
+const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$/;
+const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
+const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
+  "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
+  "JSON.stringify": [["1"], ['"a"', "undefined", "2"], ["undefined"], ["K"], ["[K, [K]]"], ["{ a: K, b: { c: K } }", "F"], ["{ toJSON(k: any): any { console.log(k, this === undefined); return K; } }"], ["{ a: { toJSON(): any { return { b: K }; } } }"], ["{ get a(): any { console.log(\"a\"); return K; } }"],
+    ["[K]", "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ["{ a: K }", "G"], ["{ a: K, id: 1 }", '["id", K]', "K"], ["new Map([[K, K]])"], ["new Date(0)"], ["new Int8Array(2)", "F"], ["() => K"]],
+  setTimeout: [["F", "K", "1", '"b"'], ["G"], ["F", "0"]], setInterval: [], queueMicrotask: [["F"]], clearTimeout: [["1"], ["setTimeout(() => 1, 5)"]], clearInterval: [["undefined"]],
+  "Object.assign": [["K"], ["{}", "K"], ["K", "K", "undefined"], ["{ a: K }", "{ get a(): any { console.log(1); return K; } }", "null", '"ab"', "5"], ['"a"', "{}"], ["undefined", "K"], ["new Map()", "{ a: K }"]],
+  "Object.fromEntries": [["[[K, K]]"], ["[[K, K], [1, K]]"], ["new Map([[K, K]])"], ["[K]"], ["5"], ["undefined"], ["[[K, K]].values()"]],
+  "Object.values": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"'], ["1"], ["new Int8Array(2)"]], "Object.entries": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"']],
+  "Object.hasOwn": [["K", "K"], ["{ a: 1 }", '"a"']], "Object.create": [["null"]], "Symbol.for": [['"a"'], ['"a"', "K"], ["`b`"]], "Error.captureStackTrace": [["{}"], ["K"], ["{}", "K"]], "Array.from": ITERABLES,
+  "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
+  ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
+  ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
 };
 for (const f of libraryCalls.keys()) program(f, (m) => {
   if (f.startsWith("console.")) {
     for (const as of [["K"], ['"a"', "K"], ["1", "K"], ["[1]", "K"], ["null", "K"], ["`a`", "K"], ["-1", "K"], ["typeof 1", "K"], ["K", "1"], ...["%s", "%d", "%i", "%f", "%o", "%O", "%c", "%%", "%s %s"].flatMap((p) => [[`"${p}"`, "K"], [`"${p}"`, "[K]"], [`"${p}"`, "K", "K"]])]) m.line(`${f}(${m.args(as)});`);
-  } else for (const as of PLAIN[f] ?? [["K"], ['"a"', "K"], ["1", "K"], ["K", "K"], ["1", "2", "K"], ["[K]"], [], ["undefined"]]) m.line(`console.log(typeof (${f} as any)(${m.args(as)}));`.replace(`(${f} as any)`, f));
+  } else for (const as of given[f] ?? [["K"], ['"a"', "K"], ["1", "K"], ["K", "K"], ["1", "2", "K"], ["[K]"], [], ["undefined"]]) for (const args of WRITTEN.includes(f) ? [filled(m, as)] : ways(m, as)) m.line(`const r: any = ${f}(${args}); console.log(typeof r); ${through("r")}`);
 });
-const back = "((a: any, b: any, c: any, d: any): any => a)", gives = (m: Maker): string => `((a: any, b: any): any => ${m.object()})`;
+// the same functions as values
+for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => k === "Buffer.isBuffer")]) if (!NAMED.test(f)) program(`${f} as a value`, (m) => {
+  m.line(`const f: any = ${f}; console.log(typeof f, typeof f.name, f === ${f});`);
+  for (const as of (given[f] ?? [["K"], ["1", "K"], ['"a"'], []]).slice(0, 4)) for (const args of ways(m, as)) m.line(`const f: any = ${f}, r: any = f(${args}); console.log(typeof r); ${through("r")}`);
+  if (!/^(set|clear|queueMicrotask)/.test(f)) m.line(`const r: any = [${m.args(["K", "K"])}].map(${f} as any); console.log(r.length); for (const x of r) console.log(typeof x);`);
+});
 const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`);
 for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
   for (const as of [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["0", "K"], ["K", "K"], ["1", "1", "K"], ["0", "1", "K", "K"], [], ["undefined"], ["undefined", "K"], ["[K]"], ["[K]", "K"]]) {
@@ -47,19 +76,26 @@ for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "itera
 });
 /** What has no translation yet, whose call is refused. */
 const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
-/** Goes through what a call gives, if that can be iterated, one step into each part. */
-const through = (r: string): string => `if (typeof ${r} === "object" && ${r} !== null && (${r} as any)[Symbol.iterator]) for (const x of ${r} as any) { void x; if (Array.isArray(x)) void [x[0], x[1]]; }`;
-const given = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
+const uses = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
+for (const f of stringCalls.keys()) program(`a string's ${f}`, (m) => {
+  for (const as of /^match/.test(f) ? [['"b"'], ["/b/g"], ["/(x)?b/g"], []] : [["K"], ["K", "K"], ['"b"', "K"], ["/(x)?b/g", "F"], ["/(?<n>b)/g", "G"], ['"b"', "F"], ["/b/g", '"$&c"'], [], ["undefined", "undefined"]]) m.line(`const r: any = ("abc" as any).${f}(${filled(m, as)}); console.log(typeof r); ${through("r")}`);
+});
+for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (m) => {
+  if (/^(on|once|addListener)$/.test(f)) m.line(`const p: any = process.stdout; console.log(p.${f}("nothing", ${back}) === p);`);
+  else if (f === "postMessage") return;                  // (a port comes from a thread alone)
+  else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
+});
 for (const [name, { ctor, methods }] of libraryClasses) {
-  const pairs = ctor && /Map/.test(name), filled = (m: Maker): string => `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`;
-  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [filled];
+  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (/^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
+  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
   for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
-    for (const as of given) for (const make of makers) {
-      const args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
-      m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args.join(", ")}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
+    for (const as of k === "encodeInto" ? [["K", "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
+      for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
     }
   });
-  if (name !== EACH && name !== HELPER) program(`new ${name}`, (m) => {
+  if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
+  else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
+  else if (name !== EACH && name !== HELPER) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
     // (printed, such a thing is asked for its size and its elements)
     if (/^(Map|Set)$/.test(name)) for (const how of ["", '"%s", ', '"%o", ']) for (const own of ["size: any = K;", "[Symbol.iterator](): any { console.log(this.size); return [K].values(); }", "[Symbol.iterator](): any { return { next: () => ({ value: [K, K], done: true }), return: () => K }; }"])
@@ -68,9 +104,49 @@ for (const [name, { ctor, methods }] of libraryClasses) {
       m.line(`const c: any = new (${name} as any)(${m.args([from])}); console.log(typeof c, c instanceof ${name}, c.constructor === ${name}); ${through("c")}`);
   });
 }
-for (const c of libraryNews) program(`new ${c}`, (m) => { m.line(`const e: any = new ${c}("a"); console.log(e.message, String(e), e instanceof ${c}, typeof e.stack);`); m.line(`throw new ${c}(${m.args(['"b"'])});`); });
+for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
+else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(${c === "RegExp" ? '"a", "g"' : "8"}); console.log(typeof r);`); });
+for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
+  m.line("Error.stackTraceLimit = 0; console.log(Error.stackTraceLimit);");        // (a stack says where the program stands)
+  const reads = "console.log(typeof e.message, typeof e.name, typeof e.stack, String(e), e.toString(), e instanceof Error, `${e}`.length, typeof e.cause, Object.keys(e)); console.log(e, [e], { in: e }, JSON.stringify(e)); throw e;";
+  for (const how of ["new ", ""]) for (const as of [["K"], ["K", "{ cause: K }"], ["undefined", "ASKED(cause: K)"], [], ['"a"', "K"], ['"a"', "1"]]) m.line(`const e: any = ${how}(${c} as any)(${filled(m, as)}); ${reads}`.replace(`(${c} as any)`, how ? `(${c} as any)` : c));
+  for (const own of ["name: any = K;", "get name(): any { console.log(this.more); return K; }", "get message(): any { return K; } set message(v: any) { console.log(v); }", "get cause(): any { return K; }", "get stack(): any { return K; }", "errors: any = [K];", "toString(): any { return this.more; }"])
+    m.line(`class Own extends ${c} { more: any = ${m.args(["K"])}; ${m.args([own])} } const e: any = new Own("a"); ${reads}`);
+  m.line(`const e: any = new ${c}("a"); e.name = ${m.args(["K"])}; e.message = ${m.args(["K"])}; e.stack = ${m.args(["K"])}; ${reads.replace("console.log(e, [e], { in: e }, JSON.stringify(e)); ", "")}`);
+  m.line(`try { (undefined as any).x; } catch (e: any) { console.log(e instanceof ${c}, e.constructor === ${c}, typeof e.message); if (e instanceof ${c}) { const x: K1 = e as any; void x; } }`);
+});
 
 program("the constants", (m) => { for (const c of libraryConstants.keys()) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });
+
+// ----- Node's -----
+
+const OPEN = '(openSync("/dev/null", "r+") as any)';
+/** What each is given here: nothing of it does anything to the machine. */
+const NODES: Record<string, string[][]> = {
+  readFileSync: [['"/nowhere"'], ['"/dev/null"'], ['"/dev/null"', '"utf8"'], ['"/dev/null"', 'ASKED(encoding: "utf8")']], writeFileSync: [['"/dev/null"', '"x"', "ASKED(mode: 1)"]], appendFileSync: [['"/dev/null"', '"x"']], unlinkSync: [['"/nowhere/a"']], rmSync: [['"/nowhere/a"', "ASKED(force: false)"]],
+  rmdirSync: [['"/nowhere/a"']], utimesSync: [['"/nowhere/a"', "1", "1"]], renameSync: [['"/nowhere/a"', '"/nowhere/b"']], copyFileSync: [['"/nowhere/a"', '"/nowhere/b"']], chmodSync: [['"/nowhere/a"', "1"]], closeSync: [[OPEN]], truncateSync: [['"/nowhere/a"']],
+  realpathSync: [['"/"']], mkdtempSync: [['"/nowhere/a"']], openSync: [['"/dev/null"', '"r"']], readSync: [[OPEN, "new Uint8Array(4)"]], writeSync: [[OPEN, '"a"']], statSync: [['"/"'], ['"/nowhere"', "ASKED(throwIfNoEntry: false)"]], lstatSync: [['"/"']], fstatSync: [[OPEN]], existsSync: [['"/"'], ['"/nowhere"']],
+  mkdirSync: [['"/nowhere/a"', "ASKED(recursive: false)"]], readdirSync: [['"/dev/fd"'], ['"/dev/fd"', "ASKED(withFileTypes: true)"]], watch: [['"/nowhere/a"', "F"], ['"/nowhere/a"', "ASKED(recursive: false)", "F"]], watchFile: [],
+  dirname: [['"a/b"']], basename: [['"a/b.c"', '".c"']], extname: [['"a.b"']], join: [['"a"', '"b"'], []], normalize: [['"a/../b"']], resolve: [['"a"']], relative: [['"a"', '"b"']], isAbsolute: [['"a"']], parse: [['"a/b.c"']],
+  availableParallelism: [[]], totalmem: [[]], freemem: [[]], uptime: [[]], homedir: [[]], tmpdir: [[]], platform: [[]], arch: [[]], hostname: [[]], type: [[]], release: [[]], cpus: [[]], loadavg: [[]],
+  fileURLToPath: [['"file:///a"']], pathToFileURL: [['"a"']], spawnSync: [['"true"'], ['"echo"', '["a"]', 'ASKED(encoding: "utf8")']], spawn: [['"true"']], execSync: [['"echo a"'], ['"echo a"', 'ASKED(encoding: "utf8")']], execFileSync: [['"echo"', '["a"]']],
+  "process.chdir": [['"/"']], "process.emitWarning": [['"a"']], "process.kill": [["process.pid", "0"]], setImmediate: [["F", "1"]], clearImmediate: [["undefined"]], "process.on": [['"nothing"', "F"]], "process.once": [['"nothing"', "F"]], "process.addListener": [['"nothing"', "F"]], "process.nextTick": [["F", "K"], ["G"]], "process.umask": [["18"]], "process.exit": [["0"]],
+  "Buffer.byteLength": [['"a"', '"utf8"'], ["new Uint8Array(2)"]], "Buffer.compare": [["new Uint8Array(2)", "new Uint8Array(1)"]], "Buffer.isEncoding": [['"utf8"']], "Buffer.concat": [["[new Uint8Array(2)]"]], "Buffer.isBuffer": [["K"], ["Buffer.alloc(1)"]], "Buffer.alloc": [["1"], ["2", '"a"']], "Buffer.allocUnsafe": [["1"]],
+  "Buffer.from": [['"a"', '"utf8"'], ["[K, 1]"], ["new ArrayBuffer(8)", "2"], ["new Uint8Array(2)"]],
+};
+/** What is not run here: it ends the process by a signal, or stands in a package that Node does not have. */
+const UNRUN = /^process\.abort$|^@|^garnet:/;
+const plain = (path: string): [line: string, name: string] => { const m = /^(node:\w+)\.(\w+)$/.exec(path); return m ? [`import { ${m[2]} } from "${m[1]}";`, m[2]!] : ["", path]; };
+for (const path of nodeCalls.keys()) if (!UNRUN.test(path)) {
+  const [, name] = plain(path), m = new Maker();
+  for (const as of NODES[name] ?? (path.startsWith("process.") ? [[]] : [["nobody has written down what it takes"]])) for (const args of ways(m, as)) m.line(`const r: any = ${name}(${args}); console.log(typeof r, Array.isArray(r)); ${through("r")}`);
+  const text = m.text(), lines = new Set([...nodeCalls.keys()].map(plain).filter(([l, n]) => l && new RegExp(`\\b${n}\\(`).test(text)).map(([l]) => l));
+  libraryPrograms.set(path, `${[...lines].join("\n")}\n${text}`);
+}
+program("Node's constants", (m) => { for (const c of nodeConstants.keys()) if (!UNRUN.test(c) && c.startsWith("process.")) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c}); const v: any = ${c}; if (Array.isArray(v)) for (const x of v) void x;`); m.line("process.exitCode = 0; process.env.TOUCHSTONE_NOTHING = 1 as any; console.log(process.env.TOUCHSTONE_NOTHING, process.env[\"HOME\"] === process.env.HOME);"); });
+libraryPrograms.set("the modules' constants", `import { sep, delimiter } from "node:path"; import { EOL } from "node:os"; import { isMainThread, threadId, workerData, parentPort } from "node:worker_threads"; import * as path from "node:path"; import fs from "fs"; import own from "node:process"; import { Buffer as Bytes } from "node:buffer";
+console.log(sep, delimiter, EOL.length, isMainThread, threadId, workerData, parentPort, path.sep, path.join("a", "b"), typeof fs.existsSync("/"), typeof own.pid, own.cwd() === process.cwd(), Bytes.from("a").length, typeof import.meta.url, import.meta.dirname!.length > 0);\n`);
+for (const n of nodeNews.keys()) if (n === "URL") program("new URL", (m) => { m.line('const u: any = new URL("a", "file:///b"); console.log(u.href, typeof u.searchParams);'); });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const only = process.argv.slice(2);

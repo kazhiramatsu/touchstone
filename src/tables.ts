@@ -1,23 +1,26 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { ITERATOR, type AVal, type Member, type Program } from "./ir.ts";
+import { ITERATOR, type AVal, type Member, type PKind, type Program } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
   "toLocaleString"]);
 
-export const primMembers = new Set(["length", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt", "codePointAt",
+export const stringMembers = new Set(["length", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "fontcolor", "fontsize", "fixed", "includes", "indexOf", "isWellFormed", "italics", "lastIndexOf",
   "link", "localeCompare", "match", "matchAll", "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll",
   "search", "slice", "small", "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toWellFormed", "trim",
   "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase",
-  "toExponential", "toFixed", "toPrecision", "description", ITERATOR]);
+  ITERATOR]);
+/** The members of each kind of primitive besides the objects'. */
+export const primMembers: Record<PKind, ReadonlySet<string>> = { str: stringMembers, num: new Set(["toExponential", "toFixed", "toPrecision"]), bool: new Set(), other: new Set(["description"]) };
 
 export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
   "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes",
   "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce",
   "reduceRight", "toReversed", "toSorted", "toSpliced", "with", ITERATOR]);
 export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]);
+export const libraryStatics = new Set(["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "asUintN", "asIntN", "for", "keyFor"]);
 
 export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd",
@@ -26,20 +29,31 @@ export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at"
   "toPrecision"]);
 
 export const dataMethods = new Set([...primToPrim, "hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice",
-  "fill", "copyWithin", "join", "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", ITERATOR, "next", "return"]);
+  "fill", "copyWithin", "join", "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", ITERATOR, "next", "return",
+  "split", "match", "matchAll", "replace", "replaceAll", "getTime", "toISOString", "toJSON", "isDirectory", "isFile", "isSymbolicLink", "write", "end",
+  "close", "kill", "ref", "unref", "postMessage", "terminate"]);
+
+/** What an array of numbers of the library's has that gives another, and what gives a primitive. */
+export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]);
+export const numsToPrim = new Set(["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]);
 
 /** May an array keep something under the name with its elements? */
-export const namesElement = (k: string): boolean => /^[0-9-]/.test(k) || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
+export const namesElement = (k: string): boolean => (k.charCodeAt(0) >= 48 && k.charCodeAt(0) <= 57) || k.charCodeAt(0) === 45 || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
 /** Is it an element that the name stands for? */
 export const isIndex = (k: string): boolean => /^(0|[1-9][0-9]*)$/.test(k);
 
 export const leadsToPrototype = (k: string): boolean => k === "prototype" || k === "__proto__";
+/** May a primitive of the kind, made as the program runs, have this text? (That none is one of those two is assumed: see
+ *  Tables.lean.) */
+export const maySpell = (w: PKind, k: string): boolean => (w === "num" || w === "other" ? namesElement(k) : w === "bool" || !leadsToPrototype(k));
 /** Is it a private name of a class (`#m`)? */
 const isPrivate = (k: string): boolean => k.startsWith("\ue001") && k !== ITERATOR;
 
 export class Tables {
   private readonly p: Program;
   private readonly chains: number[][];
+  /** For each class what its instances find under each name. */
+  private readonly found: Map<string, [c: number, m: Member]>[];
 
   constructor(p: Program) {
     this.p = p;
@@ -48,15 +62,17 @@ export class Tables {
       for (let q: number | null = c; q !== null && out.length < p.classes.length; q = p.classes[q]!.parent) out.push(q);
       return out;
     });
+    // (every class has a `constructor` of its own: one that a class above writes as a method is not found)
+    this.found = p.classes.map((_, c) => new Map(this.chain(c).toReversed().flatMap((q) => p.classes[q]!.members.toReversed().filter(([k]) => k !== "constructor" || q === c).map((m): [string, [number, Member]] => [m[0], [q, m]]))));
   }
   /** The class and its ancestors, nearest first. */
   chain(c: number): number[] { return this.chains[c] ?? []; }
   isSub(c: number, of: number): boolean { return this.chain(c).includes(of); }
   /** What an instance finds under the name, behind the class that declares it. */
-  member(c: number, k: string): [c: number, m: Member] | undefined {
-    for (const q of k === "constructor" ? [c] : this.chain(c)) { const m = this.p.classes[q]!.members.find(([n]) => n === k); if (m) return [q, m]; }
-    return undefined;
-  }
+  member(c: number, k: string): [c: number, m: Member] | undefined { return this.found[c]!.get(k); }
+  /** The names of the members that a class and those above it have for their instances, and those of accessors. */
+  members(c: number): string[] { return [...new Set(this.chain(c).flatMap((q) => this.p.classes[q]!.members.map(([k]) => k)))]; }
+  accessorsOf(c: number): string[] { return this.members(c).filter((k) => this.member(c, k)?.[1][1] === "accessor"); }
   method(c: number, k: string): [c: number, f: number] | undefined { const m = this.member(c, k); return m?.[1][1] === "method" ? [m[0], m[1][2]] : undefined; }
   /** The function that reading the property calls, or storing it. */
   getter(c: number, k: string): [c: number, f: number] | undefined { const m = this.member(c, k); return m?.[1][1] === "accessor" && m[1][2] !== null ? [m[0], m[1][2]] : undefined; }
@@ -70,11 +86,12 @@ export class Tables {
   read(a: AVal, k: string): "own" | "library" | "static" | "made" | "size" | "absent" | "plain" | "throws" | "unknown" {
     switch (a[0]) {
       case "undef": return "throws";
-      case "const": case "prim": return k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : primMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "plain" : "absent";
+      case "const": case "prim": return leadsToPrototype(k) ? "unknown" : a[1] === "str" && k === "length" ? "size" : primMembers[a[1]].has(k) || objectMembers.has(k) || (a[1] === "str" && namesElement(k)) ? "plain" : "absent";
       case "inst": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
-      case "arr": return isIndex(k) ? "own" : namesElement(k) ? "unknown" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
+      case "arr": return namesElement(k) ? "own" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
       case "cls": return leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
+      case "nums": return leadsToPrototype(k) ? "unknown" : namesElement(k) || k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "size" : "plain";
       case "fn": case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
     }
   }
@@ -84,49 +101,53 @@ export class Tables {
       case "obj": return k === "__proto__" ? "unknown" : "field";
       case "arr": return isIndex(k) ? "field" : k === "length" ? "length" : "unknown";
       case "undef": case "const": case "prim": return "throws";
-      case "cls": return leadsToPrototype(k) || functionMembers.has(k) ? "unknown" : "field";
-      case "fn": case "outside": return "unknown";
+      case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside ? "unknown" : "field";
+      case "fn": case "nums": case "outside": return "unknown";
     }
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "inst" || a[0] === "obj" ? k !== "__proto__" : a[0] === "arr" ? isIndex(k) : a[0] === "cls" && !leadsToPrototype(k); }
   accessors(a: AVal, k: string): boolean { return a[0] === "obj" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k); }
-  index(o: AVal, i: AVal): "elem" | "key" | "char" | "plain" | "throws" | "unknown" {
-    const k = i[0] === "const" || i[0] === "prim" ? i[1] : undefined;
+  index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "plain" | "throws" {
+    const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
+    if (o[0] === "undef") return "throws";
+    if (k === "str" || k === "object") return "key";          // (an object is asked for a text)
     switch (o[0]) {
-      case "undef": return "throws";
-      case "arr": return k === "num" || i[0] === "undef" ? "elem" : "unknown";
-      case "inst": case "obj": case "cls": return k === "num" || k === "str" ? "key" : "unknown";
-      case "const": case "prim": return k === "num" ? (o[1] === "str" ? "char" : "plain") : k === "str" ? "key" : "unknown";
-      case "outside": return k === "num" ? "plain" : k === "str" ? "key" : "unknown";
-      default: return "unknown";
+      case "arr": return k === "bool" ? "key" : "elem";
+      case "inst": case "obj": case "cls": case "fn": return "key";
+      case "nums": return k === "num" ? "number" : "key";
+      case "const": case "prim": return k === "num" && o[1] === "str" ? "char" : "plain";
+      case "outside": return "plain";
     }
   }
-  iterate(a: AVal): "elems" | "chars" | "plain" | "throws" | "unknown" {
+  iterate(a: AVal): "elems" | "chars" | "numbers" | "plain" | "throws" | "unknown" {
     switch (a[0]) {
       case "arr": return "elems";
       case "const": case "prim": return a[1] === "str" ? "chars" : "throws";
+      case "nums": return "numbers";
       case "outside": return "plain";
       case "undef": case "fn": case "cls": case "inst": case "obj": return "throws";
     }
   }
-  invoke(a: AVal, k: string): "throws" | "prim" | "self" | "plain" | "unknown" {
+  invoke(a: AVal, k: string): "throws" | "prim" | "self" | "nums" | "plain" | "unknown" {
     const object = k === "toString" || k === "hasOwnProperty" || k === "isPrototypeOf" || k === "propertyIsEnumerable" ? "prim"
       : k === "valueOf" ? "self" : objectMembers.has(k) ? "unknown" : "throws";
     switch (a[0]) {
       case "undef": return "throws";
-      case "const": case "prim": return primToPrim.has(k) ? "prim" : primMembers.has(k) || objectMembers.has(k) ? "unknown" : "throws";
+      case "const": case "prim": return !(primMembers[a[1]].has(k) || objectMembers.has(k)) ? "throws" : primToPrim.has(k) ? "prim" : "unknown";
       case "inst": return this.member(a[1], k) !== undefined ? "throws" : object;
       case "obj": return object;
-      case "fn": case "cls": return k === "toString" ? "prim" : k === "valueOf" ? "self" : functionMembers.has(k) || objectMembers.has(k) ? "unknown" : "throws";
+      case "fn": case "cls": return k === "toString" ? "prim" : k === "valueOf" ? "self" : functionMembers.has(k) || objectMembers.has(k) || (a[0] === "fn" && libraryStatics.has(k)) ? "unknown" : "throws";
       case "arr": return arrayMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "unknown" : "throws";
+      case "nums": return k === "valueOf" ? "self" : numsToNums.has(k) ? "nums" : numsToPrim.has(k) ? "prim" : k === "keys" || k === "values" || k === "entries" || k === ITERATOR || k === "toJSON" ? "plain" : "unknown";
       case "outside": return dataMethods.has(k) ? "plain" : "unknown";
     }
   }
+  callsLibrary(a: AVal): boolean { return a[0] === "outside" || (a[0] === "cls" && this.p.classes[a[1]]!.outside); }
   mayInst(v: AVal, e: AVal, truth: boolean): boolean {
     switch (e[0]) {
-      case "cls": return v[0] === "inst" && this.isSub(v[1], e[1]) ? truth || !this.p.classes[e[1]]!.once : !truth;
-      case "fn": return !truth;
+      case "cls": return v[0] === "inst" && this.isSub(v[1], e[1]) ? truth || !this.p.classes[e[1]]!.once : !truth || (v[0] === "outside" && this.p.classes[e[1]]!.outside);
+      case "fn": return !truth || v[0] === "outside";
       case "outside": return true;
       default: return false;
     }
@@ -135,13 +156,19 @@ export class Tables {
     switch (v[0]) {
       case "undef": case "const": case "prim": return false;
       case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth;
-      case "obj": return objectMembers.has(k) ? truth : !truth;
+      case "obj": return objectMembers.has(k) || !truth;
       default: return true;
     }
   }
 }
 
-export const plain = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim" || a[0] === "outside";
+export const plain = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim" || a[0] === "outside" || a[0] === "nums";
+/** The names that the value may spell as an index; undefined where that may be any. */
+export function keysOf(i: AVal): string[] | undefined {
+  if (i[0] === "undef") return ["undefined", "null"];
+  if ((i[0] === "const" || i[0] === "prim") && i[1] === "bool") return ["true", "false"];
+  return i[0] === "const" ? [i[2]] : undefined;
+}
 export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "obj" || a[0] === "cls";
 export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" ? true : !truth);
 export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
@@ -150,11 +177,11 @@ export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
     case "undef": return either("undefined", "object");
     case "const": case "prim": return v[1] === "num" ? sure("number") : v[1] === "str" ? sure("string") : v[1] === "bool" ? sure("boolean") : either("bigint", "symbol");
     case "fn": case "cls": return sure("function");
-    case "inst": case "obj": case "arr": return sure("object");
+    case "inst": case "obj": case "arr": case "nums": return sure("object");
     case "outside": return true;
   }
 }
-export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "other"));
+export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "nums" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "other"));
 export const mayStr = (a: AVal): boolean => !(a[0] === "undef" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "str"));
 /** May `a === b` come out as `truth`? */
 export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {

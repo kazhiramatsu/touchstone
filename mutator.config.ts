@@ -9,7 +9,7 @@ import { defineConfig } from "@mizchi/mutator";
 export default defineConfig({
   // Not: the prover and its tables (a fault there is refused by the kernel), what only runs other programs (kernel.ts,
   // cli.ts, observe.ts) and what only prints for people (show.ts).
-  include: ["src/lower.ts", "src/library.ts", "src/translations.ts", "src/ir.ts", "src/check.ts", "src/report.ts"],
+  include: ["src/lower.ts", "src/library.ts", "src/node.ts", "src/bundle.ts", "src/translations.ts", "src/ir.ts", "src/check.ts", "src/report.ts"],
   // (the texts of messages, which no test asks for word by word)
   excludedMutators: ["StringLiteral"],
   // (a change that leaves a name unused runs all the same)

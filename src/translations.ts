@@ -14,8 +14,8 @@ import ts from "typescript";
 
 const K = ts.SyntaxKind;
 
-/** TypeScript's own translation. */
-export const javascript = (text: string, target = ts.ScriptTarget.ES2022): string => ts.transpileModule(text, { compilerOptions: { target, module: ts.ModuleKind.ESNext } }).outputText;
+/** TypeScript's own translation. `asWritten`: with the imports that nothing uses, which Node keeps. */
+export const javascript = (text: string, target = ts.ScriptTarget.ES2022, asWritten = false): string => ts.transpileModule(text, { compilerOptions: { target, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: asWritten } }).outputText;
 
 /** Node's. `strip`: the text without its types. `transform`: for what types alone do not explain (an enum, a parameter
  *  property), which Node runs only when it is told to. Undefined where Node does not run the program in this way. */
@@ -50,7 +50,7 @@ export function readByNode(file: ts.SourceFile): { otherwise?: number; transform
   const stripped = nodes(file.text, "strip");
   if (stripped === undefined) return { transformed: true };
   const read = (text: string): ts.SourceFile => ts.createSourceFile("read.js", text, ts.ScriptTarget.ES2022, undefined, ts.ScriptKind.JS);
-  const a = read(stripped), d = unlike(a, read(javascript(file.text, ts.ScriptTarget.ESNext)));      // (nothing of JavaScript's is written in an older way)
+  const a = read(stripped), d = unlike(a, read(javascript(file.text, ts.ScriptTarget.ESNext, true)));      // (nothing of JavaScript's is written in an older way)
   if (!d) return {};
   // (what Node blanks out leaves every line and column where it was)
   const { line, character } = a.getLineAndCharacterOfPosition(d.getStart(a)), starts = file.getLineStarts();

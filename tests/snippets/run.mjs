@@ -6,8 +6,8 @@
 // elsewhere hides it. (The kernel is not asked. The prover's answer is the least set that it would accept.)
 //
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
-// conversions), classes, mixed (all of it, one inside of the other) or anew (classes that every call makes again, and what
-// extends the library's). WHERE says in what each snippet is written, where that is not a function of its own: one of
+// conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
+// extends the library's) or keys (names made at run time, and what the library makes of objects). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { load } from "../../src/check.ts";
-import { EACH } from "../../src/library.ts";
+import { EACH, ERRORS } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
@@ -69,7 +69,7 @@ function run(snippets) {
   // what the certificate has at each `see`
   const has = new Map();
   // (what an iterator gives is itself here, and an object in Node)
-  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : [l.program.classes[v[1]].name]) : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
+  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : ERRORS.includes(l.program.classes[v[1]].name) ? ["outside"] : [l.program.classes[v[1]].name]) : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
   const walk = (n) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "see" && n.arguments.length === 2 && ts.isNumericLiteral(n.arguments[0])) {
       const set = new Set();
@@ -83,14 +83,16 @@ function run(snippets) {
   // what it is given when the program runs
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   const saw = new Map();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? "prim" : Array.isArray(v) ? "arr" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
+  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? "prim" : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
   const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/Error$/.test(k)) k = "outside"; s.add(k); };
-  const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } };");
+  const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } };");
   let errors = 0;
   try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record }, { timeout: snippets.length > 1 ? 10000 : 300 }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
   const out = [];
   let seen = 0;
-  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !c.has(k)) out.push({ id, saw: k, has: c ? [...c] : undefined }); }
+  // (what comes from outside may be whatever the library makes of nothing of the program's)
+  const library = /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
+  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !c.has(k) && !(c.has("outside") && library.test(k))) out.push({ id, saw: k, has: c ? [...c] : undefined }); }
   return { misses: out, seen, sees: has.size, ran: saw.size };
 }
 

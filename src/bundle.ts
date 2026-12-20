@@ -1,0 +1,371 @@
+// A program of several modules as one text, which is what the checker reads.
+//
+// The modules that the entry needs stand one behind the other, in the order in which they run. What one imports from
+// another is the other's own name here, so `import` and `export` go; types and casts stay, for they are what is asked.
+// Nothing is printed anew: the text is the modules' own but for the names that had to change, and each part of it knows
+// where it came from. A name changes only where two would meet, as a class and a function are asked for theirs.
+//
+// What this cannot say as one module it leaves as it is (a namespace that is used as a value, an `import()`), and the
+// lowering has no rule for it.
+import ts from "typescript";
+import { dirname, relative } from "node:path";
+
+const K = ts.SyntaxKind;
+
+/** Where a place of the joined text comes from, and what its names were. */
+export interface Joined {
+  text: string;
+  /** The modules in the order in which they run, the entry last. */
+  files: readonly ts.SourceFile[];
+  /** Those of them that only types are taken from: they would not run. */
+  still: ReadonlySet<ts.SourceFile>;
+  /** The file and the position there. (`last`: of something that was written instead, its last character.) */
+  origin(pos: number, last?: boolean): { file: ts.SourceFile; pos: number };
+  /** The other way: where that position stands in the joined text. */
+  position(file: ts.SourceFile, pos: number): number | undefined;
+  /** The names that were given here, with those that the modules have. */
+  names: ReadonlyMap<string, string>;
+  /** Where the text has what the entry exports under the name, if it does. (The text itself exports nothing.) */
+  exported(name: string): number | undefined;
+}
+
+/** What the checker can do besides what its declarations say. */
+interface Resolver extends ts.TypeChecker { getImmediateAliasedSymbol(s: ts.Symbol): ts.Symbol | undefined }
+/** Something that a module outside of the program exports: its text between the quotes, and `default`, `*` or the name. */
+interface Outside { module: string; name: string; type: boolean }
+
+const modified = (n: ts.Node, kind: ts.SyntaxKind): ts.Modifier | undefined => (ts.canHaveModifiers(n) ? ts.getModifiers(n)?.find((m) => m.kind === kind) : undefined);
+const isGlobal = (n: ts.Node): boolean => ts.isModuleDeclaration(n) && (n.flags & ts.NodeFlags.GlobalAugmentation) !== 0;
+const namesIn = (n: ts.BindingName): ts.Identifier[] => (ts.isIdentifier(n) ? [n] : n.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : namesIn(e.name))));
+/** The names that a statement declares in its module: a `var` does wherever it stands in it. */
+function declared(s: ts.Statement): ts.Identifier[] {
+  if (ts.isVariableStatement(s)) return s.declarationList.declarations.flatMap((d) => namesIn(d.name));
+  const inner: ts.Identifier[] = [], look = (n: ts.Node): void => {
+    if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isModuleDeclaration(n)) return;
+    if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) inner.push(...n.declarations.flatMap((d) => namesIn(d.name)));
+    ts.forEachChild(n, look);
+  };
+  look(s);
+  if (inner.length) return inner;
+  const n = (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s) || ts.isModuleDeclaration(s) || ts.isImportEqualsDeclaration(s)) && !isGlobal(s) ? s.name : undefined;
+  return n && ts.isIdentifier(n) ? [n] : [];
+}
+/** Is the identifier a name that stands for something by its scope? (`x` in `x.y` and in `{ x }`, not `y`, nor a label.) */
+function refers(n: ts.Identifier): boolean {
+  const p = n.parent;
+  if (ts.isPropertyAccessExpression(p) || ts.isMetaProperty(p) || ts.isJsxAttribute(p) || ts.isNamedTupleMember(p) || ts.isEnumMember(p) || ts.isPropertyAssignment(p)) return p.name !== n;
+  if (ts.isQualifiedName(p)) return p.right !== n;
+  if (ts.isClassElement(p) || ts.isTypeElement(p) || ts.isObjectLiteralElementLike(p)) return (p as ts.NamedDeclaration).name !== n || ts.isShorthandPropertyAssignment(p);
+  if (ts.isBindingElement(p)) return p.propertyName !== n;
+  if (ts.isImportTypeNode(p)) return p.qualifier !== n;
+  return !(ts.isLabeledStatement(p) || ts.isBreakOrContinueStatement(p) || ts.isImportAttribute(p) || ts.isJsxNamespacedName(p));
+}
+
+/** The joined text's file, by which its places are known. */
+const joins = new WeakMap<ts.SourceFile, Joined>();
+export const joinOf = (f: ts.SourceFile): Joined | undefined => joins.get(f);
+export const tell = (f: ts.SourceFile, j: Joined): void => { joins.set(f, j); };
+
+export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
+  const checker = program.getTypeChecker() as Resolver;
+
+  // ----- the modules -----
+
+  /** The module of the program that the text between the quotes names. */
+  const local = (e: ts.Expression | undefined): ts.SourceFile | undefined => {
+    const d = e && ts.isStringLiteralLike(e) ? checker.getSymbolAtLocation(e)?.valueDeclaration : undefined;
+    return d && ts.isSourceFile(d) && !d.isDeclarationFile && !d.fileName.endsWith(".json") && !program.isSourceFileFromExternalLibrary(d) ? d : undefined;
+  };
+  const isType = (n: ts.Identifier | ts.ModuleExportName): boolean => {
+    let s = checker.getSymbolAtLocation(n);
+    if (s && s.flags & ts.SymbolFlags.Alias) s = checker.getAliasedSymbol(s);
+    return s !== undefined && !(s.flags & ts.SymbolFlags.Value) && s.declarations !== undefined;
+  };
+  /** Does the statement take only types from the module it names? Then the module does not run for it. */
+  const onlyTypes = (s: ts.ImportDeclaration | ts.ExportDeclaration): boolean => {
+    if (ts.isExportDeclaration(s)) return s.isTypeOnly || (s.exportClause !== undefined && ts.isNamedExports(s.exportClause) && s.exportClause.elements.length > 0 && s.exportClause.elements.every((e) => e.isTypeOnly || isType(e.name)));
+    const c = s.importClause, b = c?.namedBindings;
+    if (!c || c.isTypeOnly) return c !== undefined;
+    return (c.name !== undefined || (b !== undefined && ts.isNamedImports(b) && b.elements.length > 0)) && (!c.name || isType(c.name)) && (!b || (ts.isNamedImports(b) && b.elements.every((e) => e.isTypeOnly || isType(e.name))));
+  };
+  const files: ts.SourceFile[] = [], met = new Set<ts.SourceFile>();
+  const enter = (f: ts.SourceFile): void => {
+    if (met.has(f)) return;
+    met.add(f);
+    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && !onlyTypes(s)) { const m = local(s.moduleSpecifier); if (m) enter(m); }
+    files.push(f);
+  };
+  enter(entry);
+  // (and what is named for its types alone, before all that runs)
+  const still = new Set<ts.SourceFile>();
+  for (const todo = [...files]; todo.length;) {
+    const look = (n: ts.Node): void => {
+      const m = ts.isImportDeclaration(n) || ts.isExportDeclaration(n) ? local(n.moduleSpecifier) : ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) ? local(n.argument.literal as ts.Expression) : undefined;
+      if (m && !met.has(m)) { const before = files.length; enter(m); const more = files.splice(before); for (const f of more) still.add(f); files.unshift(...more); todo.push(...more); }
+      ts.forEachChild(n, look);
+    };
+    look(todo.pop()!);
+  }
+
+  // ----- what the names stand for -----
+
+  const tops = new Map<ts.Symbol, { file: ts.SourceFile; text: string; ambient: boolean }>(), copies = new Map<ts.Symbol, ts.ExportAssignment>();
+  /** The symbol as the rest of its module and the others know it. */
+  const one = (s: ts.Symbol): ts.Symbol => checker.getExportSymbolOfSymbol(s);
+  /** Is the variable assigned anywhere after its declaration? */
+  const assigned = new Set<ts.Symbol>();
+  for (const f of files) {
+    const look = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && refers(n) && isWritten(n)) { const s = ts.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n); if (s) assigned.add(one(s)); }
+      ts.forEachChild(n, look);
+    };
+    look(f);
+    for (const s of f.statements) {
+      for (const n of declared(s)) { const t = checker.getSymbolAtLocation(n); if (t && !tops.has(one(t))) tops.set(one(t), { file: f, text: n.text, ambient: modified(s, K.DeclareKeyword) !== undefined && !ts.isInterfaceDeclaration(s) && !ts.isTypeAliasDeclaration(s) }); }
+      if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name) { const t = checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default); if (t) tops.set(t, { file: f, text: "default", ambient: false }); }
+    }
+  }
+  for (const f of files) for (const s of f.statements) {
+    const t = ts.isExportAssignment(s) && !s.isExportEquals ? checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default) : undefined;
+    if (!t) continue;
+    // (`export default x` is another name for x, but where x changes: then it is the value of that time)
+    const of = ts.isIdentifier((s as ts.ExportAssignment).expression) ? checker.getSymbolAtLocation((s as ts.ExportAssignment).expression) : undefined, e = of && ended(of);
+    if (e && tops.has(e) && !assigned.has(e)) continue;
+    copies.set(t, s as ts.ExportAssignment);
+    tops.set(t, { file: f, text: "default", ambient: false });
+  }
+  /** Follows a name through the modules that hand it on: to what one of them declares, or out of the program. */
+  function ended(s: ts.Symbol): ts.Symbol | undefined {
+    for (let t: ts.Symbol | undefined = one(s), n = 0; t && n < 1000; t = checker.getImmediateAliasedSymbol(t), n++) { if (tops.has(one(t))) return one(t); if (!(t.flags & ts.SymbolFlags.Alias)) return undefined; }
+    return undefined;
+  }
+  /** What a name comes to outside of the program. */
+  function outside(s: ts.Symbol): Outside | undefined {
+    for (let t: ts.Symbol | undefined = s, n = 0; t && t.flags & ts.SymbolFlags.Alias && n < 1000; t = checker.getImmediateAliasedSymbol(t), n++) {
+      const d = t.declarations?.[0], by = d && ts.findAncestor(d, (p) => ts.isImportDeclaration(p) || ts.isExportDeclaration(p)) as ts.ImportDeclaration | ts.ExportDeclaration | undefined, m = by?.moduleSpecifier;
+      if (!d || !m || !ts.isStringLiteralLike(m) || local(m)) continue;
+      const type = (ts.isImportDeclaration(by!) ? by.importClause?.isTypeOnly : by!.isTypeOnly) === true || ((ts.isImportSpecifier(d) || ts.isExportSpecifier(d)) && d.isTypeOnly);
+      return { module: m.text, name: ts.isNamespaceImport(d) || ts.isNamespaceExport(d) ? "*" : ts.isImportClause(d) ? "default" : (d as ts.ImportSpecifier).propertyName?.text ?? (d as ts.ImportSpecifier).name.text, type };
+    }
+    return undefined;
+  }
+  /** The module of the program that the name stands for (`import * as ns`). */
+  const spaceOf = (n: ts.Node): ts.SourceFile | undefined => {
+    const s = checker.getSymbolAtLocation(n), d = s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s).valueDeclaration : undefined;
+    return d && ts.isSourceFile(d) && files.includes(d) ? d : undefined;
+  };
+  /** `ns.x`, as a value or a type, or `import("./m").x`: the node that stands for it, the x, and the module. */
+  const partOf = (n: ts.Node): [end: ts.Node, part: ts.Identifier, from: ts.SourceFile] | [] => {
+    const [space, part] = ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) ? [n.expression, n.name] : ts.isQualifiedName(n) && ts.isIdentifier(n.left) ? [n.left, n.right] : [];
+    if (space && part && ts.isIdentifier(part)) { const m = spaceOf(space); return m ? [n, part, m] : []; }
+    const m = ts.isImportTypeNode(n) && !n.isTypeOf && n.qualifier && ts.isLiteralTypeNode(n.argument) ? local(n.argument.literal as ts.Expression) : undefined;
+    if (!m) return [];
+    let first = (n as ts.ImportTypeNode).qualifier!;
+    while (ts.isQualifiedName(first)) first = first.left;
+    return [first, first, m];
+  };
+  const member = (f: ts.SourceFile, name: string): ts.Symbol | undefined => checker.getExportsOfModule(checker.getSymbolAtLocation(f)!).find((s) => s.name === name);
+  /** Does the name come by an `import type` or through an `export type`? As a value there is then nothing of the program's
+   *  under it: JavaScript takes it for a global. */
+  const typeOnly = (s: ts.Symbol): boolean => {
+    for (let t: ts.Symbol | undefined = s, n = 0; t && t.flags & ts.SymbolFlags.Alias && n < 1000; t = checker.getImmediateAliasedSymbol(t), n++) for (let d: ts.Node | undefined = t.declarations?.[0]; d && !ts.isSourceFile(d); d = d.parent) {
+      if ((ts.isImportClause(d) || ts.isImportSpecifier(d) || ts.isExportSpecifier(d) || ts.isExportDeclaration(d) || ts.isImportEqualsDeclaration(d)) && d.isTypeOnly) return true;
+    }
+    return false;
+  };
+  /** Is the function of the program called in this way: with a namespace for `this`, which it looks at? (Any other value may.) */
+  const asksThis = (n: ts.Node, y: ts.Symbol | undefined): boolean => {
+    let c = n;
+    while (ts.isParenthesizedExpression(c.parent) || ts.isAsExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isSatisfiesExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
+    if (!((ts.isCallExpression(c.parent) && c.parent.expression === c) || (ts.isTaggedTemplateExpression(c.parent) && c.parent.tag === c))) return false;
+    if (!y || assigned.has(y)) return true;
+    const d = y.declarations?.find((d) => ts.isFunctionDeclaration(d) ? d.body : ts.isClassDeclaration(d) || ts.isVariableDeclaration(d));
+    const f = d && ts.isVariableDeclaration(d) ? d.initializer : d;
+    const look = (n: ts.Node): boolean => n.kind === K.ThisKeyword || (!(ts.isFunctionLike(n) && !ts.isArrowFunction(n)) && !ts.isClassLike(n) && (ts.forEachChild(n, look) ?? false));
+    return !f || !(ts.isClassDeclaration(f) || ts.isArrowFunction(f) || (ts.isFunctionLike(f) && !(ts.forEachChild(f, (c) => look(c)) ?? false)));
+  };
+  /** What stands for `ns.x` where it is replaced, if another name can. */
+  const partly = (n: ts.Node): [end: ts.Node, x: ts.Symbol] | [] => {
+    const [end, part, from] = partOf(n), x = from && part && member(from, part.text);
+    if (!end || !x) return [];
+    if (ts.isPropertyAccessExpression(n)) {
+      const space = checker.getSymbolAtLocation(n.expression);
+      if (isWritten(n) || ts.isDeleteExpression(n.parent) || asksThis(n, ended(x)) || (!isOfType(n) && ((space && typeOnly(space)) || typeOnly(x)))) return [];
+    }
+    return [end, x];
+  };
+
+  // ----- the names -----
+
+  const taken = new Set<string>(), texts = new Set<string>(), inner = new Map<ts.SourceFile, Set<string>>(), by = new Map<ts.Symbol, Map<ts.SourceFile, Set<string>>>();
+  /** The bindings for what comes from outside, each once. */
+  const imports = new Map<string, Outside & { text: string }>(), keyOf = (o: Outside): string => `${o.module}\n${o.name}`;
+  const uses = (s: ts.Symbol, f: ts.SourceFile, as: string): void => { const m = by.get(s) ?? new Map<ts.SourceFile, Set<string>>(); by.set(s, m.set(f, (m.get(f) ?? new Set<string>()).add(as))); };
+  const meant = (n: ts.Identifier): ts.Symbol | undefined => (ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n));
+  for (const f of files) {
+    const own = new Set<string>();
+    inner.set(f, own);
+    const look = (n: ts.Node): void => {
+      if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return;
+      const [, x] = partly(n), y = x && ended(x);
+      if (y) uses(y, f, "a namespace's");
+      // (an enum's members are names within it)
+      if (ts.isEnumMember(n) && (ts.isIdentifier(n.name) || ts.isStringLiteralLike(n.name))) own.add(n.name.text);
+      if (ts.isIdentifier(n)) {
+        texts.add(n.text);
+        const s = refers(n) ? meant(n) : undefined, e = s && ended(s), o = s && !e ? outside(s) : undefined;
+        if (e) uses(e, f, n.text); else if (o) {
+          const k = keyOf(o), was = imports.get(k);
+          imports.set(k, { ...o, type: o.type && was?.type !== false, text: was?.text ?? (o.name === "*" || o.name === "default" ? n.text : o.name) });
+        } else if (refers(n)) {
+          // (a name of an inner scope, or one that nobody here declares: no other may come to be called so)
+          if (s?.declarations?.some((d) => d.getSourceFile() === f) && !ts.findAncestor(n, isGlobal)) own.add(n.text); else taken.add(n.text);
+        }
+      }
+      ts.forEachChild(n, look);
+    };
+    look(f);
+  }
+  // (what a namespace gives is another name for it as well)
+  const named = new Map<ts.Symbol, string>(), names = new Map<string, string>(), outer = new Map<string, string>();
+  const fresh = (text: string): string => { let n = 1, t = `${text}$${n}`; while (texts.has(t) || taken.has(t)) t = `${text}$${++n}`; taken.add(t); return t; };
+  for (const [s, { text, ambient }] of tops) if (ambient) { taken.add(text); named.set(s, text); }       // (that is the name it has where it runs)
+  for (const f of [entry, ...files.filter((f) => f !== entry)]) for (const [s, { file, text }] of tops) {
+    if (file !== f || named.has(s)) continue;
+    // where a module knows it by another name, or through a namespace, this one may mean something else there
+    const meets = [...(by.get(s) ?? [])].some(([g, as]) => inner.get(g)!.has(text) && (as.size > 1 || !as.has(text)));
+    const free = !taken.has(text) && !meets && text !== "default";
+    const name = free ? text : fresh(text);
+    taken.add(name);
+    named.set(s, name);
+    if (name !== text) names.set(name, text);
+  }
+  for (const [k, o] of imports) {
+    const free = !taken.has(o.text) && !files.some((g) => inner.get(g)!.has(o.text)), name = free ? o.text : fresh(o.text);
+    taken.add(name);
+    outer.set(k, name);
+    if (name !== o.text) names.set(name, o.text);
+  }
+  /** What the name is called in the joined text. */
+  const called = (s: ts.Symbol): string | undefined => { const e = ended(s); if (e) return named.get(e); const o = outside(s); return o && outer.get(keyOf(o)); };
+
+  // ----- the text -----
+
+  // (`end`: of a piece that stands for something else in its module, where that ends)
+  const out: string[] = [], pieces: { at: number; file: ts.SourceFile; pos: number; end?: number }[] = [];
+  let length = 0;
+  const write = (text: string, file: ts.SourceFile, pos: number, end?: number): void => { if (text) { pieces.push({ at: length, file, pos, ...(end !== undefined && { end }) }); out.push(text); length += text.length; } };
+  const bindings = new Map<string, Outside[]>();
+  for (const o of imports.values()) bindings.set(o.module, [...(bindings.get(o.module) ?? []), o]);
+  // (a module that is only run is there once, whoever asks for it)
+  const ran = new Set(files.flatMap((f) => f.statements).flatMap((s) => (ts.isImportDeclaration(s) && !local(s.moduleSpecifier) && !onlyTypes(s) ? [(s.moduleSpecifier as ts.StringLiteral).text] : [])));
+  for (const m of new Set([...ran, ...bindings.keys()])) {
+    const all = bindings.get(m) ?? [], q = JSON.stringify(m), line = (what: string): void => write(`import ${what}${q};\n`, entry, 0, 0);
+    if (!all.length) line("");
+    const plain = all.filter((o) => o.name !== "*");
+    for (const o of all) if (o.name === "*") line(`${o.type ? "type " : ""}* as ${outer.get(keyOf(o))} from `);
+    if (plain.length) line(`${plain.every((o) => o.type) ? "type " : ""}{ ${plain.map((o) => `${o.type && !plain.every((x) => x.type) ? "type " : ""}${o.name === outer.get(keyOf(o)) ? o.name : `${/^[\w$]+$/.test(o.name) ? o.name : JSON.stringify(o.name)} as ${outer.get(keyOf(o))}`}`).join(", ")} } from `);
+  }
+  const told = new Set<string>();
+  for (const f of files) {
+    const patches: { start: number; end: number; text: string }[] = [], patch = (start: number, end: number, text: string): void => { patches.push({ start, end, text }); };
+    const visit = (n: ts.Node): void => {
+      const [end, x] = partly(n), y = x && called(x);
+      if (end && y) { patch(n.getStart(f), end.getEnd(), y); if (ts.isImportTypeNode(n)) n.typeArguments?.forEach(visit); return; }
+      if (ts.isIdentifier(n)) {
+        const s = refers(n) ? meant(n) : undefined;
+        const space = spaceOf(n), alias = s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0 && !space;
+        let t = s && called(s);
+        if (space && !isOfType(n) && typeOnly(s!)) t = fresh(n.text);
+        if (alias && t === undefined && checker.getAliasedSymbol(s).declarations) throw new Error(`the ${n.text} at ${relative(dirname(entry.fileName), f.fileName)}:${f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1} is lost where the modules become one text`);
+        // (what no module gives is nobody's here either, and so is what is imported and assigned: the lowering says it)
+        if (alias && (t === undefined || isWritten(n) || (!isOfType(n) && typeOnly(s)))) t = fresh(n.text);
+        if (t === undefined || t === n.text) return;
+        const p = n.parent, short = (ts.isShorthandPropertyAssignment(p) && p.name === n) || (ts.isBindingElement(p) && p.name === n && !p.propertyName && !p.dotDotDotToken && ts.isObjectBindingPattern(p.parent));
+        patch(n.getStart(f), n.getEnd(), short ? `${n.text}: ${t}` : t);
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    const unmodified = (s: ts.Node): void => { for (const k of [K.ExportKeyword, K.DefaultKeyword]) { const m = modified(s, k); if (m) patch(m.getStart(f), m.getEnd() + (/[ \t]/.test(f.text[m.getEnd()] ?? "") ? 1 : 0), ""); } };
+    const shebang = ts.getShebang(f.text);
+    if (shebang) patch(0, shebang.length, "");
+    for (const s of f.statements) {
+      // (two modules can tell of the same global)
+      if (modified(s, K.DeclareKeyword) && declared(s).length) { const text = s.getText(f).replace(/^export\s+/, "").replace(/\s+/g, " "); if (told.has(text)) { patch(s.getStart(f), s.getEnd(), ";"); continue; } told.add(text); }
+      // (a `;` is left: the line above may have ended here without one)
+      if (ts.isImportDeclaration(s)) { if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), ";"); continue; }
+      if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }
+      if (ts.isExportAssignment(s) && !s.isExportEquals) {
+        const t = checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default);
+        if (t && copies.get(t) === s) { patch(s.getStart(f), s.expression.getStart(f), `const ${named.get(t)} = `); visit(s.expression); } else patch(s.getStart(f), s.getEnd(), ";");
+        continue;
+      }
+      if (ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && local(s.name) && s.body && ts.isModuleBlock(s.body)) {
+        // `declare module "./x" { interface I { } }` adds to the I of that module, and so does an I beside it
+        patch(s.getStart(f), s.body.getStart(f) + 1, "");
+        for (const t of s.body.statements) { unmodified(t); if (!ts.isInterfaceDeclaration(t) && !ts.isTypeAliasDeclaration(t) && !modified(t, K.DeclareKeyword)) patch(t.getStart(f), t.getStart(f), "declare "); visit(t); }
+        patch(s.body.getEnd() - 1, s.getEnd(), "");
+        continue;
+      }
+      unmodified(s);
+      const anonymous = (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name ? checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default) : undefined;
+      if (anonymous) {
+        const word = s.getChildren(f).find((c) => c.kind === K.FunctionKeyword || c.kind === K.ClassKeyword)!, star = (s as ts.FunctionDeclaration).asteriskToken;
+        patch((star ?? word).getEnd(), (star ?? word).getEnd(), ` ${named.get(anonymous)}`);
+      }
+      visit(s);
+    }
+    patches.sort((a, b) => a.start - b.start || a.end - b.end);
+    write(`// ${relative(dirname(entry.fileName), f.fileName)}\n`, f, 0, 0);
+    let pos = 0;
+    for (const p of patches) { write(f.text.slice(pos, p.start), f, pos); write(p.text, f, p.start, p.end); pos = p.end; }
+    write(f.text.slice(pos), f, pos);
+    // (what one module ends with does not go on in the next)
+    write("\n;\n", f, f.text.length, f.text.length);
+  }
+  write("export { };\n", entry, entry.text.length, entry.text.length);
+  const origin = (pos: number, last = false): { file: ts.SourceFile; pos: number } => {
+    let lo = 0, hi = pieces.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pieces[mid]!.at <= pos) lo = mid; else hi = mid - 1; }
+    const p = pieces[lo]!;
+    return { file: p.file, pos: p.end === undefined ? p.pos + pos - p.at : last && p.end > p.pos ? p.end - 1 : p.pos };
+  };
+  const position = (file: ts.SourceFile, pos: number): number | undefined => {
+    const i = pieces.findIndex((p, i) => p.file === file && p.end === undefined && p.pos <= pos && pos < p.pos + (pieces[i + 1]?.at ?? length) - p.at);
+    return i < 0 ? undefined : pieces[i]!.at + pos - pieces[i]!.pos;
+  };
+  return { text: out.join(""), files, still, origin, position, names, exported: (name) => {
+    const s = member(entry, name), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
+    return s && ((n && position(n.getSourceFile(), n.getStart())) ?? 0);
+  } };
+
+  /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
+  function spacesAsValues(s: ts.ImportDeclaration): boolean {
+    const c = s.importClause, b = c?.namedBindings, f = s.getSourceFile();
+    const spaces = [...(c?.name ? [c.name] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name] : b.elements.map((e) => e.name))];
+    const is = new Set(spaces.filter((n) => spaceOf(n)).map((n) => checker.getSymbolAtLocation(n)));
+    if (!is.size) return false;
+    const look = (n: ts.Node): boolean => {
+      if (ts.isImportDeclaration(n)) return false;
+      if (ts.isIdentifier(n) && refers(n) && is.has(meant(n)!)) {
+        const [, x] = partly(n.parent);
+        if (!x || !called(x)) return !(typeOnly(meant(n)!) && !isOfType(n));
+      }
+      return ts.forEachChild(n, look) ?? false;
+    };
+    return look(f);
+  }
+}
+
+/** Does the name stand where TypeScript reads a type? */
+const isOfType = (n: ts.Node): boolean => ts.isPartOfTypeNode(n) || ts.findAncestor(n, (p) => ts.isTypeQueryNode(p) || (ts.isExpression(p) && !ts.isPropertyAccessExpression(p) && !ts.isIdentifier(p) ? "quit" : false)) !== undefined;
+/** Is the name on the left of an assignment, or in a pattern there? */
+function isWritten(n: ts.Expression): boolean {
+  const p = n.parent;
+  if (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p) || ts.isSpreadElement(p) || ts.isArrayLiteralExpression(p)) return isWritten(p);
+  if (ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && p.initializer === n) || ts.isSpreadAssignment(p)) return isWritten(p.parent as ts.Expression);
+  if (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) return p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken;
+  if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === n;
+  return ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment;
+}

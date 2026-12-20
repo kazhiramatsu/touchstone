@@ -8,7 +8,7 @@ export function show(l: Lowered): string {
   const goal = (q: number): string => { const g = l.places[q]!.goal; return g ? ` : ${g.map((c) => classes[c]!.name).join("|")}` : ""; };
   const p = (q: number): string => (l.places[q]!.kind === "value" ? `%${q}` : `${l.places[q]!.name.replace(/\s+/g, "_")}%${q}`);
   const ps = (qs: number[], more?: number): string => [...qs.map(p), ...(more === undefined ? [] : [`...${p(more)}`])].join(", ");
-  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "typeof" ? `a typeof ${t[1]}` : "an array");
+  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "typeof" ? `a typeof ${t[1]}` : t[0] === "made" ? `made as ${t[1]}` : "an array");
   const text = (i: Instr): string => {
     switch (i[0]) {
       case "prim": return `${p(i[1])} = ${i[2]}`;
@@ -20,6 +20,7 @@ export function show(l: Lowered): string {
       case "obj": return `${p(i[1])} = {}`;
       case "arr": return `${p(i[1])} = []`;
       case "outside": return `${p(i[1])} = outside`;
+      case "nums": return `${p(i[1])} = numbers`;
       case "lib": return `${p(i[1])} = library(${ps(i[2])})`;
       case "copy": return `${p(i[1])} = ${p(i[2])}${goal(i[1]) && `      goal${goal(i[1])}`}`;
       case "assume": return `${p(i[1])} = ${p(i[2])} where ${i[4] ? "" : "not "}${test(i[3])}`;
@@ -31,6 +32,7 @@ export function show(l: Lowered): string {
       case "getSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]} this ${p(i[2])}`;
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
+      case "defineIndex": return `${p(i[1])}[${p(i[2])}] := ${p(i[3])}`;
       case "elem": return `${p(i[1])} = each ${p(i[2])}`;
       case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
       case "spread": return `${p(i[1])} from ${i[4]} gets ...${p(i[2])} from ${i[3]}`;

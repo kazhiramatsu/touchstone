@@ -8,30 +8,33 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load, position, type Result } from "../src/check.ts";
-import { compare, record, type Recording } from "../src/observe.ts";
+import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { formPrograms } from "./forms.ts";
 import { libraryPrograms } from "./library.ts";
 import { kept, lies, revived, silent, type Kept } from "./lies.ts";
 
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
-export type Kind = "open" | "closed" | "rules" | "refused" | "library" | "forms";
-export interface Held { kind: Kind; name: string; text: string }
+export type Kind = "open" | "closed" | "rules" | "refused" | "joined" | "library" | "forms";
+/** `modules`: the texts of the modules that it imports. */
+export interface Held { kind: Kind; name: string; text: string; modules?: string[] }
+const read = (p: string): string => readFileSync(here(p), "utf8");
 export const held = (...kinds: Kind[]): Held[] => kinds.flatMap((kind): Held[] => (kind === "library" || kind === "forms"
   ? [...(kind === "library" ? libraryPrograms : formPrograms)].map(([name, text]) => ({ kind, name: `${kind}: ${name}`, text }))
+  : kind === "joined" ? readdirSync(here(kind)).sort().map((d) => ({ kind, name: `${kind}/${d}/entry.ts`, text: read(`${kind}/${d}/entry.ts`), modules: readdirSync(here(`${kind}/${d}`)).sort().map((f) => read(`${kind}/${d}/${f}`)) }))
   : readdirSync(here(kind)).filter((f) => f.endsWith(".ts")).sort().map((f) => ({ kind, name: `${kind}/${f}`, text: readFileSync(here(`${kind}/${f}`), "utf8") }))));
 
-const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);
+const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.modules ? here(h.name) : h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);
 
-/** What a run under Node showed: what stood where, and which types were wrong. */
-export interface Shown { seen: Recording; wrong: Kept[] }
+/** What a run under Node showed: what stood where, and which types were wrong; and of several modules the text that ran. */
+export interface Shown { seen: Recording; wrong: Kept[]; text?: string }
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h);
-  return { seen: record(checkSource(program, source)), wrong: lies(program, source).lies.map(kept) };
+  return { seen: record(checkSource(program, source)), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }) };
 }
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
 const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");
-const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(h.text)).digest("hex").slice(0, 32)}.json`);
+const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(RECORDER).update(h.text).update((h.modules ?? []).join("\n"))).digest("hex").slice(0, 32)}.json`);
 export function keep(h: Held): void {
   if (existsSync(file(h))) return;
   mkdirSync(CACHE, { recursive: true });
@@ -47,11 +50,13 @@ export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "
 /** The checker's answer for the program, and what is wrong with it. */
 export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { result: Result; wrong: string[] } {
   const { program, source } = loaded(h), r = checkSource(program, source), wrong: string[] = [];
-  const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map(position))].join(", ");
+  const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", ");
   const gaps = r.gaps.map((g) => `${position(g.node)} (${g.why})`).join(", ");
   if (r.status !== "cannot tell" && r.status !== (open.length ? "open" : "proved")) wrong.push(`${r.status}, with ${open.length} open goals`);
+  // (that one does what the modules do tests/bundle.ts has seen)
+  if (run && run.text !== (h.modules && source.text)) wrong.push("the modules make another text");
   if (r.fault) wrong.push(`a fault: ${r.fault}`);
-  else if (h.kind === "refused") {
+  else if (h.kind === "refused" || (h.kind === "joined" && says("no rule"))) {
     const places = at(r.gaps.map((g) => g.node)).split(", ").sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
     if (r.status !== "cannot tell") wrong.push(`${r.status}, not refused`);
     else if (places !== says("no rule")) wrong.push(`no rule at ${gaps}; expected ${says("no rule") || "its first line to say where"}`);
@@ -60,7 +65,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   } else if (r.status === "cannot tell") wrong.push(`cannot tell: ${gaps}`);
   else if (h.kind === "open" && told(r) !== want) wrong.push(`reported otherwise than expected:\n        ${told(r).replace(/\n/g, "\n        ")}`);
   // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
-  else if ((h.kind === "rules" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind === "rules" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
+  else if ((h.kind === "rules" || h.kind === "joined" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind !== "closed" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
   // a round of the search less than it takes, and the kernel has to see it
   if (r.status !== "cannot tell" && r.proof.size > 2 && checkSource(program, source, r.proof.size >> 1).fault === undefined) wrong.push("a certificate that is not finished is accepted");
   // every open goal is told, and the way of every value that stands wrong from where it was made
@@ -80,6 +85,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   if (seen.failed) return { result: r, wrong: [...wrong, `it does not run: ${seen.failed}`] };
   for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
   if (seen.changed) wrong.push("with its values recorded it does something else");
+  if (seen.apart) wrong.push("as the modules that it is made of it does something else");
   if (seen.ended) wrong.push(`it ends early: ${seen.ended}`);
   // (some programs show a difference that the answer allows for, and say so)
   if (seen.otherwise !== h.text.includes("\n// Node's own translation does otherwise:")) wrong.push(seen.otherwise ? "Node's own translation does something else" : "Node's own translation does the same after all");

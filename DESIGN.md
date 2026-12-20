@@ -23,7 +23,8 @@ object's memory and not a wrong value.
 what it tests. An annotation, a cast, a type guard's signature or an overload's result say only what is to be shown.
 Every fault of garnet's facts about classes came from believing one of them. One use of a type as evidence got into the
 lowering all the same (`F.Call` was taken for an enum's constant because `F` was typed so), and it made a wrong
-"proved".
+"proved". Where the search spends its room they may say: a function with a type parameter has its calls told apart where
+those of others are not. A type that lies there costs an answer and never makes a wrong one.
 
 **An IR of its own, made from the syntax tree.** garnet's IR does not serve: a cast leaves no trace in it, its
 instructions have no positions, and its operations are about speed. The price is a second translation that has to be
@@ -46,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 67 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 88 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -76,12 +77,20 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the kernel follows the rules | proved; trusted are Lean's kernel and compiler, the C compiler, and three axioms every Lean proof may use (`propext`, `Classical.choice`, `Quot.sound`) |
 | the kernel reads the program it was sent | `TOUCHSTONE_ECHO=1` compares the two, in the tests always |
 | the rules are JavaScript's | read by people, compared with Node |
-| the lowering, the library's functions (`src/library.ts`) | read by people, compared with Node |
+| the lowering, what the functions of the library and of Node do (`src/library.ts`, `src/node.ts`) | read by people, compared with Node |
+| that the one text of several modules is the program (`src/bundle.ts`) | `tests/bundle.ts` compares what both do and the type of every expression; `--observe` runs the modules too |
 | that every place is asked about, for what its type says | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
 | that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
 | the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
 | the prover, the way shown for an open goal | nothing depends on them |
+
+**Two things are assumed, and nothing tests them.** No program makes the text `__proto__` or `prototype` as it runs and
+takes it for the name of a property (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could
+change what another object has, and no program that has one could be answered; where either name is written out there is no
+rule for it. And no program gets at the symbols by which the library asks an object what it does in another way than by
+writing them, say from `Symbol("x").constructor`. Written out, all but `Symbol.iterator` are refused, and so is `Symbol` as a
+value.
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
@@ -142,6 +151,11 @@ calls apart found nothing wrong in it, and five more kinds of places that nobody
 - Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
   translation of an enum or a parameter property takes some inner names for outer ones; TypeScript forgets the `let` of
   an enum in some constructors; what a `declare global` declares is Node's and not the program's.
+- What the library and Node do beside what they are for: the first line of a stack is made when the stack is first read, from
+  the name that the error has then, a timer keeps what its function is to be given, a listener of `uncaughtException` gets
+  what the program has thrown, and the options of an error may be a class.
+- The one text of several modules: a name that an enum's member or a `var` in a loop catches there, a line that goes on where
+  an `export` has been taken out, the `this` of a function that is called as a namespace's.
 - Answers that were lost on the way to the reader: two goals that each passed the other's wrong value were counted as
   open and never shown, the exit status of a crash was that of an open goal, and `info` listed what it had for a program
   that had been refused.
@@ -165,16 +179,17 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 272 answered, none wrongly (1,649 goals, 1,562 proved or never reached; 1,058,000 values seen); 669 "cannot tell". 10 of the 272 have open goals, and in all 10 the program does put something else there |
-| random programs that run to their ends | 4,700, of which 3,028 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 66,000 with 810,000 values seen, none missing |
-| TypeScript's own test programs, with calls added | 3,581 compared, 765,000 values seen, none missing |
-| random programs held to themselves (`tests/properties.ts`) | 1,130, and 2,260 of the IR: nothing changes the answer that must not |
+| garnet's conformance fixtures, 941 programs | 412 answered, none wrongly (2,517 goals, 2,382 proved or never reached; 2,565,000 values seen); 529 "cannot tell". 15 of the 412 have open goals, and 12 of these 15 do put something else there when they run |
+| random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 95,000 with 1,400,000 values seen, none missing |
+| TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
+| random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
+| random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
-| the tables, every sort of value and every name | 105,000 questions to Node, nothing left out |
-| the library's functions and the methods of its classes, an object at every position | 146 programs, 60,000 values seen, none missing |
-| the kernel | 472 lines, its rules, tables and the form of programs 977, the proof 1,648 |
-| time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.3 GB. All of tsc-ts, 180,000 lines: five minutes without the kernel, 10 GB, with no calls told apart; it was one minute before accessors and static members had rules, for now far more of it is reached. (Neither is answered yet: they use things without a rule) |
+| the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
+| the functions of the library and of Node and the methods of their classes, an object at every position | 497 programs, 247,000 values seen, none missing |
+| the kernel | 533 lines, its rules, tables and the form of programs 1,126, the proof 2,140 |
+| time and memory | all of tsc-ts, 180,000 lines in its modules: after 51 seconds, with 5.2 GB, there is no room for more, and the answer is "cannot tell". (With the search before this one it took five minutes and 10 GB to get as far) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -190,15 +205,13 @@ believing any type, and slice 4 decides on it.
 2. **Calls told apart.** Done (2026-12-20), but for the goals of one call: what `T` stands for in `f<A>()`. The places
    inside of a generic are asked today only for its constraint, and garnet compiles a generic once for each type that it
    is used with.
-3. **The language**: typed arrays, what is missing of strings and `JSON`, generators and `async`, `Object`'s functions,
-   `Proxy`. (Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a class can have; rest and spread.)
-   Measured by "cannot tell" over the fixtures; hardly one is refused for one of these alone. The order is tsc-ts's: of
-   what its 180,000 lines use, the most frequent without a rule are typed arrays and `Atomics` (147). What to mind:
-   - `Object.assign` takes every property of one object to another: a rule over all names, where `get` and `set` have
-     one.
+3. **The language**, in the order of what tsc-ts uses. Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a
+   class can have; rest and spread; arrays of numbers, errors, `Object`'s functions, names made at run time, what programs
+   for the command line use of Node, several modules. To come: generators, `async` and promises, methods with computed
+   names, `Proxy`. What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
-4. **A large program**: modules, tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
+4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
    looked at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The
    gate: how many open goals are false. If most are, that is mended before anything is built on the answers.
 5. **garnet takes the facts.**
@@ -227,14 +240,25 @@ had every tag.
 - **How far**: calls are told apart by the instruction that calls and by who runs it, a method's also by the object.
   A small function can have hundreds of such contexts and a large one four; then come as many by the instruction or the
   object alone, and then one for the rest. A call from inside of the same function's call stays in its context, so a
-  recursion is one with the call that began it. Where all this comes to too many values, the search begins again and
-  tells less apart, and in the end nothing.
+  recursion is one with the call that began it. Where all this comes to too many values, or to more memory than Node has
+  been given, the search begins again and tells less apart, and in the end nothing.
 - **Not told apart**: the evaluations of a class, what is thrown (one set for the program), and before and after.
 
 Two fixtures that were open though nothing is wrong are proved by it, and nothing that was proved is lost. In a large
 program it hardly matters: of the parser of tsc-ts in one file (34,000 lines, 11,500 goals) the same six goals stay open
 with it and without, and of the whole compiler hardly fewer. What mixes values there are type guards that are functions
 and tags that are tested as ranges or bits, which is slice 4. (Both were counted as if everything in them had a rule.)
+
+That was too soon to say. Where nothing is told apart, one function in tsc-ts hands everything on:
+`merged<T>(source: T, target: T): T`, called for a path and for a table of paths, gives both to both, and from there it
+goes into every path. So between telling all calls apart and none there is a way that goes by the types (2026-12-20): told
+apart are the calls of what its types leave open, a type parameter, `any` or several signatures, the objects of classes
+with type parameters, and what is made in them. For the rest the types say by themselves what comes together, and telling
+it apart cost room and gained nothing. tsc-ts then stays clean four times as long.
+
+In the search a value goes once along each way that leads on from where it is kept, and an instruction that looks at values
+is taken up again for the new ones alone. Before, whoever had read a place went through all of it whenever it grew, and
+tsc-ts ended in five minutes instead of one.
 
 ## Iteration, `Map` and `Set`, patterns
 
@@ -269,8 +293,9 @@ The first part of slice 3, in one go: `for (const [k, v] of m)` needs all of it.
   four fifths of what was kept.
 - **In the search** the functions of these classes are told apart by the object alone, and without a limit: what `m.get`
   gives depends on nothing but `m`. Constructors are told apart by the class that is made in any case: what one hands to
-  `super(...)` is most often the tag by which that is known. The search goes from fine to coarse in three steps now, each with more room. The first
-  tells what is made in methods of methods apart, as the result of an iterator's `next()` is.
+  `super(...)` is most often the tag by which that is known. The search goes from fine to coarse in three steps now,
+  each with more room. The first tells what is made in methods of methods apart, as the result of an iterator's `next()`
+  is.
 
 For tsc-ts this means that nothing in it that has to do with `Map`, `Set` or patterns is without a rule, and that the
 price of the coarsest way shows: values get through maps now, and of its 88,000 class-typed places 29% have something in
@@ -317,6 +342,44 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
   give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
   a random program found it.
+
+## The library, Node, and names that nobody knows
+
+The last part of slice 3 so far, by what tsc-ts uses: arrays of numbers, errors, `Object`'s functions, files and threads, and
+`o[k]` where `k` is any text.
+
+- **What a function does with what it is given is written in the IR**, call by call (`src/library.ts`, `src/node.ts`): what it
+  reads of it, what becomes a text or a number, which function it calls with what, now or later. Each can so be held against
+  Node with an object at every position. A function that has no entry is refused, and an entry is there when some program
+  has needed it.
+- **Where a function does more than anybody would follow, only plain things go in.** A timer keeps its arguments, a thread's
+  options are asked for names that only Node's text tells, and `Buffer.from` asks an object for four ways to be bytes. To
+  follow these gains no answer that somebody has wanted.
+- **A function of the library as a value is one of the IR's**, which takes any number of arguments and does what a call does.
+  `Number.parseInt` is `parseInt` there too: what stands under two names is compared in Node.
+- **An error is an instance of a class**, like a `Map`, but there are some that the program has not made. So what comes from
+  outside may be one, `instanceof` may say either of it, and nothing is stored on such a class.
+- **Arrays of numbers are a sort of value**: what is stored there becomes a number, and nothing of the program's stays there.
+- **An index that nobody knows may spell any name.** To read by it gives all that the thing has and calls all its getters, to
+  store by it calls all its setters. What is stored so is kept for itself: under any text, or under a number or a symbol,
+  which no written name but a number reaches. Otherwise one `o[k] = v` would have put `v` into every field of every object
+  that comes there.
+- **A field whose name is worked out is defined too** (`defineIndex`), whatever accessor has that name. A type says which
+  field it is only for a name that it knows, so such a field is asked for where it is written as well.
+
+## Several modules
+
+`src/bundle.ts` puts the modules of a program behind each other, in the order in which they run, and everything else here
+reads one text.
+
+- **One text, and not one lowering for many files**: the places, the comparison with Node and the reports stay what they
+  were. Each piece of the text knows its module and its position there, and what is reported is named by those.
+- **It is the modules' own text**, but for `import` and `export`, which go, and for names that would meet: those get a
+  number behind them. Nothing is printed anew, for the types and casts are what is asked, and what Node makes of the
+  lines is compared. Where a name may mean another thing than in its module, an inner one, an enum's member or a global, it
+  is another name as well.
+- **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this`, and
+  `import()`. A module of which only types are used does not run, and stands in front.
 
 ## Others
 

@@ -8,4 +8,4 @@ import { parts } from "./parts.ts";
 
 const want = expected();
 for (const [name, wrongs] of Object.entries(parts)) test(name, () => { expect(wrongs()).toEqual([]); });
-for (const h of held("rules", "refused", "open", "closed", "library", "forms")) test(h.name, () => { expect(judge(h, h.kind === "refused" ? undefined : found(h), want.get(h.name)).wrong).toEqual([]); });
+for (const h of held("rules", "refused", "open", "closed", "joined", "library", "forms")) test(h.name, () => { expect(judge(h, h.kind === "refused" ? undefined : found(h), want.get(h.name)).wrong.join("\n")).toBe(""); });

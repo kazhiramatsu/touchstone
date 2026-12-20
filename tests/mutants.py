@@ -10,7 +10,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import os, pathlib, queue, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts"
+L, B, T, C, M, P, U, N, O = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts"
 MUTANTS = [
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
@@ -57,7 +57,7 @@ MUTANTS = [
     ("whatever is called `isArray` is the library's", L, 'called.name.text === "isArray" && this.libraryName(called.expression) === "Array")', 'called.name.text === "isArray")'),
     ("what a case assigns is not seen by its own switch", L, "this.under(facts, [s.expression, ...cases.map((x) => x.expression)],", "this.under(facts, [s.expression],"),
     ("a class that extends itself is like any other", L, "        if (this.isBelow(p, id)) {", "        if (false) {"),
-    ("a class below sees a method that is called `constructor`", T, 'k === "constructor" ? [c] : this.chain(c)', "this.chain(c)"),
+    ('a class below sees a method that is called `constructor`', T, '.filter(([k]) => k !== "constructor" || q === c)', ''),
     ("a cast is asked about and given nothing", L, '        this.emit(["copy", d, s], e);\n        return d;\n      }\n      case K.NumericLiteral', '        return d;\n      }\n      case K.NumericLiteral'),
     ("a verdict is taken for the goal before it", C, "    if (verdict.proved[j]) return", "    if (verdict.proved[j + 1] ?? true) return"),
     ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
@@ -69,10 +69,10 @@ MUTANTS = [
     ("a narrowed `this` is not asked again", L, "this.places[this.self]!.goal?.join() === goal.join()", "true"),
     ("two classes at once ask for nothing", L, 'return classes.length === 0 ? "anything" : ', 'return classes.length !== 1 ? "anything" : '),
     ("a variable that is exported once of two times is two", L, "if (s && key(this.checker.getExportSymbolOfSymbol(s)) !== key(s)) this.emit(", "if (false && s) this.emit("),
-    ("an export called `then` is like any other", L, "    if (exported) this.emit(", "    if (exported && false) this.emit("),
+    ("an export called `then` is like any other", L, '    if (then !== undefined) this.emit(["norule", "an export', '    if (then !== undefined && false) this.emit(["norule", "an export'),
     ("a cast that is called asks for nothing", L, "&& this.goalOf(this.checker.getTypeFromTypeNode(c.type))) return this.refuse(e, \"a call of", "&& false) return this.refuse(e, \"a call of"),
     ("a function does not run again in the middle of itself", L, "if (!here || (!ts.isSourceFile(here) && owner", "if (!here || (false && owner"),
-    ("what nobody looked at counts where it stands", L, "      this.fn = 0;\n", "      for (let f: ts.Node | undefined = n.parent; f; f = f.parent) if (this.fnOf.has(f)) { this.fn = this.fnOf.get(f)![0]!; break; }\n"),
+    ('what nobody looked at counts where it stands', L, '      this.fn = 0;\n      this.emit(["norule", `${kind(n)}, which', '      for (let f: ts.Node | undefined = n.parent; f; f = f.parent) if (this.fnOf.has(f)) { this.fn = this.fnOf.get(f)!; break; }\n      this.emit(["norule", `${kind(n)}, which'),
     ("`E?.K` is the constant", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before', "// (before"),
     ("an enum that is not read runs nothing", L, "if (!this.enumMembers(e)) { this.refuse(s,", "if (false) { this.refuse(s,"),
     ("a parameter property is there with its argument", L, 'inInit((self) => this.emit(["define", self, k, this.undef(p)], p));      // (there', "void k;      // (there"),
@@ -87,12 +87,12 @@ MUTANTS = [
     ("an enum's value may come from outside", L, "Number.isFinite(v) && (!by || number(by))", "true"),
     ("what a comparator gives stays an object", B, '  o.emit(["coerce", r]);                       //', "  //"),
     ("a sort with a comparator asks for no texts", B, '  o.emit(["coerce", a]);                       //', "  //"),
-    ("`JSON.stringify` runs nothing", B, '    o.emit(["lib", o.temp(), args]);          //', "    //"),
-    ("`%j` runs nothing", B, 'if (said === undefined || said.includes("%j"))', "if (said === undefined)"),
+    ('`JSON.stringify` runs nothing', B, '    if (v !== undefined) serialized(o, v, by);\n', ''),
+    ('`%j` runs nothing', B, 'if (rest.length && said("%j"))', 'if (rest.length && first === undefined)'),
     ("`+` runs no toString", L, "    this.coerce(l, e.left);\n    this.coerce(r, e.right);", ""),
     ("a case is not reached from the one before", L, "      before = last && leaves(last) ? undefined : facts;", "      void last; before = undefined;"),
-    ("a thrown value stays where it is", L, '        this.emit(["throw", v], s);\n', ""),
-    ("nobody asks a thrown value for its text", L, "        this.coerce(v, s);\n        uncaught(", "        uncaught("),
+    ('a thrown value stays where it is', L, '        this.emit(["throw", this.expr((s as ts.ThrowStatement).expression)], s);\n', '        this.expr((s as ts.ThrowStatement).expression);\n'),
+    ('nobody asks a thrown value for its text', L, '      this.coerce(v, this.file);\n      uncaught(', '      uncaught('),
     ("a `not` in a test is not seen", L, "return this.facts(c.operand, !truth);", "return this.facts(c.operand, truth);"),
     ("`if (a || b)` says both", L, "if ((op === K.AmpersandAmpersandToken) !== truth) return either(l, r);", "if (!truth) return either(l, r);"),
     ("a method's `this` is not its object", L, '      this.emit(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);',
@@ -152,18 +152,18 @@ MUTANTS = [
     ("what a spread hands to a parameter is asked for nothing", L, "for (let i = known; i < own; i++)", "for (let i = own; i < own; i++)"),
     ("what a spread hands to a tuple's front is asked for nothing", L, "for (let j = Math.max(0, known - own); j < each; j++)", "for (let j = each; j < each; j++)"),
     ("what a spread hands to the rest is asked for nothing", L, "      ask(q, at, rest, this.restOf(typeOf(rest), front, Infinity, true));", "      void q;"),
-    ("a library's function takes one argument from a spread", L, "return [...fixed, x, x];", "return [...fixed, x];"),
-    ("an array's method takes a spread wherever it stands", L, "fixed.length >= (alike.get(k!) ?? Infinity)", "true"),
+    ("a library's function takes two arguments from a spread", L, "return a; }), x], x];", "return a; }).slice(0, 2)], x];"),
+    ("an array's method takes a spread wherever it stands", L, 'fixed.length >= (alike.get(k) ?? Infinity)', 'true'),
     ("the rest of an object has all of it", L, 'parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : []))', "[]"),
     ("the rest of an array begins where the pattern does", L, '["spread", q, there, key.from, 0]', '["spread", q, there, 0, 0]'),
     ("what an object takes over is not asked for its class", L, 'this.receiver(p.expression, "{ ... }")', "this.expr(p.expression)"),
     ("`slice()` moves the elements", B, '["spread", r, a, 0, 0]); o.emit(["copy", d, r]); },', '["spread", r, a, 0, 1]); o.emit(["copy", d, r]); },'),
     ("a class's own name is never asked for when it is printed", B, "  if (o.named) {", "  if (false as boolean) {"),
-    ("a static `name` is like any other", L, 'this.nameOf(n.name) === "name") this.staticName = true;', 'this.nameOf(n.name) === "name") this.staticName = false;'),
+    ("a static `name` is like any other", L, '(this.nameOf(n.name) ?? "name") === "name") this.staticName = true;', '(this.nameOf(n.name) ?? "name") === "name") this.staticName = false;'),
     ("what an accessor of an element gives is not asked for when it is printed", B, 'for (const v of [x, read(o, x, "0"), read(o, x, "1")])', "for (const v of [x])"),
     ("an accessor says nothing of what is above it", L, "ts.isGetAccessor(n) ? [is] : this.callsOf(is)", "ts.isGetAccessor(n) ? [] : this.callsOf(is)"),
     # what a second reader found in these
-    ("a class statement's contexts are taken for values", P, "this.add(this.evalsOf(i[2]), x);", "this.put(this.evalsOf(i[2]), x);"),
+    ("a class statement's contexts are taken for values", P, '        this.add(this.evalsOf(i[2]), x, { f: this.now.f, n, from: undefined });', '        this.put(this.evalsOf(i[2]), x);'),
     ("the library's declarations are of 2022", C, "target: ts.ScriptTarget.ESNext, module:", "target: ts.ScriptTarget.ES2022, module:"),
     ("what an iterator's `next()` gives is the iterator", B, "    [[\"next\"], next], [[ITERATOR], itself],", "    [[\"next\"], itself], [[ITERATOR], itself],"),
     ("every iterator has a `return`", B, "    [[\"next\"], next], [[ITERATOR], itself],", "    [[\"next\"], next], [[\"return\"], itself], [[ITERATOR], itself],"),
@@ -172,9 +172,9 @@ MUTANTS = [
     ("what is iterated is not told when it is left", B, '  o.emit(["callm", o.temp(), it, "return", []]);', ""),
     ("`flatMap` wants something to iterate", B, "copied(o, iterate(o, r), steps(o, r))", "iterate(o, r)"),
     ("printing runs nothing", B, "  const kinds = [\"Map\", \"Set\"].filter((k) => o.names(k)),", "  const kinds: string[] = [],"),
-    ("printing shows only what it is given", B, '  o.emit(["values", all, all]);\n', ""),
+    ('printing shows only what it is given', B, '  const all = copied(o, ...vs);\n  o.emit(["values", all, all]);\n', '  const all = copied(o, ...vs);\n'),
     ("a printed collection's size is a number", B, '  o.emit(["coerce", read(o, m, "size")]);\n', ""),
-    ("what nobody catches is not shown", L, "        uncaught(this.out(s), v);\n", ""),
+    ('what nobody catches is not shown', L, '      uncaught(this.out(this.file), v);\n', ''),
     ("what stands in for nothing has no type", L, "...(initial ? [this.typeOf(initial)] : [])], 0);", "], 0);"),
     ("of two tuples the first says what a part is", L, "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types)", "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types.slice(0, 1))"),
     ("an array has no part under a number's name", L, "(/^\\d+$/.test(name) ? t.getNumberIndexType() : undefined) ??", ""),
@@ -193,21 +193,97 @@ MUTANTS = [
     ("`super.m()` runs the method of the object's own class", L, '["getSuper", d, this.self, up.parent, k]', '["get", d, this.self, k]'),
     ("`super.m()` has no `this`", L, 'this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);', 'this.emit(["call", d, this.superMember(of, k), this.undef(e), ...args], e);'),
     ("a private name is the same in every class", L, "`\\ue001${id}${n.text}`", "`\\ue001${n.text}`"),
-    ("a class is not asked for its iterator", B, 'for (const t of ["object", "function"])', 'for (const t of ["object"])'),
-    ("one map is as good as another", P, "collection && this.way.sites > 0 ? COLLECTIONS : this.way.sites", "this.way.sites > 0 ? 1 : 0"),
+    ('a class is not asked for its iterator', B, 'for (const t of ["object", "function"]) o.emit(["assume", object, e', 'for (const t of ["object"]) o.emit(["assume", object, e'),
+    ('one map is as good as another', P, 'collection && this.way.sites > 0 ? COLLECTIONS :', 'collection && this.way.sites > 0 ? 1 :'),
     # what a third reader found in these
     ("nobody asks whether an iterator has ended", B, '  read(o, s, "done");', "  //"),
     ("Node asks nothing of an error that nobody catches", B, "  for (const k of UNCAUGHT) if (o.accessors.has(k))", "  for (const k of UNCAUGHT) if (false as boolean)"),
-    ("an error's message stays what it is", B, '  if (o.accessors.has("message")) o.emit(["set", v, "message", prim(o, "str")]);\n', ""),
-    ("Node asks nothing of an object that it prints", B, "asked = PRINTED.filter((k) => o.accessors.has(k));", "asked: string[] = [];"),
+    ("an error's message stays what it is", B, '  o.emit(["set", own, "message", prim(o, "str")]);\n', ''),
+    ('Node asks nothing of an object that it prints', B, 'asked = PRINTED.filter((k) => o.accessors.has(k)),', 'asked: string[] = [],'),
     ("`super.m?.()` is never undefined", L, '        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n        return d;\n      }\n      let o', "        return d;\n      }\n      let o"),
     ("a class is shown by its own name alone", L, 'if (this.staticName) this.emit(["get", this.temp(t), sup, "name"], t);', ""),
-    ("the size of a Map is a field of its own", B, "  [\"Map\", { getters: sized, ctor:", "  [\"Map\", { fields: [0, (o, self) => o.emit([\"set\", self, \"size\", prim(o, \"num\")])], ctor:"),
+    ('the size of a Map is a field of its own', B, '  ["Map", { outside: true, getters: sized, ctor:', '  ["Map", { outside: true, fields: [0, (o, self) => o.emit(["set", self, "size", prim(o, "num")])], ctor:'),
     ("the field is asked for what an accessor gets", L, " && !(k !== undefined && this.accessors.has(k)) ? field", " ? field"),
     ("what an accessor of a literal gives is asked for nothing", L, " : placed ? this.goalOf(placed) : this.givenAbove(n)", " : this.givenAbove(n)"),
     ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
     ("what an object is given by an accessor of its type is asked for nothing", L, "field || (d && ts.isAccessor(d)) || this.goalOf(of)", "field || this.goalOf(of)"),
     ("what a type adds to a class itself is asked for nothing", L, "this.goalOf(of) || this.isOfClass(of) ?", "this.goalOf(of) ?"),
+    ('a property of a name that nobody knows is undefined', P, 'if (w === "str") this.flow(this.any(v), to);', 'if (w === "str") this.put(to, this.flat[0]!);'),
+    ('what is stored under a name that nobody knows is nowhere', P, '    this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));\n', ''),
+    ('an object as a name is asked for nothing', P, 'this.asks(x, this.to(i[3]));', ''),
+    ('what is deleted by an object is not asked for its name', L, 'else this.coerce(this.index(o.argumentExpression), o);', 'else this.index(o.argumentExpression);'),
+    ('a function forgets what is stored under a number', T, 'case "inst": case "obj": case "cls": case "fn": return "key";', 'case "inst": case "obj": case "cls": return "key"; case "fn": return "plain";'),
+    ('numbers forget what is stored under `undefined`', T, 'return k === "num" ? "number" : "key";', 'return "number";'),
+    ('`Array.from` gives its function no `this`', B, 'o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]);\n      o.emit(["assume", none', 'o.emit(["call", y, f, undef(o), [x, prim(o, "num")]]);\n      o.emit(["assume", none'),
+    ('`Array.from` sees nothing in what cannot be iterated', B, '  o.emit(["index", x, like, prim(o, "num")]);\n', ''),
+    ('`Object.assign` stores nothing but in literals', B, '      o.emit(["setIndex", other, name, owned(o, s)]);\n', ''),
+    ('`Object.assign` makes properties where there is a setter', B, 'if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
+    ('`Object.assign` gives a primitive back as it is', B, '    o.emit(["copy", d, wrapper]);\n', '    o.emit(["copy", d, alone]);\n'),
+    ('`Object.values` runs no accessor', B, 'o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },\n  "Object.entries"', '{ const x = o.temp(); o.emit(["values", x, v]); o.emit(["copy", d, listOf(o, x)]); } return true; },\n  "Object.entries"'),
+    ('an object with any prototype is an object without one', B, 'return args.length === 1 && said[0] === null; },', 'return true; },'),
+    ("a symbol of Node's is a symbol like any other", B, '&& Boolean(said) && !said!.startsWith("nodejs."),', '&& Boolean(said),'),
+    ('what `JSON.parse` is given to call is not called', B, '    if (by !== undefined) {\n      // (it is given each value', '    if (by === undefined) {\n      // (it is given each value'),
+    ('what a timer is given is not handed on', B, 'if (f !== undefined) later(o, f, args, others(o, more)); if (ms', 'if (f !== undefined) later(o, f, []); if (ms'),
+    ('an array of numbers is made of nothing but numbers', B, 'const x = elements(o, from); o.emit(["coerce", x]); return x;', 'const x = elements(o, from); return x;'),
+    ('an error forgets its cause', B, '      has(o, self, "cause", read(o, object, "cause"));\n', ''),
+    ('an error that is printed is not asked for its cause', B, 'for (const k of ["stack", ...OF_AN_ERROR]) o.emit', 'for (const k of ["stack"]) o.emit'),
+    ("a class of the library's has nothing itself", L, 'for (const k of statics ?? []) {', 'for (const k of [] as string[]) {'),
+    ("nothing of the library's classes comes from outside", L, 'once: true, outside: outside === true };', 'once: true, outside: false };'),
+    ("`new` alone calls a class of the library's", T, 'callsLibrary(a: AVal): boolean { return a[0] === "outside" || (a[0] === "cls" && this.p.classes[a[1]]!.outside); }', 'callsLibrary(a: AVal): boolean { return a[0] === "outside"; }'),
+    ("a library's function as a value gives nothing", L, 'if (!call(into, args, fn.ret, [], more)) into.emit', 'if (!call(into, args, into.temp(), [], more)) into.emit'),
+    ("a library's function as a value asks its arguments nothing", L, 'const [args, more] = this.oneByOne([[], fn.rest!], this.file);', 'const [args, more] = [[this.undef(this.file)], undefined];'),
+    ('what comes from outside is asked as an array', L, 'if (!method && !(test[0] === "made" && kinds.some(([, m]) => m))) continue;', 'if (!method) continue;'),
+    ('a name that two modules have stays as it is', U, 'const name = free ? text : fresh(text);', 'const name = text === "default" ? fresh(text) : text;'),
+    ("an inner name may be what a module's comes to be called", U, 'const meets = [...(by.get(s) ?? [])].some(', 'const meets = false && [...(by.get(s) ?? [])].some('),
+    ('what a module ends with goes on in the next', U, '    write("\\n;\\n", f, f.text.length, f.text.length);\n', '    write("\\n", f, f.text.length, f.text.length);\n'),
+    ('`{ x }` loses its name with x', U, 'short ? `${n.text}: ${t}` : t', 't'),
+    ('a default is another name for a variable that changes', U, 'if (e && tops.has(e) && !assigned.has(e)) continue;', 'if (e && tops.has(e)) continue;'),
+    # what a fourth reader found: in the one text of several modules,
+    ("a function that a namespace has gets no `this`", U, "ts.isDeleteExpression(n.parent) || asksThis(n, ended(x)) ||", "ts.isDeleteExpression(n.parent) ||"),
+    ("a module that imports itself knows its names by one name", U, ".some(([g, as]) => inner.get(g)!.has(text)", ".some(([g, as]) => g !== s.declarations?.[0]?.getSourceFile() && inner.get(g)!.has(text)"),
+    ("a namespace is a module's default like another thing", U, "const spaces = [...(c?.name ? [c.name] : []), ", "const spaces = ["),
+    ("a `var` in a statement is nobody's", U, "  if (inner.length) return inner;\n", ""),
+    ("an enum's member is no name in it", U, "      if (ts.isEnumMember(n) && (ts.isIdentifier(n.name) || ts.isStringLiteralLike(n.name))) own.add(n.name.text);\n", ""),
+    ("a line goes on where an export is taken out", U, 'if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }', 'if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ""); continue; }'),
+    ("a line goes on where an import is taken out", U, 'if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), ";");', 'if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), "");'),
+    ("what is imported for its type is there as a value", U, "|| (!isOfType(n) && typeOnly(s)))) t = fresh(n.text);", ")) t = fresh(n.text);"),
+    ("the entry's `then` is lost with its export", L, 'const then = joinOf(this.file)?.exported("then") ?? ', "const then = "),
+    # in fields with computed names and in `super`,
+    ("a field with a computed name is asked for nothing", L, "          if (!goal) return;\n", "          void goal; if (goal !== null) return;\n"),
+    ("a field with a computed name holds what it begins with", L, '          if (known) this.emit(["index", q, self, i], m);\n', ""),
+    ("what a field with a computed name begins with is asked for nothing", L, '          this.emit(["copy", q, v], m);\n          if (known)', '          this.emit(["undef", q], m);\n          if (known)'),
+    ("a field under a symbol is asked for by another name", L, '["own", q, o, k] : ["index", q, o, this.prim("other", by)]', '["own", q, o, k] : ["own", q, o, name]'),
+    ("the name of a field is a text already", L, "        this.coerce(i, m.name);\n", ""),
+    ("`super` in the name of a field is the field's", L, "        this.above = above;\n        const i = this.expr(m.name.expression)", "        const i = this.expr(m.name.expression)"),
+    ("a field with a computed name is stored", L, '["defineIndex", self, i, v]', '["setIndex", self, i, v]'),
+    ("a class above of the library's has no method of its own", L, " : this.classes[c]!.members.some(([name]) => name === k)", " : false"),
+    ("an error above has no name", L, 'if ((k === "name" || k === "message") && this.upFrom', 'if (k === "message" && this.upFrom'),
+    ("`Symbol` is a function like any other", L, 'return (lib === "Symbol" ? undefined : this.libraryValue(lib, e))', "return this.libraryValue(lib, e)"),
+    ("a symbol of the library's is a name like any other", L, "SYMBOLS.has(n.text) && !ts.isPartOfTypeNode(n)", "SYMBOLS.has(n.text) && false && !ts.isPartOfTypeNode(n)"),
+    ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
+    ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
+    # and in what the library and Node do with what they are given
+    ("the options of an error are an object", B, 'for (const t of ["object", "function"]) o.emit(["assume", object, options!', 'for (const t of ["object"]) o.emit(["assume", object, options!'),
+    ("the first line of a stack is there from the beginning", B, 'for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }', "void read(o, e, \"name\"); }"),
+    ("a stack is a text", B, 'for (const k of ["stack", ...OF_AN_ERROR]) o.emit', "for (const k of OF_AN_ERROR) o.emit"),
+    ("nobody asks how long a message is", B, '    for (const k of ["name", "message"]) o.emit(["coerce", read(o, read(o, e, k), "length")]);\n', ""),
+    ("a reviver is told a name and a value", B, '[prim(o, "str"), foreign(o), foreign(o)]]);\n      o.emit(["lib", o.temp(), [r]]);', '[prim(o, "str"), foreign(o)]]);\n      o.emit(["lib", o.temp(), [r]]);'),
+    ("the wrapper of a primitive has nothing", B, '    for (const s of from) o.emit(["setIndex", wrapper, prim(o, "num"), owned(o, s)]);', "    void wrapper;"),
+    ("nobody knows what text a symbol has that is made of something else", B, '&& Boolean(said) && !said!.startsWith', '&& said !== undefined && !(said ?? "").startsWith'),
+    ("what nobody catches goes nowhere", B, 'for (const k of ["uncaughtException", "uncaughtExceptionMonitor", "unhandledRejection"])', "for (const k of [] as string[])"),
+    ("nobody is told of a listener", B, '  o.emit(["lib", o.temp(), [where("newListener"), where("removeListener")]]);\n', ""),
+    ("a timer does not keep what it is given", B, 'o.emit(["lib", d, args]); return true; };', 'o.emit(["outside", d]); return true; };'),
+    ("a timer that is taken back is not looked at", B, 'o.emit(["lib", o.temp(), args]); o.emit(["undef", d]); return true; };', 'void args; o.emit(["undef", d]); return true; };'),
+    ("an error is cloned without being asked", B, '  for (const k of UNCAUGHT) o.emit(["coerce", read(o, e, k)]);\n}\n/** The text that', "}\n/** The text that"),
+    ("a path is a text however it is asked for", N, 'unless("str", "numbers")', 'asks("str")'),
+    ("a command always gives its output", N, 'unless("numbers", "str", "undef")', 'unless("numbers", "str")'),
+    ("bytes are made of elements alone", N, '      o.emit(["lib", o.temp(), [other]]);\n', ""),
+    ("the options of a thread are a literal's", N, "data(o, [but, other]);", "data(o, [but]);"),
+    ("the immediate does not keep what it is given", N, 'o.emit(["lib", d, args]); return true; }], ["clearImmediate", forgets]', 'give(o, d, "outside"); return true; }], ["clearImmediate", forgets]'),
+    ("a method is there whatever comes behind it", O, 'typeof f === "function" && !hasOf(fns, f) &&', 'typeof f === "function" &&'),
+    ("the modules do what their one text does", O, "apart: modules !== undefined && ", "apart: false && modules !== undefined && "),
+    ("the memory is enough", P, "if (cramped()) throw NO_ROOM;", "if (cramped() && false) throw NO_ROOM;"),
+    ("a place is one of the text that the modules have become", M, "whole ? whole.position(file, there) : there : undefined", "there : undefined"),
     ("a spread stands for one argument", L, "(ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);", "1 + 0 * this.lengthOf(this.typeOf(a)), 0);"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
@@ -215,7 +291,7 @@ wanted = [a for a in args if not a.startswith("-j")]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
 env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O)}
 todo, unseen = queue.Queue(), []
 for name, path, text, fault in MUTANTS:
     if sources[path].count(text) != 1:
@@ -233,7 +309,7 @@ def seen_by(work):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):
@@ -266,6 +342,9 @@ with tempfile.TemporaryDirectory() as tmp:
         (work / "node_modules").symlink_to(HERE / "node_modules")
     # (what the programs do under Node is written down once: it is not the checker's affair)
     subprocess.run(["node", "-e", "import('./tests/checker.setup.ts').then((m) => m.default())"], cwd=copies[0], env=env, check=True)
+    # (a test that fails anyway would see every fault)
+    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env=env, capture_output=True).returncode:
+        sys.exit("the tests fail without a fault too")
     threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
     for t in threads:
         t.start()
