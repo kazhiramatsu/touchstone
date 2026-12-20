@@ -3,7 +3,7 @@
 // anywhere, and then every index may have it.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
-const a: any = new A(), b: any = new B(), one: any = 1;
+const a: any = new A(), b: any = new B(), one: any = Number("1");
 const pair: any = [a, b], zero: A = pair[0], named: A = pair["0"], last: B = pair[1], none: A = pair[2];
 const same: any = [a, b], other: A = same[1];
 const some: A = pair[one - 1];                    // (nobody knows which)

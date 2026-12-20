@@ -16,10 +16,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load } from "../src/check.ts";
-import { spell, type Args, type AVal, type Cert, type Instr, type Member, type PKind, type Program, type Test } from "../src/ir.ts";
+import { NUMBERED, spell, type Args, type AVal, type Cert, type Instr, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
+import { asked, mayNumber, namesElement } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
 
 const K = ts.SyntaxKind, dir = mkdtempSync(join(tmpdir(), "touchstone-properties-")), file = join(dir, "program.ts");
@@ -140,7 +141,7 @@ function ir(r: Random): { program: Program; places: number } {
   const program: Program = { fns: [], classes: [], home: Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))) };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
-    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3),
+    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [],
       members: own.length ? [...new Set(Array.from({ length: r.below(4) }, () => r.pick(KEYS)))].map((k): Member => (r.chance(0.6) ? [k, "method", r.pick(own)] : [k, "accessor", maybe(), maybe()])) : [], init: maybe(), ctor: maybe() });
   }
   for (let f = 0; f < fns; f++) {
@@ -149,8 +150,9 @@ function ir(r: Random): { program: Program; places: number } {
     const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
     // (what a call hands over as an array, and where the rest of it goes, has to be one that the program makes)
     const list = f * per + r.below(per), given = (): Args => (r.chance(0.2) ? [qs(), list] : [qs()]), bag = f * per + r.below(per), small = (): number => r.below(3);
-    const test = (): Test => r.pick<() => Test>([() => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["arr"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "function"])]])();
-    const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
+    const numeric = (): Numeric => { const mask = 1 + r.below(7); return r.chance(0.5) ? ["least", r.below(4) - 1] : ["bits", mask, mask & r.below(8)]; };
+    const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "function"])]])();
+    const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "5", "2.5", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
     const make = (): Instr => r.pick<() => Instr>([
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
       ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
@@ -168,15 +170,18 @@ function ir(r: Random): { program: Program; places: number } {
 /** The certificate without one of its values: what it was, and the rest. (A literal is not missed at a place that has any
  *  primitive of its kind, nor at one index of an array or under one name of an object what may stand at any.) */
 function* without(c: Cert): Generator<[string, Cert]> {
-  const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" ");
-  const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return v[0] === "const" && vs.some((j) => { const w = c.vals[j]!; return w[0] === "prim" && w[1] === v[1]; }); };
-  for (const [n, [x, q, vs]] of c.place.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} at ${q} in context ${x}`, { ...c, place: c.place.with(n, [x, q, cut(vs, i)]) }];
-  const anywhere = (o: number): number[] => c.elems.find(([of]) => of === o)?.[1] ?? [];
-  for (const [n, [o, k, vs]] of c.field.entries()) for (const i of vs.keys()) if (!spare(vs, i) && !anywhere(o).includes(vs[i]!) && !spare([...anywhere(o), vs[i]!], anywhere(o).length)) yield [`${is(vs[i]!)} in .${k} of ${is(o)}`, { ...c, field: c.field.with(n, [o, k, cut(vs, i)]) }];
-  for (const [n, [o, vs]] of c.elems.entries()) for (const i of vs.keys()) if (!spare(vs, i)) yield [`${is(vs[i]!)} in ${is(o)}`, { ...c, elems: c.elems.with(n, [o, cut(vs, i)]) }];
-  for (const list of ["getters", "setters"] as const) for (const [n, [o, k, vs]] of c[list].entries()) for (const i of vs.keys()) yield [`${is(vs[i]!)} of the ${list} .${k} of ${is(o)}`, { ...c, [list]: c[list].with(n, [o, k, cut(vs, i)]) }];
-  for (const i of c.thrown.keys()) if (!spare(c.thrown, i)) yield [`thrown ${is(c.thrown[i]!)}`, { ...c, thrown: cut(c.thrown, i) }];
-  for (const i of c.coerced.keys()) yield [`coerced ${is(c.coerced[i]!)}`, { ...c, coerced: cut(c.coerced, i) }];
+  const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" "), of = (s: number): number[] => c.sets[s]!;
+  /** With one more set, which only one entry has: that without the value. */
+  const less = (s: number, i: number, entry: (set: number) => Partial<Cert>): Cert => ({ ...c, sets: [...c.sets, cut(of(s), i)], ...entry(c.sets.length) });
+  const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || asked(v) !== undefined) && vs.some((j) => { const w = c.vals[j]!, of = asked(w); return w[0] === "prim" && w[1] === v[1] && (!of || (v[0] === "const" && mayNumber(v, of.test, of.truth))); }); };
+  for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
+  // (an object has under a number's name what it may have under any, or under any number's)
+  const anywhere = (o: number, k = ""): number[] => [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
+  for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
+  for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
+  for (const list of ["getters", "setters"] as const) for (const [n, [o, k, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} of the ${list} .${k} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, k, t]) }))];
+  for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
+  for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
   for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
 }

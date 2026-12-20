@@ -8,8 +8,8 @@
 // truth.
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { NUMBERED, type Args, type AVal, type Cert, type Instr, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, bag, functionMembers, isIndex, keysOf, leadsToPrototype, mayArr, mayBig, mayEq, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain } from "./tables.ts";
+import { NUMBERED, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { Tables, asked, bag, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -20,8 +20,9 @@ export interface Holder {
   id: number;
   values: number[];
   origins: Origin[];
-  /** How many numbers and texts are told by themselves. */
+  /** How many numbers and texts are told by themselves. `likes`: those of which only what a test has said is known. */
   literals: number;
+  likes: number[] | undefined;
   /** Where all that comes here goes on to, and how many of the values have gone there. */
   edges: Edge[];
   sent: number;
@@ -61,7 +62,7 @@ export interface Proof {
 
 /** `told`: which of its function's calls it is for, roughly. `by`: the context that entered it first, and where (outside of
  *  the library). `self`: the object that its method was called on. */
-interface Context { f: number; around: number; depth: number; told: string; by: number; at: { f: number; n: number }; self: number | undefined; places: Map<number, Holder> }
+interface Context { f: number; around: number; depth: number; told: string; by: number; at: { f: number; n: number }; call: string; self: number | undefined; places: Map<number, Holder> }
 
 /** How far things are told apart, and how many values that may come to: where it is more, the search begins again with the
  *  next, and gives up after the last. (What is told apart multiplies what is kept; but where nothing is, all that a program
@@ -85,10 +86,13 @@ interface Way {
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
-/** What the library makes is told apart further: its iterators and pairs are made in methods of methods. So is which `Map`
+/** Of so many numbers that a test lets through each is told by itself. */
+const FEW = 8;
+/** What the library makes is told apart so much further: the iterator of a `Map`, what its `next()` gives, and the pair in that
+ *  are made in methods of methods. So is which `Map`
  *  it is, since one for all would mix everything that is ever kept in any: up to so many, and then one for each expression
  *  that makes them. */
-const DEEP = 6, COLLECTIONS = 2000;
+const DEEPER = 3, COLLECTIONS = 2000;
 /** The first indices of an array are told apart, as of a pair. Further on it has elements. */
 const INDICES = 8;
 
@@ -116,11 +120,12 @@ let collect: (() => void) | undefined;
 /** Is most of the memory in use that Node gives the process? (Without any left it would end with no answer at all. What nobody
  *  needs any more is let go of first: Node itself does that later.) */
 function cramped(): boolean {
-  const full = (part: number): boolean => { const { used_heap_size: used, heap_size_limit: most } = getHeapStatistics(); return used > part * most; };
-  if (!full(0.7)) return false;
+  // (what is new there has a part of the limit for itself)
+  const full = (part: number): boolean => { const { used_heap_size: used, heap_size_limit: most } = getHeapStatistics(); return used > part * (most - 0x1000_0000); };
+  if (!full(0.8)) return false;
   if (!collect) { setFlagsFromString("--expose-gc"); collect = runInNewContext("gc") as () => void; }
   collect();
-  return full(0.6);
+  return full(0.7);
 }
 
 /** Pairs of numbers, close together in memory: a large program has tens of millions. */
@@ -219,7 +224,9 @@ class Prover {
     this.library = library;
     this.apart = apart;
     this.builds = new Set(p.classes.flatMap((c) => [c.ctor, c.init]).filter((f) => f !== null));
-    this.calls = p.fns.map((f, i) => (way.calls > 0 && (!way.typed || apart.fns.has(i)) ? Math.max(CALLS, Math.floor(way.calls / (f.code.length + 1))) : 0));
+    // (without what is only there because a type asks for it, or how far calls are told apart would depend on the types)
+    const size = (f: Fn): number => f.code.reduce((n, i) => (i[0] === "copy" || i[0] === "own" || i[0] === "undef" ? n : n + 1), 1);
+    this.calls = p.fns.map((f, i) => (way.calls > 0 && (!way.typed || apart.fns.has(i)) ? Math.max(CALLS, Math.floor(way.calls / size(f))) : 0));
     this.way = way;
     this.limit = limit;
     this.t = new Tables(p);
@@ -249,20 +256,27 @@ class Prover {
     }
   }
   proof(): Proof {
-    const list = (h: Holder): number[] => [...h.values].sort((a, b) => a - b), full = (h: Holder): boolean => h.values.length > 0;
-    const named = (of: Map<number, Map<string, Holder>>): [number, string, number[]][] => [...of].flatMap(([v, m]) => [...m].filter(([, h]) => full(h)).map(([k, h]): [number, string, number[]] => [v, k, list(h)]));
+    const sets: number[][] = [], known = new Map<string, number>(), full = (h: Holder): boolean => h.values.length > 0;
+    const set = (h: Holder): number => {
+      const values = [...h.values].sort((a, b) => a - b), key = values.join();
+      let i = known.get(key);
+      if (i === undefined) { known.set(key, (i = sets.length)); sets.push(values); }
+      return i;
+    };
+    const named = (of: Map<number, Map<string, Holder>>): [number, string, number][] => [...of].flatMap(([v, m]) => [...m].filter(([, h]) => full(h)).map(([k, h]): [number, string, number] => [v, k, set(h)]));
     const cert: Cert = {
       vals: this.vals,
+      sets,
       ctxs: this.ctxs.map((c) => [c.f, c.around]),
       enter: [...this.enters.values()],
       site: [...this.siteOf].map(([k, s]) => { const [x, n] = k.split(" "); return [Number(x), Number(n), s]; }),
-      place: this.ctxs.flatMap((c, x) => [...c.places].filter(([, h]) => full(h)).map(([q, h]): [number, number, number[]] => [x, q, list(h)])),
+      place: this.ctxs.flatMap((c, x) => [...c.places].filter(([, h]) => full(h)).map(([q, h]): [number, number, number] => [x, q, set(h)])),
       field: named(this.field),
-      elems: [...this.elems].filter(([, h]) => full(h)).map(([v, h]): [number, number[]] => [v, list(h)]),
+      elems: [...this.elems].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
       getters: named(this.getters),
       setters: named(this.setters),
-      thrown: list(this.thrown),
-      coerced: list(this.coerced),
+      thrown: set(this.thrown),
+      coerced: set(this.coerced),
       evals: [...this.evals].map(([c, h]) => [c, h.values]),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
@@ -277,10 +291,10 @@ class Prover {
   private val(v: AVal): number {
     const k = v.join("\u0000");
     let i = this.ids.get(k);
-    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) ? this.val(["prim", v[1]]) : i); }
+    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) ? this.val(["prim", v[1]]) : asked(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
-  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: NONE, origins: NONE, literals: 0, edges: NONE, sent: 0, waits: false, takers: NONE, readers: NONE }; }
+  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: NONE, origins: NONE, literals: 0, likes: undefined, edges: NONE, sent: 0, waits: false, takers: NONE, readers: NONE }; }
   private newStep(x: number, f: number, n: number, value: number | undefined): Step { return { id: this.steps++, x, f, n, value, waits: false, again: false, done: [0, 0] }; }
   private put(h: Holder, v: number, from?: Holder): void {
     if (!this.origin || this.origin.from !== from) this.origin = { f: this.now.f, n: this.now.n, from };
@@ -288,7 +302,12 @@ class Prover {
   }
   private come(h: Holder, v: number, by: Origin): void {
     const whole = this.whole[v]!;
-    if (whole !== v && !this.there.has(h.id, v) && (this.there.has(h.id, whole) || h.literals++ >= this.way.literals)) v = whole;
+    if (whole !== v && !this.there.has(h.id, v)) {
+      const a = this.vals[v]!, like = asked(a);
+      // (a number is there already among those like it)
+      if (!like && a[1] === "num" && h.likes?.some((l) => { const { test, truth } = asked(this.vals[l]!)!; return mayNumber(a, test, truth); })) return;
+      if (this.there.has(h.id, whole) || h.literals++ >= this.way.literals) v = whole; else if (like) (h.likes ??= []).push(v);
+    }
     this.add(h, v, by);
   }
   /** (What is added need not be a value: a class statement has contexts.) */
@@ -440,8 +459,8 @@ class Prover {
 
   // ----- contexts -----
 
-  private begin(f: number, around: number, depth: number, told: string, self: number | undefined): number {
-    const x = this.ctxs.push({ f, around, depth, told, by: this.now.x, at: this.told(), self, places: new Map() }) - 1;
+  private begin(f: number, around: number, depth: number, told: string, self: number | undefined, call = ""): number {
+    const x = this.ctxs.push({ f, around, depth, told, by: this.now.x, at: this.told(), call, self, places: new Map() }) - 1;
     this.p.fns[f]!.code.forEach((_, n) => this.wake(this.newStep(x, f, n, undefined)));
     return x;
   }
@@ -462,19 +481,24 @@ class Prover {
    *  of that each is told apart. What makes an instance is told apart by its class in any case: what a constructor hands to
    *  `super(...)` is most often the tag by which the class is known. */
   private context(n: number | null, f: number, e: number, self: number): number {
-    const a = this.vals[self]!, whole = a[0] === "const" ? this.val(["prim", a[1]]) : self, x = n === null ? 0 : this.now.x, k = `${x} ${n} ${f} ${e} ${whole}`;
+    const a = this.vals[self]!, whole = a[0] === "const" || a[0] === "prim" ? this.val(["prim", a[1]]) : self, x = n === null ? 0 : this.now.x, k = `${x} ${n} ${f} ${e} ${whole}`;
     const known = this.enters.get(k);
     if (known) return known[5];
     const made = a[0] === "inst" ? a[2] : a[0] === "obj" ? a[1] : undefined, object = made === undefined ? undefined : whole;
+    const call = n === null ? "a conversion" : `${this.now.f} ${n}`, open = this.way.typed && this.apart.fns.get(f) === "calls";
     let y: number | undefined;
-    for (let z = x; z !== 0 && y === undefined; z = this.ctxs[z]!.by) { const c = this.ctxs[z]!; if (c.f === f && c.around === e && c.self === object) y = z; }
+    // (a call from inside of the function's own call stays there. Where the types say what comes together, one with a type
+    //  parameter may be called from inside for something else: `list(() => list(...))`)
+    for (let z = x; z !== 0 && y === undefined; z = this.ctxs[z]!.by) { const c = this.ctxs[z]!; if (c.f === f && c.around === e && c.self === object && (!open || c.call === call)) y = z; }
     if (y === undefined) {
-      const call = n === null ? "a conversion" : `${this.now.f} ${n}`, rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
+      const rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
       const key = (told: string): string => `${f} ${e} ${told}`, room = (told: string, many: number[]): boolean => this.ctxOf.has(key(told)) || many[f]! < this.calls[f]!;
       const told = this.library.has(f) || (this.way.typed && object !== undefined && this.apart.fns.get(f) === "object") ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
       y = this.ctxOf.get(key(told));
       if (y === undefined) {
-        this.ctxOf.set(key(told), (y = this.begin(f, e, made === undefined ? 1 : this.made[made]!.depth, rough, object)));
+        // (what a method with a type parameter calls is told by where it has been called, and not by its object alone)
+        const on = object !== undefined && (open || !this.way.typed) ? `${rough}, ${call}` : rough;
+        this.ctxOf.set(key(told), (y = this.begin(f, e, made === undefined ? 1 : this.made[made]!.depth, on, object, call)));
         if (told) (told === full ? this.full : this.rough)[f]!++;
         this.worked(20);
       }
@@ -488,7 +512,8 @@ class Prover {
     const { x, f, n } = this.now, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
-    const collection = c !== undefined && this.p.classes[c]!.members.some((m) => /^(set|add)$/.test(m[0]) && m[1] === "method" && this.library.has(m[2])), deep = this.library.has(f) ? DEEP : this.way.depth, text = `${f} ${n} in all`;
+    // (one of the library's classes: a `Map`, an iterator)
+    const collection = c !== undefined && this.p.classes[c]!.members.some((m) => m[1] === "method" && this.library.has(m[2])), deep = this.way.depth + (this.library.has(f) ? DEEPER : 0), text = `${f} ${n} in all`;
     // (what the library makes for one of its objects belongs to that one, however many there are)
     const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
     const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;
@@ -517,10 +542,12 @@ class Prover {
     }
   }
   /** Nothing may ever stand there but what is plain. */
-  private needsPlain(h: Holder, what: string): void {
+  private needsPlain(h: Holder, what: string, may = plain): void {
     if (!this.looked.add(-1 - h.id, -2 - this.now.id)) return;
-    this.lay(h, this.thrown, (v) => { if (!plain(this.vals[v]!)) this.gap(`${this.name(v)} ${what}`); return -1; });
+    this.lay(h, this.thrown, (v) => { if (!may(this.vals[v]!)) this.gap(`${this.name(v)} ${what}`); return -1; });
   }
+  /** Nor what is no primitive: it could be read there again, or called. */
+  private needsFlat(h: Holder, v: number): void { this.needsPlain(h, `stored into ${this.name(v)} under a name that may be no number's`, (a) => a[0] === "undef" || a[0] === "prim" || (a[0] === "const" && maySpell(a[1], a[2]))); }
   /** Nor anywhere in the arguments of a call. */
   private plainArgs([fixed, more]: Args, what: string): void {
     for (const a of fixed) this.needsPlain(this.to(a), what);
@@ -534,6 +561,7 @@ class Prover {
   private reading(v: number, k: string, one: (w: number) => void, all: (h: Holder) => void, method: (c: number, f: number) => void): boolean {
     const a = this.vals[v]!, what = this.t.read(a, k);
     switch (what) {
+      case "born": for (const h of this.held(v, k)) all(h); return true;
       case "own": case "library": case "static": case "made": {
         const m = what === "own" && a[0] === "inst" ? this.t.method(a[1], k) : undefined;
         if (what === "library") one(this.flat[0]!);
@@ -563,6 +591,7 @@ class Prover {
       // (its own property is stored where it has one)
       case "accessor": if (this.kept(v, k).some((h) => this.look(h).length > 0)) this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "length": this.coerce(this.to(s)); return;
+      case "flat": this.needsFlat(this.to(s), v); return;
       case "throws": return;
       case "unknown": this.gap(`storing .${k} on ${this.name(v)}`);
     }
@@ -608,6 +637,7 @@ class Prover {
   /** It stores under such a name. */
   private storeAny(v: number, w: PKind, s: number, from?: Holder): void {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
+    if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
     if (!bag(a)) { if (a[0] !== "undef" && a[0] !== "const" && a[0] !== "prim") gap(); return; }
     if ((a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
@@ -647,7 +677,7 @@ class Prover {
   /** The object `t` gets what the value has itself, but for these names. */
   private assign(t: number, u: number, but: readonly string[], from: Holder): void {
     const a = this.vals[u]!, any = this.elemsOf(t), key = `${u} into ${t} but ${but.join()}`;
-    for (const w of a[0] === "outside" ? this.outside : a[0] === "nums" ? [this.flat[1]!] : (a[0] === "const" || a[0] === "prim") && a[1] === "str" ? [this.val(["prim", "str"])] : []) this.put(any, w);
+    for (const w of a[0] === "outside" ? this.outside : a[0] === "nums" ? this.flat : (a[0] === "const" || a[0] === "prim") && a[1] === "str" ? [this.val(["prim", "str"])] : []) this.put(any, w);
     if (!this.copied.has(key)) {
       this.copied.add(key);
       this.anywhereTo(u, any);
@@ -674,24 +704,24 @@ class Prover {
     const gives = (vs: number[]): void => { if (d !== undefined) for (const w of vs) this.put(this.to(d), w); };
     switch (this.t.invoke(a, k)) {
       case "throws": return;
-      case "prim": this.plainArgs(args, `given to the library's .${k}()`); gives(this.flat); return;
+      case "prim": { const { kinds, undef } = givenKinds(k); this.plainArgs(args, `given to the library's .${k}()`); gives([...(undef ? [this.flat[0]!] : []), ...kinds.map((w) => this.val(["prim", w]))]); return; }
       case "self": if (d !== undefined) this.put(this.to(d), v, from); return;
       case "nums": this.plainArgs(args, `given to .${k}() of an array of numbers`); gives([this.val(["nums"])]); return;
       case "plain": this.plainArgs(args, `given to .${k}() of something from outside`); gives(this.outside); return;
       case "unknown": this.gap(`calling .${k}() of ${this.name(v)}`);
     }
   }
-  /** May the test of the value come out so? (What an `instanceof` asks of two values `step` goes through itself.) */
+  /** May the test of the value come out so? (What is asked of two values, and of a number itself, `step` goes through.) */
   private passes(v: number, t: Test, truth: boolean): boolean {
     const a = this.vals[v]!;
     switch (t[0]) {
-      case "inst": return false;
+      case "inst": case "same": case "there": case "value": return false;
       case "has": return this.t.mayHave(a, t[1], truth) || (truth && (this.kept(v, t[1]).some((h) => this.look(h).length > 0) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
       case "arr": return mayArr(a, truth);
       case "typeof": return mayTypeof(a, t[1], truth);
       case "made": return (a[0] === { outside: "outside", literal: "obj", function: "fn", numbers: "nums" }[t[1]]) === truth;
-      case "tag": {
-        const es = this.look(this.to(t[2])), is = (w: number): boolean => es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth));
+      case "tag": case "number": {
+        const es = t[0] === "tag" ? this.look(this.to(t[2])) : [], is = (w: number): boolean => (t[0] === "tag" ? es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth)) : mayNumber(this.vals[w]!, t.slice(2) as unknown as Numeric, truth));
         // (what a getter gives this time is not what it gave when it was asked)
         let may = this.accessors("getters", v, t[1]).length > 0;
         this.reading(v, t[1], (w) => { may ||= is(w); }, (h) => { may ||= this.look(h).some(is); }, (c, f) => { may ||= this.look(this.evalsOf(c)).some((e) => is(this.val(["fn", f, e]))); });
@@ -707,12 +737,12 @@ class Prover {
       case "const": this.put(this.to(i[1]), this.val(["const", i[2], i[3]])); return;
       case "undef": this.put(this.to(i[1]), this.flat[0]!); return;
       case "op": {
-        const d = this.to(i[1]), other = this.val(["prim", "other"]), str = this.val(["prim", "str"]);
-        this.put(d, this.val(["prim", "num"]));
-        for (const a of i[2]) {
-          this.flow(this.to(a), d, 2, (v) => (mayBig(this.vals[v]!) ? other : -1));
-          if (i[3]) this.flow(this.to(a), d, 3, (v) => (mayStr(this.vals[v]!) ? str : -1));
-        }
+        const d = this.to(i[1]), str = this.val(["prim", "str"]), counts = (a: number): boolean => this.look(this.to(a)).some((v) => { const w = this.vals[v]!; return !((w[0] === "const" || w[0] === "prim") && w[1] === "str"); });
+        // (a text and anything are a text)
+        if (!(i[3] && i[2].length === 2) || (counts(i[2][0]!) && counts(i[2][1]!))) this.put(d, this.val(["prim", "num"]));
+        // (and a bigint comes of bigints alone)
+        if (i[2].every((a) => this.look(this.to(a)).some((v) => mayBig(this.vals[v]!)))) this.put(d, this.val(["prim", "other"]));
+        if (i[3]) for (const a of i[2]) this.flow(this.to(a), d, 3, (v) => (mayStr(this.vals[v]!) ? str : -1));
         return;
       }
       case "fn": this.put(this.to(i[1]), this.val(["fn", i[2], x])); return;
@@ -732,8 +762,20 @@ class Prover {
       case "assume": {
         const s = this.to(i[2]), d = this.to(i[1]), t = i[3], truth = i[4];
         if (t[0] === "inst") this.cross(s, this.to(t[1]), (v, e) => { if (this.t.mayInst(this.vals[v]!, this.vals[e]!, truth)) this.put(d, v, s); });
-        else if (t[0] === "has" || t[0] === "tag") for (const v of this.fresh(s)) {
-          if (t[0] === "tag" && this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
+        // (what equals a number, a text or a truth value is that)
+        else if (t[0] === "same") this.cross(s, this.to(t[1]), (v, e) => {
+          const a = this.vals[v]!, b = this.vals[e]!;
+          if (mayEq(a, b, truth)) this.put(d, truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "other" ? e : v, s);
+        });
+        // (whatever it is, if there is something at the other place)
+        else if (t[0] === "there") { if (this.look(this.to(t[1])).length > 0) this.flow(s, d); }
+        // (and of a number is known what it was asked)
+        else if (t[0] === "value") {
+          const test = t.slice(1) as unknown as Numeric, like = this.val(["prim", "num", truth, ...test]);
+          // (nor of one that is known, where there are many)
+          this.lay(s, d, (v) => { const a = this.vals[v]!; return !mayNumber(a, test, truth) ? -1 : (a[0] === "prim" && a[1] === "num" && a.length === 2) || (a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && d.literals >= FEW) ? like : v; });
+        } else if (t[0] === "has" || t[0] === "tag" || t[0] === "number") for (const v of this.fresh(s)) {
+          if (t[0] !== "has" && this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
           else if (!this.there.has(d.id, v) && this.passes(v, t, truth)) this.put(d, v, s);
         } else this.lay(s, d, (v) => (this.passes(v, t, truth) ? v : -1));
         return;
@@ -764,12 +806,13 @@ class Prover {
           case "key": {
             const ks = keysOf(a);
             this.put(d, this.flat[0]!);
-            if (ks) for (const k of ks) this.readInto(i[1], v, k, this.to(i[2])); else this.readAny(i[1], v, a[0] === "prim" ? a[1] : "str", this.to(i[2]));
+            if (ks) for (const k of ks) { if (ownSymbols.has(k) && this.vals[v]![0] === "outside") this.gap(`the library's symbol ${k}`); this.readInto(i[1], v, k, this.to(i[2])); } else this.readAny(i[1], v, a[0] === "prim" ? a[1] : "str", this.to(i[2]));
             this.asks(x, this.to(i[3]));
             break;
           }
           case "number": this.put(d, this.flat[0]!); this.put(d, this.flat[1]!); break;
           case "char": this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
+          case "flat": for (const w of this.flat) this.put(d, w); break;
           case "plain": for (const w of this.outside) this.put(d, w); break;
           case "throws": break;
         }
@@ -781,6 +824,7 @@ class Prover {
           case "key": { const ks = keysOf(a); this.asks(x, this.to(i[2])); if (ks) for (const k of ks) this.storeInto(v, k, i[3], this.to(i[1])); else this.storeAny(v, a[0] === "prim" ? a[1] : "str", i[3], this.to(i[1])); break; }
           case "char": case "throws": break;
           case "number": this.coerce(this.to(i[3])); break;
+          case "flat": this.needsFlat(this.to(i[3]), v); break;
           case "plain": if (this.vals[v]![0] === "outside") this.needsPlain(this.to(i[3]), `stored into ${this.name(v)}`); break;
         }
       }); return;

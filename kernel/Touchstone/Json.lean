@@ -28,11 +28,21 @@ def kind (j : Json) : M PKind := do
 
 def prim (k t : Json) : M Prim := do pure ⟨← kind k, ← t.getStr?⟩
 
+def numeric : List Json → M Numeric
+  | [.str "bits", m, i] => do pure (.bits (← nat m) (← nat i))
+  | [.str "least", n] => do pure (.least (← n.getInt?))
+  | j => throw s!"not what a number is asked: {(Json.arr j.toArray).compress}"
+
 def test (j : Json) : M Test := do
   match (← j.getArr?).toList with
   | [.str "inst", q] => pure (.inst (← nat q))
   | [.str "has", .str k] => pure (.has k)
   | [.str "tag", .str k, q] => pure (.tag k (← nat q))
+  | [.str "same", q] => pure (.same (← nat q))
+  | [.str "there", q] => pure (.there (← nat q))
+  | [.str "number", .str k, t, m, i] => pure (.number k (← numeric [t, m, i]))
+  | [.str "number", .str k, t, n] => pure (.number k (← numeric [t, n]))
+  | .str "value" :: t => pure (.value (← numeric t))
   | [.str "arr"] => pure .arr
   | [.str "typeof", .str t] => pure (.typeof t)
   | [.str "made", .str "outside"] => pure (.made .outside)
@@ -102,7 +112,7 @@ def cls (j : Json) : M Class := do
   pure { name := ← (← j.getObjVal? "name").getStr?, parent := ← opt (← j.getObjVal? "parent"),
          members := ← list member (← j.getObjVal? "members"), init := ← opt (← j.getObjVal? "init"),
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool?,
-         outside := ← (← j.getObjVal? "outside").getBool? }
+         outside := ← (← j.getObjVal? "outside").getBool?, born := ← list (·.getStr?) (← j.getObjVal? "born") }
 
 def program (j : Json) : M Program := do
   pure { fns := ← array fn (← j.getObjVal? "fns"), classes := ← array cls (← j.getObjVal? "classes"),
@@ -119,6 +129,7 @@ def aval (j : Json) : M AVal := do
   | [.str "undef"] => pure .undef
   | [.str "const", k, t] => pure (.const (← prim k t))
   | [.str "prim", k] => pure (.prim (← kind k))
+  | .str "prim" :: .str "num" :: .bool b :: t => pure (.like (← numeric t) b)
   | [.str "fn", f, x] => pure (.fn (← nat f) (← nat x))
   | [.str "cls", c] => pure (.cls (← nat c))
   | [.str "inst", c, s] => pure (.inst (← nat c) (← nat s))
@@ -128,14 +139,19 @@ def aval (j : Json) : M AVal := do
   | [.str "outside"] => pure .outside
   | _ => throw s!"not a value: {j.compress}"
 
-/-- The certificate: its values in a table, every set a list of places in it. -/
+/-- The certificate: its values in a table, the sets of them in another. (What has one set in the certificate has one list
+in memory, which `sub` sees.) -/
 def cert (j : Json) : M Cert := do
   let vals ← array aval (← j.getObjVal? "vals")
   let val (j : Json) : M AVal := do
     match vals[← nat j]? with
     | some v => pure v
     | none => throw "a value that is not in the table"
-  let set := list val
+  let sets ← array (list val) (← j.getObjVal? "sets")
+  let set (j : Json) : M (List AVal) := do
+    match sets[← nat j]? with
+    | some s => pure s
+    | none => throw "a set that is not in the table"
   let rows (name : String) : M (Array (List Json)) := do
     (← (← j.getObjVal? name).getArr?).mapM fun e => do pure (← e.getArr?).toList
   let wrong (name : String) : M Unit := throw s!"not an entry of `{name}`"
@@ -191,10 +207,18 @@ def ofOpt : Option Nat → Json
 def ofKind (k : PKind) : Json := .str ((kindNames.find? (·.2 = k)).map (·.1) |>.getD "?")
 def row (op : String) (rest : List Json) : Json := .arr (.str op :: rest).toArray
 
+def ofNumeric : Numeric → List Json
+  | .bits m i => [.str "bits", ofNat m, ofNat i]
+  | .least n => [.str "least", .num ⟨n, 0⟩]
+
 def ofTest : Test → Json
   | .inst q => row "inst" [ofNat q]
   | .has k => row "has" [.str k]
   | .tag k q => row "tag" [.str k, ofNat q]
+  | .same q => row "same" [ofNat q]
+  | .there q => row "there" [ofNat q]
+  | .number k t => row "number" (.str k :: ofNumeric t)
+  | .value t => row "value" (ofNumeric t)
   | .arr => row "arr" []
   | .typeof t => row "typeof" [.str t]
   | .made m => row "made" [.str (match m with | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers")]
@@ -249,7 +273,8 @@ def ofProgram (p : Program) : Json :=
       ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
     ("classes", .arr (p.classes.map fun c => .mkObj [("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
-      ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside)])),
+      ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
+      ("born", .arr (c.born.map (.str ·)).toArray)])),
     ("home", .arr (p.home.map ofNat))]
 
 end Touchstone.Json

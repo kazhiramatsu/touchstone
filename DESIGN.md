@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 88 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 105 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -88,9 +88,10 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 **Two things are assumed, and nothing tests them.** No program makes the text `__proto__` or `prototype` as it runs and
 takes it for the name of a property (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could
 change what another object has, and no program that has one could be answered; where either name is written out there is no
-rule for it. And no program gets at the symbols by which the library asks an object what it does in another way than by
-writing them, say from `Symbol("x").constructor`. Written out, all but `Symbol.iterator` are refused, and so is `Symbol` as a
-value.
+rule for it. And no program gets at the symbols by which the library asks an object what it does but by writing their names:
+`Symbol("x").constructor[k]` with a `k` that was put together as it ran would be one. Written out, all but `Symbol.iterator`
+are refused, and so is `Symbol` as a value. A text like `"hasInstance"` is followed, and has no rule where something from
+outside is asked for it: a compiler for JavaScript has such texts, and means no harm.
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
@@ -170,34 +171,35 @@ who do not know of each other.
 
 Facts for each place, by its position in the source. A proved parameter or `this` is read by its layout without a test;
 one that is not proved is tested and falls back to the property's name. That closes garnet's open cases (`tests/open`
-here) and costs nothing where the proof holds. An open cast can also be tested where it stands, with a TypeError where
-JavaScript goes on, in a build that asks for it: then every place after it is proved. Letting open casts flow on instead
-spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed parameters proved.
+here) and costs nothing where the proof holds. Or it tests the casts that are listed under `--tested-casts` ("Casts that are
+tests" below), with a TypeError where JavaScript goes on, and believes all else.
 
 ## Measured
 
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 412 answered, none wrongly (2,517 goals, 2,382 proved or never reached; 2,565,000 values seen); 529 "cannot tell". 15 of the 412 have open goals, and 12 of these 15 do put something else there when they run |
+| garnet's conformance fixtures, 941 programs | 414 answered, none wrongly (2,517 goals, 2,384 proved or never reached; 2,581,000 values seen); 527 "cannot tell". 14 of the 414 have open goals, and 12 of these 14 do put something else there when they run |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 95,000 with 1,400,000 values seen, none missing |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 497 programs, 247,000 values seen, none missing |
-| the kernel | 533 lines, its rules, tables and the form of programs 1,126, the proof 2,140 |
-| time and memory | all of tsc-ts, 180,000 lines in its modules: after 51 seconds, with 5.2 GB, there is no room for more, and the answer is "cannot tell". (With the search before this one it took five minutes and 10 GB to get as far) |
+| the kernel | 617 lines, its rules, tables and the form of programs 1,228, the proof 2,463 |
+| tsc-ts, 180,000 lines in its modules, with fifty of them changed and its casts as tests | 91,107 goals: none open, 2,238 never reached, 584 casts to be tested. 40 seconds and 3.9 GB, of which the kernel has 7 seconds and 0.7 GB |
+| the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
 1,247 when 13 classes hold theirs to what their constructors mean (a check in each), 60 otherwise. The other projects
 have 35 (hono), 12 (yaml), 6 (vue), 2 (rxjs) and 0 (zod) casts to look at.
 
-Not measured: how many goals are reported open in a large program though nothing is wrong. It is the largest risk of not
-believing any type, and slice 4 decides on it.
+How many goals are reported open in a large program though nothing is wrong was the largest risk of not believing any type.
+In tsc-ts it is none, where its casts are tests: of 203 places in which a wrong value stood first the last was gone when the
+checker followed tests better and fifty lines said what they had only meant.
 
 ## Slices
 
@@ -211,9 +213,9 @@ believing any type, and slice 4 decides on it.
    names, `Proxy`. What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
-4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out (an object may be
-   looked at before it has its tag, so today the `else` says nothing), type guards by their bodies; tsc-ts whole. The
-   gate: how many open goals are false. If most are, that is mended before anything is built on the answers.
+4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
+   casts that are tests; tsc-ts whole. Done (2026-12-21) but for the last 584 casts. Most of them ask for one of the classes
+   of types by bits that come together by `|=`, the others for a class that only the program's author knows to stand there.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
 
@@ -380,6 +382,50 @@ reads one text.
   is another name as well.
 - **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this`, and
   `import()`. A module of which only types are used does not run, and stands in front.
+
+## What tests say
+
+Slice 4, the first part. In a compiler nearly every class type rests on a test, and few of those are `instanceof`.
+
+- **A tag may be a range or a few bits of a number**: `kind <= LastToken`, `(flags & Flags.Union) !== 0`, with the constants
+  worked out that stand there. The rules say it of whole numbers; what else a number can be comes out both ways.
+- **A test that a function makes says the same where the function is asked**, as long as no other function can stand there:
+  `isCall(node)` is read like the text of `isCall`, through `if`, `switch` and the calls in it. Its declared type
+  (`node is Call`) is not looked at. So is a test of what was read before (`const { kind } = node`).
+- **What a test has let through of a property is what is read of it behind**: `if (s.e instanceof A) use(s.e)`, unless
+  something may have been stored there in between. The first version asked the text for that, with a table of what runs
+  nothing. A reader found thirteen ways past it: a getter in a template, the name of an error whose stack is first asked
+  for, an iterator's `map` that calls its function later, two arrays of numbers over one buffer. Now the instructions are
+  asked when all of them have been written (`settle`). They have to say all that runs anyway, so there is one account of
+  that and not two. Where one of them runs the program's code only for some value (an object that becomes a text), the
+  property is read anew only if such a value stands there (`there`, the one test that no program makes): a `+` between
+  two numbers costs nothing. What comes from outside, or has a getter under the name, is read anew each time.
+- **A number that equals a constant is that one, and one that came out of a comparison is like it.** Two more names for a
+  value in a certificate: in `case Kind.ForIn: case Kind.ForOf: return new For(kind)` the instance has one of two kinds, and
+  behind `kind <= LastToken` it has none of those above, though nobody knows which it has.
+- **The `else` of a tag says something where the tag is always there.** An object can be looked at before it has its kind, and
+  then it has none of them. But most constructors store it before they hand `this` to anybody: the lowering says which
+  properties each instance of a class is born with, and reading one of those is never undefined.
+
+## A certificate of a large program
+
+tsc-ts keeps 13.7 million values in 620,000 places, and these are 33,000 different sets: what goes on from place to place is the
+same at all of them. So a certificate has the sets once, and for each place the number of one. The kernel reads each into one
+list, and sees by the address that a list is in itself (`withPtrEq`, which Lean wants a proof for). Going through the goals
+context by context had been the rest of its time: it goes through the places once now. All of that took it from 75 seconds to 7.
+
+## Casts that are tests
+
+`--tested-casts` answers for another program than the one that Node runs: one in which each `x as A` throws where x is
+something else than an A, null or undefined, and in which a call that gives a `T` is such a cast to what T is there.
+
+- **It is one line of the lowering**, a test like `instanceof` behind each of those places (`passed`), and nothing in the kernel.
+  Nobody has to believe that a cast holds: what is left to be tested is told, and whoever leaves one of them out has no proof.
+- **That makes large programs possible.** A cast lets everything through, so one that cannot be shown to hold spoils all that
+  comes after it, also where no value ever comes that should not: in tsc-ts everything came together until there was no
+  room. With the tests the search ends by itself after ten seconds.
+- **The comparison with Node runs that other program**: the recorder puts the tests in. What throws there has to be among
+  those that are told, and what stood anywhere until then in the certificate.
 
 ## Others
 

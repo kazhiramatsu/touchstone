@@ -24,6 +24,8 @@ inductive AVal where
   | undef
   | const (q : Prim)
   | prim (k : PKind)
+  /-- a number that a test has asked so, and that has come out of it as `b` -/
+  | like (t : Numeric) (b : Bool)
   | fn (f : FnId) (x : Ctx)
   | cls (c : ClassId)
   | inst (c : ClassId) (s : Nat)
@@ -39,6 +41,7 @@ def sort : AVal → VSort
   | undef => .undef
   | const q => .prim q.kind
   | prim k => .prim k
+  | like _ _ => .prim .num
   | fn _ _ => .fn
   | cls c => .cls c
   | inst c _ => .inst c
@@ -50,6 +53,7 @@ def sort : AVal → VSort
 /-- The name without a primitive's text. -/
 def whole : AVal → AVal
   | const q => .prim q.kind
+  | like _ _ => .prim .num
   | a => a
 
 def mayEq (a b : AVal) (truth : Bool) : Bool :=
@@ -57,11 +61,28 @@ def mayEq (a b : AVal) (truth : Bool) : Bool :=
   | const x, const y =>
     if x.kind = .other && y.kind = .other then true
     else (decide (x = y) && !(x.kind = .num && x.text = "NaN")) == truth
+  | const x, like t b | like t b, const x => !truth || x.kind = .num && (Value.prim x).mayNumber t b
   | const x, prim k | prim k, const x => if x.kind = k then true else !truth
+  | like _ _, like _ _ => true
+  | like _ _, prim k | prim k, like _ _ => if k = .num then true else !truth
   | prim k, prim k' => if k = k' then true else !truth
   | undef, undef => true
-  | undef, _ | _, undef | const _, _ | _, const _ | prim _, _ | _, prim _ => !truth
+  | undef, _ | _, undef | const _, _ | _, const _ | like _ _, _ | _, like _ _ | prim _, _ | _, prim _ => !truth
   | _, _ => true
+
+/-- Of two names that one value has the one that says more: what equals a number, a text or a truth value is that. (Two
+symbols are not one because of their text.) -/
+def meet (a e : AVal) : AVal :=
+  match a, e with
+  | prim k, const q => if k = q.kind ∧ k ≠ .other then e else a
+  | like _ _, const q => if q.kind = .num then e else a
+  | _, _ => a
+
+def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
+  match a with
+  | undef => Value.undef.mayNumber t truth
+  | const q => (Value.prim q).mayNumber t truth
+  | _ => true
 
 end AVal
 
@@ -86,6 +107,17 @@ structure Cert where
   /-- the contexts in which the class statement is evaluated -/
   evals : Std.HashMap ClassId (List Ctx)
 
+/-- The one list and the other: the one itself where there is no other, and not another list that is like it. -/
+def cat (S T : List AVal) : List AVal := if T.isEmpty then S else if S.isEmpty then T else S ++ T
+
+@[simp] theorem cat_eq (S T : List AVal) : cat S T = S ++ T := by
+  unfold cat
+  split
+  · rename_i h; simp [List.isEmpty_iff.mp h]
+  · split
+    · rename_i h; simp [List.isEmpty_iff.mp h]
+    · rfl
+
 namespace Cert
 
 def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : AVal) : Ctx :=
@@ -105,7 +137,7 @@ def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbe
 name. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
   if a.sort = .arr && !namesElement k then [] else
-    ((c.fieldsOf a).lookup k).getD [] ++ c.elemsOf a ++ if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []
+    cat (((c.fieldsOf a).lookup k).getD []) (cat (c.elemsOf a) (if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []))
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -135,18 +167,43 @@ def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .other].filter (
 /-- Is it a primitive of one of these kinds, and one that those stand for? -/
 def ofKind (ks : List PKind) : AVal → Bool
   | .const q => ks.contains q.kind && q.made q.kind
+  | .like _ _ => ks.contains .num
   | _ => false
 
-/-- Is all of the first list in the second, where every primitive of a kind has those that are named? (Beside each other
-first, and only then in another order.) -/
-def sub (S T : List AVal) : Bool :=
+/-- Is it a number that the test of one of these has let through? -/
+def likeOne (T : List AVal) : AVal → Bool
+  | .const q => q.made .num && T.any fun
+      | .like t b => (Value.prim q).mayNumber t b
+      | _ => false
+  | _ => false
+
+/-- Is all of the first list in the second, where every primitive of a kind has those that are named, and what is known of a
+number those that it holds of? (Beside each other first, and only then in another order.) -/
+def within (S T : List AVal) : Bool :=
   along S T ||
   let ks := kindsIn T
   let rest := S.filter (!ofKind ks ·)
-  along rest T || rest.all T.contains
+  along rest T || rest.all fun a => T.contains a || likeOne T a
+
+theorem along_sublist {S T : List AVal} (h : S.Sublist T) : along S T = true := by
+  fun_induction along S T with
+  | case1 => rfl
+  | case2 => cases h
+  | case3 S b T ih => exact ih ((List.sublist_cons_self b S).trans h)
+  | case4 a S b T hne ih =>
+    cases h with
+    | cons _ h => exact ih h
+    | cons_cons => exact absurd rfl hne
+
+theorem within_refl (S : List AVal) : within S S = true := by simp [within, along_sublist (List.Sublist.refl S)]
+
+/-- So; and what goes on from one place to the next is one list in memory, at which there is nothing to look. -/
+def sub (S T : List AVal) : Bool := withPtrEq S T (fun _ => within S T) fun h => h ▸ within_refl S
 
 /-- Every primitive, and undefined. -/
 def flatVals : List AVal := [.undef, .prim .num, .prim .str, .prim .bool, .prim .other]
+/-- What a method gives that gives primitives. -/
+def givenVals (k : Key) : List AVal := (if (givenKinds k).2 then [.undef] else []) ++ (givenKinds k).1.map .prim
 def foreignVals : List AVal := .outside :: flatVals
 
 def allPlain (S : List AVal) : Bool := S.all (·.sort.plain)
@@ -176,7 +233,7 @@ def lookedUp (p : Program) : AVal → List AVal
 /-- The names under which there may be something special: under any other the object has only what it may have under every
 name. -/
 def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
-  objectMembers ++ functionMembers ++ (match a with | .inst q _ => memberNames p q | _ => []) ++
+  objectMembers ++ functionMembers ++ (match a with | .inst q _ => memberNames p q ++ p.bornNames q | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
 /-- What the object holds under the name, a class also what those above it do. -/
@@ -223,6 +280,7 @@ def classVals : AVal → List AVal
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
   | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))
+  | .born => some (heldOf p c a k)
   | .library => some (.undef :: .outside :: heldOf p c a k)
   | .static => some (foreignVals ++ heldOf p c a k)
   | .made => some (classVals a ++ heldOf p c a k)
@@ -310,12 +368,14 @@ def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s
   | .field => sub (c.seen p x s) (c.fieldOf a k)
   | .accessor => (c.fieldOf a k).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
   | .length => coercible c (c.seen p x s)
+  | .flat => sub (c.seen p x s) flatVals
   | .throws => true
   | .unknown => false
 
 /-- The kind of the text that an index spells, where nobody knows more of it. -/
 def kindOf : AVal → PKind
   | .prim w => w
+  | .like _ _ => .num
   | _ => .str
 
 /-- It reads a property whose name nobody knows, only the kind of the index that spells it. -/
@@ -333,6 +393,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
     | .undef | .prim _ => true
+    | .nums => sub (c.seen p x s) flatVals
     | _ => false
 
 /-- The call of the method `k` of `a`. -/
@@ -342,7 +403,7 @@ def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k :
   callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&
   match invokeOf p a.sort k with
   | .throws => true
-  | .prim => plainArgs p c x args && gives p c x flatVals d
+  | .prim => plainArgs p c x args && gives p c x (givenVals k) d
   | .self => gives p c x [a] d
   | .nums => plainArgs p c x args && gives p c x [.nums] d
   | .plain => plainArgs p c x args && gives p c x foreignVals d
@@ -366,33 +427,48 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
     | _ => true) &&
   (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&
   (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside || sub foreignVals (c.elemsOf t)) &&
-  (u.sort != .nums || (c.elemsOf t).contains (.prim .num))
+  (u.sort != .nums || sub flatVals (c.elemsOf t))
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
   | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b
   | .tag k q => !(gettersOf p c a k).isEmpty ||
       ((readSet p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
+  | .same q => (c.seen p x q).any (a.mayEq · b)
+  | .value t => a.mayNumber t b
+  | .there q => !(c.seen p x q).isEmpty
+  | .number k t => !(gettersOf p c a k).isEmpty || ((readSet p c a k).getD []).any (·.mayNumber t b)
   | .has k => mayHave p a.sort k b ||
       (b && !((c.fieldOf a k).isEmpty && (gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty))
   | .arr => mayArr a.sort b
   | .typeof t => mayTypeof a.sort t b
   | .made m => isMade a.sort m == b
 
+/-- What is left of the values when the test has come out as `b`. -/
+def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test → List AVal
+  | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.mayEq · b)).map fun e => if b then a.meet e else a
+  | .value t => (S.filter (·.mayNumber t b)).map fun a => if a = .prim .num then .like t b else a
+  | t => S.filter (mayPass p c x b · t)
+
 /-- Can what the test asks for be read at all? -/
 def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
-  | .tag k _ => (readSet p c a k).isSome
+  | .tag k _ | .number k _ => (readSet p c a k).isSome
   | _ => true
+
+/-- May the operation give a number? A text and anything are a text. -/
+def mayCount (p : Program) (c : Cert) (x : Ctx) (args : List PlaceId) (plus : Bool) : Bool :=
+  match plus, args with
+  | true, [l, r] => (c.seen p x l).any (·.sort != .prim .str) && (c.seen p x r).any (·.sort != .prim .str)
+  | _, _ => true
 
 /-- Instruction `n` of the context's function. -/
 def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .prim d k => (c.seen p x d).contains (.prim k)
   | .const d q => (c.seen p x d).contains (.const q) || q.made q.kind && (c.seen p x d).contains (.prim q.kind)
   | .undef d => (c.seen p x d).contains .undef
-  | .op d args plus => (c.seen p x d).contains (.prim .num) &&
-      (args.all fun s => (c.seen p x s).all fun a =>
-        (!a.sort.mayBig || (c.seen p x d).contains (.prim .other)) &&
-        (!(plus && a.sort.mayStr) || (c.seen p x d).contains (.prim .str)))
+  | .op d args plus => (!mayCount p c x args plus || (c.seen p x d).contains (.prim .num)) &&
+      (!(args.all fun s => (c.seen p x s).any (·.sort.mayBig)) || (c.seen p x d).contains (.prim .other)) &&
+      (args.all fun s => (c.seen p x s).all fun a => !(plus && a.sort.mayStr) || (c.seen p x d).contains (.prim .str))
   | .fn d g => (c.seen p x d).contains (.fn g x)
   | .cls d q sup => (c.seen p x d).contains (.cls q) && (c.evalsOf q).contains x &&
       match sup with
@@ -406,7 +482,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .nums d => (c.seen p x d).contains .nums
   | .lib d args => args.all (fun s => allPlain (c.seen p x s)) && sub foreignVals (c.seen p x d)
   | .copy d s => sub (c.seen p x s) (c.seen p x d)
-  | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub ((c.seen p x s).filter (mayPass p c x b · t)) (c.seen p x d)
+  | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub (passed p c x b (c.seen p x s) t) (c.seen p x d)
   | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
   | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)
@@ -432,6 +508,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | none => getAnyOk p c x n a (kindOf j) d
       | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
       | .number => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .num)
+      | .flat => sub flatVals (c.seen p x d)
       | .plain => sub foreignVals (c.seen p x d)
       | .throws => true
   | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
@@ -446,6 +523,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | none => storeAnyOk p c x n a (kindOf j) s
       | .char | .throws => true
       | .number => coercible c (c.seen p x s)
+      | .flat => sub (c.seen p x s) flatVals
       | .plain => a.sort != .outside || allPlain (c.seen p x s)
   | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&
       match keysOf j with
@@ -521,13 +599,19 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
 def check (p : Program) (c : Cert) : Bool :=
   decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && (List.range c.ctxs.size).all (ctxOk p c)
 
-/-- A goal: whatever stands at the place, in any run of its function, is an instance of one of the classes, or undefined
-or null. -/
-def proved (p : Program) (c : Cert) (q : PlaceId) (cs : List ClassId) : Bool :=
-  (List.range c.ctxs.size).all fun x =>
-    (c.stands x q).all fun
-      | .undef => true
-      | .inst c' _ => cs.any (p.isSub c')
-      | _ => false
+/-- What stands at each place, context by context. -/
+def everywhere (c : Cert) : Std.HashMap PlaceId (List (List AVal)) :=
+  c.place.toList.foldl (fun all e => all.insert e.1.2 (e.2 :: all.getD e.1.2 [])) ∅
+
+/-- Is it an instance of one of the classes, or undefined or null? -/
+def allowed (p : Program) (cs : List ClassId) : AVal → Bool
+  | .undef => true
+  | .inst c' _ => cs.any (p.isSub c')
+  | _ => false
+
+/-- A goal: whatever stands at the place, in any run of its function, is allowed there. -/
+def provedIn (p : Program) (all : Std.HashMap PlaceId (List (List AVal))) (q : PlaceId) (cs : List ClassId) : Bool :=
+  (all.getD q []).all (·.all (allowed p cs))
+def proved (p : Program) (c : Cert) : PlaceId → List ClassId → Bool := provedIn p (everywhere c)
 
 end Touchstone

@@ -8,7 +8,7 @@ export function show(l: Lowered): string {
   const goal = (q: number): string => { const g = l.places[q]!.goal; return g ? ` : ${g.map((c) => classes[c]!.name).join("|")}` : ""; };
   const p = (q: number): string => (l.places[q]!.kind === "value" ? `%${q}` : `${l.places[q]!.name.replace(/\s+/g, "_")}%${q}`);
   const ps = (qs: number[], more?: number): string => [...qs.map(p), ...(more === undefined ? [] : [`...${p(more)}`])].join(", ");
-  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "typeof" ? `a typeof ${t[1]}` : t[0] === "made" ? `made as ${t[1]}` : "an array");
+  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "same" ? `=== ${p(t[1])}` : t[0] === "there" ? `there is ${p(t[1])}` : t[0] === "value" ? (t[1] === "bits" ? `& ${t[2]} === ${t[3]}` : `>= ${t[2]}`) : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "number" ? (t[2] === "bits" ? `(.${t[1]} & ${t[3]}) === ${t[4]}` : `.${t[1]} >= ${t[3]}`) : t[0] === "typeof" ? `a typeof ${t[1]}` : t[0] === "made" ? `made as ${t[1]}` : "an array");
   const text = (i: Instr): string => {
     switch (i[0]) {
       case "prim": return `${p(i[1])} = ${i[2]}`;

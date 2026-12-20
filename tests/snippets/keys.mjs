@@ -86,7 +86,7 @@ export class Maker {
       () => `try { (undefined as any).x; } catch (e: any) { ${this.see("e")}; if (e instanceof ${r.pick(["TypeError", "Error", `F${this.i}`])}) { ${this.see("e")}; w = e; } else { ${this.see("e")}; } }`, () => `const f${this.n}: any = ${r.pick(["Object.values", "Object.entries", "Object.assign", "Object.fromEntries"])}; ${this.see(`f${this.n++}(${r.pick([o, `[[${this.key()}, ${this.mark()}]]`])})?.x`)};`,
       () => `const t${this.n} = ${this.key()}; ${p}[t${this.n}] = ${this.mark()}; ${this.see(`${p}[t${this.n++}]`)};`, () => `if ("${r.pick(["x", "y", "toString"])}" in ${o}) { ${this.see(o)}; ${d ? this.statement(d - 1) : ""} } else { ${this.see(o)}; }`,
       () => `class N${this.n} { [${this.key()}]: any = ${this.mark()}; x: any = v; } o0 = new N${this.n++}(); ${this.see("o0.x")}; ${this.see(`o0[${this.key()}]`)};`, () => `${p}[${this.key()}] ${r.pick(["??=", "||=", "&&="])} ${this.mark()}; ${this.see(`${p}.x`)};`, () => `[${p}[${this.key()}], w] = [${this.mark()}, ${p}[${this.key()}]]; ${this.see("w")}; ${this.see(`${p}.y`)};`,
-      () => `new Map([[${this.key()}, ${this.mark()}]] as any).forEach((z: any, k: any): any => { ${p}[k] = z; }); ${this.see(`${p}.x`)};`, () => `setTimeout(...([(z: any): void => { ${this.see("z")}; }, 0, ${this.mark()}] as [any, any, any]));`,
+      () => `new Map([[${this.key()}, ${this.mark()}]] as any).forEach((z: any, k: any): any => { ${p}[k] = z; }); ${this.see(`${p}.x`)};`, () => { const f = `(z: any): void => { ${this.see("z")}; }`, x = this.mark(); return this.r.chance(0.05) ? `setTimeout(...([${f}, 0, ${x}] as [any, any, any]));` : `setTimeout(${f}, 0, "b");`; },
     ])();
   }
 }

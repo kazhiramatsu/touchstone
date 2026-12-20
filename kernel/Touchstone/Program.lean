@@ -29,6 +29,10 @@ structure Prim where
   text : String
   deriving DecidableEq, Repr, Inhabited, Hashable
 
+/-- The whole number that the text of a number says, as far as whole numbers are told apart there. -/
+def Prim.int (q : Prim) : Option Int :=
+  if q.kind = .num then q.text.toInt?.filter (·.natAbs ≤ 9007199254740992) else none
+
 /-- What a value may be that no test of a program's tells, and that the library has to know. -/
 inductive Made where
   | outside
@@ -39,6 +43,12 @@ inductive Made where
   | numbers
   deriving DecidableEq, Repr
 
+/-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, and `x >= n`. -/
+inductive Numeric where
+  | bits (mask is : Nat)
+  | least (n : Int)
+  deriving DecidableEq, Repr, Hashable
+
 /-- A test the program makes at run time. -/
 inductive Test where
   /-- `x instanceof E`, the value of `E` at `q` -/
@@ -47,6 +57,14 @@ inductive Test where
   | has (k : Key)
   /-- `x.k === e`, the value of `e` at `q` -/
   | tag (k : Key) (q : PlaceId)
+  /-- `x === e`, the value of `e` at `q` -/
+  | same (q : PlaceId)
+  /-- `(x & mask) === is`, `x >= n` -/
+  | value (t : Numeric)
+  /-- something stands at `q` in the same call: no test of a program's, but what lets a copy happen only then -/
+  | there (q : PlaceId)
+  /-- `(x.k & mask) === is`, `x.k >= n` -/
+  | number (k : Key) (t : Numeric)
   /-- the value is an array (`Array.isArray`, and the split the lowering makes before an array's method) -/
   | arr
   /-- `typeof x === t` -/
@@ -156,6 +174,8 @@ structure Class where
   /-- one of the library's of which there are instances that the program did not make: a file has a `Date`, and V8 throws
   a `TypeError` -/
   outside : Bool
+  /-- the properties that each instance has got before any code can look at it: the constructors store them first -/
+  born : List Key
   deriving Repr, Inhabited
 
 /-- Function 0 is the module's own code. -/
@@ -179,7 +199,7 @@ def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>
     c :: match p.classes[c]? with
-      | some ⟨_, some q, _, _, _, _, _⟩ => p.chainFrom fuel q
+      | some ⟨_, some q, _, _, _, _, _, _⟩ => p.chainFrom fuel q
       | _ => []
 
 /-- The class and its ancestors, nearest first. -/
@@ -191,6 +211,13 @@ def once (p : Program) (c : ClassId) : Bool :=
   match p.classes[c]? with
   | some k => k.once
   | none => false
+
+/-- What each instance of the class has from its beginning on (the lowering says it of every class with what those above it
+store). -/
+def bornNames (p : Program) (c : ClassId) : List Key :=
+  match p.classes[c]? with
+  | some k => k.born
+  | none => []
 
 def fromOutside (p : Program) (c : ClassId) : Bool :=
   match p.classes[c]? with

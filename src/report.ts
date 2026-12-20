@@ -2,7 +2,7 @@
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 
-const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", receiver: "the object of", argument: "the argument", stored: "what is stored in" };
+const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", receiver: "the object of", argument: "the argument", stored: "what is stored in" };
 
 function title(r: Result, g: GoalResult): string {
   const p = g.place;
@@ -35,8 +35,8 @@ export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
 export function report(name: string, r: Result): string {
   if (r.status === "cannot tell") return [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
     ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])].join("\n");
-  const open = r.goals.filter((g) => g.verdict === "open").length, unreached = r.goals.filter((g) => g.verdict === "unreached").length;
-  const out = [`${name}: ${r.goals.length} goals, ${r.goals.length - open - unreached} proved${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open` : ""}`];
+  const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested");
+  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}`];
   for (const { goal: g, rest } of causes(r)) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
@@ -45,6 +45,7 @@ export function report(name: string, r: Result): string {
     }
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
   }
+  if (tests.length) out.push("", "  to be tested:", ...tests.map((g) => `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}, and can be ${g.strays.slice(0, 4).map((s) => s.name).join(", ")}${g.strays.length > 4 ? ", ..." : ""}`));
   return named(r, out.join("\n"));
 }
 

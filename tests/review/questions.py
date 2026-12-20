@@ -22,7 +22,7 @@ def part(*names):
     """The methods of these names with their comments, as they stand."""
     out = []
     for name in names:
-        m = re.search(r'(?:  /\*\*(?:(?!\*/).)*\*/\n)?  (?:private )?' + re.escape(name) + r'\(.*?(?:\n  \}\n|\}\n(?=\n|  /\*\*|  private|  //))', low, re.S)
+        m = re.search(r'(?:  /\*\*(?:(?!\*/).)*\*/\n)?  (?:private )?' + re.escape(name) + r'(?:<\w+>)?\(.*?(?:\n  \}\n|\}\n(?=\n|  /\*\*|  private|  //))', low, re.S)
         assert m, name
         out.append(m.group(0).rstrip())
     return '\n'.join(out)
@@ -145,6 +145,23 @@ P['23_modules'] = dict(area='several modules as one text', code=ts(open(R + 'src
 P['24_functions_as_values'] = dict(area='functions and classes of the library as values', code=ts(part('libraryValue', 'libraryFunction', 'libraryCode', 'libraryClass', 'property')) + '\n\n' + lean(between(tables, '/-- What the library\'s functions have themselves', '/-- A primitive\'s methods') + '\n\n' + between(tables, '/-- Is it a function of the library\'s', 'end Touchstone')),
   notes='A function of the library as a value becomes a function of the program that calls it with all that it is given.',
   question=Q + ' Think of `this`, `new`, of what such a function or class has itself, of `instanceof`, and of two names for one function.')
+kernel = open(R + 'kernel/Touchstone/Kernel.lean').read()
+P['25_narrowed_properties'] = dict(area='how a property is read after a test of it: `if (s.e instanceof A) use(s.e)`',
+  code=ts(part('partOf', 'path', 'pathKey', 'unsteady', 'narrowed', 'propertyOf', 'emitNarrowed', 'againAt', 'settle', 'between', 'effects', 'effect', 'summary', 'shared', 'functionOfName', 'holds', 'refine', 'read')),
+  notes='A property of a variable (`s.e`, `this.a.b`, `xs[0]`) has a place of its own in each function for what a test has let through of it. `narrowed` gives that place for a read behind the test, or nothing, and then the property is read anew. `settle` runs when the whole program has been written: it looks at the instructions that stand between the test and the read (`between`, by where they stand in the text) and at what each may do (`effect`), and gives the property as it is where one of them may have changed it, or only if something stands at a place (`["there", q]`) that has something in it only where the program\'s own code runs.',
+  question=Q + ' What can change the property between the test and the read, or make it another thing, that `effect` or `between` leaves out? Which read is taken for the one that was tested and is not?')
+P['26_what_tests_say'] = dict(area='what a test of a tag, of a number or by a function says about a value',
+  code=ts(top('/** What is known where one', '/** What a test let through') + '\n' + part('facts', 'tag', 'number', 'constantOf', 'constantAt', 'told', 'answers', 'meant', 'readAgain')) + '\n\nand these are the rules for the tests:\n\n' +
+    lean(between(rules, '/-- May `a === b` come out as `truth`?', '/-- What can come to be in a run.') + '\n\n' + between(rules, '  | assumeInst {', '  -- properties by name')),
+  notes='`["tag", k, e]`: `x.k === e`; `["same", e]`: `x === e`; `["number", k, "bits", mask, is]`: `(x.k & mask) === is`; `["number", k, "least", n]`: `x.k >= n`; `["value", ...]`: the same of x itself. A fact says which of these came out as true or false of a variable or a property on the way to some code. `told` reads the text of a function that a condition calls.',
+  question=Q + ' For which values does a test come out otherwise than these facts say? Think of NaN, -0, fractions, very large and negative numbers, texts and objects that become numbers, undefined and null, optional chains, `==`, conditions that are put together, and functions that another function stands for.')
+P['27_there_from_the_beginning'] = dict(area='the properties that each instance of a class has before any code can look at it',
+  code=ts(part('born', 'classLike')), notes='`born(c).names` are the properties of which is said that reading them never gives undefined, unless undefined has been stored there.',
+  question='For which class can some code see an instance without a property that is in this list, or with undefined under it though nobody has stored that?')
+P['28_casts_as_tests'] = dict(area='casts that are taken for tests',
+  code=ts(part('claim', 'classPlace', 'passed', 'givenFor', 'call')) + '\n\n' + ts(top("      case K.AsExpression: case K.TypeAssertionExpression", "      case K.NumericLiteral")),
+  notes='With `tested` the analysis answers for a program in which every `x as A` throws where x is neither an instance of A nor null or undefined, and in which a call is such a cast where its declared result is a type parameter. Every such place that can throw is told.',
+  question='Where can a value get past a cast that is listed, or should be, to a place that is called proved?')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

@@ -2,7 +2,9 @@
 
 export type PKind = "num" | "str" | "bool" | "other";
 
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers"];
+/** What a number is asked: `(x & mask) === is`, as 32 bits, and `x >= least`. */
+export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
@@ -67,6 +69,8 @@ export interface Class {
   once: boolean;
   /** One of the library's of which there are instances that the program did not make. */
   outside: boolean;
+  /** The properties that each instance has got before any code can look at it. */
+  born: string[];
 }
 
 export interface Program {
@@ -82,6 +86,8 @@ export type AVal =
   | ["undef"]
   | ["const", PKind, string]
   | ["prim", PKind]
+  // (a number that a test has asked so, with what came out)
+  | ["prim", "num", truth: boolean, ...Numeric]
   | ["fn", number, number]
   | ["cls", number]
   | ["inst", number, number]
@@ -90,25 +96,29 @@ export type AVal =
   | ["nums"]
   | ["outside"];
 
-/** Values are told by their numbers in `vals`, contexts by theirs in `ctxs`. */
+/** Values are told by their numbers in `vals`, contexts by theirs in `ctxs`, and sets of values by theirs in `sets`: what
+ *  goes on from place to place is one set at all of them. (That of a large program has a set for a million places, and
+ *  thirty thousand different ones.) */
 export interface Cert {
   vals: AVal[];
+  sets: number[][];
   /** Of each context its function and the context around it. The first is the module's own run. */
   ctxs: [f: number, around: number][];
   /** Which context is entered when instruction `n` of context `x` calls function `f` made in context `e` with `self`. */
   enter: [x: number, n: number | null, f: number, e: number, self: number, y: number][];
   /** What the certificate calls the things that instruction `n` of context `x` makes. */
   site: [x: number, n: number, name: number][];
-  place: [x: number, q: number, values: number[]][];
+  place: [x: number, q: number, set: number][];
   /** What an object keeps under a name, and an array at an index that is known. */
-  field: [number, string, number[]][];
+  field: [number, string, set: number][];
   /** What may stand at any index of an array, or under any name of an object. */
-  elems: [number, number[]][];
+  elems: [number, set: number][];
   /** The accessors that an object or a class has itself. */
-  getters: [number, string, number[]][];
-  setters: [number, string, number[]][];
-  thrown: number[];
-  coerced: number[];
+  getters: [number, string, set: number][];
+  setters: [number, string, set: number][];
+  /** Two sets as well. */
+  thrown: number;
+  coerced: number;
   /** The contexts in which each class statement is evaluated. */
   evals: [c: number, xs: number[]][];
 }
@@ -142,7 +152,7 @@ export function sources(i: Instr): number[] {
     case "op": case "lib": return i[2];
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
-    case "assume": return i[3][0] === "inst" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
+    case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
     case "get": case "own": case "getSuper": return [i[2]];
     case "set": case "define": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];

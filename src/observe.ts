@@ -23,7 +23,7 @@ import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
-import { namesElement } from "./tables.ts";
+import { asked, mayNumber, namesElement } from "./tables.ts";
 import { javascript, nodes } from "./translations.ts";
 
 /** Something that is written in the text, by where it stands. */
@@ -32,9 +32,13 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
 /** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. Of the library's
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. */
-type Sight = ["undef"] | ["const", PKind, string] | ["prim", PKind] | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
+type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
 
 export interface Recording extends Outcome {
+  /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
+   *  one that the recorder cannot put there: then it was another program. */
+  threw?: string | undefined;
+  blind?: string | undefined;
   /** What stood at an expression (`value`), was a function's `this` or a parameter: `["value 12:20", sight]`. */
   stood: [spot: string, sight: Sight][];
   /** What the things that the program made held at the end: the holder, the property's name or the index, the value. */
@@ -54,7 +58,7 @@ interface Outcome {
 }
 /** A value that stood where the certificate does not have it. */
 export interface Miss { seen: string; at: string; where: string }
-export interface Observation extends Outcome { values: number; misses: Miss[] }
+export interface Observation extends Outcome { values: number; misses: Miss[]; threw?: string | undefined; blind?: string | undefined }
 
 /** The library's functions that a program can hold as values, each by one name. */
 const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys()].map(oneName))];
@@ -63,7 +67,8 @@ const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys
  *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C`, `$M` and `$N` name functions, classes, what
  *  literals and library calls make, and instances of the library's classes; `$O` looks at the object of such a call first:
  *  what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
- *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. */
+ *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. `$T(at, classes, value)` is the test that a
+ *  cast stands for: it throws where the value is of none of the classes. */
 export const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
@@ -148,6 +153,14 @@ export function $M(kind, at, v, ms) {
   return v;
 }
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
+let threw;
+export function $T(at, cs, v) {
+  const d = name(v), c = d[0] === "inst" ? d[1].split(" ")[0] : undefined;
+  if (d[0] === "undef") return v;
+  for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;
+  threw ??= at;
+  throw new TypeError("what is said to stand here does not");
+}
 function contents() {
   const out = Object.create(null);
   for (let i = 0; i < kept.length; i++) {
@@ -160,16 +173,16 @@ function contents() {
   }
   return keys(out);
 }
-process.on("exit", () => writeFileSync(file, json([keys(seen), contents()])));
+process.on("exit", () => writeFileSync(file, json([keys(seen), contents(), threw])));
 `;
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
-export function instrument(r: Result): { text: string; spots: string[] } {
-  const { valueOf, fnOf, classOf, makers } = r.lowered, spots: string[] = [], numbers = new Map<string, number>();
+export function instrument(r: Result): { text: string; spots: string[]; blind: string | undefined } {
+  const { valueOf, fnOf, classOf, makers } = r.lowered, spots: string[] = [], numbers = new Map<string, number>(), tests = testsOf(r);
   // (the program may have a `$S` of its own)
   const own = new Set<string>(), look = (n: ts.Node): void => { if (ts.isIdentifier(n)) own.add(n.text); ts.forEachChild(n, look); };
   look(r.file);
-  let $ = "$";
+  let $ = "$", blind: string | undefined;
   while ([...own].some((name) => name.startsWith($))) $ += "$";
   const K = ts.SyntaxKind;
   const transform: ts.TransformerFactory<ts.SourceFile> = (ctx) => (file) => {
@@ -181,7 +194,7 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: "$S" | "$F" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    const run = (name: "$S" | "$F" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
@@ -293,9 +306,11 @@ export function instrument(r: Result): { text: string; spots: string[] } {
       const maker = ts.isCallExpression(o) && isSuper(o) ? ts.findAncestor(o, ts.isConstructorDeclaration) : undefined;
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
-      if (!wraps(o)) return e;
+      if (!wraps(o)) { if (valueOf.has(o) && tests.has(o)) blind ??= where(o); return e; }
       if (ts.isNewExpression(o)) e = run("$N", at(o), e);
       if (makers.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
+      const test = valueOf.has(o) ? tests.get(o) : undefined;
+      if (test) e = run("$T", at(o), f.createArrayLiteralExpression(test.map((c) => f.createStringLiteral(c))), e);
       if (valueOf.has(o)) e = run("$S", spot("value", o), e);
       // the object of a call that may make an array (the library itself, in `Object.keys(x)`, has no value here)
       let c: ts.Node = o.parent;
@@ -313,8 +328,17 @@ export function instrument(r: Result): { text: string; spots: string[] } {
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "C", "M", "N", "O", "Q", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
-  return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots };       // (a `#!` is one only on the first line)
+  const prelude = `import { ${["S", "F", "C", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots, blind };       // (a `#!` is one only on the first line)
+}
+
+/** The expressions that stand for tests, each with the classes that it lets through: as the recorder tells them, with those
+ *  below. */
+function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
+  if (!l.tested) return new Map();
+  const { classes } = l.program, isSub = (c: number, of: number): boolean => { for (let q: number | null = c, n = 0; q !== null && n <= classes.length; q = classes[q]!.parent, n++) if (q === of) return true; return false; };
+  const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)]));
+  return new Map(l.places.flatMap((p): [ts.Node, string[]][] => ((p.kind === "claim" || p.kind === "given") && p.goal ? [[p.node, classes.flatMap((k, c) => (p.goal!.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []))]] : [])));
 }
 
 /** What lets Node run a program of several modules as TypeScript translates them, each by itself. */
@@ -324,8 +348,8 @@ export const MODULES = fileURLToPath(new URL("modules.mjs", import.meta.url));
 export type Keeper = <T>(by: readonly string[], make: () => T, sure: (made: T) => boolean) => T;
 /** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */
 export function record(r: Result, timeout = 20_000, keep: Keeper = (_by, make) => make()): Recording {
-  const { text, spots } = instrument(r), source = r.file.text, all = joinOf(r.file);
-  return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ran(r, text, spots, timeout), (made) => made.failed === undefined && !made.changed);
+  const { text, spots, blind } = instrument(r), source = r.file.text, all = joinOf(r.file);
+  return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ({ ...ran(r, text, spots, timeout), ...(blind !== undefined && { blind }) }), (made) => made.failed === undefined && !made.changed);
 }
 function ran(r: Result, text: string, spots: string[], timeout: number): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
@@ -337,12 +361,13 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
     const p = run("program.mjs", text);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
     if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false, apart: false };
-    const [stood, held] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[]];
-    const plain = run("plain.mjs", javascript(source)), own = nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
+    const [stood, held, threw] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[], string | null | undefined];
+    // (with the tests it is another program than the one that Node or its modules would make of the text)
+    const plain = run("plain.mjs", javascript(source)), own = r.lowered.tested ? undefined : nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
     // (what it prints may have a name in it that was given where they became one text)
-    const modules = all && start("--import", MODULES, r.file.fileName), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
+    const modules = !all || r.lowered.tested ? undefined : start("--import", MODULES, r.file.fileName), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
     return { stood: stood.map((s) => { const i = s.indexOf(" "); return [spots[Number(s.slice(0, i))]!, JSON.parse(s.slice(i + 1)) as Sight]; }), held: held.map((s) => JSON.parse(s) as Recording["held"][number]),
-      failed: undefined, ended: p.status === 0 ? undefined : error, changed: plain.stdout !== p.stdout || plain.status !== p.status, otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
+      ...(threw && { threw }), failed: undefined, ended: p.status === 0 ? undefined : error, changed: !threw && (plain.stdout !== p.stdout || plain.status !== p.status), otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
       apart: modules !== undefined && (known(modules.stdout) !== known(plain.stdout) || modules.status !== plain.status) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -377,10 +402,11 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
     }
   };
 }
-/** Is the value one of these? (A literal is, where any primitive of its kind is, and the other way round.) */
+/** Is the value one of these? (A literal is, where any primitive of its kind is, or any number of which a test has said what
+ *  holds of it; and the other way round.) */
 function among(v: Sight, vs: Sight[]): boolean {
   const same = (a: Sight): boolean => a.length === v.length && a.every((x, i) => x === v[i]);
-  if (v[0] === "const") return vs.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1]));
+  if (v[0] === "const") return vs.some((a) => { const of = asked(a as AVal); return same(a) || (a[0] === "prim" && a[1] === v[1] && (!of || mayNumber(v, of.test, of.truth))); });
   if (v[0] === "prim") return vs.some((a) => (a[0] === "prim" || a[0] === "const") && a[1] === v[1]);
   return vs.some(same);
 }
@@ -418,6 +444,9 @@ export function compare(r: Result, seen: Recording): Miss[] {
       case "outside": return "something from outside the program";
     }
   };
+  if (seen.blind !== undefined) return [];
+  // (a test that has thrown has to be one of those that the answer asks for)
+  if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given") && g.verdict !== "tested") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     if (q !== undefined && among(spelled(v), r.proof.at(q).flatMap((h) => sight(h.value)))) continue;
@@ -427,15 +456,18 @@ export function compare(r: Result, seen: Recording): Miss[] {
   // (an array has an element at its index, or with those that may stand at any; another thing keeps apart what it has
   //  been given under numbers that nobody knew)
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
-  for (const [h, k, vs] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(vs));
-  for (const [h, vs] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(vs));
+  for (const [h, k, s] of cert.field) push(inside, key(sight(cert.vals[h]!)[0]!, k), values(cert.sets[s]!));
+  for (const [h, s] of cert.elems) push(inside, key(sight(cert.vals[h]!)[0]!, null), values(cert.sets[s]!));
+  // (a constructor in which a test has thrown leaves an object behind that no code has looked at: it lacks what each has from
+  //  its beginning on)
+  const unfinished = (h: Sight, k: string, v: Sight): boolean => { const c = seen.threw !== undefined && h[0] === "inst" && v[0] === "undef" ? made.get(h[1]) : undefined, id = c && l.classOf.get(c); return id !== undefined && l.program.classes[id]!.born.includes(spell(k)); };
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !unfinished(h, k, v) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }
 
 export function observe(r: Result, timeout?: number, keep?: Keeper): Observation {
-  const { stood, held, ...outcome } = record(r, timeout, keep);
-  return { ...outcome, values: stood.length + held.length, misses: compare(r, { ...outcome, stood, held }) };
+  const seen = record(r, timeout, keep), { stood, held, threw, blind, ...outcome } = seen, at = (w: string | undefined): string | undefined => { const n = w === undefined ? undefined : [...testsOf(r).keys()].find((n) => where(n) === w); return n && position(n); };
+  return { ...outcome, values: stood.length + held.length, misses: compare(r, seen), threw: at(threw), blind: at(blind) };
 }

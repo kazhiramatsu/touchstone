@@ -32,6 +32,10 @@ function judge(text: string): Verdict {
     if (o.otherwise) return { kind: "OTHERWISE", detail: "Node's own translation does something else" };
     if (o.changed) return { kind: "changed", detail: "with its values recorded it prints something else" };
     const quiet = silent(r, lies(program, source).lies, program).filter((l) => !l.others);
+    // (and with a test in the place of each cast)
+    const t = checkSource(program, source, Infinity, { tested: true }), shown = t.status === "cannot tell" ? undefined : observe(t, 10_000);
+    if (t.fault || t.status === "cannot tell") return { kind: "TESTED", detail: t.fault ?? t.gaps.map((g) => g.why).join("; ") };
+    if (shown?.misses.length || shown?.failed) return { kind: "TESTED", detail: shown.failed ?? shown.misses.map((m) => `${m.at} ${m.where} was ${m.seen}`).join("; ") };
     if (quiet.length) return { kind: "SILENT", detail: quiet.map((l) => `${position(l.node)} ${l.kind} \`${l.text}\` was ${l.seen}`).join("; ") };
     return { kind: r.status, detail: "" };
   } catch (e) { return { kind: "stopped", detail: (e as Error).stack?.split("\n").slice(0, 3).join(" ") ?? "" }; }
@@ -62,7 +66,7 @@ for (let seed = first; seed < first + count; seed++) {
   const v = judge(text);
   tally.set(v.kind, (tally.get(v.kind) ?? 0) + 1);
   if (v.kind === "cannot tell") for (const w of new Set(v.detail.split("; ").map((x) => x.replace(/[CgG]\d+/g, "_")))) reasons.set(w, (reasons.get(w) ?? 0) + 1);
-  if (["WRONG", "SILENT", "LOST", "OTHERWISE", "fault", "stopped", "changed"].includes(v.kind)) {
+  if (["WRONG", "SILENT", "LOST", "OTHERWISE", "TESTED", "fault", "stopped", "changed"].includes(v.kind)) {
     bad++;
     const small = reduce(text, v.kind);
     console.log(`\nseed ${seed}: ${v.kind}: ${judge(small).detail}\n${small}\n`);

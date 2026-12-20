@@ -12,6 +12,8 @@ import { lower } from "./lower.ts";
 const USAGE = `touchstone check FILE...     what each place that is typed with a class can hold
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
+  --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, and so does a generic function
+                             where it gives one for its T. It says which of them have to be tested
 touchstone info FILE:L:C     what can stand at the expression or the declaration there
   in ENTRY                   in the program that begins with that file, of which FILE is a module
 touchstone ir FILE           the program as the checker sees it
@@ -62,6 +64,8 @@ const apart = (r: Result, o: Observation): boolean => o.apart && !o.changed && r
 function told(r: Result, o: Observation): void {
   if (o.failed) { console.log(`  under Node: ${o.failed}`); return; }
   console.log(`  under Node: ${o.values} values seen, ${o.misses.length === 0 ? "all of them expected" : `${o.misses.length} not expected${r.status === "cannot tell" ? " (as it says, it cannot tell)" : ": a fault of touchstone"}`}`);
+  if (o.blind) console.log(`    no test can be put there for the cast at ${o.blind}: the comparison says nothing`);
+  if (o.threw) console.log(`    the test that stands for ${o.threw} threw`);
   if (o.ended) console.log(`    it ended early: ${o.ended}`);
   if (o.changed) console.log("    with its values recorded the program did something else: the comparison says nothing");
   if (apart(r, o)) console.log("    run as the modules that it is made of the program did something else: a fault of touchstone, where they become one text");
@@ -75,7 +79,7 @@ const stopped = (e: unknown): string => (e instanceof RangeError ? `the program 
 function checked(f: string, flags: Set<string>, out: unknown[]): number {
   const path = resolve(f);
   try {
-    const r = check(path), o = flags.has("--observe") ? observe(r) : undefined;
+    const r = check(path, Infinity, { tested: flags.has("--tested-casts") }), o = flags.has("--observe") ? observe(r) : undefined;
     if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
     else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
     return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" ? 1 : 0;
@@ -93,7 +97,7 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => command !== "check" || (f !== "--observe" && f !== "--json"))) return usage();
+  if (files.length === 0 || [...flags].some((f) => command !== "check" || !["--observe", "--json", "--tested-casts"].includes(f))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   if (command !== "check" && (command !== "ir" || files.length > 1)) return usage();
   for (const f of files) { const why = unfit(f); if (why) return wrong(`${f}: ${why}`); }

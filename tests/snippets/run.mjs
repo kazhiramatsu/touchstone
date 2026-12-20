@@ -7,7 +7,9 @@
 //
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
-// extends the library's) or keys (names made at run time, and what the library makes of objects). WHERE says in what each snippet is written, where that is not a function of its own: one of
+// extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a test
+// of it and the next read), asked (what a test says of a tag, of a number or by a function) or born (what an instance has when
+// code first sees it). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,8 +20,9 @@ import { load } from "../../src/check.ts";
 import { EACH, ERRORS } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
+import { asked, mayNumber } from "../../src/tables.ts";
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
-const { Maker } = await import(`./${grammar}.mjs`);
+const { Maker, HEAD: OWN } = await import(`./${grammar}.mjs`);
 
 class Random {
   constructor(seed) { this.s = seed >>> 0; }
@@ -28,7 +31,7 @@ class Random {
   chance(p) { return this.next() < p; }
   pick(xs) { return xs[this.below(xs.length)]; }
 }
-const HEAD = `let fuel = 0;
+const HEAD = OWN ?? `let fuel = 0;
 const tick = (): void => { if (--fuel < 0) throw new Error("fuel"); };
 const see = (_id: number, _v: any): void => { };
 class P { t: any; own: any; }
@@ -65,6 +68,7 @@ function run(snippets) {
   const { program, source } = load(file);
   if (source.parseDiagnostics.length) return { refused: "parse: " + source.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ") + " at " + JSON.stringify(text.slice(Math.max(0, d.start - 60), d.start + 20)))[0] };
   const l = lower(program, source), proof = prove(l.program, l);
+  if (!proof.finished) return { refused: "more than there is room for" };
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
   // what the certificate has at each `see`
   const has = new Map();
@@ -74,7 +78,8 @@ function run(snippets) {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "see" && n.arguments.length === 2 && ts.isNumericLiteral(n.arguments[0])) {
       const set = new Set();
       const q = l.valueOf.get(n.arguments[1]);
-      if (q !== undefined) for (const { value } of proof.at(q)) for (const k of name(value)) set.add(k);
+      set.prims = [];
+      if (q !== undefined) for (const { value } of proof.at(q)) { if (value[0] === "const" || value[0] === "prim") set.prims.push(value); else for (const k of name(value)) set.add(k); }
       has.set(Number(n.arguments[0].text), set);
     }
     ts.forEachChild(n, walk);
@@ -83,8 +88,8 @@ function run(snippets) {
   // what it is given when the program runs
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   const saw = new Map();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? "prim" : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
-  const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/Error$/.test(k)) k = "outside"; s.add(k); };
+  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
+  const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^[^#].*Error$/.test(k) || k === "Error") k = "outside"; s.add(k); };
   const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } };");
   let errors = 0;
   try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record }, { timeout: snippets.length > 1 ? 10000 : 300 }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
@@ -92,10 +97,15 @@ function run(snippets) {
   let seen = 0;
   // (what comes from outside may be whatever the library makes of nothing of the program's)
   const library = /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
-  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !c.has(k) && !(c.has("outside") && library.test(k))) out.push({ id, saw: k, has: c ? [...c] : undefined }); }
+  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !(k[0] === "#" ? prim(k, c.prims) : c.has(k)) && !(c.has("outside") && library.test(k))) out.push({ id, saw: k, has: c ? [...c, ...c.prims.map((v) => v.join(" "))] : undefined }); }
   return { misses: out, seen, sees: has.size, ran: saw.size };
 }
 
+/** Is the primitive among what the certificate has? */
+function prim(k, vs) {
+  const i = k.indexOf(":"), kind = k.slice(1, i), text = k.slice(i + 1), v = ["const", kind, text];
+  return vs.some((a) => { const of = asked(a); return a[0] === "const" ? a[1] === kind && a[2] === text : a[1] === kind && (!of || mayNumber(v, of.test, of.truth)); });
+}
 function main() {
   const batches = Number(process.argv[3] ?? 5), first = Number(process.argv[4] ?? 1), places = Object.keys(WHERE);
   if (where !== "all" && !WHERE[where]) throw new Error(`no such place: ${where} (${places.join(", ")})`);

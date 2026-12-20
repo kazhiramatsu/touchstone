@@ -50,9 +50,14 @@ const SHARED = ["@scriptc/threads", "garnet:shared"];
 export const nodeCalls = new Map<string, LibraryCall>([
   ...of("node:fs", {
     readFileSync: content,
-    ...all(asks("undef"), "writeFileSync", "appendFileSync", "unlinkSync", "rmSync", "rmdirSync", "utimesSync", "renameSync", "copyFileSync", "chmodSync", "closeSync", "truncateSync"),
+    ...all(asks("undef"), "writeFileSync", "appendFileSync", "unlinkSync", "rmSync", "rmdirSync", "renameSync", "copyFileSync", "chmodSync", "closeSync", "truncateSync"),
     ...all(unless("str", "numbers"), "realpathSync", "mkdtempSync"), ...all(asks("num"), "openSync", "readSync", "writeSync"), ...all(asks("outside"), "statSync", "lstatSync", "fstatSync"),
     existsSync: asks("bool"), mkdirSync: asks("undef", "str"),
+    // (of a `Date` it takes the time that is in it, and asks it for nothing)
+    utimesSync: (o, [path, ...times], d) => {
+      const others = times.map((t) => { if (!o.names("Date")) return t; const other = o.temp(); o.emit(["assume", other, t, ["inst", o.classOf("Date")], false]); return other; });
+      return asks("undef")(o, path === undefined ? others : [path, ...others], d, []);
+    },
     readdirSync: (o, args, d) => { data(o, args); give(o, d, "texts"); if (args.length > 1) give(o, d, "things"); return true; },
     watch: watches("outside"), watchFile: watches("outside"),
   }),

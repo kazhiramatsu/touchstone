@@ -2,7 +2,7 @@
 import { dirname, relative } from "node:path";
 import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
-import { lower, type Lowered, type Place } from "./lower.ts";
+import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { cameBy, prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
@@ -53,8 +53,8 @@ export interface Stray { value: AVal; name: string; route: Step[] }
 export interface GoalResult {
   id: number;
   place: Place;
-  /** "unreached": the function never runs, so nothing stands there. */
-  verdict: "proved" | "open" | "unreached";
+  /** "unreached": the function never runs, so nothing stands there. "tested": something else can stand there, and throws. */
+  verdict: "proved" | "open" | "unreached" | "tested";
   strays: Stray[];
   /** The open goal that the same value has to pass on its way here, if there is one. */
   after: number | undefined;
@@ -103,12 +103,12 @@ export function position(n: ts.Node, end = false): string {
   return `${join ? `${relative(dirname(f.fileName), file.fileName)}:` : ""}${line + 1}:${character + 1}`;
 }
 
-export function check(path: string, limit = Infinity): Result {
+export function check(path: string, limit = Infinity, meant?: Meant): Result {
   const { program, source } = load(path);
-  return checkSource(program, source, limit);
+  return checkSource(program, source, limit, meant);
 }
 
-export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity): Result => answer(source, lower(program, source), limit);
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => answer(source, lower(program, source, meant), limit);
 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
@@ -120,7 +120,8 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
-  if (!verdict.accepted) {
+  // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
+  if (!verdict.accepted || proof.gaps.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));
     // (one expression can come to several instructions)
     const gaps = [...new Map(proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })).map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
@@ -144,7 +145,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     // (a value from outside may be a primitive too: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join();
     const outside = told.find((s) => s.value[0] === "outside");
-    return { id, place: places[id]!, verdict: "open", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
+    return { id, place: places[id]!, verdict: lowered.tested && (places[id]!.kind === "claim" || places[id]!.kind === "given") ? "tested" : "open", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
@@ -182,7 +183,7 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     if (is && "all" in is) { asked = node; continue; }
     if (!o.from) step("made", node);
     else if (!is) step("caught", node);
-    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
+    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
     else if (!l.library.has(o.f) && !own(is.field)) step(is.key === NUMBERED ? "kept under a number or a symbol" : is.key === ITERATOR ? "kept in [Symbol.iterator]" : `kept in .${is.key.replace(/^\ue001\d+/, "")}`, node);      // (`#x` has its class before it)

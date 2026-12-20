@@ -71,6 +71,10 @@ messages are in English.
 - **A variable is one call's.** Every place belongs to a function (`home`), and code sees the one of the call that made
   it. What runs without having been made where it is called (a constructor behind `super(...)`, a field's initializer, a
   method) was made where its class statement ran, and that may have been another call.
+- **What holds only as long as nothing is stored is asked of the instructions** (`effect`), which say all that runs, and not of the
+  text a second time. A new instruction may do anything until it is listed there.
+- **How far things are told apart must not depend on types**, but for the way that says so: `tests/properties.ts` puts `any` in
+  the place of every type. A budget that is counted in instructions does, if types add some.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
   error was not compared. It reads nothing from the program's objects, under whatever name: that could run something.

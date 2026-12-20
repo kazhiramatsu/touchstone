@@ -20,7 +20,7 @@ class Maker {
   private readonly lines: string[] = [];
   object(): string {
     const i = this.classes.length + 1, itself = i % 2 ? "valueOf" : "toString", value = i % 2 ? "toString" : "valueOf";
-    this.classes.push(`class K${i} { id: number = ${i}; ${value}(): any { console.log("${value}", this.id); return ${i % 2 ? `"${i}"` : i}; } ${itself}(): any { console.log("${itself}", this.id); return this; } }`);
+    this.classes.push(`class K${i} { ${i % 3 ? "" : `static get name(): any { console.log("name", typeof this); return "K${i}"; } `}id: number = ${i}; ${value}(): any { console.log("${value}", this.id); return ${i % 2 ? `"${i}"` : i}; } ${itself}(): any { console.log("${itself}", this.id); return this; } }`);
     return `new K${i}() as any`;
   }
   /** "K" stands for such an object. */
@@ -91,7 +91,7 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (/^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
   const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
   for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
-    for (const as of k === "encodeInto" ? [["K", "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
+    for (const as of k === "encodeInto" ? [['"ab"', "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
       for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
     }
   });

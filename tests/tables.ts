@@ -20,11 +20,11 @@ const PROGRAM: Program = {
   fns: [],
   home: [],
   classes: [
-    { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false },
-    { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false },
-    { name: "C", parent: null, members: [["toString", "method", 4], ["valueOf", "method", 5]], init: null, ctor: null, once: true, outside: false },
-    { name: "D", parent: null, members: [["constructor", "method", 6]], init: null, ctor: null, once: true, outside: false },
-    { name: "E", parent: 3, members: [], init: null, ctor: null, once: true, outside: false },
+    { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false, born: [] },
+    { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false, born: [] },
+    { name: "C", parent: null, members: [["toString", "method", 4], ["valueOf", "method", 5]], init: null, ctor: null, once: true, outside: false, born: [] },
+    { name: "D", parent: null, members: [["constructor", "method", 6]], init: null, ctor: null, once: true, outside: false, born: [] },
+    { name: "E", parent: 3, members: [], init: null, ctor: null, once: true, outside: false, born: [] },
   ],
 };
 const CLASSES = [A, B, C, D, E];
@@ -87,12 +87,13 @@ for (const [a, make] of VALUES) {
     // storing
     const store = t.store(a, k), o = make() as any;
     if (store !== "unknown") {
-      const kept = {}, had = o !== undefined && o !== null && Object.hasOwn(o, key), w = tried(() => { o[key] = kept; return o[key]; });
+      // (an array of numbers is given nothing but primitives)
+      const kept = store === "flat" ? "a text" : {}, had = o !== undefined && o !== null && Object.hasOwn(o, key), w = tried(() => { o[key] = kept; return o[key]; });
       asked++;
       // (a class is one and the same for all the questions)
       if (a[0] === "cls" && !had) delete o[key];
       // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word)
-      const ok = store === "field" ? w === kept : store === "length" ? w === THREW : w !== kept;
+      const ok = store === "field" ? w === kept : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);
     }
     const here = tried(() => key in (make() as object));
@@ -103,7 +104,7 @@ for (const [a, make] of VALUES) {
     const how = t.index(a, b), i = index(), before = ran, v = tried(() => (make() as any)[i as string]);
     asked++;
     if (b[0] === "outside" && !isPrim(i)) continue;
-    const ok = v === THREW || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "number" ? v === undefined || typeof v === "number" : how === "plain" ? foreign(v) : how === "key" ? true : false);
+    const ok = v === THREW || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "number" ? v === undefined || typeof v === "number" : how === "flat" ? isPrim(v) : how === "plain" ? foreign(v) : how === "key" ? true : false);
     if (!ok) say(`${of}[${text(i)}]`, how, v);
     // (an object on the right is asked for its text, and one on the left may have a getter there)
     if (how !== "key" && ran !== before) say(`${of}[${text(i)}]`, `${how}, nothing of the program's runs`, "a function of the program's ran");
@@ -111,7 +112,7 @@ for (const [a, make] of VALUES) {
     const o = make() as any, kept = {}, w = tried(() => { const at = index() as any; o[at] = kept; return o[at]; });
     asked++;
     if (a[0] === "cls") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
-    if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
+    if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : how !== "flat" && w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
     // tests
     const e = index(), inst = tried(() => (make() as any) instanceof (e as any));
     if (inst !== THREW && !t.mayInst(a, b, inst as boolean)) say(`${of} instanceof ${text(e)}`, "the other answer", inst);

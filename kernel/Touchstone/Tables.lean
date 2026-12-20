@@ -99,6 +99,18 @@ def numsToNums : List Key :=
 def numsToPrim : List Key :=
   ["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]
 
+/-- Of these methods the kinds of what they give, and whether that may be undefined: `slice` gives a text, `indexOf` a number,
+`"ab".at(5)` nothing. (What is not listed may give any.) -/
+def givenKinds (k : Key) : List PKind × Bool :=
+  if ["toString", "toLocaleString", "charAt", "concat", "normalize", "padEnd", "padStart", "repeat", "slice", "substr",
+      "substring", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "toLocaleLowerCase",
+      "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision", "join"].contains k then ([.str], false)
+  else if ["charCodeAt", "indexOf", "lastIndexOf", "localeCompare", "search", "write"].contains k then ([.num], false)
+  else if ["endsWith", "includes", "isWellFormed", "startsWith", "hasOwnProperty", "isPrototypeOf",
+      "propertyIsEnumerable"].contains k then ([.bool], false)
+  else if k = "codePointAt" then ([.num], true)
+  else ([.num, .str, .bool, .other], true)
+
 /-- What something from outside can be asked to do: the methods of strings, numbers, arrays, regular expressions, iterators,
 and of what Node's files, streams, processes and threads are, that work on their object alone and call nothing they are
 given that is no function of the library's. Any other name is refused. `x.constructor` gives a program
@@ -118,6 +130,10 @@ def namesElement (k : Key) : Bool :=
 
 /-- Is it an element that the name stands for? (`xs["0"]`, and not `xs["00"]`) -/
 def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (k = "0" || k.toList.head? ≠ some '0')
+
+/-- Is it the text of a number, for certain? (Not every one that has nothing but digits is: 1e21 has not.) An array of
+numbers has one of its numbers there, or nothing, and keeps nothing else. -/
+def isShort (k : Key) : Bool := isIndex k && k.length ≤ 15
 
 /-- The two names that lead to a prototype. A store into one of the library's would show in every object, and no rule
 follows that: nothing here gives the program such an object. -/
@@ -141,6 +157,8 @@ def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator
 inductive Read where
   /-- the object's own property, or its class's method, or undefined -/
   | own
+  /-- the object's own property, which it has from its beginning on: never undefined, unless that has been stored -/
+  | born
   /-- the object's own property, or a function that every object has from the library, or undefined: behind an accessor of
   its own without a getter -/
   | library
@@ -171,9 +189,10 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if k = "constructor" then .made
     else if k = "__proto__" then .unknown
     else if objectMembers.contains k then .library
+    else if (p.bornNames c).contains k then .born
     else .own
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
-  -- (nothing is kept under another name: `storeOf` refuses it)
+  -- (nothing is kept under another name: `storeOf` refuses it, and of an array of numbers what is no number either)
   | .arr =>
     if namesElement k then .own
     else if k = "length" then .size
@@ -186,7 +205,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else .own
   | .nums =>
     if leadsToPrototype k then .unknown
-    else if namesElement k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
+    else if isShort k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
     else .plain
   | .fn | .outside => if leadsToPrototype k then .unknown else .plain
 
@@ -197,6 +216,9 @@ inductive Store where
   | accessor
   /-- an array's length: the value is turned into a number, and none is kept that a read could give back -/
   | length
+  /-- an array of numbers, which keeps what is stored under a name that is no number's: a primitive has a rule, for that
+  is what a read gives there anyway, and nobody can call it -/
+  | flat
   | throws
   | unknown
   deriving DecidableEq, Repr
@@ -210,7 +232,8 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   -- (what every function has under these names cannot be stored there, and what comes from outside leads to a class of
   -- the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c then .unknown else .field
-  | .fn | .nums | .outside => .unknown
+  | .nums => if leadsToPrototype k then .unknown else .flat
+  | .fn | .outside => .unknown
 
 /-- May the object get a property of its own under the name? -/
 def definesOn (s : VSort) (k : Key) : Bool :=
@@ -237,6 +260,8 @@ inductive Index where
   | char
   /-- a number, or undefined -/
   | number
+  /-- a primitive that an array of numbers keeps there, or one of its numbers, or undefined -/
+  | flat
   | plain
   | throws
   deriving DecidableEq, Repr
@@ -249,6 +274,7 @@ def indexOf (o i : VSort) : Index :=
   | .arr, .prim .num | .arr, .prim .other | .arr, .undef => .elem
   -- (under any other name than a number's it can have a property, as a function can under any)
   | .nums, .prim .num => .number
+  | .nums, .prim .other | .nums, .undef => .flat
   | .prim .str, .prim .num => .char
   -- (no such name leads to a prototype, and nothing can be stored there)
   | .prim _, .prim .num | .prim _, .prim .other | .prim _, .prim .bool | .prim _, .undef => .plain
@@ -375,6 +401,7 @@ def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .prim .other => !truth || t = "bigint" || t = "symbol"
   | .fn | .cls _ => decide (t = "function") == truth
   | .inst _ | .obj | .arr | .nums => decide (t = "object") == truth
-  | .outside => true
+  -- (a primitive that came in is one like any other)
+  | .outside => !truth || t = "object" || t = "function"
 
 end Touchstone

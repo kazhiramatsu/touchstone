@@ -38,7 +38,7 @@ function reads(i: Instr): Read[] {
     case "lib": return i[2].map((_, j): Read => (q) => ["lib", i[1], i[2].with(j, q)]);
     case "cls": return i[3] === null ? [] : [(q) => ["cls", i[1], i[2], q]];
     case "copy": return [(q) => ["copy", i[1], q]];
-    case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" ? [(q: number): Instr => ["assume", i[1], i[2], ["inst", q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
+    case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" || t[0] === "same" || t[0] === "there" ? [(q: number): Instr => ["assume", i[1], i[2], [t[0], q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
     case "get": case "own": return [(q) => [i[0], i[1], q, i[3]]];
     case "set": case "define": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]]];
@@ -105,6 +105,11 @@ export const parts: Record<string, () => string[]> = {
     ];
     return cases.flatMap(([text, ...want]) => same(text, whys(text), want));
   },
+  "a text that names a symbol of the library's, among very many"() {
+    // (where there are so many each is any text, but for these)
+    const { source, made } = lowered(`const s: any = Symbol("x"), all = [${Array.from({ length: 1100 }, (_, i) => `"t${i}"`).join()}, "toPrimitive"];\nfor (const k of all) void s.constructor[k];`), r = answer(source, made);
+    return same("it is found", r.gaps.map((g) => `${position(g.node)} ${g.why}`), ["2:27 the library's symbol toPrimitive"]);
+  },
   "the functions that are written"() {
     // (each once, however many classes run a constructor, and however many ways lead there)
     const { made } = lowered(`class A { constructor(x: any) { void x; } }
@@ -124,7 +129,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
-      `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $X as $X, $Z as $Z } from "./recorder.mjs";`,
+      `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
       `    static { $C("0:84", this, [["m n", "30:82"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,

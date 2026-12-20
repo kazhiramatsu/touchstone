@@ -457,6 +457,17 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 
+/** Those of an array of numbers that call what they are given: with a number, its index and the array. */
+export const numberCalls = new Map<string, ArrayCall>(Object.entries({
+  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); o.emit(["nums", d]); },
+  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },
+  forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
+  some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
+  ...Object.fromEntries(["find", "findLast"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { finds(o, a, args, d); o.emit(["undef", d]); }])),
+  reduce: folds, reduceRight: folds,
+  ...Object.fromEntries(["sort", "toSorted"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { asks(o, a, args); o.emit(["nums", d]); }])),
+} satisfies Record<string, ArrayCall>));
+
 /** The methods of a string that do more than give a primitive for plain arguments. */
 const matches: ArrayCall = (o, _s, args, d) => o.emit(["lib", d, args]);
 const replaces: ArrayCall = (o, _s, [what, by], d) => {
@@ -590,7 +601,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ] }],
   ["TextEncoder", { getters: [["encoding", gives("str")]], methods: [
     [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
-    [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["coerce", text!]); o.emit(["lib", o.temp(), [into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
+    [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
   ] }],
   ["TextDecoder", { ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
