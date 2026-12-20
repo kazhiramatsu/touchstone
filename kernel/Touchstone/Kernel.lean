@@ -1,5 +1,6 @@
 import Touchstone.Rules
 import Std.Data.HashMap
+import Std.Data.HashSet
 import Std.Data.String.ToNat
 /-!
 # The kernel
@@ -18,14 +19,17 @@ namespace Touchstone
 /-- A context of the certificate: its number. -/
 abbrev Ctx := Nat
 
+/-- What a number was asked, and what came out. -/
+abbrev Answer := Numeric × Bool
+
 /-- A value as a certificate names it: a function by its text and the context that made it, an instance by its class and
 the name of what made it, an object or an array by that name, a primitive by its text or by its kind alone. -/
 inductive AVal where
   | undef
   | const (q : Prim)
   | prim (k : PKind)
-  /-- a number that a test has asked so, and that has come out of it as `b` -/
-  | like (t : Numeric) (b : Bool)
+  /-- a number that gives all of these answers -/
+  | like (ts : List Answer)
   | fn (f : FnId) (x : Ctx)
   | cls (c : ClassId)
   | inst (c : ClassId) (s : Nat)
@@ -35,13 +39,49 @@ inductive AVal where
   | outside
   deriving DecidableEq, Repr, Hashable, Inhabited
 
+/-- May one number give both answers? -/
+def agree : Answer → Answer → Bool
+  | (.bits m i, true), (.bits n j, true) => decide (i &&& n = j &&& m)
+  | (.bits m i, true), (.bits n j, false) | (.bits n j, false), (.bits m i, true) => !(decide (m &&& n = n) && decide (i &&& n = j))
+  | (.least m, true), (.least n, false) | (.least n, false), (.least m, true) => decide (m < n)
+  | _, _ => true
+
+/-- Does a number that gives the first answer give the second? -/
+def implies : Answer → Answer → Bool
+  | (.bits m i, true), (.bits n j, b) =>
+    if m &&& n = n then decide (i &&& n = j) == b else !b && decide (i &&& n ≠ j &&& m)
+  | (.least m, true), (.least n, true) => decide (n ≤ m)
+  | (.least m, false), (.least n, false) => decide (m ≤ n)
+  | t, u => decide (t = u)
+
+/-- One answer more: what is known of the bits goes together, and of two bounds the nearer one stays. -/
+def add : Answer → List Answer → List Answer
+  | t, [] => [t]
+  | (.bits n j, true), (.bits m i, true) :: ts => (.bits (m ||| n) (i ||| j), true) :: ts
+  | (.least n, true), (.least m, true) :: ts => (.least (if m ≤ n then n else m), true) :: ts
+  | (.least n, false), (.least m, false) :: ts => (.least (if m ≤ n then m else n), false) :: ts
+  | t, u :: ts => if t = u then u :: ts else u :: add t ts
+
+/-- The bits that the answers tell: which, and what they are. -/
+def bitsIn : List Answer → Nat × Nat
+  | [] => (0, 0)
+  | (.bits m i, true) :: _ => (m, i)
+  | _ :: ts => bitsIn ts
+
+/-- What is known of the bits that come of two numbers, of each of which some are known: 0 and anything is 0, 1 or anything
+is 1. -/
+def Bitwise.known : Bitwise → Nat × Nat → Nat × Nat → Nat × Nat
+  | .or, (m, i), (n, j) => ((i ||| j) ||| ((m ^^^ i) &&& (n ^^^ j)), i ||| j)
+  | .and, (m, i), (n, j) => ((i &&& j) ||| ((m ^^^ i) ||| (n ^^^ j)), i &&& j)
+  | .xor, (m, i), (n, j) => (m &&& n, (i ^^^ j) &&& (m &&& n))
+
 namespace AVal
 
 def sort : AVal → VSort
   | undef => .undef
   | const q => .prim q.kind
   | prim k => .prim k
-  | like _ _ => .prim .num
+  | like _ => .prim .num
   | fn _ _ => .fn
   | cls c => .cls c
   | inst c _ => .inst c
@@ -53,21 +93,28 @@ def sort : AVal → VSort
 /-- The name without a primitive's text. -/
 def whole : AVal → AVal
   | const q => .prim q.kind
-  | like _ _ => .prim .num
+  | like _ => .prim .num
   | a => a
+
+def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
+  match a with
+  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least n => !truth || decide (n ≤ 0)
+  | const q => (q.answer t).getD truth == truth
+  | like ts => ts.all (agree · (t, truth))
+  | _ => true
 
 def mayEq (a b : AVal) (truth : Bool) : Bool :=
   match a, b with
   | const x, const y =>
     if x.kind = .other && y.kind = .other then true
     else (decide (x = y) && !(x.kind = .num && x.text = "NaN")) == truth
-  | const x, like t b | like t b, const x => !truth || x.kind = .num && (Value.prim x).mayNumber t b
+  | const x, like ts | like ts, const x => !truth || x.kind = .num && ts.all fun t => (const x).mayNumber t.1 t.2
   | const x, prim k | prim k, const x => if x.kind = k then true else !truth
-  | like _ _, like _ _ => true
-  | like _ _, prim k | prim k, like _ _ => if k = .num then true else !truth
+  | like _, like _ => true
+  | like _, prim k | prim k, like _ => if k = .num then true else !truth
   | prim k, prim k' => if k = k' then true else !truth
   | undef, undef => true
-  | undef, _ | _, undef | const _, _ | _, const _ | like _ _, _ | _, like _ _ | prim _, _ | _, prim _ => !truth
+  | undef, _ | _, undef | const _, _ | _, const _ | like _, _ | _, like _ | prim _, _ | _, prim _ => !truth
   | _, _ => true
 
 /-- Of two names that one value has the one that says more: what equals a number, a text or a truth value is that. (Two
@@ -75,14 +122,27 @@ symbols are not one because of their text.) -/
 def meet (a e : AVal) : AVal :=
   match a, e with
   | prim k, const q => if k = q.kind ∧ k ≠ .other then e else a
-  | like _ _, const q => if q.kind = .num then e else a
+  | like _, const q => if q.kind = .num then e else a
   | _, _ => a
 
-def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
+/-- The same number when it has given one answer more. -/
+def asked (a : AVal) (t : Answer) : AVal :=
   match a with
-  | undef => Value.undef.mayNumber t truth
-  | const q => (Value.prim q).mayNumber t truth
-  | _ => true
+  | prim .num => like [t]
+  | like ts => like (add t ts)
+  | _ => a
+
+/-- The bits that are known of what a bitwise operator makes of the value. -/
+def word : AVal → Nat × Nat
+  | undef => (4294967295, 0)
+  | const q => (q.int.map fun m => (4294967295, bits32 m)).getD (0, 0)
+  | like ts => bitsIn ts
+  | _ => (0, 0)
+
+/-- The number that comes of the two. -/
+def bitwise (op : Bitwise) (a b : AVal) : AVal :=
+  let z := op.known a.word b.word
+  if z.1 = 0 then .prim .num else .like [(.bits z.1 z.2, true)]
 
 end AVal
 
@@ -167,23 +227,32 @@ def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .other].filter (
 /-- Is it a primitive of one of these kinds, and one that those stand for? -/
 def ofKind (ks : List PKind) : AVal → Bool
   | .const q => ks.contains q.kind && q.made q.kind
-  | .like _ _ => ks.contains .num
+  | .like _ => ks.contains .num
   | _ => false
 
-/-- Is it a number that the test of one of these has let through? -/
+/-- Is it a number that gives all the answers of one of these? -/
 def likeOne (T : List AVal) : AVal → Bool
   | .const q => q.made .num && T.any fun
-      | .like t b => (Value.prim q).mayNumber t b
+      | .like us => us.all fun u => q.answer u.1 == some u.2
+      | _ => false
+  | .like ts => T.any fun
+      | .like us => us.all fun u => ts.any (implies · u)
       | _ => false
   | _ => false
+
+/-- Is all of the first list in the second, in whatever order? (A long one asks a table of the second.) -/
+def allIn (S T : List AVal) : Bool :=
+  if S.length ≤ 8 then S.all T.contains else
+    let table := Std.HashSet.ofList T
+    S.all table.contains
 
 /-- Is all of the first list in the second, where every primitive of a kind has those that are named, and what is known of a
 number those that it holds of? (Beside each other first, and only then in another order.) -/
 def within (S T : List AVal) : Bool :=
   along S T ||
   let ks := kindsIn T
-  let rest := S.filter (!ofKind ks ·)
-  along rest T || rest.all fun a => T.contains a || likeOne T a
+  let rest := S.filter fun a => !(ofKind ks a || likeOne T a)
+  along rest T || allIn rest T
 
 theorem along_sublist {S T : List AVal} (h : S.Sublist T) : along S T = true := by
   fun_induction along S T with
@@ -375,7 +444,7 @@ def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s
 /-- The kind of the text that an index spells, where nobody knows more of it. -/
 def kindOf : AVal → PKind
   | .prim w => w
-  | .like _ _ => .num
+  | .like _ => .num
   | _ => .str
 
 /-- It reads a property whose name nobody knows, only the kind of the index that spells it. -/
@@ -447,7 +516,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
 /-- What is left of the values when the test has come out as `b`. -/
 def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test → List AVal
   | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.mayEq · b)).map fun e => if b then a.meet e else a
-  | .value t => (S.filter (·.mayNumber t b)).map fun a => if a = .prim .num then .like t b else a
+  | .value t => (S.filter (·.mayNumber t b)).map (·.asked (t, b))
   | t => S.filter (mayPass p c x b · t)
 
 /-- Can what the test asks for be read at all? -/
@@ -461,6 +530,12 @@ def mayCount (p : Program) (c : Cert) (x : Ctx) (args : List PlaceId) (plus : Bo
   | true, [l, r] => (c.seen p x l).any (·.sort != .prim .str) && (c.seen p x r).any (·.sort != .prim .str)
   | _, _ => true
 
+/-- Has `D` the number that comes of any two of these? -/
+def bitsOk (op : Bitwise) (S T D : List AVal) : Bool :=
+  let num := D.contains (.prim .num)
+  let other := D.contains (.prim .other)
+  S.all fun a => T.all fun b => (num || sub [a.bitwise op b] D) && (other || !(a.sort.mayBig && b.sort.mayBig))
+
 /-- Instruction `n` of the context's function. -/
 def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .prim d k => (c.seen p x d).contains (.prim k)
@@ -469,6 +544,15 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .op d args plus => (!mayCount p c x args plus || (c.seen p x d).contains (.prim .num)) &&
       (!(args.all fun s => (c.seen p x s).any (·.sort.mayBig)) || (c.seen p x d).contains (.prim .other)) &&
       (args.all fun s => (c.seen p x s).all fun a => !(plus && a.sort.mayStr) || (c.seen p x d).contains (.prim .str))
+  | .bitwise d l r op => bitsOk op (c.seen p x l) (c.seen p x r) (c.seen p x d)
+  | .update d o k y op => (c.seen p x o).all fun a => (gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty &&
+      match readSet p c a k with
+      | some S => bitsOk op S (c.seen p x y) (c.seen p x d) &&
+          match storeOf p a.sort k with
+          | .field => bitsOk op S (c.seen p x y) (c.fieldOf a k)
+          | .throws => true
+          | _ => false
+      | none => false
   | .fn d g => (c.seen p x d).contains (.fn g x)
   | .cls d q sup => (c.seen p x d).contains (.cls q) && (c.evalsOf q).contains x &&
       match sup with

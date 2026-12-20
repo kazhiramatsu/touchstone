@@ -49,6 +49,26 @@ inductive Numeric where
   | least (n : Int)
   deriving DecidableEq, Repr, Hashable
 
+/-- What 32 bits keep of a whole number. -/
+def bits32 (m : Int) : Nat := (m % 4294967296).toNat
+
+/-- The answer of a number that is a whole one. -/
+def Prim.answer (q : Prim) (t : Numeric) : Option Bool :=
+  q.int.map fun m =>
+    match t with
+    | .bits mask is => decide (bits32 m &&& mask = is)
+    | .least n => decide (n ≤ m)
+
+/-- An operator that goes bit by bit: `|`, `&`, `^`. (`~x` is `x ^ -1`.) -/
+inductive Bitwise where
+  | or | and | xor
+  deriving DecidableEq, Repr
+
+def Bitwise.of : Bitwise → Nat → Nat → Nat
+  | .or, m, n => m ||| n
+  | .and, m, n => m &&& n
+  | .xor, m, n => m ^^^ n
+
 /-- A test the program makes at run time. -/
 inductive Test where
   /-- `x instanceof E`, the value of `E` at `q` -/
@@ -88,6 +108,10 @@ inductive Instr where
   | undef (d : PlaceId)
   /-- the result of an arithmetic operator on the operands; `plus`: of `+`, which may join strings -/
   | op (d : PlaceId) (args : List PlaceId) (plus : Bool)
+  /-- `x | y`, `x & y`, `x ^ y`: each bit comes of the two that stand there -/
+  | bitwise (d x y : PlaceId) (op : Bitwise)
+  /-- `o.k |= y`: what an object has there is read, and what comes of it is stored in the same one -/
+  | update (d o : PlaceId) (k : Key) (y : PlaceId) (op : Bitwise)
   | fn (d : PlaceId) (f : FnId)
   /-- the class statement: `sup` holds the value of the expression after `extends` -/
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)

@@ -8,8 +8,8 @@
 // truth.
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { NUMBERED, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, asked, bag, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain } from "./tables.ts";
+import { NUMBERED, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -23,6 +23,8 @@ export interface Holder {
   /** How many numbers and texts are told by themselves. `likes`: those of which only what a test has said is known. */
   literals: number;
   likes: number[] | undefined;
+  /** What every number here has answered, where only a test lets any in. */
+  tested: AVal | undefined;
   /** Where all that comes here goes on to, and how many of the values have gone there. */
   edges: Edge[];
   sent: number;
@@ -167,6 +169,8 @@ class Prover {
   /** For each function how many of its calls are told apart. */
   private readonly calls: readonly number[];
   private readonly way: Way;
+  /** The places into which one test alone puts anything. */
+  private readonly onlyTested: ReadonlySet<number>;
   private readonly limit: number;
   private work = 0;
   private readonly vals: AVal[] = [];
@@ -224,6 +228,9 @@ class Prover {
     this.library = library;
     this.apart = apart;
     this.builds = new Set(p.classes.flatMap((c) => [c.ctor, c.init]).filter((f) => f !== null));
+    const written = new Map<number, number>(), tests = new Set<number>();
+    for (const { code } of p.fns) for (const i of code) { const q = target(i); if (q !== undefined) written.set(q, (written.get(q) ?? 0) + 1); if (i[0] === "assume" && i[3][0] === "value") tests.add(i[1]); }
+    this.onlyTested = new Set([...tests].filter((q) => written.get(q) === 1));
     // (without what is only there because a type asks for it, or how far calls are told apart would depend on the types)
     const size = (f: Fn): number => f.code.reduce((n, i) => (i[0] === "copy" || i[0] === "own" || i[0] === "undef" ? n : n + 1), 1);
     this.calls = p.fns.map((f, i) => (way.calls > 0 && (!way.typed || apart.fns.has(i)) ? Math.max(CALLS, Math.floor(way.calls / size(f))) : 0));
@@ -291,10 +298,10 @@ class Prover {
   private val(v: AVal): number {
     const k = v.join("\u0000");
     let i = this.ids.get(k);
-    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) ? this.val(["prim", v[1]]) : asked(v) ? this.val(["prim", "num"]) : i); }
+    if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) ? this.val(["prim", v[1]]) : answers(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
-  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: NONE, origins: NONE, literals: 0, likes: undefined, edges: NONE, sent: 0, waits: false, takers: NONE, readers: NONE }; }
+  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: NONE, origins: NONE, literals: 0, likes: undefined, tested: undefined, edges: NONE, sent: 0, waits: false, takers: NONE, readers: NONE }; }
   private newStep(x: number, f: number, n: number, value: number | undefined): Step { return { id: this.steps++, x, f, n, value, waits: false, again: false, done: [0, 0] }; }
   private put(h: Holder, v: number, from?: Holder): void {
     if (!this.origin || this.origin.from !== from) this.origin = { f: this.now.f, n: this.now.n, from };
@@ -303,10 +310,14 @@ class Prover {
   private come(h: Holder, v: number, by: Origin): void {
     const whole = this.whole[v]!;
     if (whole !== v && !this.there.has(h.id, v)) {
-      const a = this.vals[v]!, like = asked(a);
-      // (a number is there already among those like it)
-      if (!like && a[1] === "num" && h.likes?.some((l) => { const { test, truth } = asked(this.vals[l]!)!; return mayNumber(a, test, truth); })) return;
-      if (this.there.has(h.id, whole) || h.literals++ >= this.way.literals) v = whole; else if (like) (h.likes ??= []).push(v);
+      const a = this.vals[v]!, known = answers(a) !== undefined, number = a[1] === "num";
+      if (this.there.has(h.id, whole)) v = whole; else {
+        // (a number is there already among those like it)
+        if (number && h.likes?.some((l) => covers(this.vals[l]!, a))) return;
+        // (where there are many, what they have in common is known of one more)
+        if (known ? (h.likes?.length ?? 0) >= FEW : h.literals++ >= this.way.literals) v = number ? this.val(h.values.reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
+        if (answers(this.vals[v]!) && !this.there.has(h.id, v)) (h.likes ??= []).push(v);
+      }
     }
     this.add(h, v, by);
   }
@@ -745,6 +756,30 @@ class Prover {
         if (i[3]) for (const a of i[2]) this.flow(this.to(a), d, 3, (v) => (mayStr(this.vals[v]!) ? str : -1));
         return;
       }
+      case "bitwise": {
+        const d = this.to(i[1]), op = i[4];
+        this.cross(this.to(i[2]), this.to(i[3]), (v, w) => {
+          const a = this.vals[v]!, b = this.vals[w]!;
+          this.put(d, this.val(bitwise(op, a, b)));
+          if (mayBig(a) && mayBig(b)) this.put(d, this.val(["prim", "other"]));
+        });
+        return;
+      }
+      case "update": {
+        const o = this.to(i[2]), d = this.to(i[1]), k = i[3], op = i[5];
+        // (a thing of which nobody knows that has no rule, whether or not there is anything to put together with it)
+        const ruled = (v: number): boolean => { const a = this.vals[v]!, store = this.t.store(a, k); return (store === "field" || store === "throws") && this.t.read(a, k) !== "unknown" && !this.accessors("getters", v, k).length && !this.accessors("setters", v, k).length; };
+        for (const v of this.look(o)) if (!ruled(v)) this.gap(`changing .${k} of ${this.name(v)}`);
+        this.cross(o, this.to(i[4]), (v, w) => {
+          if (!ruled(v)) return;
+          const b = this.vals[w]!, to = this.t.store(this.vals[v]!, k) === "field" ? [d, this.fieldOf(v, k)] : [d];
+          const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.put(h, this.val(bitwise(op, a, b))); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "other"])); } };
+          const made = (u: number): number => this.val(bitwise(op, this.vals[u]!, b)), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "other"]) : -1);
+          if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, made); if (mayBig(b)) this.lay(h, t, big); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
+            this.gap(`reading .${k} of ${this.name(v)}`);
+        });
+        return;
+      }
       case "fn": this.put(this.to(i[1]), this.val(["fn", i[2], x])); return;
       case "cls":
         this.add(this.evalsOf(i[2]), x, { f: this.now.f, n, from: undefined });
@@ -771,9 +806,14 @@ class Prover {
         else if (t[0] === "there") { if (this.look(this.to(t[1])).length > 0) this.flow(s, d); }
         // (and of a number is known what it was asked)
         else if (t[0] === "value") {
-          const test = t.slice(1) as unknown as Numeric, like = this.val(["prim", "num", truth, ...test]);
-          // (nor of one that is known, where there are many)
-          this.lay(s, d, (v) => { const a = this.vals[v]!; return !mayNumber(a, test, truth) ? -1 : (a[0] === "prim" && a[1] === "num" && a.length === 2) || (a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && d.literals >= FEW) ? like : v; });
+          const test = t.slice(1) as unknown as Numeric, answer: Answer = [truth, ...test];
+          d.tested = withAnswer(s.tested && this.onlyTested.has(i[2]) ? s.tested : ["prim", "num"], answer);
+          this.lay(s, d, (v) => {
+            const a = this.vals[v]!;
+            if (!mayNumber(a, test, truth)) return -1;
+            // (nor of one that is known is more said, where there are many)
+            return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && d.literals >= FEW ? d.tested! : withAnswer(a, answer));
+          });
         } else if (t[0] === "has" || t[0] === "tag" || t[0] === "number") for (const v of this.fresh(s)) {
           if (t[0] !== "has" && this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
           else if (!this.there.has(d.id, v) && this.passes(v, t, truth)) this.put(d, v, s);

@@ -15,6 +15,8 @@ export function show(l: Lowered): string {
       case "const": return `${p(i[1])} = ${i[2] === "str" ? JSON.stringify(i[3]) : i[3]}`;
       case "undef": return `${p(i[1])} = undefined`;
       case "op": return `${p(i[1])} = ${i[3] ? "plus" : "op"} ${ps(i[2])}`;
+      case "bitwise": return `${p(i[1])} = ${p(i[2])} ${i[4]} ${p(i[3])}`;
+      case "update": return `${p(i[1])} = ${p(i[2])}.${i[3]} ${i[5]}= ${p(i[4])}`;
       case "fn": return `${p(i[1])} = function ${fns[i[2]]!.name}`;
       case "cls": return `${p(i[1])} = class ${classes[i[2]]!.name}${i[3] === null ? "" : ` extends ${p(i[3])}`}`;
       case "obj": return `${p(i[1])} = {}`;

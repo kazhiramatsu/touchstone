@@ -31,3 +31,9 @@ const said = (x: any): string => (x instanceof A ? "A" : x instanceof B ? "B" : 
 // another name, another function's, and what is only read leave it as it is
 { const s: any = new S(), count = { n: 0 }, note = (): number => { count.n = count.n + 1; return count.n; }, tell = (o: { n: number }): boolean => (o.n & 1) === 0; class Q { n: number = 1; get quiet(): number { return this.n; } } const q = new Q();
   if (s.e instanceof A) { note(); if (tell(count)) s.other = note(); q.n = q.quiet + 1; const x: A = s.e; console.log(said(x), count.n, s.other); } }
+// what is put together with `|=` is stored as well
+class Marks { marks: number = 0; }
+{ const m = new Marks(), n = new Marks(), both = (x: Marks): void => { if (x.marks === 0) { x.marks |= 2; console.log(x.marks); x.marks &= ~2; console.log(x.marks); m.marks ^= 1; console.log(x.marks); } }; both(m); both(n); }
+// (a function that is made behind a test of a number is another function's code, and may run when that is something else)
+function later(kind: number): A[] { const made: A[] = []; const make = (): void => { if (kind !== 1) return; made.push(new A()); }; if (kind === 2) made.push(...[1].map(() => new A())); make(); kind = 1; make(); return made; }
+console.log(later(1).length, later(2).length, later(3).length);

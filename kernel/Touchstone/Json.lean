@@ -33,6 +33,19 @@ def numeric : List Json → M Numeric
   | [.str "least", n] => do pure (.least (← n.getInt?))
   | j => throw s!"not what a number is asked: {(Json.arr j.toArray).compress}"
 
+/-- What a number was asked, and what came out: `[true, "bits", 4, 4]`. -/
+def answer (j : Json) : M Answer := do
+  match (← j.getArr?).toList with
+  | .bool b :: t => pure (← numeric t, b)
+  | _ => throw s!"not an answer: {j.compress}"
+
+def bitwiseNames : List (String × Bitwise) := [("or", .or), ("and", .and), ("xor", .xor)]
+
+def bitwise (j : Json) : M Bitwise := do
+  match bitwiseNames.lookup (← j.getStr?) with
+  | some op => pure op
+  | none => throw s!"not a bitwise operator: {j.compress}"
+
 def test (j : Json) : M Test := do
   match (← j.getArr?).toList with
   | [.str "inst", q] => pure (.inst (← nat q))
@@ -63,6 +76,8 @@ def instr (j : Json) : M Instr := do
   | [.str "const", d, k, t] => pure (.const (← nat d) (← prim k t))
   | [.str "undef", d] => pure (.undef (← nat d))
   | [.str "op", d, args, plus] => pure (.op (← nat d) (← list nat args) (← plus.getBool?))
+  | [.str "bitwise", d, l, r, op] => pure (.bitwise (← nat d) (← nat l) (← nat r) (← bitwise op))
+  | [.str "update", d, o, .str k, y, op] => pure (.update (← nat d) (← nat o) k (← nat y) (← bitwise op))
   | [.str "fn", d, f] => pure (.fn (← nat d) (← nat f))
   | [.str "cls", d, c, sup] => pure (.cls (← nat d) (← nat c) (← opt sup))
   | [.str "obj", d] => pure (.obj (← nat d))
@@ -129,7 +144,7 @@ def aval (j : Json) : M AVal := do
   | [.str "undef"] => pure .undef
   | [.str "const", k, t] => pure (.const (← prim k t))
   | [.str "prim", k] => pure (.prim (← kind k))
-  | .str "prim" :: .str "num" :: .bool b :: t => pure (.like (← numeric t) b)
+  | .str "prim" :: .str "num" :: t :: ts => do pure (.like (← (t :: ts).mapM answer))
   | [.str "fn", f, x] => pure (.fn (← nat f) (← nat x))
   | [.str "cls", c] => pure (.cls (← nat c))
   | [.str "inst", c, s] => pure (.inst (← nat c) (← nat s))
@@ -211,6 +226,8 @@ def ofNumeric : Numeric → List Json
   | .bits m i => [.str "bits", ofNat m, ofNat i]
   | .least n => [.str "least", .num ⟨n, 0⟩]
 
+def ofBitwise (op : Bitwise) : Json := .str ((bitwiseNames.find? (·.2 = op)).map (·.1) |>.getD "?")
+
 def ofTest : Test → Json
   | .inst q => row "inst" [ofNat q]
   | .has k => row "has" [.str k]
@@ -230,6 +247,8 @@ def ofInstr : Instr → Json
   | .const d q => row "const" [ofNat d, ofKind q.kind, .str q.text]
   | .undef d => row "undef" [ofNat d]
   | .op d args plus => row "op" [ofNat d, ofNats args, .bool plus]
+  | .bitwise d l r op => row "bitwise" [ofNat d, ofNat l, ofNat r, ofBitwise op]
+  | .update d o k y op => row "update" [ofNat d, ofNat o, .str k, ofNat y, ofBitwise op]
   | .fn d f => row "fn" [ofNat d, ofNat f]
   | .cls d c sup => row "cls" [ofNat d, ofNat c, ofOpt sup]
   | .obj d => row "obj" [ofNat d]

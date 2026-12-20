@@ -35,6 +35,8 @@ function reads(i: Instr): Read[] {
   const given = ([fixed, more]: Args, to: (as: Args) => Instr): Read[] => [...fixed.map((_, j): Read => (q) => to(more === undefined ? [fixed.with(j, q)] : [fixed.with(j, q), more])), ...(more === undefined ? [] : [(q: number): Instr => to([fixed, q])])];
   switch (i[0]) {
     case "op": return i[2].map((_, j): Read => (q) => ["op", i[1], i[2].with(j, q), i[3]]);
+    case "bitwise": return [(q) => ["bitwise", i[1], q, i[3], i[4]], (q) => ["bitwise", i[1], i[2], q, i[4]]];
+    case "update": return [(q) => ["update", i[1], q, i[3], i[4], i[5]], (q) => ["update", i[1], i[2], i[3], q, i[5]]];
     case "lib": return i[2].map((_, j): Read => (q) => ["lib", i[1], i[2].with(j, q)]);
     case "cls": return i[3] === null ? [] : [(q) => ["cls", i[1], i[2], q]];
     case "copy": return [(q) => ["copy", i[1], q]];

@@ -14,6 +14,15 @@ recorded, and all of it has to be in what the kernel accepted.
 -/
 namespace Touchstone
 
+/-- What is not said here of a number whose text is no whole one (`1.5`, `1e21`, `NaN`): what 32 bits make of it, and what it is
+at least. Only that this is always the same, and that what is at least 5 is at least 4. The proof holds however it may be. -/
+class Numbers where
+  word : String → Nat
+  least : String → Int → Bool
+  down : ∀ s m n, n ≤ m → least s m = true → least s n = true
+
+variable [Numbers]
+
 mutual
 
 /-- One run of a function's body. It is known by how it came to be, so two calls that differ in nothing of this are one
@@ -116,17 +125,34 @@ def mayEq (a b : Value) (truth : Bool) : Bool :=
   | undef, _ | _, undef | prim _, _ | _, prim _ => !truth
   | _, _ => true
 
-/-- May the number come out of the test as `truth`? Said is it of whole numbers alone, and of undefined and null: they are 0
-to `&`, and to `>=` undefined is no number and null is 0. -/
+/-- What 32 bits make of the number. -/
+def _root_.Touchstone.Prim.word (q : Prim) : Nat := (q.int.map bits32).getD (Numbers.word q.text)
+
+/-- What the number answers. -/
+def _root_.Touchstone.Prim.says (q : Prim) : Numeric → Bool
+  | .bits mask is => decide (q.word &&& mask = is)
+  | .least n => (q.int.map fun m => decide (n ≤ m)).getD (Numbers.least q.text n)
+
+/-- May the value come out of the test as `truth`? Undefined and null are 0 to `&`, and to `>=` undefined is no number and
+null is 0. (What is no number is made one first, and nobody says which.) -/
 def mayNumber (v : Value) (t : Numeric) (truth : Bool) : Bool :=
   match v with
   | undef => match t with | .bits _ is => decide (is = 0) == truth | .least n => !truth || decide (n ≤ 0)
-  | prim q => match q.int with
-    | some m => (match t with
-      | .bits mask is => decide ((m % 4294967296).toNat &&& mask = is)
-      | .least n => decide (n ≤ m)) == truth
-    | none => true
+  | prim q => if q.kind = .num then q.says t == truth else true
   | _ => true
+
+/-- May a bitwise operator make the 32 bits `m` of the value? Undefined and null are 0 to it. What is no number is made one
+first, and nobody says which. -/
+def hasWord (v : Value) (m : Nat) : Prop :=
+  match v with
+  | undef => m = 0
+  | prim q => q.kind = .num → m = q.word
+  | _ => True
+
+/-- May `q` come of the two? A number that has the bits which they make; a bigint of two bigints. -/
+def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Prop :=
+  (q.made .num = true ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ q.word = op.of m n) ∨
+  (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .other = true)
 
 end Value
 
@@ -181,6 +207,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d (.prim q))
   | opStr {a n d args x v q} : May p (runs a) → p.instr a.fn n = some (.op d args true) → x ∈ args →
       May p (p.holds a x v) → v.sort.mayStr = true → q.made .str = true → May p (p.holds a d (.prim q))
+  | bitwise {a n d x y op v w q} : May p (runs a) → p.instr a.fn n = some (.bitwise d x y op) → May p (p.holds a x v) →
+      May p (p.holds a y w) → op.Gives v w q → May p (p.holds a d (.prim q))
   | fn {a n d g} : May p (runs a) → p.instr a.fn n = some (.fn d g) → May p (p.holds a d (.fn g a))
   | cls {a n d c sup i} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → (p.once c = true → i = 0) →
       May p (p.holds a d (.cls c i))
@@ -286,6 +314,21 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → storeOf p v.sort k = .flat → w.flat = false → May p unknown
   | setUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       storeOf p v.sort k = .unknown → May p unknown
+  -- `o.k |= y`: one object is read and stored into
+  | updateGives {a n d o k y op v u w q} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → May p (read v k u) → May p (p.holds a y w) → op.Gives u w q → May p (p.holds a d (.prim q))
+  | updateField {a n d o k y op v u w q} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → May p (read v k u) → May p (p.holds a y w) → op.Gives u w q →
+      storeOf p v.sort k = .field → May p (field v k (.prim q))
+  /-- (an accessor, an index of an array and the like have no rule here: the lowering writes them as a read and a store) -/
+  | updateUnknown {a n d o k y op v} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → storeOf p v.sort k ≠ .field → storeOf p v.sort k ≠ .throws → May p unknown
+  | updateUnread {a n d o k y op v} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → readOf p v.sort k = .unknown → May p unknown
+  | updateGetter {a n d o k y op v g e} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → May p (getter v k g e) → May p unknown
+  | updateSetter {a n d o k y op v g e} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
+      May p (p.holds a o v) → May p (setter v k g e) → May p unknown
   | own {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →

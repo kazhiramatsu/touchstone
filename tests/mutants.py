@@ -288,6 +288,16 @@ MUTANTS = [
     ("an instance is born with a field that is only declared", L, "!modified(m, K.StaticKeyword) && !isOnlySaid(m)) {", "!modified(m, K.StaticKeyword)) {"),
     ("what is not undefined is undefined", L, "if (none) return same === truth ? one(", "if (none) return true ? one("),
     ("a comparison with null says nothing", L, "const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));", "const none = [l, r].find((e) => this.isUndefined(e));"),
+    ("`x.k |= y` leaves the property as it was", L, 'case "update": return is({ names: [i[3]] });', 'case "update": return undefined;'),
+    ("two bits that are not 0 are both 1", L, "(t[1] & (t[1] - 1)) === 0 && (t[2] === 0 || t[2] === t[1])", "(t[2] === 0 || t[2] === t[1])"),
+    ("what another function has tested is tested here", L, "(r.chosen && this.places[r.place]!.home === this.fn ? [[r.place, r] as const] : [])", "(r.chosen ? [[r.place, r] as const] : [])"),
+    ("a class with an accessor has the property itself", L, "classes.reduce((q, c) => some(q, this.classPlace(c, t), false), object)", "object"),
+    ("what an accessor makes of `|=` does not come out", L, '      this.emit(["copy", d, y], t);\n    }\n    return true;', "    }\n    return true;"),
+    ("`~` of a bigint is a number", L, '      this.emit(["assume", d, this.prim("other", e), ["there", big], true], e);\n', ""),
+    ("behind `else if` the first test says nothing", L, "        c = ran;\n", "        c = undefined;\n"),
+    ("a branch that returns is entered in any case", L, '        this.emit(["copy", this.fns[this.fn]!.ret, this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s)], s);', '        this.emit(["copy", this.fns[this.fn]!.ret, r.expression ? this.expr(r.expression) : this.undef(s)], s);'),
+    ("what is made in a branch is made in any case", L, 'if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {', "if (false) {"),
+    ("a known number is the only one", T, "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return cut(t[2], u[2]) === u[2] ?", "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return true ?"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
     ("only one class has the accessor", L, "for (const c of new Set(classes)) this.emit(", "for (const c of classes.slice(0, 1)) this.emit("),
     ("the methods of a collection are the library's whatever it has been given", L, "...(kept.length ? [own(i[2], i[3])] : []), ", ""),
@@ -325,7 +335,7 @@ MUTANTS = [
     ("the callback of an array of numbers is not called", B, 'filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },\n  forEach', 'filter: (o, _a, _args, d) => { o.emit(["nums", d]); },\n  forEach'),
     # casts that are tests
     ("a cast that is a test lets its classes' likes through", L, "private passed(q: number, goal: number[], e: ts.Node): number {\n", "private passed(q: number, goal: number[], e: ts.Node): number {\n    goal = goal.slice(0, 0);\n"),
-    ("what a generic function gives is no test", L, "const d = this.call(e as ts.CallExpression), goal = this.tested ?", "const d = this.call(e as ts.CallExpression), goal = false ?"),
+    ("what a generic function gives is no test", L, "const d = this.call(c), goal = this.tested ?", "const d = this.call(c), goal = false ?"),
     ("a cast that may throw is proved", C, '"tested" : "open"', '"proved" : "open"'),
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
@@ -391,7 +401,7 @@ def seen_by(work, name):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):

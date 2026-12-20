@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { ITERATOR, type AVal, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
+import { ITERATOR, type Answer, type AVal, type Bitwise, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -171,14 +171,74 @@ export class Tables {
   }
 }
 
-/** May the number come out of the test as `truth`? (It is said of whole numbers, as far as they are told apart, and of undefined
- *  and null.) */
-/** What a test has said of the number, where that is all that is known. */
-export const asked = (a: AVal): { truth: boolean; test: Numeric } | undefined => (a[0] === "prim" && a.length > 2 ? { truth: a[2] as boolean, test: a.slice(3) as unknown as Numeric } : undefined);
-export function mayNumber(a: AVal, [by, n, is]: Numeric, truth: boolean): boolean {
-  if (a[0] === "undef") return by === "bits" ? (is === 0) === truth : !truth || n <= 0;
-  if (a[0] !== "const" || a[1] !== "num" || !/^-?\d+$/.test(a[2]) || !Number.isSafeInteger(Number(a[2]))) return true;
-  return (by === "bits" ? ((Number(a[2]) & n) >>> 0) === is : Number(a[2]) >= n) === truth;
+// What is known of a number: the kernel's own account of it is in Kernel.lean, from `agree` to `bitwise`, and proved there.
+/** The answers that the number gives, where that is all that is known of it. */
+export const answers = (a: AVal): readonly Answer[] | undefined => (a[0] === "prim" && a.length > 2 ? (a.slice(2) as unknown as Answer[]) : undefined);
+const like = (ts: readonly Answer[]): AVal => ["prim", "num", ...ts] as unknown as AVal;
+const same = (t: Answer, u: Answer): boolean => t.length === u.length && t.every((x, i) => x === u[i]);
+/** The bits of `m` that the mask has. */
+const cut = (m: number, mask: number): number => (m & mask) >>> 0;
+const int = (a: AVal): number | undefined => (a[0] === "const" && a[1] === "num" && /^-?\d+$/.test(a[2]) && Number.isSafeInteger(Number(a[2])) ? Number(a[2]) : undefined);
+const says = (n: number, t: Numeric): boolean => (t[0] === "bits" ? cut(n, t[1]) === t[2] : n >= t[1]);
+/** May one number give both answers? */
+function agree(t: Answer, u: Answer): boolean {
+  if (t[1] === "bits" && u[1] === "bits") {
+    if (t[0] && u[0]) return cut(t[3], u[2]) === cut(u[3], t[2]);
+    const [yes, no] = t[0] ? [t, u] : [u, t];
+    return !yes[0] || !(cut(yes[2], no[2]) === no[2] && cut(yes[3], no[2]) === no[3]);
+  }
+  return !(t[1] === "least" && u[1] === "least" && t[0] !== u[0]) || (t[0] ? t[2] < u[2] : u[2] < t[2]);
+}
+/** Does a number that gives the first answer give the second? */
+function implies(t: Answer, u: Answer): boolean {
+  if (t[1] === "bits" && u[1] === "bits" && t[0]) return cut(t[2], u[2]) === u[2] ? (cut(t[3], u[2]) === u[3]) === u[0] : !u[0] && cut(t[3], u[2]) !== cut(u[3], t[2]);
+  if (t[1] === "least" && u[1] === "least" && t[0] === u[0]) return t[0] ? u[2] <= t[2] : t[2] <= u[2];
+  return same(t, u);
+}
+/** Does the number give the answer, whichever of those it is that are called so? */
+function gives(a: AVal, t: Answer): boolean {
+  const n = int(a), [truth, ...test] = t;
+  return n !== undefined ? says(n, test) === truth : answers(a)?.some((u) => implies(u, t)) ?? false;
+}
+/** Is every number called `a` among those called `by`? */
+export const covers = (by: AVal, a: AVal): boolean => (answers(by) ?? []).every((t) => gives(a, t));
+/** One answer more: what is known of the bits goes together, and of two bounds the nearer one stays. */
+function add(t: Answer, ts: readonly Answer[]): Answer[] {
+  const i = ts.findIndex((u) => t[0] === u[0] && t[1] === u[1] && (t[0] || t[1] === "least")), u = ts[i];
+  if (!u) return ts.some((u) => same(t, u)) ? [...ts] : [...ts, t];
+  return ts.with(i, t[1] === "bits" && u[1] === "bits" ? [true, "bits", (u[2] | t[2]) >>> 0, (u[3] | t[3]) >>> 0] : [t[0], "least", (t[0] ? Math.max : Math.min)(u[2], t[2])]) as Answer[];
+}
+/** The same number when it has given the answer. */
+export function withAnswer(a: AVal, t: Answer): AVal {
+  const ts = answers(a);
+  return ts ? like(add(t, ts)) : a[0] === "prim" && a[1] === "num" ? like([t]) : a;
+}
+/** The bits that are known of what a bitwise operator makes of the value. */
+function wordOf(a: AVal): [mask: number, is: number] {
+  if (a[0] === "undef") return [0xffffffff, 0];
+  const n = int(a), t = answers(a)?.find((t) => t[0] && t[1] === "bits") as [true, "bits", number, number] | undefined;
+  return n !== undefined ? [0xffffffff, n >>> 0] : t ? [t[2], t[3]] : [0, 0];
+}
+/** The number that comes of the two. */
+export function bitwise(op: Bitwise, a: AVal, b: AVal): AVal {
+  const [m, i] = wordOf(a), [n, j] = wordOf(b), zeros = [(m ^ i) >>> 0, (n ^ j) >>> 0] as const;
+  // (0 and anything is 0, 1 or anything is 1)
+  const is = cut(op === "or" ? i | j : op === "and" ? i & j : i ^ j, op === "xor" ? m & n : 0xffffffff), mask = (op === "xor" ? m & n : is | (op === "or" ? zeros[0] & zeros[1] : zeros[0] | zeros[1])) >>> 0;
+  return mask === 0 ? ["prim", "num"] : like([[true, "bits", mask, is]]);
+}
+/** What both numbers are: no more is said of either than holds of both. */
+export function either(a: AVal, b: AVal): AVal {
+  const out: Answer[] = [], x = wordOf(a), y = wordOf(b), mask = (x[0] & y[0] & ~(x[1] ^ y[1])) >>> 0;
+  for (const [ts, of] of [[answers(a), b], [answers(b), a]] as const) for (const t of ts ?? []) if (!(t[0] && t[1] === "bits") && gives(of, t) && !out.some((u) => same(t, u))) out.push(t);
+  if (mask !== 0) out.unshift([true, "bits", mask, cut(x[1], mask)]);
+  return out.length ? like(out) : ["prim", "num"];
+}
+/** May the number come out of the test as `truth`? Undefined and null are 0 to `&`, and to `>=` undefined is no number and null
+ *  is 0. */
+export function mayNumber(a: AVal, t: Numeric, truth: boolean): boolean {
+  if (a[0] === "undef") return t[0] === "bits" ? (t[2] === 0) === truth : !truth || t[1] <= 0;
+  const n = int(a);
+  return n !== undefined ? says(n, t) === truth : answers(a)?.every((u) => agree(u, [truth, ...t])) ?? true;
 }
 const KINDS: [kinds: PKind[], undef: boolean, names: string][] = [
   [["str"], false, "toString toLocaleString charAt concat normalize padEnd padStart repeat slice substr substring toWellFormed trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase toLocaleUpperCase toExponential toFixed toPrecision join"],
@@ -215,8 +275,8 @@ export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
   if (pa && pb) {
     if (a[0] === "const" && b[0] === "const") return a[1] === "other" && b[1] === "other" ? true : (a[1] === b[1] && a[2] === b[2] && !(a[1] === "num" && a[2] === "NaN")) === truth;
     // (what a test has said of the one number it says of the other, where they are to be equal)
-    const said = asked(a) ?? asked(b), other = asked(a) ? b : a;
-    if (said && other[0] === "const") return !truth || (other[1] === "num" && mayNumber(other, said.test, said.truth));
+    const said = answers(a) ?? answers(b), other = answers(a) ? b : a;
+    if (said && other[0] === "const") return !truth || (other[1] === "num" && said.every(([b, ...t]) => mayNumber(other, t, b)));
     return a[1] === b[1] || !truth;
   }
   if (a[0] === "undef" && b[0] === "undef") return true;

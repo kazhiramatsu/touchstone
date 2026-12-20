@@ -73,6 +73,9 @@ messages are in English.
   method) was made where its class statement ran, and that may have been another call.
 - **What holds only as long as nothing is stored is asked of the instructions** (`effect`), which say all that runs, and not of the
   text a second time. A new instruction may do anything until it is listed there.
+- **What is written once for all may not take what holds where it is first needed.** The library's code is written where a
+  program first names it, inside whatever branch that is; a `new` in it guarded by that branch's test was a wrong "proved"
+  (`writing` clears the facts).
 - **How far things are told apart must not depend on types**, but for the way that says so: `tests/properties.ts` puts `any` in
   the place of every type. A budget that is counted in instructions does, if types add some.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else

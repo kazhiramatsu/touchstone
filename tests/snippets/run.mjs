@@ -8,7 +8,7 @@
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a test
-// of it and the next read), asked (what a test says of a tag, of a number or by a function) or born (what an instance has when
+// of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is) or born (what an instance has when
 // code first sees it). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ import { load } from "../../src/check.ts";
 import { EACH, ERRORS } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
-import { asked, mayNumber } from "../../src/tables.ts";
+import { answers, mayNumber } from "../../src/tables.ts";
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
 const { Maker, HEAD: OWN } = await import(`./${grammar}.mjs`);
 
@@ -104,7 +104,7 @@ function run(snippets) {
 /** Is the primitive among what the certificate has? */
 function prim(k, vs) {
   const i = k.indexOf(":"), kind = k.slice(1, i), text = k.slice(i + 1), v = ["const", kind, text];
-  return vs.some((a) => { const of = asked(a); return a[0] === "const" ? a[1] === kind && a[2] === text : a[1] === kind && (!of || mayNumber(v, of.test, of.truth)); });
+  return vs.some((a) => a[1] === kind && (a[0] === "const" ? a[2] === text : (answers(a) ?? []).every(([b, ...t]) => mayNumber(v, t, b))));
 }
 function main() {
   const batches = Number(process.argv[3] ?? 5), first = Number(process.argv[4] ?? 1), places = Object.keys(WHERE);

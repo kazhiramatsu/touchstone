@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 105 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 123 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -181,16 +181,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
 | garnet's conformance fixtures, 941 programs | 414 answered, none wrongly (2,517 goals, 2,384 proved or never reached; 2,581,000 values seen); 527 "cannot tell". 14 of the 414 have open goals, and 12 of these 14 do put something else there when they run |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 497 programs, 247,000 values seen, none missing |
-| the kernel | 617 lines, its rules, tables and the form of programs 1,228, the proof 2,463 |
-| tsc-ts, 180,000 lines in its modules, with fifty of them changed and its casts as tests | 91,055 goals: none open, 2,238 never reached, 583 casts to be tested. 40 seconds and 3.9 GB, of which the kernel has 7 seconds and 0.7 GB |
-| the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 34 seconds. Under Node it gives the same as before for 600 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
+| the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,245 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
+| the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 46 seconds. Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -215,8 +215,10 @@ checker followed tests better and fifty lines said what they had only meant.
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
-   casts that are tests; tsc-ts whole. Done (2026-12-21) but for the last 583 casts, which are tested. Most of them ask for one of the classes
-   of types by bits that come together by `|=`, the others for a class that only the program's author knows to stand there.
+   casts that are tests; tsc-ts whole; numbers of bits and the functions that choose by them. Done (2026-12-21) but for the last
+   422 casts, which are tested. 60 of them ask for a type's class where that comes out of a table (`sideOf`), 43 for an element of
+   a list of nodes, which all lists have together, 23 for a parent; the others for what another variable's test says
+   (`t1.flags === t2.flags`), what a request from outside says, or what only the program's author knows.
 5. **garnet takes the facts.**
 6. **The next questions**: undefined, numbers, arrays, frozen objects.
 
@@ -390,6 +392,15 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
 
 - **A tag may be a range or a few bits of a number**: `kind <= LastToken`, `(flags & Flags.Union) !== 0`, with the constants
   worked out that stand there. The rules say it of whole numbers; what else a number can be comes out both ways.
+- **Numbers that are put together bit by bit** (`t.flags |= Flags.Resolved`): what is known of each bit comes through `|`, `&`,
+  `^` and `~` (`bitwise`), and `x.k |= y` is one instruction (`update`): what one object has is read and stored into that one, so
+  that of several classes that may stand at x none gets the flags of another. A number is named in the certificate by the
+  answers it gives: which bits are what, at least what, less than what. The rules leave open what 32 bits make of a number that
+  is no whole one, and what it is at least (`Numbers`): the proof holds whatever that is.
+- **A function that chooses by a number or a text what it makes** gives each call only what that call can get: in
+  `if ((flags & Mapped) !== 0) return new MappedType(flags)` the `new` and the `return` happen only where something has come
+  through the test (`there`, the copy that the test made), and the calls of such a function are told apart. Code that is
+  written once for all, the library's, is written without what holds where it is first needed (`writing`).
 - **What is equal to undefined or null is nothing at all**, and what is not equal to the one may be the other: the kernel has
   one value for both.
 - **A test that a function makes says the same where the function is asked**, as long as no other function can stand there:

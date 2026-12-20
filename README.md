@@ -52,19 +52,20 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 Some goals are reported though nothing is wrong. The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. A variable holds
 everything that is ever assigned to it, the later values too. An array has the first of its elements under their
-indices until something moves them, and a `Map` is one bag of keys and one of values. And of a number it is known which
-one it is, or what a test has just asked of it, but not what comes of it by `|=`: behind `if (type.flags & Flags.Union)`
-a class whose flags are put together step by step may still stand.
+indices until something moves them, and a `Map` is one bag of keys and one of values. Of a number it is known which one
+it is, what tests have asked of it, and which of its bits `|`, `&`, `^` and `~` have left as they were, but of other
+arithmetic only that a number comes out: behind `if (type.flags & Flags.Union)` a class whose flags come from `flags * 2`
+may still stand.
 
 ## Casts that are tests
 
 ```
 $ node src/cli.ts check --tested-casts --write=OUT.ts FILE
-FILE: 91055 goals, 88234 proved, 2238 never reached, if 583 are tested as the program runs
+FILE: 91055 goals, 88388 proved, 2245 never reached, if 422 are tested as the program runs
   ...
-  written with 583 tests: OUT.ts
+  written with 422 tests: OUT.ts
 $ node src/cli.ts check OUT.ts
-OUT.ts: 89730 goals, 87535 proved, 2195 never reached
+OUT.ts: 89730 goals, 87528 proved, 2202 never reached
 ```
 
 A large program has casts that nothing can show to hold. With this option touchstone answers another question: what holds
@@ -168,9 +169,9 @@ things from outside, and of Node all but what programs for its command line use 
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some fifty lines changed) has its answer in 40 seconds with 4 GB:
-nothing is open, and 583 casts are left to be tested. With these tests written down every goal of it is proved, it did the
-same as before with 600 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 50 seconds with 5 GB:
+nothing is open, and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
+is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
 everything through, more comes together in it than there is room for.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
@@ -184,7 +185,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

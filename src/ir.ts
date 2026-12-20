@@ -4,6 +4,10 @@ export type PKind = "num" | "str" | "bool" | "other";
 
 /** What a number is asked: `(x & mask) === is`, as 32 bits, and `x >= least`. */
 export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
+/** What a number was asked, and what came out. */
+export type Answer = [truth: boolean, ...Numeric];
+/** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
+export type Bitwise = "or" | "and" | "xor";
 export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
@@ -14,6 +18,9 @@ export type Instr =
   | ["const", number, PKind, string]
   | ["undef", number]
   | ["op", number, number[], boolean]
+  | ["bitwise", number, number, number, Bitwise]
+  // (`o.k |= y`: what one object has is read, and what comes of it stored in the same one)
+  | ["update", number, number, string, number, Bitwise]
   | ["fn", number, number]
   | ["cls", number, number, number | null]
   | ["obj", number]
@@ -86,8 +93,8 @@ export type AVal =
   | ["undef"]
   | ["const", PKind, string]
   | ["prim", PKind]
-  // (a number that a test has asked so, with what came out)
-  | ["prim", "num", truth: boolean, ...Numeric]
+  // (a number that gives all of these answers)
+  | ["prim", "num", Answer, ...Answer[]]
   | ["fn", number, number]
   | ["cls", number]
   | ["inst", number, number]
@@ -138,7 +145,7 @@ export function target(i: Instr): number | undefined {
   switch (i[0]) {
     case "set": case "define": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
@@ -150,6 +157,8 @@ export function sources(i: Instr): number[] {
     case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule":
       return [];
     case "op": case "lib": return i[2];
+    case "bitwise": return [i[2], i[3]];
+    case "update": return [i[2], i[4]];
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
     case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];

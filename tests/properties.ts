@@ -20,7 +20,7 @@ import { NUMBERED, spell, type Args, type AVal, type Cert, type Instr, type Memb
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
-import { asked, mayNumber, namesElement } from "../src/tables.ts";
+import { answers, covers, namesElement } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
 
 const K = ts.SyntaxKind, dir = mkdtempSync(join(tmpdir(), "touchstone-properties-")), file = join(dir, "program.ts");
@@ -158,6 +158,7 @@ function ir(r: Random): { program: Program; places: number } {
       ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
       ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["getSuper", q(), q(), r.below(classes), k()]] : []),
+      () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["update", q(), q(), k(), q(), r.pick(["or", "and", "xor"])],
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
       () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
@@ -173,7 +174,7 @@ function* without(c: Cert): Generator<[string, Cert]> {
   const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" "), of = (s: number): number[] => c.sets[s]!;
   /** With one more set, which only one entry has: that without the value. */
   const less = (s: number, i: number, entry: (set: number) => Partial<Cert>): Cert => ({ ...c, sets: [...c.sets, cut(of(s), i)], ...entry(c.sets.length) });
-  const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || asked(v) !== undefined) && vs.some((j) => { const w = c.vals[j]!, of = asked(w); return w[0] === "prim" && w[1] === v[1] && (!of || (v[0] === "const" && mayNumber(v, of.test, of.truth))); }); };
+  const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || answers(v) !== undefined) && vs.some((j, n) => { const w = c.vals[j]!; return n !== i && w[0] === "prim" && w[1] === v[1] && covers(w, v); }); };
   for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
   // (an object has under a number's name what it may have under any, or under any number's)
   const anywhere = (o: number, k = ""): number[] => [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
