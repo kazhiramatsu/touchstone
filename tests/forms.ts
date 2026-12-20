@@ -6,6 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { checkSource, load, position } from "../src/check.ts";
 import { lies, silent } from "./lies.ts";
+import { shared } from "./share.ts";
 
 const HEAD = `class A { a: string = "a"; m(): string { return this.a; } }
 class B { b: string = "b"; }
@@ -216,20 +217,17 @@ export const formPrograms = new Map(Object.entries(FORMS).flatMap(([name, form])
 }));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const only = process.argv.slice(2);
-  let bad = 0, told = 0, n = 0;
-  const fail = (what: string): void => { bad++; console.log(`FAIL  ${what}`); };
-  for (const [what, text] of formPrograms) {
-    if (only.length && !only.some((x) => what.includes(x))) continue;
-    const { program, source } = load("forms.ts", text), r = checkSource(program, source), first = HEAD.split("\n").length;
-    n++;
-    if (r.status === "cannot tell") { fail(`${what}: cannot tell: ${r.fault ?? r.gaps.map((g) => `${position(g.node)} ${g.why}`)[0]}`); continue; }
+  const only = process.argv.slice(2), asked = [...formPrograms].filter(([what]) => !only.length || only.some((x) => what.includes(x)));
+  let bad = 0, told = 0;
+  await shared(asked.length, (k) => {
+    const [what, text] = asked[k]!, { program, source } = load("forms.ts", text), r = checkSource(program, source), first = HEAD.split("\n").length, fails: string[] = [], fail = (why: string): void => { fails.push(`${what}: ${why}`); };
+    if (r.status === "cannot tell") { fail(`cannot tell: ${r.fault ?? r.gaps.map((g) => `${position(g.node)} ${g.why}`)[0]}`); return { fails, told: 0 }; }
     const found = lies(program, source), wrong = new Set(found.lies.map((l) => Number(position(l.node).split(":")[0])));
-    if (found.error) fail(`${what}: the program ends early: ${found.error}`);
-    for (const l of silent(r, found.lies, program)) fail(`${what}: the ${l.kind} at ${text.split("\n")[Number(position(l.node).split(":")[0]) - 1]} was ${l.seen}, and nothing is said of it`);
-    text.split("\n").forEach((t, i) => { if (i + 1 >= first && t && !t.startsWith("const o:") && !wrong.has(i + 1)) fail(`${what}: nothing goes wrong in: ${t}`); });
-    told += found.lies.length;
-  }
-  console.log(`${n} programs, ${told} places with a value that their type does not have, ${bad} failures`);
+    if (found.error) fail(`the program ends early: ${found.error}`);
+    for (const l of silent(r, found.lies, program)) fail(`the ${l.kind} at ${text.split("\n")[Number(position(l.node).split(":")[0]) - 1]} was ${l.seen}, and nothing is said of it`);
+    text.split("\n").forEach((t, i) => { if (i + 1 >= first && t && !t.startsWith("const o:") && !wrong.has(i + 1)) fail(`nothing goes wrong in: ${t}`); });
+    return { fails, told: found.lies.length };
+  }, (made) => { told += made.told; for (const f of made.fails) { bad++; console.log(`FAIL  ${f}`); } });
+  console.log(`${asked.length} programs, ${told} places with a value that their type does not have, ${bad} failures`);
   process.exitCode = bad ? 1 : 0;
 }

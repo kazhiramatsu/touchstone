@@ -2,12 +2,15 @@
 """Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
 Each mutant is the checker with one fault; the programs of tests/, or the random ones, have to show it.
 
-    python3 tests/mutants.py [-jN] [--random] [NAME...]  (kernel/tests/mutants.py does the same for the kernel's proof)
+    python3 tests/mutants.py [-jN] [--random] [--shard I/N] [NAME...]
+                                                  (kernel/tests/mutants.py does the same for the kernel's proof)
 
 -jN: N faults at a time. --random leaves the programs of tests/ out: how much do the random ones see by themselves?
+--shard 2/5: the second fifth of them. Which test has seen a fault is written to tests/mutants.seen.json, and the next time
+the search for one begins there: that takes two seconds and not the whole of the tests.
 
 Works on copies. Exit status 1 when a fault goes unseen."""
-import os, pathlib, queue, shutil, subprocess, sys, tempfile, threading
+import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts"
@@ -274,7 +277,7 @@ MUTANTS = [
     ("nobody is told of a listener", B, '  o.emit(["lib", o.temp(), [where("newListener"), where("removeListener")]]);\n', ""),
     ("a timer does not keep what it is given", B, 'o.emit(["lib", d, args]); return true; };', 'o.emit(["outside", d]); return true; };'),
     ("a timer that is taken back is not looked at", B, 'o.emit(["lib", o.temp(), args]); o.emit(["undef", d]); return true; };', 'void args; o.emit(["undef", d]); return true; };'),
-    ("an error is cloned without being asked", B, '  for (const k of UNCAUGHT) o.emit(["coerce", read(o, e, k)]);\n}\n/** The text that', "}\n/** The text that"),
+    ("an error is cloned without being asked", B, '  read(o, e, "stack");\n}', "}"),
     ("a path is a text however it is asked for", N, 'unless("str", "numbers")', 'asks("str")'),
     ("a command always gives its output", N, 'unless("numbers", "str", "undef")', 'unless("numbers", "str")'),
     ("bytes are made of elements alone", N, '      o.emit(["lib", o.temp(), [other]]);\n', ""),
@@ -287,25 +290,31 @@ MUTANTS = [
     ("a spread stands for one argument", L, "(ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);", "1 + 0 * this.lengthOf(this.typeOf(a)), 0);"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
-wanted = [a for a in args if not a.startswith("-j")]
+share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
+wanted = [a for a in args if not a.startswith("-j") and a != "--shard"]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
-env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"))
+env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"), TOUCHSTONE_JOBS="1")
+HINTS = HERE / "tests/mutants.seen.json"
+hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
 sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O)}
 todo, unseen = queue.Queue(), []
-for name, path, text, fault in MUTANTS:
+for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
         sys.exit(f"{path} no longer has the text this mutant changes: {name} ({sources[path].count(text)})")
-    if not wanted or any(w in name for w in wanted):
+    if n % shares == share - 1 and (not wanted or any(w in name for w in wanted)):
         todo.put((name, path, text, fault))
 
 
-def seen_by(work):
+def seen_by(work, name):
     def answer(*command):
         return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=600)
     if not random_only:
-        run = answer("node", "tests/run.ts", "--first", "--kept")
+        run = answer("node", "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
         if run.returncode:
+            first = re.search(r"^first: (.*)$", run.stdout, re.M)
+            if first:
+                hints[name] = first[1]
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
@@ -326,7 +335,7 @@ def work_off(work):
             return
         (work / path).write_text(sources[path].replace(text, fault))
         try:
-            by = seen_by(work)
+            by = seen_by(work, name)
         except subprocess.TimeoutExpired:
             by = "a checker that does not stop"
         (work / path).write_text(sources[path])
@@ -341,7 +350,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
         (work / "node_modules").symlink_to(HERE / "node_modules")
     # (what the programs do under Node is written down once: it is not the checker's affair)
-    subprocess.run(["node", "-e", "import('./tests/checker.setup.ts').then((m) => m.default())"], cwd=copies[0], env=env, check=True)
+    subprocess.run(["node", "tests/keep.ts"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, check=True)
     # (a test that fails anyway would see every fault)
     if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env=env, capture_output=True).returncode:
         sys.exit("the tests fail without a fault too")
@@ -350,4 +359,6 @@ with tempfile.TemporaryDirectory() as tmp:
         t.start()
     for t in threads:
         t.join()
+known = {m[0] for m in MUTANTS}
+HINTS.write_text(json.dumps({k: hints[k] for k in sorted(hints) if k in known}, indent=1, ensure_ascii=False) + "\n")
 sys.exit(1 if unseen else 0)

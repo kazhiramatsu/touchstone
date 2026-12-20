@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load, position, type Result } from "../src/check.ts";
+import { keeper } from "./kept.ts";
+import { shared } from "./share.ts";
 
 const K = ts.SyntaxKind;
 type Kind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "receiver" | "argument" | "stored";
@@ -435,15 +437,18 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
 
 /** What the program's types say falsely when it runs: the places with the look's kind, and what stood there. */
 export function lies(program: ts.Program, file: ts.SourceFile): { lies: Lie[]; looks: number; error: string | undefined; out: string } {
+  const { text, looks } = instrument(program, file), { found, error, out } = keeper([RECORDER, text], () => ran(text), (made) => made.out !== undefined);
+  return { lies: found.map(([i, seen]) => ({ ...looks[i]!, seen })), looks: looks.length, error, out };
+}
+function ran(text: string): { found: [number, string][]; error: string | undefined; out: string } {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-lies-"));
   try {
-    const { text, looks } = instrument(program, file), record = join(dir, "lies.json");
+    const record = join(dir, "lies.json");
     writeFileSync(join(dir, "lies.mjs"), RECORDER);
     writeFileSync(join(dir, "program.mjs"), text);
     const p = spawnSync(process.execPath, ["--no-warnings", join(dir, "program.mjs"), record], { encoding: "utf8", timeout: 20_000, maxBuffer: 1 << 28 });
     const error = p.status === 0 ? undefined : (/^\w*Error.*/m.exec(p.stderr)?.[0] ?? `status ${p.status}`);
-    const found = existsSync(record) ? (JSON.parse(readFileSync(record, "utf8")) as [number, string][]) : [];
-    return { lies: found.map(([i, seen]) => ({ ...looks[i]!, seen })), looks: looks.length, error, out: p.stdout };
+    return { found: existsSync(record) ? (JSON.parse(readFileSync(record, "utf8")) as [number, string][]) : [], error, out: p.stdout };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -495,22 +500,15 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const files = process.argv.slice(2).filter((a) => !a.startsWith("--")).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
   let answered = 0, looked = 0, told = 0, bad = 0, others = 0;
-  for (const file of files) {
-    const name = `${basename(dirname(file))}/${basename(file)}`;
+  await shared(files.length, (k) => {
+    const file = files[k]!, name = `${basename(dirname(file))}/${basename(file)}`;
     try {
       const { program, source } = load(file), r = checkSource(program, source);
-      if (r.status === "cannot tell") continue;
-      answered++;
-      const o = lies(program, source);
-      looked += o.looks;
-      const quiet = silent(r, o.lies, program);
-      told += o.lies.length - quiet.length;
-      for (const l of quiet) {
-        if (l.others) others++; else bad++;
-        console.log(`${l.others ? "silent, with primitives let in" : "SILENT"}  ${name} ${position(l.node)}  ${l.kind} \`${l.text}\` was ${l.seen}${o.error ? `   (ended: ${o.error.slice(0, 60)})` : ""}`);
-      }
-    } catch (e) { console.log(`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 140)}`); }
-  }
+      if (r.status === "cannot tell") return { says: [] };
+      const o = lies(program, source), quiet = silent(r, o.lies, program), others = quiet.filter((l) => l.others).length;
+      return { answered: 1, looks: o.looks, told: o.lies.length - quiet.length, others, bad: quiet.length - others, says: quiet.map((l) => `${l.others ? "silent, with primitives let in" : "SILENT"}  ${name} ${position(l.node)}  ${l.kind} \`${l.text}\` was ${l.seen}${o.error ? `   (ended: ${o.error.slice(0, 60)})` : ""}`) };
+    } catch (e) { return { says: [`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 140)}`] }; }
+  }, (m: { says: string[]; answered?: number; looks?: number; told?: number; others?: number; bad?: number }) => { for (const s of m.says) console.log(s); answered += m.answered ?? 0; looked += m.looks ?? 0; told += m.told ?? 0; others += m.others ?? 0; bad += m.bad ?? 0; });
   console.log(`\n${files.length} programs, ${answered} answered, ${looked} looks; of what the types said falsely ${told} reported, ${bad} not, ${others} where the type lets primitives in too`);
   process.exitCode = bad ? 1 : 0;
 }

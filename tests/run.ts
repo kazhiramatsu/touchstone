@@ -1,6 +1,6 @@
-// The tests.    node tests/run.ts [--write] [--first] [--kept]
+// The tests.    node tests/run.ts [--write] [--first] [--begin NAME] [--kept]
 //
-// (--first: stop at the first failure. --kept: what the programs do under Node is taken from files that checker.setup.ts has
+// (--first: stop at the first failure. --begin: with the piece of this name. --kept: what the programs do under Node is taken from files that checker.setup.ts has
 // written, for whoever runs this again and again with another checker.)
 //
 // tests/open     programs whose types say something else than what stands there (garnet's open cases, and what was found
@@ -30,36 +30,34 @@ import { standing } from "../src/node.ts";
 import { EACH, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
+import { forget } from "./kept.ts";
 import { parts } from "./parts.ts";
+import { WORKER, shared } from "./share.ts";
 import { answer } from "./tables.ts";
 
 process.env["TOUCHSTONE_ECHO"] = "1";
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
-let failed = 0, passed = 0;
-const fail = (name: string, what: string): void => { failed++; console.log(`FAIL  ${name}: ${what}`); if (process.argv.includes("--first")) process.exit(1); };
+/** What a piece has found: what is wrong, what there was no rule for, and what tests/open/expected.txt is to have. */
+interface Made { wrong: string[]; met?: string[]; line?: string }
+let wrong: string[] = [];
+const fail = (name: string, what: string): void => { wrong.push(`${name}: ${what}`); };
+const flags = process.argv.slice(2), write = flags.includes("--write"), first = flags.includes("--first"), begin = flags[flags.indexOf("--begin") + 1], want = expected();
+const pieces: [name: string, does: () => Omit<Made, "wrong"> | void][] = [];
+const piece = (name: string, does: () => Omit<Made, "wrong"> | void): void => { if (name === begin) pieces.unshift([name, does]); else pieces.push([name, does]); };
 
-const write = process.argv.includes("--write"), lines: string[] = [], met = new Set<string>(), want = expected();
-for (const h of held("open", "closed", "rules", "joined", "refused")) {
-  const { result: r, wrong } = judge(h, h.kind === "refused" ? undefined : process.argv.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
-  if (h.kind === "open") {
-    lines.push(`${h.name.slice(5)}\n${told(r).replace(/^/gm, "  ")}\n`);
-    if (r.status !== "open") fail(h.name, `${r.status}, not open`);
-  }
-  if (r.status === "cannot tell") for (const g of r.gaps) met.add(g.why);
-  for (const w of wrong) if (!write || !w.startsWith("reported otherwise")) fail(h.name, w);
-  if (wrong.length === 0) passed++;
-}
-if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
-{
-  // in a function that is called more often than its calls are told apart the kernel still accepts what the search finds
-  const before = failed;
-  for (const h of held("open", "closed", "rules")) {
-    const { program, source } = load("again.ts", `const all = (): void => {\n${h.text.replace(/^export /gm, "")}\n};\n${"all(); ".repeat(10)}`), { fault } = checkSource(program, source);
-    if (fault) fail(h.name, `in a function that is called ten times: ${fault}`);
-  }
-  if (failed === before) passed++;
-}
-{
+for (const h of held("open", "closed", "rules", "joined", "refused")) piece(h.name, () => {
+  const { result: r, wrong: ws } = judge(h, h.kind === "refused" ? undefined : flags.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
+  if (h.kind === "open" && r.status !== "open") fail(h.name, `${r.status}, not open`);
+  for (const w of ws) if (!write || !w.startsWith("reported otherwise")) fail(h.name, w);
+  return { met: r.status === "cannot tell" ? r.gaps.map((g) => g.why) : [], ...(h.kind === "open" && { line: `${h.name.slice(5)}\n${told(r).replace(/^/gm, "  ")}\n` }) };
+});
+// in a function that is called more often than its calls are told apart the kernel still accepts what the search finds
+for (const h of held("open", "closed", "rules")) piece(`${h.name}, ten times`, () => {
+  const { program, source } = load("again.ts", `const all = (): void => {\n${h.text.replace(/^export /gm, "")}\n};\n${"all(); ".repeat(10)}`), { fault } = checkSource(program, source);
+  if (fault) fail(h.name, `in a function that is called ten times: ${fault}`);
+});
+/** Is every refusal of the lowering met by one of the programs? */
+function refusals(met: ReadonlySet<string>): void {
   // what the lowering says when it refuses, as patterns: its calls of `refuse`, the instructions it writes itself, and what
   // is wrong with a name
   const file = ts.createSourceFile("lower.ts", readFileSync(here("../src/lower.ts"), "utf8"), ts.ScriptTarget.ES2022, true), patterns = new Map<string, number>();
@@ -76,12 +74,10 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
   walk(file);
   // a net under cases that are all written out: no program reaches it, and whoever adds a case too few will
   if (!patterns.delete("the operator .*")) fail("refused", "src/lower.ts has no net under the operators");
-  const before = failed;
   if (patterns.size < 40) fail("refused", `only ${patterns.size} refusals are found in src/lower.ts`);
   for (const [t, line] of patterns) if (![...met].some((m) => new RegExp(`^(.*, )?${t}$`, "s").test(m))) fail("refused", `no program meets the refusal of src/lower.ts:${line}: ${t}`);
-  if (failed === before) passed++;
 }
-{
+piece("the tables", () => {
   const lean = readFileSync(here("../kernel/Touchstone/Tables.lean"), "utf8");
   const listed = (name: string): Set<string> => new Set([...(new RegExp(`def ${name} : List Key :=\\s*([^\\]]*)\\]`).exec(lean)?.[1] ?? "").matchAll(/"[^"]+"/g)].map((m) => JSON.parse(m[0]) as string));
   const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...(Object.hasOwn(o, Symbol.iterator) ? [ITERATOR] : [])]);
@@ -96,7 +92,6 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
     ["primToPrim", tables.primToPrim, []], ["dataMethods", new Set([...tables.dataMethods].filter((k) => !tables.primToPrim.has(k))), []],
     ["numsToNums", tables.numsToNums, []], ["numsToPrim", tables.numsToPrim, []],
   ];
-  const before = failed;
   for (const [name, copy, node] of of) {
     const there = listed(name), missing = node.filter((k) => !there.has(k) && !object.has(k));
     if (there.size === 0 || there.size !== copy.size || [...there].some((k) => !copy.has(k))) fail("tables", `${name}: the prover's copy is another list than the kernel's`);
@@ -116,9 +111,8 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
       if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
     }
   }
-  if (failed === before) passed++;
-}
-{
+});
+piece("what Node asks", () => {
   // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it
   const asks = (use: string, made = "class C { }", up = '{ name: "ReferenceError", message: "require is not defined" }'): string[] => {
     // (some names it asks for when the program has ended already: each is told at once)
@@ -129,19 +123,18 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
     return [...new Set([...p.stdout.matchAll(/^@(.*)$/gm)].map((m) => m[1]!))].filter((k) => k !== "toString" && k !== "valueOf").sort();
   };
   const print = `for (const how of ["", "%s", "%d", "%i", "%f", "%o", "%O", "%c"]) console.log(how, new C(), [{ in: new C() }], new Map([[new C(), new C()]]));`;
-  const before = failed, printed = asks(print), thrown = asks("throw new C();");
+  const printed = asks(print), thrown = asks("throw new C();");
   // (an error, with what it has itself and without)
   const errors = new Set(["", "delete this.stack; delete this.message;"].flatMap((less) => [print, "throw new C();"].flatMap((use) => asks(use, `class C extends Error { constructor() { super("x"); ${less} } }`, "Error.prototype"))));
   if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
   if (printed.join() !== [...PRINTED].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
   if (thrown.join() !== [...PRINTED, ...UNCAUGHT].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
-  if (failed === before) passed++;
-}
-{
-  const p = spawnSync(process.execPath, [here("bundle.ts"), here("joined")], { encoding: "utf8" });
-  if (p.status !== 0) fail("the modules as one text", p.stdout + p.stderr); else passed++;
-}
-for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); for (const w of wrong) fail(name, w); if (wrong.length === 0) passed++; }
+});
+piece("the modules as one text", () => {
+  const p = spawnSync(process.execPath, [here("bundle.ts"), here("joined")], { encoding: "utf8", env: { ...process.env, [WORKER]: undefined } });
+  if (p.status !== 0) fail("the modules as one text", p.stdout + p.stderr);
+});
+for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (const w of wrongs()) fail(name, w); });
 {
   // what the command answers, whatever goes wrong: [arguments, exit status, what it prints]
   const open = "open/wrong_downcast_to_parameter.ts", refused = "refused/forms.ts", closed = "closed/wrong_downcast_to_parameter.ts", deep = "commands/nested_too_deeply.ts";
@@ -162,22 +155,38 @@ for (const [name, wrongs] of Object.entries(parts)) { const wrong = wrongs(); fo
     const p = spawnSync(process.execPath, [here("../src/cli.ts"), ...args], { encoding: "utf8", cwd: here("."), env: { ...process.env, ...env } });
     return { status: p.status, text: p.stdout + p.stderr, out: p.stdout };
   };
-  const before = failed;
-  for (const [args, status, prints, env] of commands) {
+  for (const [args, status, prints, env] of commands) piece(`touchstone ${args.join(" ")}`, () => {
     const p = run(args, env);
     if (p.status !== status || !prints.test(p.text)) fail(`touchstone ${args.join(" ")}`, `exit status ${p.status}, expected ${status}; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
-  }
+  });
+  piece("touchstone check --json", () => {
   const j = run(["check", "--json", "--observe", closed, open, refused, deep]);
-  try {
-    const all = JSON.parse(j.out) as { status: string; goals: { verdict: string; kind: string; name: string; at: string; to: string }[]; gaps: unknown[]; fault?: string }[];
-    for (const x of all) if (new Set(x.goals.map((g) => [g.kind, g.name, g.at, g.to].join())).size !== x.goals.length) fail("touchstone check --json", "two goals that nothing tells apart");
-    if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
-  } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
+    try {
+      const all = JSON.parse(j.out) as { status: string; goals: { verdict: string; kind: string; name: string; at: string; to: string }[]; gaps: unknown[]; fault?: string }[];
+      for (const x of all) if (new Set(x.goals.map((g) => [g.kind, g.name, g.at, g.to].join())).size !== x.goals.length) fail("touchstone check --json", "two goals that nothing tells apart");
+      if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
+    } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
+  });
+  piece("tests/review/questions.py", () => {
   // the questions for a reader show parts of the checker by their names
   const asked = mkdtempSync(join(tmpdir(), "touchstone-questions-")), q = spawnSync("python3", [here("review/questions.py"), asked], { encoding: "utf8" });
   rmSync(asked, { recursive: true, force: true });
   if (q.status !== 0) fail("tests/review/questions.py", q.stderr.trim().split("\n").at(-1) ?? "it does not run");
-  if (failed === before) passed++;
+  });
 }
+
+const met = new Set<string>(), lines: string[] = [];
+let failed = 0, passed = 0;
+const say = (ws: readonly string[]): void => { for (const w of ws) { failed++; console.log(`FAIL  ${w}`); } if (ws.length === 0) passed++; };
+const made = await shared(pieces.length, (k): Made => { wrong = []; const more = pieces[k]![1](); return { ...more, wrong }; }, (m, k) => {
+  say(m.wrong);
+  if (first && failed) { console.log(`first: ${pieces[k]![0]}`); process.exit(1); }
+});
+for (const m of made) { for (const w of m.met ?? []) met.add(w); if (m.line) lines.push(m.line); }
+wrong = [];
+refusals(met);
+say(wrong);
+if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
+forget();
 console.log(`${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

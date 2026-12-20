@@ -90,11 +90,16 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 
 ## Before a commit
 
-`npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, `node tests/snippets/run.mjs
-GRAMMAR 10 <a new seed> 120 all` for each of the seven grammars, `node tests/fuzz.ts 300 <a new seed>`, `node
-tests/properties.ts 100 <a new seed>`, `node tests/tables.ts`; after a change to the joining of modules `node
-tests/bundle.ts ~/dev/garnet/tests/bundler`; after a change to the rules or the lowering also `node tests/fixtures.ts
-~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0), `node tests/lies.ts` over the same ("not"
-reported stays at 0), both `mutants.py` and `npm run mutate -- --since main`: a change to the text that no test notices
-either needs a test, or the code can go, or it is written down with its reason (`npx mutator accept KEY... --reason
-"..."`). The machine is shared: put `taskpolicy -b` before the long ones.
+A minute on one's own machine: `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, and after a
+change to the kernel `npm run kernel`. After a change to the lowering, the library or the rules also `node tests/fixtures.ts
+~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0), and the faults in `tests/mutants.py` that the
+change is about, by their names. The tests share their work among processes (`tests/share.ts`), and what a program has shown
+under Node is kept as long as it would be recorded in the same way (`tests/kept.ts`).
+
+Everything else runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about a quarter of an hour), with a
+new seed for what is random. Push, go on with something else, and read it later: `gh run list --workflow checks.yml`, `gh run
+view ID --log-failed`. What is red there is mended before anything else is pushed.
+
+Before a version is called done, by hand: `gh workflow run mutation.yml -f since=COMMIT`, with the commit that was last looked
+at in this way. `npx mutator --since COMMIT` does the same on one machine, for hours. A change to the text that no test notices
+either needs a test, or the code can go, or it is written down with its reason (`npx mutator accept KEY... --reason "..."`).

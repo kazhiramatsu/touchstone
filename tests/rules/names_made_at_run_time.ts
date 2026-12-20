@@ -1,4 +1,4 @@
-// open: 8:34, 9:47, 9:59, 9:171, 11:70, 11:122, 12:27, 12:102, 13:47, 13:83, 13:193, 15:27, 17:44, 17:106, 17:118, 19:102, 19:294
+// open: 8:34, 9:47, 9:59, 9:171, 11:70, 11:122, 12:27, 12:102, 13:47, 13:83, 13:193, 15:27, 17:44, 17:106, 17:118, 18:66, 18:141, 20:102, 20:294
 // A name that is made as the program runs may be any that the object has, and what is stored under one may be read by any.
 // (Each `o` is an object of its own.) A number is the name of no method.
 class A { a: string = "a"; }
@@ -15,6 +15,7 @@ class Low extends M { } { const c: any = Low, x: A = c[named("t")]; see(x); cons
 { const xs: any = [a, b], x: A = xs[named("1")], n: any = xs[named("length")]; see(x); out += n; out += ("ab" as any)[named("length")] + (new Int8Array(2) as any)[named("length")]; const f: any = ((): void => { })[named("name") as "name"]; see(f); }
 // an object is asked for its text, and that of a key runs once
 { const k: any = { toString(): any { const x: A = b; see(x); return "y"; } }, o: any = { x: a, [k]: b }, x: A = o.y, y: A = o[k]; see(x); see(y); }
+{ const o: any = { x: a }, read: any = { toString(): any { const x: A = b; see(x); return "x"; } }, stored: any = { toString(): any { const x: A = b; see(x); return "z"; } }; out += typeof o[read]; o[stored] = 1; }
 // what is deleted, and the names one by one
 { const o: any = { x: b, y: a }; out += delete o.x; delete o[named("y")]; for (const k in o) { const x: A = o[k]; see(x); } let k: any; for (k in { p: 1 }) out += k; for (a.a in { q: 1 }) out += a.a; for (const { length } in { rr: 1 } as any) out += length; delete o[{ toString(): any { const x: A = b; see(x); return "z"; } } as any]; }
 console.log("", out);

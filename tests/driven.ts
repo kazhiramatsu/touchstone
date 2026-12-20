@@ -11,6 +11,8 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import { checkSource, load } from "../src/check.ts";
 import { observe } from "../src/observe.ts";
+import { keeper } from "./kept.ts";
+import { shared } from "./share.ts";
 
 const K = ts.SyntaxKind;
 /** Calls of what the program declares at its top; undefined when it declares nothing that can be called. */
@@ -40,28 +42,29 @@ function calls(text: string): string | undefined {
   if (out.length === 0) return undefined;
   return `${Array.from({ length: classes }, (_, i) => `class zzW${i} { w${i}: number = ${i}; }`).join(" ")}\nfunction zzuse(v: any): void { try { void v.a; void v.b; void v.x; } catch { } }\n${out.join("\n")}\nexport {};\n`;
 }
-const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? (readdirSync(p, { recursive: true }) as string[]).filter((f) => /\.m?ts$/.test(f) && !/\.d\.m?ts$/.test(f)).sort().map((f) => join(p, f)) : [p]));
-const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "does not parse": 0, "do not run": 0, stopped: 0, WRONG: 0 };
+// (`--one-in 10 --seed 3`: every tenth of them, others for another seed)
+const args = process.argv.slice(2), option = (name: string): number | undefined => { const i = args.indexOf(name); return i < 0 ? undefined : Number(args.splice(i, 2)[1]); }, part = option("--one-in") ?? 1, seed = option("--seed") ?? 0;
+const chosen = (name: string): boolean => [...`${seed} ${name}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5) % part === 0;
+const files = args.flatMap((p) => (statSync(p).isDirectory() ? (readdirSync(p, { recursive: true }) as string[]).filter((f) => /\.m?ts$/.test(f) && !/\.d\.m?ts$/.test(f) && chosen(f)).sort().map((f) => join(p, f)) : [p]));
+const dir = mkdtempSync(join(tmpdir(), "touchstone-driven-")), count = { compared: 0, "not answered": 0, "nothing to call": 0, "does not parse": 0, "do not run": 0, "stop TypeScript itself": 0, stopped: 0, WRONG: 0 };
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 let values = 0;
-for (const f of files) {
-  const name = relative(process.cwd(), f), text = readFileSync(f, "utf8");
+interface Made { is: (keyof typeof count)[]; says: string[]; values?: number }
+await shared(files.length, (k): Made => {
+  const f = files[k]!, name = relative(process.cwd(), f), text = readFileSync(f, "utf8");
   // (one file can hold several, after `// @filename`; and some are written to make TypeScript's parser stumble)
   let more: string | undefined;
-  try { more = /^\s*\/\/ *@filename:/im.test(text) ? undefined : calls(text); } catch { count["does not parse"]++; continue; }
-  if (more === undefined) { count["nothing to call"]++; continue; }
+  try { more = /^\s*\/\/ *@filename:/im.test(text) ? undefined : calls(text); } catch { return { is: ["does not parse"], says: [] }; }
+  if (more === undefined) return { is: ["nothing to call"], says: [] };
   const file = join(dir, "program.ts");
   writeFileSync(file, `${text}\n;${more}`);
   try {
     const { program, source } = load(file), r = checkSource(program, source);
-    if (r.status === "cannot tell") { count["not answered"]++; if (r.fault) { count.stopped++; console.log(`FAULT  ${name}: ${r.fault}`); } continue; }
-    const o = observe(r, 4000);
-    if (o.failed) { count["do not run"]++; continue; }
-    count.compared++;
-    values += o.values;
-    if (o.misses.length) { count.WRONG++; console.log(`WRONG  ${name}: ${o.misses.slice(0, 2).map((m) => `${m.where} (${m.at}) was ${m.seen}`).join("; ")}`); }
-    if (o.otherwise) console.log(`otherwise in Node's own translation  ${name}`);
-  } catch (e) { count.stopped++; console.log(`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`); }
-}
-rmSync(dir, { recursive: true, force: true });
+    if (r.status === "cannot tell") return r.fault ? { is: ["not answered", "stopped"], says: [`FAULT  ${name}: ${r.fault}`] } : { is: ["not answered"], says: [] };
+    const o = observe(r, 4000, keeper), otherwise = o.otherwise ? [`otherwise in Node's own translation  ${name}`] : [];
+    if (o.failed) return { is: ["do not run"], says: [] };
+    return o.misses.length ? { is: ["compared", "WRONG"], values: o.values, says: [`WRONG  ${name}: ${o.misses.slice(0, 2).map((m) => `${m.where} (${m.at}) was ${m.seen}`).join("; ")}`, ...otherwise] } : { is: ["compared"], values: o.values, says: otherwise };
+  } catch (e) { return { is: [/^\s+at .*typescript\.js/m.exec((e as Error).stack?.split("\n").find((l) => /^\s+at /.test(l)) ?? "") ? "stop TypeScript itself" : "stopped"], says: [`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`] }; }
+}, (m) => { for (const c of m.is) count[c]++; for (const s of m.says) console.log(s); values += m.values ?? 0; });
 console.log(`${files.length} programs: ${Object.entries(count).map(([k, n]) => `${k} ${n}`).join(", ")}; ${values} values seen`);
 process.exitCode = count.WRONG || count.stopped ? 1 : 0;

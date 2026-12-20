@@ -6,6 +6,8 @@
 // written for it.
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
+import { keeper } from "./kept.ts";
+import { shared } from "./share.ts";
 import { ITERATOR } from "../src/ir.ts";
 import { EACH, ERRORS, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
@@ -149,16 +151,13 @@ console.log(sep, delimiter, EOL.length, isMainThread, threadId, workerData, pare
 for (const n of nodeNews.keys()) if (n === "URL") program("new URL", (m) => { m.line('const u: any = new URL("a", "file:///b"); console.log(u.href, typeof u.searchParams);'); });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const only = process.argv.slice(2);
-  let bad = 0, values = 0, n = 0;
-  for (const [name, text] of libraryPrograms) {
-    if (only.length && !only.some((o) => name.includes(o))) continue;
-    const { program, source } = load("library.ts", text), r = checkSource(program, source), o = observe(r);
-    n++;
-    values += o.values;
+  const only = process.argv.slice(2), asked = [...libraryPrograms].filter(([name]) => !only.length || only.some((o) => name.includes(o)));
+  let bad = 0, values = 0;
+  await shared(asked.length, (k) => {
+    const [name, text] = asked[k]!, { program, source } = load("library.ts", text), r = checkSource(program, source), o = observe(r, undefined, keeper);
     const why = r.status === "cannot tell" ? `cannot tell: ${r.fault ?? r.gaps.map((g) => g.why).join("; ")}` : o.failed ?? (o.ended && `it ends early: ${o.ended}`) ?? (o.changed ? "with its values recorded it does something else" : undefined) ?? o.misses.map((x) => `${x.where} (${x.at}) was ${x.seen}`)[0];
-    if (why) { bad++; console.log(`FAIL  ${name}: ${why}${only.length ? `\n${text}` : ""}`); }
-  }
-  console.log(`${n} programs for the library, ${values} values seen, ${bad} with something left out`);
+    return { values: o.values, why: why && `${name}: ${why}${only.length ? `\n${text}` : ""}` };
+  }, (made) => { values += made.values; if (made.why) { bad++; console.log(`FAIL  ${made.why}`); } });
+  console.log(`${asked.length} programs for the library, ${values} values seen, ${bad} with something left out`);
   process.exitCode = bad ? 1 : 0;
 }

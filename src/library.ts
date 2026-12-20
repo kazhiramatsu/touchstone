@@ -114,13 +114,14 @@ export function data(o: Out, vs: readonly number[]): void {
   o.emit(["assume", others, rest, ["arr"], false]);
   o.emit(["lib", o.temp(), [others]]);
 }
-/** What goes to another thread is cloned: that reads all of it, and of an error in it the texts, be they its class's. */
+/** What goes to another thread is cloned: that reads all of it, and of an error in it the stack, be it its class's. (For its
+ *  name and its message it has been asked since it was made.) */
 export function cloned(o: Out, vs: readonly number[]): void {
   const all = reached(o, vs);
   if (!ERRORS.some((k) => o.names(k))) return;
   const e = o.temp();
   o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
-  for (const k of UNCAUGHT) o.emit(["coerce", read(o, e, k)]);
+  read(o, e, "stack");
 }
 /** The text that `JSON.stringify` and `%j` make of a value: they ask it, and all that is in it, for its `toJSON`. `by`: what
  *  is called with each, or names those that count. */

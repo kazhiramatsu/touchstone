@@ -12,6 +12,7 @@ import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { formPrograms } from "./forms.ts";
 import { libraryPrograms } from "./library.ts";
+import { keeper } from "./kept.ts";
 import { kept, lies, revived, silent, type Kept } from "./lies.ts";
 
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
@@ -30,7 +31,7 @@ const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load
 export interface Shown { seen: Recording; wrong: Kept[]; text?: string }
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h);
-  return { seen: record(checkSource(program, source)), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }) };
+  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }) };
 }
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
 const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");

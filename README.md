@@ -164,8 +164,10 @@ node tests/fixtures.ts DIR...            # the same question for existing progra
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?
 python3 tests/mutants.py -j4             # do the tests see a fault in the translation or the report? (four at a time)
 python3 kernel/tests/mutants.py -j4      # does the proof see a fault in the kernel?
-npm run mutate                           # the same for every small change to the text (Node 24 or later; a quarter of an hour)
+npm run mutate                           # the same for every small change to the text (hours; .github/workflows/mutation.yml)
 ```
+
+The first three take half a minute together. All but the last run on GitHub at every push.
 
 A change to the checker begins with [CLAUDE.md](CLAUDE.md): how a construct is added, and what has gone wrong here.
 

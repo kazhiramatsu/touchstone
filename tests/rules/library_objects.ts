@@ -1,4 +1,4 @@
-// open: 8:61, 8:73, 9:118, 9:132, 10:273, 10:288, 10:303, 10:318, 11:10, 11:13, 13:72, 13:128, 14:57, 16:99, 16:138, 16:158, 16:258, 17:60, 19:90, 19:135, 19:171, 20:67, 20:158, 21:32
+// open: 8:61, 8:73, 9:118, 9:132, 10:273, 10:288, 10:303, 10:318, 11:10, 11:13, 13:72, 13:128, 14:57, 16:99, 16:138, 16:158, 16:258, 17:60, 18:43, 20:90, 20:135, 20:171, 21:67, 21:158, 22:32
 // What the library's functions do with objects: which give their own argument back, which a new array of what is in it, and
 // what a callback is given and gives.
 class A { a: string = "a"; }
@@ -15,6 +15,7 @@ const see = (x: any): void => { out += x instanceof A ? "a" : x instanceof B ? "
 // numbers are all that an array of them has, whatever is put there
 { const ns: any = new Int32Array([1, 2]), many: any = [a, b, a]; ns[0] = { valueOf(): any { const x: A = b; see(x); return 1; } }; const x: A = many[ns[0]], y: A = ns[5]; see(x); see(y); out += ns.length + ns.subarray(1).length; for (const n of ns) { const z: A = many[n]; see(z); } }
 { const ms: any = Uint8Array.from([b], (x: any) => { const y: A = x; see(y); return 3; }); out += ms[0] + Atomics.load(new Int32Array(new SharedArrayBuffer(8)), 0); }
+{ const n: any = { valueOf(): any { const x: A = b; see(x); return 3; } }; out += new Int8Array([n] as any)[0]; }
 // something from outside may be an array
 { const xs: any = JSON.parse("[1, 2]"), ys: any = xs.map((x: any) => (x === 1 ? a : b)), x: A = ys[0]; xs.forEach((y: any) => { const z: A = y; void z; }); see(x); const r: A = xs.reduce((p: any) => p, b); see(r); }
 { const d: any = new Date(0); if (d.constructor !== Date) { const x: A = d; see(x); } class Own extends Date { override getTime(): any { return b; } } const y: A = new Own(1).getTime() as any; see(y); out += Number(d) + JSON.stringify({ d }).length; }

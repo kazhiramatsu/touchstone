@@ -1,4 +1,4 @@
-// open: 7:15, 7:47, 10:14, 10:39, 10:64, 10:91, 10:130, 15:18, 20:44, 20:88, 28:7, 29:13, 33:65, 33:108
+// open: 7:15, 7:47, 10:14, 10:39, 10:64, 10:91, 10:130, 15:17, 15:35, 21:18, 26:44, 26:88, 34:7, 35:13, 39:65, 39:108
 // A field's name may be worked out when the class is made: what the field holds is asked all the same, whatever name it has.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -10,6 +10,12 @@ for (const v of [Fixed[x], Fixed[s], Fixed.right] as any[]) console.log(v.a, v i
 class Each { [x]: A = new B() as any; [s]: A = new B() as any; [any]: A = new B() as any; [Symbol.iterator]: A = new B() as any; right: A = new A(); }
 const each: any = new Each();
 for (const v of [each[x], each[s], each[any], each[Symbol.iterator], each.right] as any[]) console.log(v.a, v instanceof B);
+
+// (what it holds later is asked as well)
+class Changed { [s]: A = new A(); static [x]: A = new A(); }
+const changed: any = new Changed();
+changed[s] = new B(); (Changed as any)[x] = new B();
+for (const v of [changed[s], (Changed as any)[x]] as any[]) console.log(v.a, v instanceof B);
 
 // an interface of the same name may say what a field with such a name is
 interface Told { [s]: A }

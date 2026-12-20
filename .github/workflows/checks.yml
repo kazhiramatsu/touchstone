@@ -1,0 +1,81 @@
+# All that takes longer than somebody wants to wait for runs here at every push, side by side. (CLAUDE.md, "Before a commit", has
+# what runs on one's own machine.)
+name: checks
+on:
+  push:
+    paths-ignore: ["**/*.md", "LICENSE"]
+  workflow_dispatch:
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+permissions:
+  contents: read
+env:
+  TOUCHSTONE_JOBS: 4
+  TOUCHSTONE_FRESH: 1
+
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.elan, key: "elan-${{ hashFiles('kernel/lean-toolchain') }}" }
+      - name: Lean
+        run: |
+          if [ ! -x ~/.elan/bin/lake ]; then
+            curl -sSfL -o elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz" | sha256sum -c
+            tar xzf elan.tar.gz && ./elan-init -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: the proof
+        run: |
+          cd kernel && lake build
+          if grep -rnw sorry Touchstone; then exit 1; fi
+          echo 'import Touchstone.Sound
+          #print axioms Touchstone.proved_sound' > /tmp/axioms.lean
+          lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
+          grep -qx "'Touchstone.proved_sound' depends on axioms: \[propext, Classical.choice, Quot.sound\]" /tmp/axioms.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: kernel, path: kernel/.lake/build/bin/touchstone-kernel, retention-days: 3 }
+      - name: faults in the kernel
+        run: python3 kernel/tests/mutants.py -j4
+
+  tests:
+    needs: kernel
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the tests, run: "npx tsc -p . && node tests/run.ts && node tests/library.ts && node tests/forms.ts && node tests/tables.ts" }
+          - { name: "random programs", run: "node tests/fuzz.ts 400 $SEED && node tests/properties.ts 120 $SEED 1500" }
+          - { name: "snippets (1)", run: "for g in flow names data classes; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
+          - { name: "snippets (2)", run: "for g in mixed anew keys; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
+          - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
+          - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
+          - { name: "TypeScript's programs (2)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/conformance" }
+          - { name: "faults in the checker (1)", run: "python3 tests/mutants.py -j4 --shard 1/2" }
+          - { name: "faults in the checker (2)", run: "python3 tests/mutants.py -j4 --shard 2/2" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.garnet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: kazhiramatsu/garnet, path: garnet, sparse-checkout: tests }
+      - if: matrix.typescript
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: microsoft/TypeScript, ref: b465fdbfe175304d9b977da137b2c178ae1091d3, path: typescript, sparse-checkout: tests/cases }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: kernel, path: kernel/.lake/build/bin }
+      - name: ${{ matrix.name }}
+        env: { SEED: "${{ github.run_number }}" }
+        run: |
+          chmod +x kernel/.lake/build/bin/touchstone-kernel
+          ${{ matrix.run }}

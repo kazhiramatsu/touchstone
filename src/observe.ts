@@ -319,11 +319,18 @@ export function instrument(r: Result): { text: string; spots: string[] } {
 
 /** What lets Node run a program of several modules as TypeScript translates them, each by itself. */
 export const MODULES = fileURLToPath(new URL("modules.mjs", import.meta.url));
+/** Gives what it has kept of a run by all that the run depends on, or else what `make` gives now, and keeps that if it is
+ *  `sure`. (The tests run the same programs again and again.) */
+export type Keeper = <T>(by: readonly string[], make: () => T, sure: (made: T) => boolean) => T;
 /** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */
-export function record(r: Result, timeout = 20_000): Recording {
+export function record(r: Result, timeout = 20_000, keep: Keeper = (_by, make) => make()): Recording {
+  const { text, spots } = instrument(r), source = r.file.text, all = joinOf(r.file);
+  return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ran(r, text, spots, timeout), (made) => made.failed === undefined && !made.changed);
+}
+function ran(r: Result, text: string, spots: string[], timeout: number): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
-    const out = join(dir, "seen.json"), { text, spots } = instrument(r), source = r.file.text, all = joinOf(r.file);
+    const out = join(dir, "seen.json"), source = r.file.text, all = joinOf(r.file);
     const start = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args, out], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
     const run = (name: string, text: string): ReturnType<typeof spawnSync> => { writeFileSync(join(dir, name), text); return start(join(dir, name)); };
     writeFileSync(join(dir, "recorder.mjs"), RECORDER);
@@ -428,7 +435,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   return out;
 }
 
-export function observe(r: Result, timeout?: number): Observation {
-  const { stood, held, ...outcome } = record(r, timeout);
+export function observe(r: Result, timeout?: number, keep?: Keeper): Observation {
+  const { stood, held, ...outcome } = record(r, timeout, keep);
   return { ...outcome, values: stood.length + held.length, misses: compare(r, { ...outcome, stood, held }) };
 }

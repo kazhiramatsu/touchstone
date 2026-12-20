@@ -1,4 +1,4 @@
-// open: 13:60, 13:100, 16:85, 16:125, 18:60, 18:97, 22:61, 22:104, 29:39, 29:74
+// open: 13:60, 13:100, 16:85, 16:125, 18:60, 18:97, 22:61, 22:104, 23:53, 23:96, 33:39, 33:74
 // What the library and Node call the program with, and what they give where it is asked for otherwise.
 import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmdirSync } from "node:fs";
@@ -20,7 +20,11 @@ process.on("exit", (code: any) => { if (code instanceof Oops) { const x: A = cod
 
 // what goes to another thread is cloned, and an error is asked for its texts for that
 class Sent extends Error { override get name(): any { const x: A = new B() as any; console.log("sent", x.a); return "Sent"; } override set name(_: any) { } }
+class Told extends Error { get stack(): any { const x: A = new B() as any; console.log("told", x.a); return "Told"; } set stack(_: any) { } }
 new Worker(new URL("data:text/javascript,1"), { workerData: { of: [new Sent("m")] } });
+const told: any = new Told("m");
+delete told.stack;
+new Worker(new URL("data:text/javascript,1"), { workerData: { told } });
 
 // the output of a command may go elsewhere, and a path can be asked for in bytes
 const none: any = execSync("true", { stdio: "inherit" }), ignored: any = execFileSync("true", [], { stdio: "ignore" }), bytes: any = execSync("echo hi", "utf8" as any);

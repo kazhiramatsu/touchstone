@@ -8,37 +8,33 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { checkSource, load } from "../src/check.ts";
 import { observe } from "../src/observe.ts";
+import { keeper } from "./kept.ts";
+import { shared } from "./share.ts";
 
 const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
 const count = { proved: 0, open: 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0, "otherwise in Node": 0 };
 const why = new Map<string, number>(), faults: string[] = [];
 let goals = 0, proved = 0, values = 0;
-for (const f of files) {
-  const name = `${basename(dirname(f))}/${basename(f)}`;
+interface Made { is?: keyof typeof count; also?: (keyof typeof count)[]; says: string[]; why?: string[]; fault?: string; goals?: number; proved?: number; values?: number }
+await shared(files.length, (k): Made => {
+  const f = files[k]!, name = `${basename(dirname(f))}/${basename(f)}`;
   try {
-    const { program, source } = load(f);
-    const r = checkSource(program, source);
-    if (r.fault) faults.push(`${name}: ${r.fault}`);
-    if (r.status === "cannot tell") {
-      count["cannot tell"]++;
-      for (const w of new Set(r.gaps.map((g) => g.why.replace(/(of|the function|the class|an instance of) [A-Z][A-Za-z0-9_$]*\b/g, "$1 ...")))) why.set(w, (why.get(w) ?? 0) + 1);
-      continue;
-    }
-    goals += r.goals.length;
-    proved += r.goals.filter((g) => g.verdict !== "open").length;
-    const o = observe(r);
-    values += o.values;
-    if (o.failed) { count["did not run"]++; console.log(`did not run  ${name}: ${o.failed.slice(0, 110)}`); continue; }
-    if (o.misses.length) { count.wrong++; for (const m of o.misses.slice(0, 3)) console.log(`WRONG  ${name} ${m.at}  ${m.where} was ${m.seen}`); continue; }
-    if (o.changed) { count["changed by recording"]++; console.log(`changed  ${name}`); }
-    if (o.otherwise) { count["otherwise in Node"]++; console.log(`otherwise in Node's own translation  ${name}`); }
-    count[r.status]++;
-    if (r.status === "open") console.log(`open   ${name}: ${r.goals.filter((g) => g.verdict === "open" && g.after === undefined).map((g) => `${g.place.kind} ${g.place.name} can be ${g.strays.map((s) => s.name).join(", ")}`).join("; ").slice(0, 150)}`);
-  } catch (e) {
-    count["stopped the checker"]++;
-    console.log(`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`);
-  }
-}
+    const { program, source } = load(f), r = checkSource(program, source), fault = r.fault === undefined ? {} : { fault: `${name}: ${r.fault}` };
+    if (r.status === "cannot tell") return { is: "cannot tell", says: [], ...fault, why: [...new Set(r.gaps.map((g) => g.why.replace(/(of|the function|the class|an instance of) [A-Z][A-Za-z0-9_$]*\b/g, "$1 ...")))] };
+    const o = observe(r, undefined, keeper), all = { ...fault, goals: r.goals.length, proved: r.goals.filter((g) => g.verdict !== "open").length, values: o.values };
+    if (o.failed) return { ...all, is: "did not run", says: [`did not run  ${name}: ${o.failed.slice(0, 110)}`] };
+    if (o.misses.length) return { ...all, is: "wrong", says: o.misses.slice(0, 3).map((m) => `WRONG  ${name} ${m.at}  ${m.where} was ${m.seen}`) };
+    return { ...all, is: r.status, also: [...(o.changed ? ["changed by recording" as const] : []), ...(o.otherwise ? ["otherwise in Node" as const] : [])], says: [
+      ...(o.changed ? [`changed  ${name}`] : []), ...(o.otherwise ? [`otherwise in Node's own translation  ${name}`] : []),
+      ...(r.status === "open" ? [`open   ${name}: ${r.goals.filter((g) => g.verdict === "open" && g.after === undefined).map((g) => `${g.place.kind} ${g.place.name} can be ${g.strays.map((s) => s.name).join(", ")}`).join("; ").slice(0, 150)}`] : [])] };
+  } catch (e) { return { is: "stopped the checker", says: [`stopped  ${name}: ${(e as Error).message.split("\n")[0]!.slice(0, 120)}`] }; }
+}, (m) => {
+  for (const c of [m.is, ...(m.also ?? [])]) if (c) count[c]++;
+  for (const s of m.says) console.log(s);
+  for (const w of m.why ?? []) why.set(w, (why.get(w) ?? 0) + 1);
+  if (m.fault) faults.push(m.fault);
+  goals += m.goals ?? 0; proved += m.proved ?? 0; values += m.values ?? 0;
+});
 for (const f of faults) console.log(`FAULT  ${f}`);
 console.log(`\n${files.length} programs: ${Object.entries(count).map(([k, n]) => `${k} ${n}`).join(", ")}; ${goals} goals answered, ${proved} proved; ${values} values seen under Node`);
 console.log("no rule for, by how many programs meet it:");

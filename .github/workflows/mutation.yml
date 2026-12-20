@@ -1,0 +1,56 @@
+# Every small change to the checker's text that has changed since a commit: does a test fail for it? That takes a machine hours,
+# so twenty share it, and it is started by hand:    gh workflow run mutation.yml -f since=COMMIT
+name: mutation
+on:
+  workflow_dispatch:
+    inputs:
+      since: { description: "the commit from which on the text has changed", required: true }
+permissions:
+  contents: read
+
+jobs:
+  before:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.elan, key: "elan-${{ hashFiles('kernel/lean-toolchain') }}" }
+      - name: Lean
+        run: |
+          if [ ! -x ~/.elan/bin/lake ]; then
+            curl -sSfL -o elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz" | sha256sum -c
+            tar xzf elan.tar.gz && ./elan-init -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: cd kernel && lake build
+      # (what the programs show under Node is the same for every fault)
+      - run: TOUCHSTONE_JOBS=4 node tests/keep.ts
+      - run: tar czf before.tgz kernel/.lake/build/bin/touchstone-kernel node_modules/.cache/touchstone
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: before, path: before.tgz, retention-days: 3 }
+
+  mutation:
+    needs: before
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] }
+    name: part ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: before }
+      - run: tar xzf before.tgz && npx mutator --since ${{ inputs.since }} --shard ${{ matrix.part }}/20 --concurrency 4 --reporter text --reporter json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "report-${{ matrix.part }}", path: .mutator/report, retention-days: 30 }
