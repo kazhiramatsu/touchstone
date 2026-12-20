@@ -103,6 +103,18 @@ P['14_whose_variables'] = dict(area='which call of a function the variables belo
     '\n\nand this is where the translation says whose a variable is (`home`, the last argument of `place`; without it the function that is being written):\n\n' + ts(part('place', 'variable', 'bind', 'lowerFunction', 'classDeclaration')),
   notes='`p.at q a` finds the call whose variable `q` is for the code that runs in the call `a`, going out from there by the calls in which the functions were made. `evaluated c a`: the call `a` has run the statement of class `c`, and so made its methods, its constructor and the function of its field initializers.',
   question='Where does JavaScript let code see the variables, the `this`, the arguments or the result of another call than these rules say? Think of closures in default values, field initializers and `extends`, of classes declared in functions and loops and handed from one call to another, of recursion through several functions, and of functions that a library calls.')
+library = open(R + 'src/library.ts').read()
+P['15_patterns'] = dict(area='destructuring: patterns in declarations, parameters, loops, `catch` and on the left of an assignment',
+  code=ts(top('/** The pattern that an assignment may have', 'function push<K, V>') + '\n' + part('takeApart', 'partsOf', 'keyed', 'partTypes', 'apart', 'memberTypes', 'iteration', 'eachTypes', 'bindName', 'declarations', 'target', 'holds')),
+  notes='`iterate(out, x)` writes what `for..of` does with x and gives the place of what it gives. `relied(node, object, type, name)` asks for the class that the type names. The rest of an object (`{ ...r }`) has no translation. `holds` says up to where in the text a variable that was tested still has the value that was tested.',
+  question=Q + ' Think also of the order in which the parts are evaluated and stored, and of the types that such a place has: which of them is not asked for, or for something else?')
+P['16_iteration'] = dict(area='iteration, and the library\'s collections', code=ts(between(library, '/** Whatever `for..of` gives', '/** `args` hold') + '\n\n' + library[library.index('// ----- the classes -----'):].rstrip()),
+  notes='`iterate` is used for `for..of`, for a spread in an array, for array patterns and by the constructors here. `["elem", x, e]` gives the elements of an array, the characters of a string, and something from outside for what is from outside; of any other object it gives nothing. The classes are found by `new Map`, `extends Map`, `instanceof Map` and `Map` as a value, like classes of the program: `["callm", d, o, name, args]` on an instance runs the method that its class or the nearest above has.',
+  question=Q)
+P['17_elements'] = dict(area='the elements of arrays',
+  code='An array keeps each element under its index, as JavaScript does. These are the rules:\n\n' + lean(between(rules, '  -- elements, and properties by a computed key', '  -- calls')) + '\n\nand this is how the methods of arrays are written out, `a` being the array:\n\n' + ts(between(library, '/** The array\'s methods, `a` the array. */', '// ----- the classes -----')),
+  notes='`["set", array, "0", x]` is written for an element of a literal at a known index, `["putElem", array, x]` for one more element at an index that nobody knows; after that every index may have it. `["elem", x, array]` gives any element.',
+  question=Q + ' Above all: what moves an element to another index, or puts one where the code above does not say that any index may have it?')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

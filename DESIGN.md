@@ -46,7 +46,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 27 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 37 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -166,14 +166,14 @@ spoils the rest: with tsc-ts's 731 an estimate left 39% of its class-typed param
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
 | garnet's conformance fixtures, 941 programs | 225 answered, none wrongly (1,108 goals, 1,071 proved or never reached; 918,000 values seen); 716 "cannot tell". 8 of the 225 have open goals, and in all 8 the program does put something else there |
-| random programs that run to their ends | 3,300, of which 1,989 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 43,000 with 470,000 values seen, none missing |
+| random programs that run to their ends | 3,900, of which 2,448 answered, none wrongly |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 52,000 with 575,000 values seen, none missing |
 | TypeScript's own test programs, with calls added | 2,891 compared, 598,000 values seen, none missing |
-| random programs held to themselves (`tests/properties.ts`) | 660, and 1,320 of the IR: nothing changes the answer that must not |
-| values that their types do not have: 34 ways to write the type, 127 kinds of places | 4,849, all reported |
+| random programs held to themselves (`tests/properties.ts`) | 890, and 1,780 of the IR: nothing changes the answer that must not |
+| values that their types do not have: 34 ways to write the type, 139 kinds of places | 5,212, all reported |
 | the tables, every sort of value and every name | 105,000 questions to Node, nothing left out |
-| the library's functions and the methods of its classes, an object at every position | 145 programs, 56,000 values seen, none missing |
-| the kernel | 359 lines, its rules, tables and the form of programs 753, the proof 1,048 |
+| the library's functions and the methods of its classes, an object at every position | 146 programs, 60,000 values seen, none missing |
+| the kernel | 360 lines, its rules, tables and the form of programs 757, the proof 1,056 |
 | time and memory | the parser of tsc-ts with what it needs, 34,000 lines made one file: 7 seconds, 1.3 GB. All of tsc-ts, 180,000 lines: 57 seconds without the kernel, 5 GB, with no calls told apart. (Neither is answered yet: they use things without a rule) |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -254,13 +254,20 @@ The first part of slice 3, in one go: `for (const [k, v] of m)` needs all of it.
 - **`Map` and `Set` are classes, written in the IR** (`src/library.ts`) as the array's methods are: a property that holds
   all keys, one that holds all values, and what each method does with them. Nothing had to be proved for it, and
   `class Names extends Map`, `x instanceof Map` and `m.get` as a value are what they are for any class. What `m.values()`
-  gives is one more such class, and its `next()` gives the iterator itself, whose `value` has all of them. Each class has
-  every name that Node's has; what is not translated says so when it is called. The names of the two properties begin with
-  U+E001, and a program with that character in a text is refused.
+  gives is one more such class, what its `map` gives another, and its `next()` gives an object each time. (They had been
+  one thing, which answered wrongly whoever asked `"return" in it` or took the `constructor` of a result.) Each class has
+  the names that Node's has, and no other; what is not translated says so when it is called. The names of the two
+  properties begin with U+E001, and a program with that character in a text is refused.
+- **Printing runs code.** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set`
+  in it for its size and its elements, which a class that extends them can have written itself. So what is printed or
+  thrown is gone through (`values`, an instruction for all that a thing has itself), wherever the program has a `Map` or a
+  `Set`.
 - **A pattern is reads and copies.** Each part is stored before the next is read, and all of them after the value to
   their right has been evaluated, which stands behind them in the text: what was tested ends accordingly.
 - **Asked are** the names that a pattern binds, for what their types say, and the object that is taken apart or iterated,
-  as the object of a member access is: garnet reads both by their layouts.
+  as the object of a member access is: garnet reads both by their layouts. So are an iterator and what its `next()` gives,
+  where their types are classes. In an assignment TypeScript says of a part only what it is for, so its types are worked out
+  here (`partTypes`): all that it may have.
 - **Any text stands for each.** Where more than a thousand different literals come together the certificate says "any
   text", and the kernel takes that for all of them. In a large program every text gets to where a path goes: that was
   four fifths of what was kept.

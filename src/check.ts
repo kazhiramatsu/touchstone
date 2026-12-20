@@ -4,11 +4,13 @@ import { lower, type Lowered, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { sources, target, type AVal } from "./ir.ts";
-import { EACH, KEYS, VALUES } from "./library.ts";
+import { EACH, HELPER, KEYS, VALUES } from "./library.ts";
 import { Tables } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
-  strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
+  // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
+  //  for what comes of it)
+  strict: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler, types: [],
   // (a file without an import is a module too: its names do not meet the browser's globals)
   moduleDetection: ts.ModuleDetectionKind.Force,
@@ -123,7 +125,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
     const told: Stray[] = [];
-    for (const { value, id: v, origin } of all) { const name = describe(value, lowered, proof); if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, v, origin, places[id]!.node) }); }
+    for (const { value, id: v, origin } of all) { const name = describe(value, lowered, proof); if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) }); }
     // (a value from outside may be a primitive too: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join();
     const outside = told.find((s) => s.value[0] === "outside");
@@ -151,18 +153,20 @@ function passed(l: Lowered, v: Held, wrong: Map<Place, { id: number; values: Set
 }
 
 /** The way to the place at the node. */
-function route(l: Lowered, v: number, origin: Origin, node: ts.Node): Step[] {
-  const steps: Step[] = [];
+function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Node): Step[] {
+  const steps: Step[] = [], step = (what: string, node: ts.Node): void => { const s = steps.at(-1); if (s?.what !== what || s.node !== node) steps.push({ what, node }); };
+  // (what the library's iterators give holds the value under a name that nobody has written)
+  const own = (of: number): boolean => { const a = proof.cert.vals[of]!; return a[0] === "obj" && l.library.has(proof.madeAt(a[1]).f); };
   for (let o: Origin | undefined = origin; o; o = o.from?.origins.get(v)) {
     const is = o.from?.is;
     // (what a class of the library's does is told of where it was called)
     if (!l.library.has(o.f)) node = l.at[o.f]![o.n]!;
-    if (!o.from) steps.push({ what: "made", node });
-    else if (!is) steps.push({ what: "caught", node });
-    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") steps.push({ what: q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, node: q.node }); }
-    else if ("elem" in is) steps.push({ what: "an element", node });
-    else if (is.key === KEYS || is.key === VALUES) steps.push({ what: is.key === KEYS ? "a key" : "a value", node });
-    else if (!l.library.has(o.f)) steps.push({ what: `kept in .${is.key}`, node });
+    if (!o.from) step("made", node);
+    else if (!is) step("caught", node);
+    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
+    else if ("elem" in is) step("an element", node);
+    else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
+    else if (!l.library.has(o.f) && !own(is.field)) step(`kept in .${is.key}`, node);
   }
   return steps.reverse();
 }
@@ -174,7 +178,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
     case "fn": return `the function ${l.program.fns[v[1]]!.name}`;
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
-    case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH ? "an iterator of the library's" : name; }
+    case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name; }
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "outside": return "something from outside the program";
   }

@@ -1,4 +1,4 @@
-// open: 18:46, 18:47
+// open: 18:46, 18:47, 20:100
 // Members that are what they say, and the tags made of them.
 enum Kind { Name, Call = 4, Last, Both = Call | 1 << 3, Less = -(Call + 1), Same = Kind.Call, "two words" = 20 }
 enum Word { A = "a", B = `b` }
@@ -17,4 +17,5 @@ function tell(p: P): string {
 }
 function wrong(p: P): string { return String((p as Name).n); }
 function inside(p: P): string { enum Kind { Name = 4 } return p.kind === Kind.Name ? (p as Call).c : ""; }
+enum Symbols { iterator = "a" } { const o: any = { a: new Call(), [Symbol.iterator]: new Name() }, y: Name = o[Symbols.iterator]; void y; }
 console.log(tell(new Name()), tell(new Call()), tell(new Both()), tell(new Two()), wrong(new Call()), inside(new Call()), inside(new Name()), Kind.Less, Kind.Last);

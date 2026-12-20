@@ -41,6 +41,15 @@ messages are in English.
   object of its own. A shared object would hide the one that is forgotten. Whatever iterates goes through `iterate`
   (`src/library.ts`), which calls what the program has for it.
 - **A table of what is refused lets the rest through.** Tables list what is allowed.
+- **Two things that are one here are one to every question.** An iterator and what its `next()` gives had been one class,
+  which saved a little: then `"next" in r` is true, and `r.constructor` the class and not `Object`. Whoever leaves a
+  difference out has to go through `in`, `instanceof`, `constructor`, what can be stored on it, and what replaces a method.
+- **What the library does is in its source, not in its manual.** `console.log` iterates a `Set`, by the method that its
+  class has; `process.binding("natives")` has Node's own text.
+- **What has no type is asked for nothing.** The library's declarations that the checker loads have to have everything that
+  is translated (`tests/parts.ts`).
+- **Numbers of two kinds** (contexts and values) go through the same holders in `src/prove.ts`: what looks a number up has
+  to know which it is.
 - **A place that nobody asks about is silent, not open**, and the comparison with Node does not see it. `tests/lies.ts`
   does. It says a second time what a type asks for and where: keep it apart from the lowering, or it agrees with it.
 - **No answer must not look like one.** A crash, a refused program (`info`), a comparison that failed: each has to say
@@ -50,7 +59,7 @@ messages are in English.
   method) was made where its class statement ran, and that may have been another call.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
-  error was not compared.
+  error was not compared. It reads nothing from the program's objects, under whatever name: that could run something.
 - **Two texts that become one** in Lean (lone surrogates): everything that goes to the kernel goes through `spell`.
 - **Taking code out is a change too.** What no test misses may still keep something from breaking: of what was cut in
   one go four things did (an assignment to a name without a declaration, `super` recorded as a value, what is read in

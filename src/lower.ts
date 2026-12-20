@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ITERATOR, spell, type Class, type Fn, type Instr, type PKind, type Program, type Test } from "./ir.ts";
-import { arrayCalls, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, type LibraryFunction, type Out } from "./library.ts";
+import { arrayCalls, iterate, show, libraryCalls, libraryClasses, libraryConstants, libraryNews, type LibraryFunction, type Out } from "./library.ts";
 import { readByNode } from "./translations.ts";
 
 const K = ts.SyntaxKind;
@@ -53,9 +53,9 @@ const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [
 /** What a test let through of a variable: `copy` holds it, for reads that end before the position `until`. */
 interface Refined { place: number; copy: number; until: number }
 
-/** One part of a pattern: which property it takes (by its name, an index or an expression; without one it takes the rest),
- *  what stands in where that is undefined, and where it goes. */
-interface Part { node: ts.Node; key: string | ts.Expression | undefined; initial: ts.Expression | undefined; to: (q: number, type: ts.Type | undefined) => void }
+/** One part of a pattern: which property it takes (by its name, an index or an expression), or that it takes the rest from
+ *  an index on; what stands in where that is undefined; and where it goes, with the types that it may have. */
+interface Part { node: ts.Node; key: string | ts.Expression | { from: number }; initial: ts.Expression | undefined; to: (q: number, types: readonly ts.Type[], from: number) => void }
 
 const HARMLESS = new Set([K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword, K.ReadonlyKeyword, K.AbstractKeyword,
   K.DeclareKeyword, K.OverrideKeyword, K.ExportKeyword, K.DefaultKeyword, K.ConstKeyword]);
@@ -150,6 +150,8 @@ class Lowering {
   /** The place and the number of each class of the library's that the program names. */
   private readonly libraryPlaces = new Map<string, number>();
   private readonly libraryIds = new Map<string, number>();
+  /** The library's classes that the program names anywhere. */
+  private readonly libraryNames = new Set<string>();
   private readonly unmet = new Map<number[], string>();
   /** The object and the index of a member access that has been read: what `x.n += 1` stores goes to the same. */
   private readonly parts = new Map<ts.Node, { object: number; index?: number }>();
@@ -221,6 +223,7 @@ class Lowering {
       if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) assign(n.initializer);
       // (a `var` is one variable however often its declaration runs: a closure made in a loop sees the last value)
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
+      if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
         if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(key(s));
@@ -334,13 +337,15 @@ class Lowering {
     return this.places.length - 1;
   }
   private temp(node: ts.Node): number { return this.place("", "value", node); }
+  /** The text of the node on one line. */
+  private textOf(n: ts.Node): string { return n.getText(this.file).replace(/\s+/g, " "); }
   private emit(i: Instr, node: ts.Node): void { this.fns[this.fn]!.code.push(spelled(i)); this.at[this.fn]!.push(node); }
   private prim(k: PKind, n: ts.Node): number { const d = this.temp(n); this.emit(["prim", d, k], n); return d; }
   private undef(n: ts.Node): number { const d = this.temp(n); this.emit(["undef", d], n); return d; }
   private constant(k: PKind, text: string, n: ts.Node): number { const d = this.temp(n); this.emit(["const", d, k, text], n); return d; }
   private coerce(q: number, n: ts.Node): void { this.emit(["coerce", q], n); }
   private out(n: ts.Node): Out {
-    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), emit: (i) => {
+    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), emit: (i) => {
       if (i[0] === "arr") this.makers.add(n);
       this.emit(i, n);
     } };
@@ -350,8 +355,9 @@ class Lowering {
   private libraryClass(name: string): number {
     const known = this.libraryPlaces.get(name);
     if (known !== undefined) return known;
-    const { fields, ctor, methods } = libraryClasses.get(name)!, n = this.file, q = this.place(name, "value", n, undefined, 0), outer = this.fn;
-    const cls: Class = { name, parent: null, methods: [], init: null, ctor: null, once: true };
+    const { above, fields, ctor, methods } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
+    const n = this.file, q = this.place(name, "value", n, undefined, 0), outer = this.fn;
+    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, methods: [], init: null, ctor: null, once: true };
     this.libraryPlaces.set(name, q);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
     const write = (what: string, [params, body]: LibraryFunction): number => {
@@ -369,7 +375,7 @@ class Lowering {
     if (ctor) cls.ctor = write("constructor", ctor);
     for (const [names, f] of methods) { const m = write(names[0]!, f); for (const k of names) cls.methods.push([k, m]); }
     this.fn = 0;
-    this.emit(["cls", q, this.libraryIds.get(name)!, null], n);
+    this.emit(["cls", q, this.libraryIds.get(name)!, sup], n);
     this.fn = outer;
     return q;
   }
@@ -441,7 +447,7 @@ class Lowering {
     // (two things at once: the classes that are both. `T & object` says nothing part by part, but as a whole)
     const both = (us: readonly ts.Type[]): number[] | "anything" => {
       const classes = us.map((u) => this.asks(u)).filter((p) => typeof p !== "string");
-      return classes.length === 0 ? "anything" : classes.length === 1 ? classes[0]! : [...this.classes.keys()].filter((k) => classes.every((p) => p.some((c) => this.isBelow(k, c))));
+      return classes.length === 0 ? "anything" : this.common(classes);
     };
     if (t.flags & ts.TypeFlags.Instantiable) return worked();
     if (t.isUnion()) return this.oneOf(t.types);
@@ -451,6 +457,11 @@ class Lowering {
     // (`interface I extends A { x }` is `A & { x }` by another name)
     const of = (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? (t as ts.TypeReference).target : t;
     return (of as ts.ObjectType).objectFlags & ts.ObjectFlags.Interface ? both(this.checker.getBaseTypes(of as ts.InterfaceType)) : "anything";
+  }
+  /** The classes that are one of each of these, without those that extend another of them. */
+  private common(of: readonly number[][]): number[] {
+    const all = [...this.classes.keys()].filter((k) => of.every((p) => p.some((c) => this.isBelow(k, c))));
+    return all.filter((k) => !all.some((c) => this.isBelow(k, c) && !this.isBelow(c, k)));
   }
   private typeOf(n: ts.Node): ts.Type { return this.checker.getTypeAtLocation(n); }
   /** Is the class the other one, or does it extend it, as the text names them? */
@@ -467,8 +478,27 @@ class Lowering {
     const members = this.checker as unknown as { getContextualTypeForObjectLiteralElement(n: ts.ObjectLiteralElementLike): ts.Type | undefined };
     const t = ts.isFunctionExpression(n) || ts.isArrowFunction(n) ? this.checker.getContextualType(n)
       : ts.isMethodDeclaration(n) && ts.isObjectLiteralExpression(n.parent) ? members.getContextualTypeForObjectLiteralElement(n) : undefined;
-    const calls = (u: ts.Type): readonly ts.Signature[] => (u.isUnion() ? u.types.flatMap(calls) : this.checker.getApparentType(u).getCallSignatures());
-    return t ? calls(t) : [];
+    return t ? this.callsOf(t) : [];
+  }
+  private callsOf(t: ts.Type): readonly ts.Signature[] { return t.isUnion() ? t.types.flatMap((u) => this.callsOf(u)) : this.checker.getApparentType(t).getCallSignatures(); }
+  /** What a member of a class gives that does not say it itself: what the class and the interfaces say that its class names
+   *  behind `extends` and `implements`, all of them; and those above, where these do not say it themselves either. */
+  private givenAbove(n: ts.FunctionLikeDeclaration): number[] | undefined {
+    const goals: number[][] = [], names = new Set<string>();
+    const ask = (d: ts.Declaration): void => {
+      const s = (d as ts.NamedDeclaration).name && this.checker.getSymbolAtLocation((d as ts.NamedDeclaration).name!);
+      if (!s || !ts.isClassLike(d.parent)) return;
+      for (const t of d.parent.heritageClauses?.flatMap((h) => [...h.types]) ?? []) {
+        const p = this.checker.getPropertiesOfType(this.typeOf(t)).find((p) => p.escapedName === s.escapedName), up = p && key(p);
+        const gives = p ? this.callsOf(this.checker.getTypeOfSymbolAtLocation(p, n)).map((c) => c.getReturnType()) : [], goal = this.goalOf(...gives);
+        if (goal) { goals.push(goal); names.add(gives.map((g) => this.checker.typeToString(g)).join(" | ")); }
+        if (up && ts.isMethodDeclaration(up) && !up.type) ask(up);
+      }
+    };
+    ask(n);
+    const all = goals.length ? this.common(goals) : undefined;
+    if (all?.length === 0) this.unmet.set(all, [...names].join(" & "));
+    return all;
   }
   /** The types that the `j`-th of the `n` arguments for a rest parameter of type `t` may have. What stands behind the open
    *  part of a tuple (`[...number[], A]`) is counted from its end. */
@@ -644,7 +674,7 @@ class Lowering {
     if (c === f || c.kind === K.SuperKeyword) return true;      // (what `extends` names is a class of the program)
     return d !== undefined && !this.assigned.get(d)?.length && (d === f || (ts.isVariableDeclaration(d) ? d.initializer === f : ts.isClassDeclaration(d)));
   }
-  private claim(e: ts.Expression, goal: number[]): number { return this.place(e.getText(this.file).replace(/\s+/g, " "), "claim", e, goal); }
+  private claim(e: ts.Expression, goal: number[]): number { return this.place(this.textOf(e), "claim", e, goal); }
   /** The place of an expression that has just been written. */
   private written(e: ts.Node): number | undefined { return this.valueOf.get(e); }
 
@@ -774,6 +804,7 @@ class Lowering {
   private key(n: ts.PropertyName): string | undefined {
     if (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) { this.take(n); return n.text; }
     if (ts.isNumericLiteral(n)) { this.take(n); return String(Number(n.text)); }
+    if (ts.isBigIntLiteral(n)) { this.take(n); return String(BigInt(n.text.slice(0, -1))); }
     const k = ts.isComputedPropertyName(n) ? this.named(n.expression) : undefined;
     if (k !== undefined) this.takeAll(n);
     return k;
@@ -788,18 +819,23 @@ class Lowering {
    *  function begins; again only where its type has become another since, behind a type guard.) */
   private receiver(e: ts.Expression, member: string): number {
     if (e.kind === K.SuperKeyword) return this.refuse(e, "super's property");
-    return this.relied(e, this.expr(e), this.typeOf(e), member);
+    return this.relied(e, this.expr(e), [this.typeOf(e)], member);
   }
-  /** The value at `o`, whose property is read because of its type. */
-  private relied(e: ts.Node, o: number, type: ts.Type | undefined, member: string): number {
-    const goal = type && this.goalOf(type);
+  /** The value at `o`, whose property is read because of its type, which is one of these. */
+  private relied(e: ts.Node, o: number, types: readonly ts.Type[], member: string): number {
+    const goal = this.goalOf(...types);
     if (!goal || (e.kind === K.ThisKeyword && this.places[this.self]!.goal?.join() === goal.join())) return o;
     const d = this.place(member, "receiver", e, goal);
     this.emit(["copy", d, o], e);
     return d;
   }
-  /** What iterating over the expression gives. (That is a call of its `[Symbol.iterator]()`.) */
-  private each(e: ts.Expression, at: ts.Node): number { return iterate(this.out(at), this.receiver(e, "[Symbol.iterator]()")); }
+  /** What iterating over the expression gives. (That is a call of its `[Symbol.iterator]()`, and of the `next()` of what that
+   *  gives.) */
+  private each(e: ts.Expression, at: ts.Node): number { return this.iterated(this.receiver(e, "[Symbol.iterator]()"), [this.typeOf(e)], e, at); }
+  private iterated(o: number, types: readonly ts.Type[], e: ts.Node, at: ts.Node): number {
+    const { iterators, results } = this.iteration(types);
+    return iterate(this.out(at), o, (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") : this.relied(e, q, results, ".value")));
+  }
   /** `E.A` or `E["A"]`: the enum itself, not another object that has its type, and the member by the name that is written. */
   private enumMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression): number | undefined {
     const of = ts.isIdentifier(e.expression) ? this.symbol(e.expression) : undefined;
@@ -955,7 +991,7 @@ class Lowering {
   private binary(e: ts.BinaryExpression): number {
     const op = e.operatorToken.kind;
     this.take(e.operatorToken);
-    if (op === K.EqualsToken) return this.target(e.left, () => this.expr(e.right), this.typeOf(e.right));
+    if (op === K.EqualsToken) return this.target(e.left, () => this.expr(e.right), [this.typeOf(e.right)]);
     if (op === K.CommaToken) { this.expr(e.left); return this.expr(e.right); }
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken || op === K.QuestionQuestionToken) {
       const l = this.expr(e.left), d = this.temp(e);
@@ -1010,15 +1046,15 @@ class Lowering {
   }
 
   /** `t = v`: the target's own parts are evaluated first, then the value. (Those of `x.n += 1`, `x.n++` and `x.n ??= v` have
-   *  been, when the target was read.) `type`: that of the value, for a pattern. */
-  private target(t: ts.Expression, value: () => number, type?: ts.Type): number {
+   *  been, when the target was read.) `types`: those that the value may have, for a pattern. */
+  private target(t: ts.Expression, value: () => number, types: readonly ts.Type[] = [], from = 0): number {
     this.take(t);
     if (isAround(t)) {
       // (a cast says here what may be stored; where it has been read, it is asked once for both)
       const goal = "type" in t ? this.goalOf(this.checker.getTypeFromTypeNode(t.type)) : undefined;
-      return this.target(t.expression, !goal ? value : () => { const v = value(); this.emit(["copy", this.written(t) ?? this.claim(t, goal), v], t); return v; }, type);
+      return this.target(t.expression, !goal ? value : () => { const v = value(); this.emit(["copy", this.written(t) ?? this.claim(t, goal), v], t); return v; }, types, from);
     }
-    if (isPattern(t)) { const v = value(); this.takeApart(t, v, type, this.partsOf(t)); return v; }
+    if (isPattern(t)) { const v = value(); this.takeApart(t, v, types, this.partsOf(t), from); return v; }
     if (ts.isIdentifier(t)) {
       const s = this.symbol(t);
       const v = value(), why = this.strange(t, s);
@@ -1049,81 +1085,96 @@ class Lowering {
     const d = name && this.checker.getSymbolAtLocation(name)?.valueDeclaration, field = d && this.isField(d) ? d : undefined;
     const goal = field || this.goalOf(this.typeOf(t.expression)) ? this.goalOf(this.typeOf(t)) : undefined;
     if (!goal || (field && goal.join() === this.goalOf(this.typeOf(field))?.join()) || goal.join() === this.places[v]!.goal?.join()) return v;
-    const q = this.place(t.getText(this.file).replace(/\s+/g, " "), "stored", t, goal);
+    const q = this.place(this.textOf(t), "stored", t, goal);
     this.emit(["copy", q, v], t);
     return q;
   }
 
   // ----- patterns -----
 
-  /** Takes the value at `v`, which has the type, apart as a pattern says: reads each part and hands it on. An array gives
-   *  what it has at each index, anything else what its iterator gives. */
-  private takeApart(p: ts.Node, v: number, type: ts.Type | undefined, parts: readonly Part[]): void {
+  /** Takes the value at `v`, which has one of the types, apart as a pattern says: reads each part and hands it on. An array
+   *  gives what it has at each index, anything else what its iterator gives. `from`: with the elements from there on. */
+  private takeApart(p: ts.Node, v: number, types: readonly ts.Type[], parts: readonly Part[], from = 0): void {
     const array = ts.isArrayBindingPattern(p) || ts.isArrayLiteralExpression(p);
-    // (a parameter has been asked for what it is)
-    const o = ts.isParameter(p.parent) ? v : this.relied(p, v, type, p.getText(this.file).replace(/\s+/g, " "));
-    const there = array ? this.temp(p) : o, rest = this.temp(p);
-    if (array) { this.emit(["assume", there, o, ["arr"], true], p); this.emit(["assume", rest, o, ["arr"], false], p); }
-    const other = array ? iterate(this.out(p), rest) : undefined;
+    // (a parameter has been asked for what it is, and the rest of an array has been made here)
+    const o = ts.isParameter(p.parent) || ts.isSpreadElement(p.parent) ? v : this.relied(p, v, types, this.textOf(p));
+    let there = o, other: number | undefined;
+    if (array) {
+      const rest = this.temp(p);
+      there = this.temp(p);
+      this.emit(["assume", there, o, ["arr"], true], p);
+      this.emit(["assume", rest, o, ["arr"], false], p);
+      other = this.iterated(rest, types, p, p);
+    }
     for (const { node, key, initial, to } of parts) {
       const q = this.temp(node);
-      if (key === undefined) {
-        if (!array) { this.refuse(node, "the rest of an object"); continue; }
+      if (typeof key === "object" && "from" in key) {
+        if (other === undefined) { this.refuse(node, "the rest of an object"); continue; }
         const x = this.temp(node);
         this.emit(["arr", q], node);
         this.emit(["elem", x, there], node);
         this.emit(["putElem", q, x], node);
-        this.emit(["putElem", q, other!], node);
-      } else {
-        if (typeof key === "string") this.emit(["get", q, there, key], node); else this.emit(["index", q, there, this.expr(key)], node);
-        if (other !== undefined) { this.emit(["copy", q, other], node); this.emit(["undef", q], node); }
+        this.emit(["putElem", q, other], node);
+        to(q, types, from + key.from);
+        continue;
       }
+      if (typeof key === "string") this.emit(["get", q, there, key], node); else this.emit(["index", q, there, this.expr(key)], node);
+      if (other !== undefined) { this.emit(["copy", q, other], node); this.emit(["undef", q], node); }
       if (initial) this.emit(["copy", q, this.expr(initial)], node);
-      to(q, type && this.partType(type, array, key));
+      to(q, [...this.partTypes(types, array, typeof key === "string" ? key : this.typeOf(key), from), ...(initial ? [this.typeOf(initial)] : [])], 0);
     }
   }
   /** The parts of the pattern on the left of an assignment. */
   private partsOf(t: ts.ArrayLiteralExpression | ts.ObjectLiteralExpression): Part[] {
-    const part = (node: ts.Node, key: string | ts.Expression | undefined, e: ts.Expression): Part => {
+    const part = (node: ts.Node, key: Part["key"], e: ts.Expression): Part => {
       const [target, initial] = withInitial(e);
-      if (initial) this.take(e, (e as ts.BinaryExpression).operatorToken);
-      return { node, key, initial, to: (q, type) => void this.target(target, () => q, type) };
+      this.take(e, (e as Partial<ts.BinaryExpression>).operatorToken);
+      return { node, key, initial, to: (q, types, from) => void this.target(target, () => q, types, from) };
     };
     if (ts.isArrayLiteralExpression(t)) return t.elements.flatMap((x, i): Part[] => {
       this.take(x);
-      return ts.isOmittedExpression(x) ? [] : ts.isSpreadElement(x) ? [part(x, undefined, x.expression)] : [part(x, String(i), x)];
+      return ts.isOmittedExpression(x) ? [] : ts.isSpreadElement(x) ? [part(x, { from: i }, x.expression)] : [part(x, String(i), x)];
     });
-    return t.properties.map((x): Part => {
+    return t.properties.flatMap((x): Part[] => {
       this.take(x);
-      if (ts.isShorthandPropertyAssignment(x)) { this.take(x.equalsToken); return { node: x, key: x.name.text, initial: x.objectAssignmentInitializer, to: (q) => void this.target(x.name, () => q) }; }
-      return ts.isPropertyAssignment(x) ? part(x, this.keyed(x.name), x.initializer) : part(x, undefined, (x as ts.SpreadAssignment).expression);
+      if (ts.isShorthandPropertyAssignment(x)) { this.take(x.equalsToken); return [{ node: x, key: x.name.text, initial: x.objectAssignmentInitializer, to: (q) => void this.target(x.name, () => q) }]; }
+      if (ts.isPropertyAssignment(x)) return [part(x, this.keyed(x.name), x.initializer)];
+      if (ts.isSpreadAssignment(x)) return [part(x, { from: 0 }, x.expression)];
+      this.refuse(x, `${kind(x)} in a pattern`);
+      return [];
     });
   }
   /** The name that a pattern takes, or the expression for it. */
   private keyed(n: ts.PropertyName): string | ts.Expression {
-    const k = this.key(n);
-    if (k === undefined) this.take(n);
-    return k ?? (n as ts.ComputedPropertyName).expression;
+    this.take(n);
+    return this.key(n) ?? (n as ts.ComputedPropertyName).expression;
   }
-  /** The type of one part of a value with the type. (For a declaration TypeScript says it itself.) */
-  private partType(t: ts.Type, array: boolean, key: string | ts.Expression | undefined): ts.Type | undefined {
-    if (typeof key !== "string") return undefined;                        // (a rest has no class, and of a computed name nothing is known)
-    t = this.checker.getNonNullableType(t);
-    if (!array) return this.memberType(t, (k) => k === key) ?? t.getStringIndexType();
-    return this.checker.isTupleType(t) ? this.restOf(t, Number(key), Infinity)[0] : this.eachType(t);
+  /** The types that one part of a value with one of the types may have. (For a declaration TypeScript says it itself.) `key`:
+   *  a name, or the type of one that is computed. */
+  private partTypes(types: readonly ts.Type[], array: boolean, key: string | ts.Type, from: number): ts.Type[] {
+    const names = typeof key === "string" ? [key] : (key.isUnion() ? key.types : [key]).map((k) => (k.isStringLiteral() || k.isNumberLiteral() ? String(k.value) : ""));
+    return names.flatMap((name) => this.apart(types).flatMap((t) => {
+      // (what stands behind the front of a tuple has no name of its own)
+      if (array && this.checker.isTupleType(t)) return this.restOf(t, Number(name) + from, Infinity);
+      const own = this.memberTypes([t], (k) => k === (array ? String(Number(name) + from) : name));
+      return own.length ? own : array ? this.eachTypes([t]) : [(/^\d+$/.test(name) ? t.getNumberIndexType() : undefined) ?? t.getStringIndexType() ?? []].flat();
+    }));
   }
-  private memberType(t: ts.Type | undefined, is: (name: string) => boolean): ts.Type | undefined {
-    const p = t && this.checker.getPropertiesOfType(this.checker.getApparentType(t)).find((p) => is(p.name));
-    return p && this.checker.getTypeOfSymbolAtLocation(p, this.file);
+  /** Those of what iterating over the value gives. */
+  private eachTypes(types: readonly ts.Type[]): ts.Type[] { return this.apart(types).flatMap((t) => t.getNumberIndexType() ?? this.iteration([t]).values); }
+  /** The types one by one, where a value may have one or another: for a type parameter what it is in any case. */
+  private apart(types: readonly ts.Type[]): ts.Type[] { return types.flatMap((t) => (t.isUnion() ? this.apart(t.types) : [this.checker.getApparentType(t)])); }
+  private memberTypes(types: readonly ts.Type[], is: (name: string) => boolean): ts.Type[] {
+    return this.apart(types).flatMap((t) => (t.flags & ts.TypeFlags.Any ? [t] : this.checker.getPropertiesOfType(t).filter((p) => is(p.name)).map((p) => this.checker.getTypeOfSymbolAtLocation(p, this.file))));
   }
-  /** What iterating over a value of the type gives. */
-  private eachType(t: ts.Type): ts.Type | undefined {
-    const gives = (t: ts.Type | undefined): ts.Type | undefined => t?.getCallSignatures()[0]?.getReturnType();
-    t = this.checker.getNonNullableType(t);
-    const next = gives(this.memberType(gives(this.memberType(t, (k) => k.startsWith("__@iterator"))), (k) => k === "next"));
+  /** What iterating over a value with one of the types goes through: the types of the iterators, of what their `next()` gives,
+   *  and of the values in that. */
+  private iteration(types: readonly ts.Type[]): { iterators: ts.Type[]; results: ts.Type[]; values: ts.Type[] } {
+    const gives = (from: readonly ts.Type[], is: (name: string) => boolean): ts.Type[] => this.apart(this.memberTypes(from, is)).flatMap((t) => (t.flags & ts.TypeFlags.Any ? [t] : t.getCallSignatures().map((s) => s.getReturnType())));
+    const iterators = gives(types, (k) => k.startsWith("__@iterator")), results = gives(iterators, (k) => k === "next");
     // (what stands with `done: true` is none of them)
-    const step = next?.isUnion() ? next.types.find((u) => { const done = this.memberType(u, (k) => k === "done"); return !done || this.checker.typeToString(done) !== "true"; }) : next;
-    return t.getNumberIndexType() ?? this.memberType(step, (k) => k === "value");
+    const going = this.apart(results).filter((t) => !this.memberTypes([t], (k) => k === "done").some((d) => this.checker.typeToString(d) === "true"));
+    return { iterators, results, values: this.memberTypes(going, (k) => k === "value") };
   }
 
   /** Is it a field of a class, also by a declaration in an interface of the class's name? */
@@ -1148,7 +1199,7 @@ class Lowering {
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this"), as = this.declaredAs(n);
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
     const self = this.place("this", "this", thisParam ?? n, thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? [cls] : arrow ? undefined : this.thisAt(n, as), id);
-    const ret = this.place("result", "result", n, this.goalOf(...(n.type ? [this.checker.getTypeFromTypeNode(n.type)] : as.map((s) => s.getReturnType()))), id);
+    const ret = this.place("result", "result", n, n.type ? this.goalOf(this.checker.getTypeFromTypeNode(n.type)) : as.length ? this.goalOf(...as.map((s) => s.getReturnType())) : this.givenAbove(n), id);
     const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], ret, code: [] };
     this.fns.push(fn);
     this.at.push([]);
@@ -1166,11 +1217,11 @@ class Lowering {
       if (p === thisParam) { this.take(p.name); continue; }
       if (p.dotDotDotToken) { this.refuse(p, "a rest parameter"); continue; }
       if (!ts.isIdentifier(p.name) && ts.isParameterPropertyDeclaration(p, n)) { this.refuse(p, "a parameter property that is a pattern"); continue; }
-      this.take(p.questionToken);
-      const q = this.place(p.name.getText(this.file).replace(/\s+/g, " "), "parameter", p, this.goalOf(this.typeOf(p)));
+      this.take(p.name, p.questionToken);
+      const q = this.place(this.textOf(p.name), "parameter", p, this.goalOf(this.typeOf(p)));
       fn.params.push(q);
       given.push([p, q]);
-      if (ts.isIdentifier(p.name)) { this.take(p.name); this.bind(p, q); }
+      this.bind(p, q);
     }
     // (when all have their places: a function in a default value may use a later parameter)
     for (const [p, q] of given) {
@@ -1363,12 +1414,13 @@ class Lowering {
         const x = this.each(f.expression, s), l = f.initializer;
         if (ts.isVariableDeclarationList(l)) {
           if (l.flags & ts.NodeFlags.Using) { this.refuse(s, "using"); return; }
-          const d = l.declarations[0]!;
+          const d = l.declarations[0];
+          if (!d) { this.refuse(s, "a loop without a variable"); return; }
           if (this.caught(l, d)) { this.refuse(s, "a var with the name of a caught value"); return; }
           this.take(l, d);
           this.bindName(d.name, x, l);
           if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
-        } else this.target(l, () => x, this.eachType(this.typeOf(f.expression)));
+        } else this.target(l, () => x, this.eachTypes([this.typeOf(f.expression)]));
         this.statement(f.statement);
         return;
       }
@@ -1381,7 +1433,9 @@ class Lowering {
       }
       case K.ThrowStatement: {
         const v = this.expr((s as ts.ThrowStatement).expression);
-        this.coerce(v, s);         // (whoever reports what nobody catches may ask for its text: Node does, outside an ES module)
+        // (whoever reports what nobody catches shows it, and may ask for its text: Node does, outside an ES module)
+        this.coerce(v, s);
+        show(this.out(s), [v]);
         this.emit(["throw", v], s);
         return;
       }
@@ -1427,11 +1481,14 @@ class Lowering {
     const s = this.checker.getSymbolAtLocation(d.name), goal = d.type && this.goalOf(this.checker.getTypeFromTypeNode(d.type));
     if (s && goal && key(s) !== d) this.emit(["copy", this.place(s.name, "variable", d, goal), this.variable(s)], d);
   }
-  /** `catch (e) { var e = 1; }` declares a variable of the function and assigns the clause's. */
+  /** `catch (e) { var e = 1; }` declares a variable of the function and assigns the clause's. (With a pattern in the clause
+   *  it is no program.) */
   private caught(l: ts.VariableDeclarationList, d: ts.VariableDeclaration): boolean {
     const names = l.flags & ts.NodeFlags.BlockScoped ? [] : namesIn(d.name).map((n) => n.text);
-    for (let p: ts.Node = l.parent; !isFunction(p) && !ts.isSourceFile(p); p = p.parent)
-      if (ts.isCatchClause(p) && p.variableDeclaration && namesIn(p.variableDeclaration.name).some((e) => names.includes(e.text))) return true;
+    for (let p: ts.Node = l.parent; !isFunction(p) && !ts.isSourceFile(p); p = p.parent) {
+      const e = ts.isCatchClause(p) ? p.variableDeclaration?.name : undefined;
+      if (e && ts.isIdentifier(e) && names.includes(e.text)) return true;
+    }
     return false;
   }
   /** Gives the value at `v` to the name, or to each name of the pattern its part. */
@@ -1444,7 +1501,7 @@ class Lowering {
     }
     this.take(n);
     const array = ts.isArrayBindingPattern(n);
-    this.takeApart(n, v, this.typeOf(n), n.elements.flatMap((e, i): Part[] => {
+    this.takeApart(n, v, [this.typeOf(n)], n.elements.flatMap((e, i): Part[] => {
       this.take(e);
       if (ts.isOmittedExpression(e)) return [];
       this.take(e.dotDotDotToken);
@@ -1452,7 +1509,7 @@ class Lowering {
       // (a name that has been declared before has that declaration's type, and what this one says is not asked)
       if (s && key(s) !== e) { this.refuse(e, "a pattern with a name that is declared before"); return []; }
       const name = e.propertyName ?? (e.name as ts.Identifier);
-      return [{ node: e, key: e.dotDotDotToken ? undefined : array ? String(i) : this.keyed(name), initial: e.initializer, to: (q) => this.bindName(e.name, q, e) }];
+      return [{ node: e, key: e.dotDotDotToken ? { from: i } : array ? String(i) : this.keyed(name), initial: e.initializer, to: (q) => this.bindName(e.name, q, e) }];
     }));
   }
 

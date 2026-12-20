@@ -113,8 +113,8 @@ class Prover {
   private readonly evals = new Map<number, Holder>();
   private readonly field = new Map<number, Map<string, Holder>>();
   private readonly elems = new Map<number, Holder>();
-  /** The indices of an array that are told apart, for whoever looks at all that it has. */
-  private readonly indices = new Map<number, Holder>();
+  /** Who has looked at all that a thing has, and looks again when it has something under another name. */
+  private readonly watchers = new Map<number, Set<Step>>();
   private readonly thrown: Holder;
   private readonly coerced: Holder;
   private readonly gaps = new Map<string, Gap>();
@@ -191,8 +191,12 @@ class Prover {
   private look(h: Holder): readonly number[] { h.readers.add(this.now); return h.values; }
   private put(h: Holder, v: number, from?: Holder): void {
     const whole = this.whole[v]!;
-    if (h.origins.has(v) || (whole !== v && h.origins.has(whole)) || this.size >= this.limit) return;
-    if (whole !== v && h.literals++ >= this.way.literals) v = whole;
+    if (whole !== v && !h.origins.has(v) && (h.origins.has(whole) || h.literals++ >= this.way.literals)) v = whole;
+    this.add(h, v, from);
+  }
+  /** (What is added need not be a value: a class statement has contexts.) */
+  private add(h: Holder, v: number, from?: Holder): void {
+    if (h.origins.has(v) || this.size >= this.limit) return;
     this.size++;
     if (!this.origin || this.origin.from !== from) this.origin = { f: this.now.f, n: this.now.n, from };
     h.values.push(v);
@@ -206,29 +210,27 @@ class Prover {
     for (let i = this.gone.get(k) ?? 0; i < vs.length; i++) this.put(to, vs[i]!, from);
     this.gone.set(k, vs.length);
   }
-  private fieldOf(v: number, k: string): Holder {
+  /** What the thing has under the name. */
+  private named(v: number, k: string, is: Holder["is"]): Holder {
     let m = this.field.get(v);
     if (!m) this.field.set(v, (m = new Map()));
     let h = m.get(k);
-    if (!h) m.set(k, (h = this.holder({ field: v, key: k })));
+    if (!h) { m.set(k, (h = this.holder(is))); for (const s of this.watchers.get(v) ?? []) this.wake(s); }
     return h;
   }
+  private fieldOf(v: number, k: string): Holder { return this.named(v, k, { field: v, key: k }); }
   /** What may stand at any index. */
   private elemsOf(v: number): Holder { let h = this.elems.get(v); if (!h) this.elems.set(v, (h = this.holder({ elem: v }))); return h; }
-  private indicesOf(v: number): Holder { let h = this.indices.get(v); if (!h) this.indices.set(v, (h = this.holder(undefined))); return h; }
   /** Where an array keeps what is stored at the index. */
-  private slot(v: number, k: string): Holder {
-    if (!isIndex(k) || Number(k) >= INDICES) return this.elemsOf(v);
-    let m = this.field.get(v);
-    if (!m) this.field.set(v, (m = new Map()));
-    let h = m.get(k);
-    if (!h) { m.set(k, (h = this.holder({ elem: v }))); this.put(this.indicesOf(v), this.val(["const", "num", k])); }
-    return h;
-  }
-  /** All that the array has. */
-  private *every(v: number): Generator<Holder> {
-    yield this.elemsOf(v);
-    for (const k of this.look(this.indicesOf(v))) yield this.slot(v, (this.vals[k] as ["const", PKind, string])[2]);
+  private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(v, k, { elem: v }) : this.elemsOf(v); }
+  /** All that a thing has, at the indices or under the names that there are now and later. */
+  private every(v: number): Holder[] {
+    const a = this.vals[v]![0];
+    if (a !== "arr" && a !== "inst" && a !== "obj") return [];
+    let s = this.watchers.get(v);
+    if (!s) this.watchers.set(v, (s = new Set()));
+    s.add(this.now);
+    return [...(a === "arr" ? [this.elemsOf(v)] : []), ...this.field.get(v)?.values() ?? []];
   }
   /** What it has at the index: what has been stored there, and what may stand anywhere. */
   private there(v: number, k: string): Set<Holder> { return new Set([this.slot(v, k), this.elemsOf(v)]); }
@@ -417,7 +419,7 @@ class Prover {
         return;
       case "fn": this.put(this.to(i[1]), this.val(["fn", i[2], x])); return;
       case "cls":
-        this.put(this.evalsOf(i[2]), x);
+        this.add(this.evalsOf(i[2]), x);
         this.put(this.to(i[1]), this.val(["cls", i[2]]));
         if (i[3] !== null) for (const v of this.at(i[3])) { const a = this.vals[v]!; if (a[0] !== "cls" || a[1] !== this.p.classes[i[2]]!.parent) this.gap(`extending ${this.name(v)}`); }
         return;
@@ -475,6 +477,7 @@ class Prover {
         case "plain": this.needsPlain([i[2]], `put into ${this.name(v)}`); break;
         case "unknown": this.gap(`adding an element to ${this.name(v)}`);
       } return;
+      case "values": for (const v of this.at(i[2])) for (const h of this.every(v)) this.flow(h, this.to(i[1])); return;
       case "coerce": this.coerce(this.to(i[1])); return;
       case "call": for (const g of this.at(i[2])) {
         const a = this.vals[g]!, self = this.to(i[3]);

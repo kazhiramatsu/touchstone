@@ -154,7 +154,7 @@ function ir(r: Random): { program: Program; places: number } {
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
       ...(classes ? [(): Instr => ["new", q(), q(), qs()], (): Instr => ["new", q(), q(), qs()], (): Instr => ["super", q(), r.below(classes), qs()]] : []),
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
-      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
       () => ["coerce", q()], () => ["call", q(), q(), q(), qs()], () => ["call", q(), q(), q(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["callm", q(), q(), k(), qs()], () => ["throw", q()], () => ["catch", q()],
     ])();
     program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), ret: q(), code: Array.from({ length: 3 + r.below(9) }, make) });
@@ -186,7 +186,7 @@ function ofTheIr(seed: number): void {
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
   // (with no room for more, the search tells nothing apart)
   const coarse = prove(program, { room: 0 }), answers = coarse.gaps.length === 0;
-  const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${Object.values(of.madeAt(x[1])).join(" ")}` : x.join(" "))));
+  const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${of.madeAt(x[1]).f} ${of.madeAt(x[1]).n}` : x.join(" "))));
   for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x)); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
   if (answers !== ask(program, [], coarse.cert).accepted || (answers && gaps.size > 0)) fail(`seed ${seed}: with no calls told apart the search has ${coarse.gaps.length} gaps, with them ${gaps.size}, and the kernel ${answers ? "refuses" : "accepts"}`, text());
   if (answers) kernel.coarse++;

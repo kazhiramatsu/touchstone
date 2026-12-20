@@ -140,7 +140,7 @@ def plainVals : List AVal := .outside :: flatVals
 
 def allPlain (S : List AVal) : Bool := S.all (·.sort.plain)
 
-/-- Does this hold of all that the array has, at whatever index? -/
+/-- Does this hold of all that the array has, at whatever index? (Or an object, under whatever name.) -/
 def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2
 
 /-- What the call leaves at its result, where it has one. -/
@@ -302,6 +302,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .chars | .throws => true
       | .plain => allPlain (c.seen p x s)
       | .unknown => false
+  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
   | .call d g self args => (c.seen p x g).all fun
       | .fn h e => (c.seen p x self).all fun a => callOk p c x (some n) h e a args (some d)

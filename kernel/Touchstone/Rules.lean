@@ -231,6 +231,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → iterOf v.sort = .plain → w.plain = false → May p unknown
   | putElemUnknown {a n o s v} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       iterOf v.sort = .unknown → May p unknown
+  | values {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
+      May p (field v k w) → May p (p.holds a d w)
   -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
   | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → May p (field v k w) → May p (coerced w)

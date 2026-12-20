@@ -57,6 +57,7 @@ def instr (j : Json) : M Instr := do
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s))
   | [.str "elem", d, o] => pure (.elem (← nat d) (← nat o))
   | [.str "putElem", o, s] => pure (.putElem (← nat o) (← nat s))
+  | [.str "values", d, o] => pure (.values (← nat d) (← nat o))
   | [.str "coerce", s] => pure (.coerce (← nat s))
   | [.str "call", d, f, self, args] => pure (.call (← nat d) (← nat f) (← nat self) (← list nat args))
   | [.str "callm", d, o, .str k, args] => pure (.callm (← nat d) (← nat o) k (← list nat args))
@@ -191,6 +192,7 @@ def ofInstr : Instr → Json
   | .setIndex o i s => row "setIndex" [ofNat o, ofNat i, ofNat s]
   | .elem d o => row "elem" [ofNat d, ofNat o]
   | .putElem o s => row "putElem" [ofNat o, ofNat s]
+  | .values d o => row "values" [ofNat d, ofNat o]
   | .coerce s => row "coerce" [ofNat s]
   | .call d f self args => row "call" [ofNat d, ofNat f, ofNat self, ofNats args]
   | .callm d o k args => row "callm" [ofNat d, ofNat o, .str k, ofNats args]

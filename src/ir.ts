@@ -23,6 +23,7 @@ export type Instr =
   | ["setIndex", number, number, number]
   | ["elem", number, number]
   | ["putElem", number, number]
+  | ["values", number, number]
   | ["coerce", number]
   | ["call", number, number, number, number[]]
   | ["callm", number, number, string, number[]]
@@ -101,7 +102,7 @@ export function target(i: Instr): number | undefined {
   switch (i[0]) {
     case "set": case "setIndex": case "putElem": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "index": case "elem": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "fn": case "cls": case "obj": case "arr": case "outside": case "lib": case "copy": case "assume": case "get": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
@@ -119,7 +120,7 @@ export function sources(i: Instr): number[] {
     case "set": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
     case "setIndex": return [i[1], i[2], i[3]];
-    case "elem": return [i[2]];
+    case "elem": case "values": return [i[2]];
     case "putElem": return [i[1], i[2]];
     case "coerce": case "throw": return [i[1]];
     case "call": return [i[2], i[3], ...i[4]];

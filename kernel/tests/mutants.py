@@ -48,6 +48,7 @@ MUTANTS = [
     ("a known index stores nothing", "          | .const q => sub (c.seen p x s) (c.fieldOf a q.text)\n", "          | .const _ => true\n"),
     ("an index that is not known reads only what may stand anywhere", "          | _ => everyElem c a (sub · (c.seen p x d))\n", "          | _ => sub (c.elemsOf a) (c.seen p x d)\n"),
     ("an array in a text asks only the elements that may stand anywhere", "(a.sort != .arr || everyElem c a (coercible c)) &&", "(a.sort != .arr || coercible c (c.elemsOf a)) &&"),
+    ("what a thing has itself is not asked for", "  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))", "  | .values _ _ => true"),
     ("`typeof` says of nothing that it is something else", "  | .typeof t => mayTypeof a.sort t b", "  | .typeof t => mayTypeof a.sort t b && a != .undef"),
 ]
 wanted = sys.argv[1:]

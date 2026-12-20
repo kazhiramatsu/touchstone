@@ -32,4 +32,5 @@ const m6 = new Map([{ 0: "k", 1: b } as any]), get = "get"; { const no: A = m6[g
 // weak ones
 const w1 = new WeakMap<object, A>([[a, a]]), w2 = new WeakSet<object>([b]); w1.set(b, b); w2.add(a);
 { const no: A | undefined = w1.get(b); see(no); if (w1.has(a) && w2.has(a) && w1.delete(a) && w2.delete(a)) see(1); }
+{ const each: any = "forEach", r: any = (m1 as any)[each]((x: any) => x), q: any = (s1 as any)[each]((x: any) => x); see(r); see(q); }
 console.log("", out, m1 instanceof Map, m1 instanceof Set, m1.constructor === Map);

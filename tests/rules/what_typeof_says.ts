@@ -1,4 +1,4 @@
-// open: 7:38, 8:40, 12:37, 13:70, 14:73, 15:96, 18:82, 19:37, 22:79, 24:86
+// open: 7:38, 8:40, 12:37, 13:70, 14:73, 15:96, 18:82, 19:37, 22:79, 24:86, 25:66, 25:100
 // What `typeof` says of a variable, whichever way it comes out. (The rules do not tell undefined from null.)
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -22,4 +22,5 @@ const n1: any = some(undefined, true); if (typeof n1 === "undefined") { const y:
 let z: any = new A(); if (typeof z === "object" && ((z = "s"), true)) { const y: A = z; void y; }
 const t: any = typeof x1; if (t === "object") { } if (typeof x1 > "n") { }
 const w: any = "object", v1: any = some(new A(), true); if (typeof v1 === w) { const y: A = v1; void y; }
+const g1: any = some(1, true); if (typeof g1 > "object") { const y: A = g1; void y; } else { const y: A = g1; void y; }
 export {};

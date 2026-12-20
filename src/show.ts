@@ -29,6 +29,7 @@ export function show(l: Lowered): string {
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
       case "elem": return `${p(i[1])} = each ${p(i[2])}`;
       case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
+      case "values": return `${p(i[1])} = all in ${p(i[2])}`;
       case "coerce": return `to primitive ${p(i[1])}`;
       case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4])}) this ${p(i[3])}`;
       case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4])})`;

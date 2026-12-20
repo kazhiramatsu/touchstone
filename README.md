@@ -82,7 +82,8 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 
 Asked are the places where a class type is declared or relied on:
 
-- a function's parameters, its `this` and its result, as the function declares them or the place where it stands;
+- a function's parameters, its `this` and its result, as the function declares them or the place where it stands, and of
+  a method that does not say what it gives, as the classes and interfaces above it do;
 - variables, with the names that a pattern binds;
 - the fields of classes, with those that an interface or a generic base class gives them;
 - casts and `satisfies`;

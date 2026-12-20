@@ -137,6 +137,9 @@ let v105: F; [, [v105 = bad]] = [1, []];
 let v106: any; [(v106 as F)] = [bad];
 class C107 extends Map<number, F> { } new C107().set(1, bad);
 try { throw { x: bad }; } catch ({ x }) { const v108: F = x; }
+class P126 { r(): F { return undefined as any; } } class D126 extends P126 { override r() { return bad; } } new D126().r();
+interface I127 { r(): F } class C127 implements I127 { r() { return bad; } } new C127().r();
+abstract class P128<T> { abstract r(): T; } class D128 extends P128<F> { r() { return bad; } } new D128().r();
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;
@@ -157,7 +160,16 @@ xs[0]!.a;
 for (const { a } of xs as NonNullable<F>[]) say(1);
 { let a: any; for ({ a } of xs as NonNullable<F>[]) say(2); }
 (({ a }: NonNullable<F>): void => { })(o.q!);
-{ const { q: { a } } = o as { q: NonNullable<F> }; }`;
+{ const { q: { a } } = o as { q: NonNullable<F> }; }
+{ let a: any; ({ q: { a } } = o as { q: NonNullable<F> }); }
+{ let a: any; for ([, { a }] of [["x", o.q]] as (["x", NonNullable<F>] | ["y", NonNullable<F>])[]) say(3); }
+{ let a: any; [{ a } = o.q!] = [] as NonNullable<F>[]; }
+{ let a: any; ({ 0: { a } } = xs as NonNullable<F>[]); }
+{ let a: any; [...[{ a }]] = xs as NonNullable<F>[]; }
+{ let a: any; [{ a }] = xs as [NonNullable<F>] | [NonNullable<F>, number]; }
+{ const k = "q"; let a: any; ({ [k]: { a } } = o as { q: NonNullable<F> }); }
+try { for (const x of { [Symbol.iterator]: () => o.q! } as any as { [Symbol.iterator](): NonNullable<F> }) say(4); } catch { }
+for (const x of { [Symbol.iterator]: () => ({ n: 0, next(): any { return this.n++ ? { done: true } : o.q!; } }) } as any as { [Symbol.iterator](): { next(): NonNullable<F> } }) say(5);`;
 const NO_A = ["a generic class", "a generic class of one", "two at once", "one of two classes", "a class that is not there"];
 
 /** The programs by their names: for each form one with the places, and one with the objects of member accesses. */

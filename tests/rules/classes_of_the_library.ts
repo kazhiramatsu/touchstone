@@ -1,4 +1,4 @@
-// open: 10:3, 11:18, 14:37, 15:43, 17:90, 20:90, 20:108, 23:99, 24:66, 25:71
+// open: 10:3, 11:18, 14:37, 15:43, 17:90, 20:90, 20:108, 21:137, 21:195, 22:47, 25:99, 26:66, 27:71
 // Maps and sets are classes like any other: they can be extended, read from, asked about and named in another way.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -18,6 +18,8 @@ const k1 = new Kept(), k2 = new Kept([["x", b]]); { const ok: A | undefined = k1
 for (const [, ok] of k1) { const x: A = ok; see(x); }
 class Group extends Set<A> { }
 const g1 = new Group([a]), g2 = new Group([b]); for (const ok of g1) see(ok); for (const no of g2) { const x: A = no; see(x); }
+class Noted extends WeakSet<A> { add(v: A): this { see(v); return this; } } new Noted([a]).has(a); class Wrong extends WeakSet<A> { add(v: A): this { see(v); return this; } } new Wrong([b]).has(b);
+class Keyed extends WeakMap<A, A> { set(k: A, v: A): this { see(k); see(v); return this; } } new Keyed([[a, b]]).get(a);
 // which class a value is of
 const some = (x: any, y: any, z: boolean): any => (z ? x : y), s1: any = some(new Map([["k", a]]), new Set([b]), true);
 if (s1 instanceof Map) { const ok: A = s1.get("k"); see(ok); } else { for (const x of s1) { const no: A = x; see(no); } }

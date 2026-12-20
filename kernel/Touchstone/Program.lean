@@ -73,6 +73,8 @@ inductive Instr where
   | elem (d o : PlaceId)
   /-- one more element, at whatever index -/
   | putElem (o s : PlaceId)
+  /-- all that the thing at `o` has itself, under whatever name -/
+  | values (d o : PlaceId)
   /-- an operator or the library turns the value into a primitive, which runs its `toString` or `valueOf` -/
   | coerce (s : PlaceId)
   | call (d f self : PlaceId) (args : List PlaceId)

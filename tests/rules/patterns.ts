@@ -7,7 +7,7 @@ const a: any = new A(), b: any = new B(), none: any = undefined, key: string = "
 const o: any = { ok: a, no: b, "two words": a, 3: b, k: a, in: { ok: a, no: [b, a] } };
 { const { ok, no }: { ok: A; no: A } = o; void [no, ok]; }
 { const { ok: x, "no": y, ["two words"]: z, 3: w, missing }: Record<string, A> = o; void [x, y, z, w, missing]; }
-{ const { [key]: x }: Record<string, A> = { k: b, ok: a } as any; void x; }
+{ const { [key]: x }: Record<string, A> = { k: b, ok: a } as any; void x; } { const { 1n: x, 0x10n: ok }: any = { 1: b, 16n: a }; void [x, ok]; }
 { const { in: { ok, no: [no, yes] } }: { in: { ok: A; no: A[] } } = o; void [ok, no, yes]; }
 // what stands in is there where nothing is (as far as the rules know, that can be everywhere)
 { const { ok = b, none: x = b, no: y = a }: { ok?: A; none?: A; no?: A } = { ok: a }; void [ok, x, y]; }
@@ -33,4 +33,5 @@ let p: A = a, q: A = a, r: B = b, s: any;
 const held: any = { f: a }; [held.f, held["g"], held[key], ...held.more] = [a, b, a, b]; const f: A = held.f, g: A = held.g, k: A = held.k, more: A = held.more[0];
 const all: any = ([s] = [b, a]), first: A = all[0], second: A = all[1], it: A = s;
 for ([s, { ok: p }] of [[b, o]]) { const x: A = s; void x; } for ({ no: s } of [o]) { }
+try { throw 1; } catch (e) { { const [e]: A[] = [a]; void e; } }          // (another e, in a block of its own)
 console.log("", p, q, r, f, g, k, more, first, second, it);

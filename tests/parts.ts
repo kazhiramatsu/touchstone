@@ -3,8 +3,9 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
-import { sources, target, type Instr } from "../src/ir.ts";
+import { ITERATOR, sources, target, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
+import { EACH, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
 import { instrument } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
@@ -39,7 +40,7 @@ function reads(i: Instr): Read[] {
     case "set": return [(q) => ["set", q, i[2], i[3]], (q) => ["set", i[1], i[2], q]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
     case "setIndex": return [(q) => ["setIndex", q, i[2], i[3]], (q) => ["setIndex", i[1], q, i[3]], (q) => ["setIndex", i[1], i[2], q]];
-    case "elem": return [(q) => ["elem", i[1], q]];
+    case "elem": case "values": return [(q) => [i[0], i[1], q]];
     case "putElem": return [(q) => ["putElem", q, i[2]], (q) => ["putElem", i[1], q]];
     case "coerce": return [(q) => ["coerce", q]];
     case "throw": return [(q) => ["throw", q]];
@@ -92,7 +93,7 @@ export const parts: Record<string, () => string[]> = {
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; delete (f as any).a; f();", "1:24 DebuggerStatement", "1:37 DeleteExpression"],
       ["debugger;", "1:1 DebuggerStatement"], ["void ((...xs: any[]) => 1)();", "1:8 a rest parameter"], ["void (({ ...a }: any) => 1)({ });", "1:10 the rest of an object"],
-      ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
+      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["function* f(): any { } f();", "1:1 a generator"], ["async function f(): Promise<void> { } f();", "1:1 an async function"], ["class A { static a = 1; }", "1:11 a static member in a class"],
       ["class A { get a() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
       ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
@@ -156,6 +157,13 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
       ["export { } from 'a'", "", "export { } from 'a'"], ["export * from 'a'", "", "export * from 'a'"], ["export { a }", "", "export { a }"], ["import 'a'", "", "import 'a'"],
     ];
     return cases.flatMap(([a, b, want]) => same(`${a} and ${b}`, first(a, b) ?? null, want ?? null));
+  },
+  // (what TypeScript's declarations do not have is an `any`, and nobody would be asked for what comes of it)
+  "the types of the library's functions"() {
+    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)" };
+    const uses = [...[...arrayCalls.keys()].map((k) => `([] as number[])${of(k)}`), ...[...libraryClasses].flatMap(([name, c]) => c.methods.flatMap(([ks]) => ks.map((k) => `${things[name] ?? `(null! as ${name}<any${/Map/.test(name) ? ", any" : ""}>)`}${of(k)}`))), ...libraryCalls.keys(), ...libraryConstants.keys(), ...libraryNews];
+    const { program, source } = load("typed.ts", uses.map((u) => `void (${u});`).join("\n"));
+    return [...same("many", uses.length > 150, true), ...program.getSemanticDiagnostics(source).map((d) => `${uses[source.getLineAndCharacterOfPosition(d.start!).line]}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`)];
   },
   "Node's translations"() {
     const warn = process.emitWarning, is = (text: string, mode: "strip" | "transform"): string | null => nodes(text, mode)?.trim().split("\n")[0] ?? null;

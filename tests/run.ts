@@ -10,7 +10,7 @@
 // tests/refused  programs with something there is no rule for, at the places their first line says. Each refusal that is
 //                written in the lowering has to be met by one of them: one that is lost makes what it stood for invisible.
 //
-// Every program but the refused also runs under Node: nothing may show there that the certificate does not have, and no
+// Each is also checked inside of a function that is called many times. Every program but the refused also runs under Node: nothing may show there that the certificate does not have, and no
 // type may be wrong there without a word (lies.ts). The kernel's reader is held to what it was sent, and a certificate that
 // is not finished has to be refused.
 //
@@ -23,8 +23,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, libraryClasses } from "../src/library.ts";
+import { EACH, HELPER, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { parts } from "./parts.ts";
@@ -47,6 +48,15 @@ for (const h of held("open", "closed", "rules", "refused")) {
   if (wrong.length === 0) passed++;
 }
 if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
+{
+  // in a function that is called more often than its calls are told apart the kernel still accepts what the search finds
+  const before = failed;
+  for (const h of held("open", "closed", "rules")) {
+    const { program, source } = load("again.ts", `const all = (): void => {\n${h.text.replace(/^export /gm, "")}\n};\n${"all(); ".repeat(10)}`), { fault } = checkSource(program, source);
+    if (fault) fail(h.name, `in a function that is called ten times: ${fault}`);
+  }
+  if (failed === before) passed++;
+}
 {
   // what the lowering says when it refuses, as patterns: its calls of `refuse`, the instructions it writes itself, and what
   // is wrong with a name
@@ -88,12 +98,17 @@ if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
     if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
   }
   for (const b of answer.bad) fail("tables", b);
-  // a method that one of the library's classes here does not have would be one that nothing is said of
-  const each = (o: object): object[] => { const p = Object.getPrototypeOf(o) as object, up = Object.getPrototypeOf(p) as object; return [p, up, Object.getPrototypeOf(([].keys() as unknown as { map(f: () => 0): object }).map(() => 0)) as object]; };
-  for (const [name, c] of libraryClasses) {
-    const there = new Set(["constructor", "size", ...c.methods.flatMap(([ks]) => ks)]), protos = name === EACH ? [...each(new Map().keys()), ...each([].keys())] : [(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype];
-    const missing = own(...protos).filter((k) => !there.has(k));
-    if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
+  // a method that one of the library's classes here does not have would be one that nothing is said of, and one that Node's
+  // does not have would be found in it (`"return" in xs.values()`)
+  const up = (o: object, n: number): object[] => Array.from({ length: n }, () => (o = Object.getPrototypeOf(o) as object)), helper = ([].keys() as unknown as { map(f: () => 0): object }).map(() => 0);
+  const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
+  for (const name of libraryClasses.keys()) {
+    const things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    for (const protos of things) {
+      const node = own(...protos), missing = node.filter((k) => ![...here, "constructor", "size"].includes(k)), more = here.filter((k) => !node.includes(k));
+      if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
+      if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
+    }
   }
   if (failed === before) passed++;
 }

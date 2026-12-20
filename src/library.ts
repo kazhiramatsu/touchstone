@@ -12,21 +12,46 @@ export interface Out {
   emit(i: Instr): void;
   /** The place of one of `libraryClasses`. */
   classOf(name: string): number;
+  /** Does the program name the class anywhere? (There are no instances of one that it does not name.) */
+  names(name: string): boolean;
 }
 
+const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
+const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (const v of vs) o.emit(["copy", d, v]); return d; };
+
+/** What is done with an iterator or with what its `next()` gives, where the program's types say what it is. */
+export type Asked = (q: number, what: "iterator" | "result") => number;
+/** What the iterator gives one by one. */
+function steps(o: Out, it: number, asked: Asked = (q) => q): number {
+  const r = o.temp();
+  o.emit(["callm", r, it, "next", []]);
+  o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
+  return read(o, asked(r, "result"), "value");
+}
 /** Whatever `for..of` gives one by one, and what it calls for it: an array, a string and what comes from outside are the
  *  library's affair, any other object is asked for its iterator. (So would a function be, if anything could be stored on
  *  one.) */
-export function iterate(o: Out, e: number): number {
-  const x = o.temp(), object = o.temp(), own = o.temp(), it = o.temp(), r = o.temp();
-  o.emit(["elem", x, e]);
+export function iterate(o: Out, e: number, asked: Asked = (q) => q): number {
+  const object = o.temp(), own = o.temp(), it = o.temp();
   o.emit(["assume", object, e, ["typeof", "object"], true]);
   o.emit(["assume", own, object, ["arr"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
-  o.emit(["callm", r, it, "next", []]);
-  o.emit(["get", x, r, "value"]);
-  o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
+  const x = steps(o, asked(it, "iterator"), asked);
+  o.emit(["elem", x, e]);
   return x;
+}
+
+/** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
+ *  its elements: what that runs a class that extends them can have written itself. */
+export function show(o: Out, vs: number[]): void {
+  const kinds = ["Map", "Set"].filter((k) => o.names(k));
+  if (!kinds.length || !vs.length) return;
+  const all = copied(o, ...vs);
+  o.emit(["values", all, all]);
+  const m = o.temp();
+  for (const k of kinds) o.emit(["assume", m, all, ["inst", o.classOf(k)], true]);
+  o.emit(["coerce", read(o, m, "size")]);
+  o.emit(["copy", all, iterate(o, m)]);
 }
 
 /** `args` hold the arguments; the result goes to `d`. Gives false for a use it has no translation for. `said` is the first
@@ -48,10 +73,11 @@ const math = Object.fromEntries(
    "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
    "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
 
-/** Printed alone an object runs nothing of its own. After a string that has a `%s` or a `%d` it becomes a primitive; a `%j`
- *  asks for its `toJSON` and for those of all it holds, so then it has to be plain. */
+/** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too; a `%j` asks for its
+ *  `toJSON` and for those of all it holds, so then it has to be plain. */
 const print: LibraryCall = (o, args, d, said) => {
   const rest = args.slice(1);
+  show(o, args);
   if (said === undefined || said.includes("%j")) o.emit(["lib", o.temp(), rest]);
   else if (said.includes("%")) for (const a of rest) o.emit(["coerce", a]);
   o.emit(["undef", d]);
@@ -154,11 +180,10 @@ const asks = (o: Out, a: number, args: number[]): void => {
   o.emit(["coerce", r]);                       // (what a comparator gives becomes a number)
 };
 
-const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
 /** `[a, b]` */
 const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.emit(["set", e, "0", a]); o.emit(["set", e, "1", b]); return e; };
 /** What goes through the values one by one goes to `d`. */
-const through = (o: Out, values: number, d: number): void => { o.emit(["new", d, o.classOf(EACH), []]); o.emit(["set", d, "value", values]); };
+const through = (o: Out, values: number, d: number, by = EACH): void => { o.emit(["new", d, o.classOf(by), []]); o.emit(["set", d, VALUES, values]); };
 
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
@@ -207,24 +232,29 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
 export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
  *  of one function of Node's, the first of which comes first there. */
-export interface LibraryClass { fields?: LibraryFunction; ctor?: LibraryFunction; methods: [names: string[], f: LibraryFunction][] }
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; methods: [names: string[], f: LibraryFunction][] }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
-/** The class of what `m.values()` gives, which has no name that a program could use. */
-export const EACH = "(iterator)";
+/** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
+ *  could use.) */
+export const EACH = "(iterator)", HELPER = "(iterator helper)";
 
 const gives = (k: PKind): LibraryFunction => [0, (o, _self, _args, d) => o.emit(["prim", d, k])];
 const nothing: LibraryFunction = [0, (o, _self, _args, d) => o.emit(["undef", d])];
 const itself: LibraryFunction = [0, (o, self, _args, d) => o.emit(["copy", d, self])];
 /** A method that gives something to iterate over. */
 const each = (values: (o: Out, self: number) => number): LibraryFunction => [0, (o, self, _args, d) => through(o, values(o, self), d)];
-/** One that calls its argument with a value, and says what becomes of that. */
+/** One that calls its argument with a value, and says what becomes of that. (An iterator's methods ask the `next` that it
+ *  has, which need not be the library's.) */
 const asking = (params: number, then: (o: Out, x: number, r: number, d: number) => void): LibraryFunction => [params, (o, self, args, d) => {
-  const x = read(o, self, "value"), r = o.temp();
+  const x = steps(o, self), r = o.temp();
   o.emit(["call", r, args[0]!, undef(o), [x, prim(o, "num")]]);
   then(o, x, r, d);
 }];
+/** What `next()` gives: an object, a new one each time. */
+const step = (value: (o: Out, self: number) => number): LibraryFunction => [0, (o, self, _args, d) => { o.emit(["obj", d]); o.emit(["set", d, "value", value(o, self)]); o.emit(["set", d, "done", prim(o, "bool")]); }];
+const next = step((o, self) => read(o, self, VALUES));
 const norule = (what: string): LibraryFunction => [0, (o) => o.emit(["norule", what])];
 const sized: LibraryFunction = [0, (o, self) => o.emit(["set", self, "size", prim(o, "num")])];
 /** The constructor gives what it is given to the method that the instance has, which may be another class's. */
@@ -252,19 +282,22 @@ export const libraryClasses = new Map<string, LibraryClass>([
     ...["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"].map((k): LibraryClass["methods"][number] => [[k], norule(`a Set's ${k}`)])] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
-  // what `next()` gives is the same object each time, whose `value` has them all
-  [EACH, { fields: [0, (o, self) => o.emit(["set", self, "done", prim(o, "bool")])], methods: [
-    [["next"], itself], [["return"], itself], [[ITERATOR], itself],
-    [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, read(o, self, "value")]); o.emit(["copy", d, r]); }]],
-    [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, read(o, self, "value"), d); }]],
+  // (its `constructor` is the library's `Iterator`, not the class here)
+  [EACH, { fields: [0, (o, self) => { const c = o.temp(); o.emit(["outside", c]); o.emit(["set", self, "constructor", c]); }], methods: [
+    [["next"], next], [[ITERATOR], itself],
+    [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
+    [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
     [["forEach"], asking(1, (o, _x, _r, d) => o.emit(["undef", d]))], [["some", "every"], asking(1, (o, _x, _r, d) => o.emit(["prim", d, "bool"]))],
-    [["find"], asking(1, (o, x, _r, d) => o.emit(["copy", d, x]))], [["filter"], asking(1, (o, x, _r, d) => through(o, x, d))],
-    [["map"], asking(1, (o, _x, r, d) => through(o, r, d))], [["flatMap"], asking(1, (o, _x, r, d) => through(o, iterate(o, r), d))],
+    [["find"], asking(1, (o, x, _r, d) => o.emit(["copy", d, x]))], [["filter"], asking(1, (o, x, _r, d) => through(o, x, d, HELPER))],
+    [["map"], asking(1, (o, _x, r, d) => through(o, r, d, HELPER))],
+    // (what the callback gives may be iterated, or be an iterator and nothing else)
+    [["flatMap"], asking(1, (o, _x, r, d) => through(o, copied(o, iterate(o, r), steps(o, r)), d, HELPER))],
     [["reduce"], [2, (o, self, [f, first], d) => {
-      const x = read(o, self, "value"), r = o.temp();
+      const x = steps(o, self), r = o.temp();
       o.emit(["copy", d, first!]); o.emit(["copy", d, x]);
       o.emit(["call", r, f!, undef(o), [d, x, prim(o, "num")]]);
       o.emit(["copy", d, r]);
     }]],
   ] }],
+  [HELPER, { above: EACH, methods: [[["next"], next], [["return"], step(undef)]] }],
 ]);

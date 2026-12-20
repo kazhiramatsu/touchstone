@@ -1,4 +1,4 @@
-// open: 9:82, 10:92, 11:86, 12:77, 13:70, 14:72, 16:92, 17:54, 18:60, 19:107, 20:101, 22:89, 23:100, 28:105, 29:104
+// open: 9:82, 10:92, 11:86, 12:77, 13:70, 14:72, 16:92, 17:54, 18:60, 19:107, 20:101, 22:89, 23:100, 28:105, 32:104
 // What was tested, where a pattern assigns the variable. A pattern stands to the left of its value and runs after it, and
 // each part is stored before the next is read.
 class A { a: string = "a"; }
@@ -26,4 +26,7 @@ let x15: any = fresh(), y15: any; if (x15 instanceof A) { ({ y15 = x15 } = {}); 
 // a default value is a place like any other where a test holds, and one that tests assigns nothing
 let x16: any = is(a) ? fresh() : b; { const { y = x16 instanceof A ? x16 : a }: { y?: A } = {}; void y; }
 var [x17]: any[] = [fresh()]; if (x17 instanceof A) { var [y17 = x17]: any[] = [(x17 = b, none)]; const z: A = y17; void z; }
+// what only looks like a pattern's value, and an assignment in a pattern, end nothing that stands before them
+let x19: any = fresh(), y19: any; if (x19 instanceof A) { void ([(y19 = x19)] && (x19 = b)); const z: A = y19; void z; }
+let x20: any = fresh(); if (x20 instanceof A) { const [u = x20, v = (x20 = b)]: any[] = []; const z: A = u; void [z, v]; }
 let x18: any = fresh(); const set = (): void => { [x18] = [b]; }; if (x18 instanceof A) { set(); const z: A = x18; void z; }

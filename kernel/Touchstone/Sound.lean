@@ -846,6 +846,14 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := this b hb
     rw [hnb.sort, hx] at h
     cases h
+  | values _ hin _ _ ihr iho ihf =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have hf := ihf.2
+    rw [← hnb.name (keeps_ne_prim ihf.1)] at hf
+    obtain ⟨S, hS, hv⟩ := every_in (this b hb) hf
+    exact put ihr (hv.sub hS)
   | coerce _ hin _ ihr ihs => exact coercible_in (hi ihr hin) (see ihr ihs)
   | coerceElem _ hs _ ihc ihe =>
     rcases ihc with h | ⟨b, hb, hnb⟩

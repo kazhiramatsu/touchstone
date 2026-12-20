@@ -7,7 +7,7 @@
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ITERATOR } from "../src/ir.ts";
-import { EACH, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
+import { EACH, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { observe } from "../src/observe.ts";
 
 /** A program in the making: `object()` is an instance of a new class, every other one of which answers itself when it is
@@ -52,15 +52,18 @@ const through = (r: string): string => `if (typeof ${r} === "object" && ${r} !==
 const given = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
 for (const [name, { ctor, methods }] of libraryClasses) {
   const pairs = ctor && /Map/.test(name), filled = (m: Maker): string => `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`;
-  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : [filled];
+  const makers: ((m: Maker) => string)[] = name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [filled];
   for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
     for (const as of given) for (const make of makers) {
       const args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
       m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args.join(", ")}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
     }
   });
-  if (name !== EACH) program(`new ${name}`, (m) => {
+  if (name !== EACH && name !== HELPER) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
+    // (printed, such a thing is asked for its size and its elements)
+    if (/^(Map|Set)$/.test(name)) for (const how of ["", '"%s", ', '"%o", ']) for (const own of ["size: any = K;", "[Symbol.iterator](): any { console.log(this.size); return [K].values(); }", "[Symbol.iterator](): any { return { next: () => ({ value: [K, K], done: true }), return: () => K }; }"])
+      m.line(`class Own extends ${name}<any, any> { ${m.args([own])} } const c: any = new (Own as any)(${m.args([`[${one}]`])}); console.log(${how}c); console.log(${how}{ in: [c] });`.replace("Set<any, any>", "Set<any>"));
     for (const from of ["", "null", `[${one}]`, `[${one}, ${one}]`, `new Map([[K, K]])`, `new Set([${one}])`, `[${one}].values()`, "[]", "[K]", "5", '"ab"', "[undefined]", "{ [Symbol.iterator]: () => [K].values() }"])
       m.line(`const c: any = new (${name} as any)(${m.args([from])}); console.log(typeof c, c instanceof ${name}, c.constructor === ${name}); ${through("c")}`);
   });

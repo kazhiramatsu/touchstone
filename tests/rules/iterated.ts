@@ -1,4 +1,4 @@
-// open: 14:13, 20:84, 21:41, 21:90, 21:110, 22:13, 23:103, 24:76, 29:31, 31:67, 34:48, 34:65, 34:187, 36:94, 37:66, 37:133, 37:152, 37:180
+// open: 14:13, 20:84, 21:41, 21:90, 21:110, 22:13, 23:103, 24:76, 29:31, 31:67, 34:48, 34:65, 34:187, 36:94, 37:66, 37:133, 37:152, 37:180, 43:106, 43:179, 44:17, 44:17, 44:69, 44:69, 44:92, 44:92
 // What iterates runs the program's own `[Symbol.iterator]`, `next` and `return`, and takes what is under `value`.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -35,4 +35,11 @@ for (const [i, x] of [a, b].entries()) { const y: A = i as any, z: A = x; see(y)
 { const m: any = new Map([["k", a]]), v: any = m.values(), x: A = v.next().value, y: A = m.entries().next().value[1]; see(x); see(y); const z: A = [a][Symbol.iterator]().next().value!; see(z); }
 { const v = (): any => new Map([["k", a]]).values(), xs: A[] = v().toArray(), x: A = xs[0]!, y: A = v().map((): any => b).toArray()[0], z: A = v().filter((z: A) => z).take(1).drop(0).toArray()[0]; see(x); see(y); see(z); }
 { const v = (): any => new Set([a]).values(); v().forEach((x: A, i: A) => { see(x); see(i); }); const x: A = v().find((x: A) => x), y: A = v().reduce((x: A, _y: A): any => x, b), z: A = v().flatMap((x: A) => [x, b]).toArray()[1]; see(x); see(y); see(z); if (v().some((x: A) => x) && v().every((x: A) => x)) see(1); }
+// what has elements and an iterator is asked for the iterator
+{ const both: any = { 0: b, [Symbol.iterator]: () => [a].values() }; const [x]: A[] = both; see(x); }
+{ const one = (): any => "x", [c1, c2]: any[] = one(), n: any = it.next().done, each: any = "forEach", r: any = [a].values()[each]((x: A) => x), l: any = [a].values().map((x: A) => x).return!(); see(c1); see(c2); see(n); see(r); see(l.done); }
+// an iterator, and what its `next()` gives, are read by their types where those are classes
+class It { x = "x"; next(): Got { return new Got(); } like(): Same { return new Same(); } } class Got { value = "v"; done = true; } class Same { next(): any { return new Same(); } value = a; done = true; }
+const of: { it: It } = { it: new Same() as any }; class List { constructor(readonly which: () => It) { } [Symbol.iterator](): It { return this.which(); } } const list = new List(() => of.it), fine = new List(() => new It());
+for (const x of list) see(x); for (const x of fine) see(x); see([...list].length); { const [x] = list; see(x); } { let x: any; [x] = fine; see(x); }
 console.log("", out);

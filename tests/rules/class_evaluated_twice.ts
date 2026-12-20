@@ -17,3 +17,6 @@ function make(x: Base | undefined): Base {
 make(make(undefined));
 make(new Other());
 console.log(seen.join());
+// (however often)
+const again = (v: any): Base => { class Each extends Base { v = v; } return new Each(); };
+for (const v of [again(0), again(1), again(2), again(3), again(4), again(5), again(6), again(7)]) console.log(v.id);
