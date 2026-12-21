@@ -1,4 +1,4 @@
-// open: 8:14, 8:30, 17:56, 26:14, 26:30, 30:77, 54:14, 54:30, 63:47, 72:38, 76:14, 76:30
+// open: 8:14, 8:30, 17:56, 26:14, 26:30, 30:77, 54:14, 54:30, 63:47, 69:14, 69:30, 78:47, 87:38, 91:14, 91:30
 // What the library gives back: the errors of `Promise.any`, the promise that a listener of `unhandledRejection` is
 // given, what `Array.from` takes by its indices, and what an object that `replace` or `split` is given has under one of
 // the library's symbols, which `Symbol("x").constructor` has.
@@ -65,17 +65,32 @@ if (r instanceof B4) {
 }
 {
 class A5 { a = 1; }
-class B5 {
-  length = "hi";
-  b = 2;
-  toString() {
-    console.log("ran toString:", use(new B5() as unknown as A5));
-    return "i";
-  }
-}
+class B5 { b = 2; }
 function use(x: A5) { return x.a; }
 
 use(new A5());
-const b: unknown = new B5();
+const S = (Symbol("x") as unknown as { constructor: Record<string, symbol> }).constructor;
+const trap = {
+  [S.split]: () => new B5(),
+};
+const r: unknown = "hi".split(trap as unknown as string);
+if (r instanceof B5) {
+  console.log("got B5:", r instanceof B5, use(r as unknown as A5));
+}
+}
+{
+class A6 { a = 1; }
+class B6 {
+  length = "hi";
+  b = 2;
+  toString() {
+    console.log("ran toString:", use(new B6() as unknown as A6));
+    return "i";
+  }
+}
+function use(x: A6) { return x.a; }
+
+use(new A6());
+const b: unknown = new B6();
 "hi".split(b as string);
 }
