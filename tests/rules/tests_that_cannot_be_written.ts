@@ -1,7 +1,7 @@
-// open: 15:2, 25:9, 25:13, 26:22, 36:13, 36:17, 37:30, 52:14, 52:30, 60:17, 65:34
-// tested: 15:2, 25:13, 36:17, 60:17, 65:34; without: 15:2, 25:13, 36:17, 60:17, 65:34
+// open: 15:2, 25:9, 25:13, 26:22, 36:13, 36:17, 37:30, 52:14, 52:30, 60:17, 65:34, 67:119
+// tested: 15:2, 25:13, 36:17, 60:17, 65:34, 67:119; without: 15:2, 25:13, 36:17, 60:17, 65:34, 67:119
 // Where no test can be written down for a cast (--write): what is stored through it, a class that each call makes
-// again or that stands in a case, and a class whose name is given something else.
+// again or that stands in a case, a class whose name is given something else, and one whose name another class has.
 {
 class A1 { a = 1; }
 class B1 { a = 2; b = 3; }
@@ -64,3 +64,5 @@ class In { i = 1; }
 const k: number = [1][0]!, held: any = k === 3 ? new In() : undefined;
 switch (k) { case 1: console.log(held as Late); break; case 2: class Late { late = 1; } console.log(new Late()); }
 }
+{ class Dup { d = 1; } class NotDup { n = 1; } const held: any = [1][0] === 2 ? new NotDup() : undefined; console.log(held as Dup, new Dup()); }
+{ class Dup { d = 2; } console.log(new Dup()); }

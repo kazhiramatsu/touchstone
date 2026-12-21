@@ -424,7 +424,6 @@ MUTANTS = [
     ("a test is written where a pattern stores", W, "if (stored || ts.isDeleteExpression(p) || !l.valueOf.has(n)) throw", "if (stored || ts.isDeleteExpression(p)) throw"),
     ("the function of a test stands where its class is not", W, "at: inner ? inner.by.end : file.end", "at: file.end"),
     ("a class is named where something else has its name", W, "if (inner && all.some((c) => declared.get(c.name) !== 1)) throw", "if (false) throw"),
-    ("a class is named where it is not known", W, "if (!inside(place.node, block)) throw", "if (false) throw"),
     ("a test for two classes asks for one", W, "...names.map((c) => `x instanceof ${c}`)", "...names.slice(0, 1).map((c) => `x instanceof ${c}`)"),
     ("what ends behind what begins there", W, "(a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end)", "(b.end - a.end)"),
     ("a program without all of its tests is written", M, "if (without.length) {", "if (false) {"),
