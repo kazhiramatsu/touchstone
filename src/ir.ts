@@ -40,6 +40,8 @@ export type Instr =
   /** `delete o.k`: the object's own property goes */
   | ["delete", number]
   | ["define", number, string, number]
+  // (what the library has given one of its classes before the program runs: the program's own definitions there have no rule)
+  | ["preset", number, string, number]
   | ["getter", number, string, number]
   | ["setter", number, string, number]
   | ["getSuper", number, number, number, string]
@@ -157,7 +159,7 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
+    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
     case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
@@ -177,7 +179,7 @@ export function sources(i: Instr): number[] {
     case "copy": return [i[2]];
     case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
     case "get": case "own": case "accessor": case "protoOf": case "getSuper": return [i[2]];
-    case "set": case "define": case "getter": case "setter": return [i[1], i[3]];
+    case "set": case "define": case "preset": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
     case "setIndex": case "defineIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];

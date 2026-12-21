@@ -626,12 +626,14 @@ walked a value's chain from the value itself, and took a class's prototype for a
 programs 4 more are answered (cannot tell 384 to 380), none wrongly; most of the others that read a prototype store on one,
 or call a method's `.call`.
 
-Still wrong (found by a review of 524fc29): a definition or a store on one of the library's classes, or on an instance of
-one, under a name that the library reads itself (`Error.captureStackTrace` replaced by `Object.defineProperty`, a promise's
-own `then` or `constructor`) is taken for any other, and what the library then calls of it is never asked: such a program
-is "proved", or its places "never reached", where Node puts another value there. The kernel's `definesOn` and `accessorOn` know no program, and so not which
-classes are the library's; once they do, the lowering's own definitions of the library's statics have to stay apart from
-the program's.
+What the library reads of its own classes and instances without asking (found by a review of 524fc29). A program has no rule
+for defining or storing anything on one of the library's classes (`Error.prepareStackTrace`, which V8 calls; `Promise.resolve`,
+which `Promise.all` calls): the kernel's `definesOn`, `accessorOn` and `storeOf` now take the program and refuse them, also
+under a name that nobody knows. What the library itself has given its classes the lowering writes with an instruction of its
+own, `preset`, which the program's text never makes. Of an instance the model reads what the program has given it where the
+specification does: `catch` and `finally` call the promise's `then`, which may be one of the program's, and what settles a
+promise with one calls its `then` too; only a promise's own `constructor`, a value or a getter, has no rule, for `then` and
+`finally` ask it for the species that makes the promise that they give (`ownConstructor` in `src/library.ts`).
 
 ## Others
 

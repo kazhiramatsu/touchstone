@@ -49,10 +49,10 @@ MUTANTS = [
     ("a tag behind a getter is what it was", "  | .tag k q => !(gettersOf p c a k).isEmpty ||\n", "  | .tag k q =>\n"),
     ("what a getter gives is called without being read", "callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&", "callsOk p c x n (methodVals p c a k) a args d &&"),
     ("a class has only what it has itself", "  | .cls q => (classesUp p q).flatMap (c.fieldOf · k)\n", "  | .cls _ => c.fieldOf a k\n"),
-    ("a property is defined where it cannot be", "  | .define o k s => (c.seen p x o).all fun a => definesOn a.sort k && sub", "  | .define o k s => (c.seen p x o).all fun a => sub"),
-    ("a property of a computed name is defined where it cannot be", "      | some ks => ks.all fun k => definesOn a.sort k && sub", "      | some ks => ks.all fun k => sub"),
-    ("a property of any name is defined where it cannot be", "      | none => a.sort.bag && !a.isProto &&\n          sub (c.seen p x s)", "      | none => !a.isProto &&\n          sub (c.seen p x s)"),
-    ("a property whose name nobody knows is forgotten where it is defined", "      | none => a.sort.bag && !a.isProto &&\n          sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])", "      | none => a.sort.bag && !a.isProto"),
+    ("a property is defined where it cannot be", "  | .define o k s => (c.seen p x o).all fun a => definesOn p a.sort k && sub", "  | .define o k s => (c.seen p x o).all fun a => sub"),
+    ("a property of a computed name is defined where it cannot be", "      | some ks => ks.all fun k => definesOn p a.sort k && sub", "      | some ks => ks.all fun k => sub"),
+    ("a property of any name is defined where it cannot be", "      | none => definesAny p a &&\n          sub (c.seen p x s)", "      | none =>\n          sub (c.seen p x s)"),
+    ("a property whose name nobody knows is forgotten where it is defined", "      | none => definesAny p a &&\n          sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])", "      | none => definesAny p a"),
     ("a property of any text is kept with those of numbers where it is defined", "(c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])", "(c.elemsOf a ++ c.numberedOf a)"),
     ("the name of what is defined is asked for no text", "  | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&", "  | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>"),
     ("what a field holds is asked of nobody", "  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k ++ protoMethods p c a (some k)) (c.seen p x d)", "  | .own _ _ _ => true"),
@@ -98,7 +98,8 @@ MUTANTS = [
     ('what is stored under a number is under no name that nobody knows', 'sub (c.elemsOf b) (c.seen p x d) && sub (c.numberedOf b) (c.seen p x d)', 'sub (c.elemsOf b) (c.seen p x d)'),
     ("a text is a number's", '(c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])', '(c.elemsOf a ++ c.numberedOf a)'),
     ('what is stored under a name that nobody knows runs no setter', '    (namesOf p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&\n', ''),
-    ("what the library's classes are given is theirs alone", '    (match a with | .cls q => !p.fromOutside q | .proto _ => false | _ => true) &&\n', ''),
+    ("what the library's classes are given is theirs alone", '    (match a with | .cls q => !p.fromOutside q && !p.isLibrary q | .proto _ => false | _ => true) &&\n', ''),
+    ("one of the library's classes may be given a property under a name nobody knows", "  a.sort.bag && match a with | .proto _ => false | .cls q => !p.isLibrary q | _ => true", "  a.sort.bag && match a with | .proto _ => false | _ => true"),
     # R2a: a class's prototype as a value
     ("a prototype has none of its class's methods", "  | .inst q _ | .proto q => madeBy c (p.method q k)\n  | _ => []", "  | .inst q _ => madeBy c (p.method q k)\n  | _ => []"),
     ("a prototype's constructor is not its class", "  | .inst q _ | .proto q => [.cls q]", "  | .inst q _ => [.cls q]"),
@@ -161,6 +162,9 @@ MUTANTS = [
     ("`|=` goes past an accessor", "(gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty &&\n      match readSet", "(gettersOf p c a k).isEmpty &&\n      match readSet"),
     ("`|=` on what has no rule is passed over", "          | .throws => true\n          | _ => false\n      | none => false", "          | _ => true\n      | none => false"),
     ("a long list is not looked at", "    S.all table.contains\n", "    S.all fun _ => table.size > 0\n"),
+    ("what the library gives its classes is not kept", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag\n"),
+    ("the library gives what keeps nothing", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => sub (c.seen p x s) (c.fieldOf a k)\n"),
+    ("a store under a name nobody knows reaches one of the library's classes", "| .cls q => !p.fromOutside q && !p.isLibrary q |", "| .cls q => !p.fromOutside q |"),
 ]
 wanted = [a for a in sys.argv[1:] if not a.startswith("-j")]
 jobs = max([int(a[2:]) for a in sys.argv[1:] if a.startswith("-j")], default=1)

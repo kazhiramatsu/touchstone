@@ -1,4 +1,4 @@
-// no rule: 7:14
+// no rule: 7:14, 15:1
 // The symbols that a class of the library's has are the library's own: `Symbol.species` among them.
 class A { a = 1; }
 class B { b = 2; }

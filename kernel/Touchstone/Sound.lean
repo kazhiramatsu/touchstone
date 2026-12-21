@@ -553,8 +553,8 @@ def Covered (p : Program) (c : Cert) : Fact → Prop
   | runs a => Fits c a
   | stands a q v => c.ctx a < c.ctxs.size ∧ In c (c.stands (c.ctx a) q) v
   | field o k v => Keeps o.sort k ∧ In c (c.fieldOf (c.name o) k) v
-  | hasGetter o k g e => accessorOn o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.getterAt (c.name o) k
-  | hasSetter o k g e => accessorOn o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.setterAt (c.name o) k
+  | hasGetter o k g e => accessorOn p o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.getterAt (c.name o) k
+  | hasSetter o k g e => accessorOn p o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.setterAt (c.name o) k
   | getter o k g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ gettersOf p c (c.name o) k
   | setter o k g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ settersOf p c (c.name o) k
   | Fact.read o k v => ∀ a, Names c a o → ∀ S, readSet p c a k = some S → In c S v
@@ -734,17 +734,17 @@ theorem held_above {q r : ClassId} {k : Key} {v : Value} (hr : r ∈ p.chain q) 
   exact ⟨b, List.mem_flatMap.mpr ⟨_, class_up hr, hb⟩, hn⟩
 
 /-- What has an accessor itself is an object of properties. -/
-theorem accessorOn_bag {s : VSort} {k : Key} (h : accessorOn s k = true) : s.bag = true := by
+theorem accessorOn_bag {s : VSort} {k : Key} (h : accessorOn p s k = true) : s.bag = true := by
   cases s <;> simp only [accessorOn, Bool.false_eq_true] at h <;> rfl
 
-theorem getter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn o.sort k = true) (h : f ∈ c.getterAt (c.name o) k) :
+theorem getter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn p o.sort k = true) (h : f ∈ c.getterAt (c.name o) k) :
     f ∈ gettersOf p c (c.name o) k := by
   cases o <;> simp only [Value.sort, accessorOn, Bool.false_eq_true] at ha
   · simp only [Cert.name] at h ⊢; exact List.mem_flatMap.mpr ⟨_, List.mem_cons_self, h⟩
   · simp only [Cert.name, gettersOf] at h ⊢; exact List.mem_append_right _ h
   · simpa only [Cert.name, gettersOf] using h
 
-theorem setter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn o.sort k = true) (h : f ∈ c.setterAt (c.name o) k) :
+theorem setter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn p o.sort k = true) (h : f ∈ c.setterAt (c.name o) k) :
     f ∈ settersOf p c (c.name o) k := by
   cases o <;> simp only [Value.sort, accessorOn, Bool.false_eq_true] at ha
   · simp only [Cert.name] at h ⊢; exact List.mem_flatMap.mpr ⟨_, List.mem_cons_self, h⟩
@@ -1022,7 +1022,7 @@ theorem storeOf_keeps {s : VSort} {k : Key} (h : storeOf p s k = .field ∨ stor
     · split at h <;> simp at h
   · split at h <;> simp at h
 
-theorem definesOn_keeps {s : VSort} {k : Key} (h : definesOn s k = true) : Keeps s k := by
+theorem definesOn_keeps {s : VSort} {k : Key} (h : definesOn p s k = true) : Keeps s k := by
   cases s <;> simp only [definesOn, Bool.false_eq_true] at h
   · exact Or.inl rfl
   · exact Or.inl rfl
@@ -1514,10 +1514,15 @@ theorem any_there {a : AVal} {o v : Value} {w : PKind} {k : Key} {S : List AVal}
     · cases hbm
 
 /-- An object of properties takes one under every name that does not lead to a prototype. -/
-theorem bag_defines {a : AVal} {k : Key} (hb : a.sort.bag = true) (hn : (!a.isProto) = true) (hk : leadsToPrototype k = false) :
-    definesOn a.sort k = true := by
+theorem bag_defines {a : AVal} {k : Key} (hb : definesAny p a = true) (hk : leadsToPrototype k = false) :
+    definesOn p a.sort k = true := by
   have hp : k ≠ "__proto__" := by intro hc; subst hc; simp [leadsToPrototype] at hk
-  cases a <;> simp [AVal.sort, AVal.isProto, VSort.bag] at hb hn <;> simp [AVal.sort, definesOn, hk, hp]
+  cases a <;> simp [definesAny, AVal.sort, VSort.bag] at hb <;>
+    simp [AVal.sort, definesOn, hk, hp, hb]
+
+theorem definesAny_bag {a : AVal} (h : definesAny p a = true) : a.sort.bag = true := by
+  simp only [definesAny, Bool.and_eq_true] at h
+  exact h.1
 
 theorem storeAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} {g : FnId} {e : Act}
     (hn : Names c a o) (hk : maySpell w k = true) (hg : Covered p c (setter o k g e))
@@ -1551,11 +1556,11 @@ theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k
       cases hs : a.sort <;> rw [hs] at hb <;> simp only [VSort.bag, Bool.false_eq_true] at hb
       · rename_i q
         have ha : a = .cls q := by cases a <;> simp_all [AVal.sort]
-        have : p.fromOutside q = false := by
+        have : p.fromOutside q = false ∧ p.isLibrary q = false := by
           subst ha
           simp only [storeAnyOk, AVal.sort, VSort.bag, ite_true, Bool.and_eq_true, Bool.not_eq_true'] at h
           exact h.1.1
-        simp [storeOf, leadsToPrototype, hp, hq, hf, this]
+        simp [storeOf, leadsToPrototype, hp, hq, hf, this.1, this.2]
       · simp only [storeOf, hp, ite_false]; split <;> simp
       · rename_i q
         have ha : a = .proto q := by cases a <;> simp_all [AVal.sort]
@@ -2192,6 +2197,20 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := (this b hb).1
     rw [hnb.sort, hf] at h
     cases h
+  | preset _ hin _ _ hg ihr iho ihs =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    refine ⟨Or.inl hg, ?_⟩
+    rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl hg))]
+    exact (see ihr ihs).sub (this b hb).2
+  | presetUnknown _ hin _ hg ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have h := (this b hb).1
+    rw [hnb.sort, hg] at h
+    cases h
   | superMethod _ hin hm _ ihr ihe =>
     have := hi ihr hin
     simp only [instrOk, Bool.and_eq_true] at this
@@ -2504,7 +2523,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       exact (see ihr ihs).sub (h _ (keys_spell hnj hks hsp)).2
     · rename_i hks
       simp only [Bool.and_eq_true] at h
-      exact any_there hnb h.1.1 (any_spells hnj hks hsp).1 (see ihr ihs) h.2
+      exact any_there hnb (definesAny_bag h.1) (any_spells hnj hks hsp).1 (see ihr ihs) h.2
   | defineIndexUnknown _ hin _ _ hsp hd ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -2521,7 +2540,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       cases h
     · rename_i hks
       simp only [Bool.and_eq_true] at h
-      have h := bag_defines h.1.1 h.1.2 (any_spells hnj hks hsp).2
+      have h := bag_defines (p := p) h.1 (any_spells hnj hks hsp).2
       rw [hnb.sort, hd] at h
       cases h
   | defineIndexAsks _ hin _ _ ihr iho ihi =>

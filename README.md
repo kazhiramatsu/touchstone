@@ -164,7 +164,8 @@ A program that uses something without a rule gets "cannot tell", and today that 
 941 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
 collection, methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy`, what changes a
-prototype and the prototypes of the library's classes, an accessor that `Object.defineProperty` gives under a name that is worked out, an array's
+prototype and the prototypes of the library's classes, what a program defines or stores on one of the library's classes or
+as a promise's own `constructor`, an accessor that `Object.defineProperty` gives under a name that is worked out, an array's
 element or an object of the library's, regular expressions as more than things from outside, and of Node all but what
 programs for its command line use most (`src/node.ts`).
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.

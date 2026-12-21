@@ -131,6 +131,9 @@ inductive Instr where
   | set (o : PlaceId) (k : Key) (s : PlaceId)
   /-- the object gets a property of its own, whatever its class has under the name: a field, a property of a literal -/
   | define (o : PlaceId) (k : Key) (s : PlaceId)
+  /-- what the library has given one of its classes under the name before the program runs (`Promise.resolve`): what a
+  program defines or stores on one of the library's classes has no rule, as the library reads that itself -/
+  | preset (o : PlaceId) (k : Key) (s : PlaceId)
   /-- what the object's own property holds: no program reads only that, but a field's type is asked of it -/
   | own (d o : PlaceId) (k : Key)
   /-- the function of the object's own accessor under the name, or under any where there is none: its getter or its setter,

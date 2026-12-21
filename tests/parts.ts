@@ -46,7 +46,7 @@ function reads(i: Instr): Read[] {
     case "accessor": return [(q) => [i[0], i[1], q, i[3], i[4]]];
     case "protoOf": return [(q) => [i[0], i[1], q]];
     case "delete": return [(q) => ["delete", q]];
-    case "set": case "define": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
+    case "set": case "define": case "preset": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
     case "setIndex": case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];

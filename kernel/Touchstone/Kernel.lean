@@ -471,6 +471,11 @@ def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) 
 def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x a k d && callsOk p c x (some n) (gettersOf p c a k) a ⟨[], none⟩ (some d)
 
+/-- May it get a property of its own under a name that nobody knows? Not a prototype, nor one of the library's classes,
+which the library reads under some names itself. -/
+def definesAny (p : Program) (a : AVal) : Bool :=
+  a.sort.bag && match a with | .proto _ => false | .cls q => !p.isLibrary q | _ => true
+
 /-- It stores what stands at `s` there. -/
 def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
   callsOk p c x (some n) (settersOf p c a k) a ⟨[s], none⟩ none &&
@@ -498,7 +503,7 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
 /-- It stores under such a name. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
   if a.sort.bag then
-    (match a with | .cls q => !p.fromOutside q | .proto _ => false | _ => true) &&
+    (match a with | .cls q => !p.fromOutside q && !p.isLibrary q | .proto _ => false | _ => true) &&
     (namesOf p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
@@ -615,11 +620,12 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .protoOf d o => (c.seen p x o).all fun a =>
       (match a with | .inst q _ => !p.belowLibrary q | _ => true) && sub (protosOf p a) (c.seen p x d)
   | .delete o => (c.seen p x o).all fun a => !a.sort.isProto
-  | .define o k s => (c.seen p x o).all fun a => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+  | .define o k s => (c.seen p x o).all fun a => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a =>
-      accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
+      accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
   | .setter o k s => (c.seen p x o).all fun a =>
-      accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
+      accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o q k => !leadsToPrototype k && sub (madeBy c (p.method q k)) (c.seen p x d) &&
       (c.seen p x d).contains .undef &&
       ((p.member q k).isSome || !objectMembers.contains k || sub foreignVals (c.seen p x d)) &&
@@ -656,8 +662,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .plain => a.sort != .outside || allPlain (c.seen p x s)
   | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&
       match keysOf j with
-      | some ks => ks.all fun k => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
-      | none => a.sort.bag && !a.isProto &&
+      | some ks => ks.all fun k => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+      | none => definesAny p a &&
           sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with

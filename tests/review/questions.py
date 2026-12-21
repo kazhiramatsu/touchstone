@@ -39,6 +39,7 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
   ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
   ["define", object, name, from]        the object gets a property of its own, whatever its class has under the name
+  ["preset", object, name, from]        what the library puts there itself: its classes' statics, its iterators' constructor
   ["getter", object, name, function]   ["setter", object, name, function]        `{ get k() { } }`, and what is static
   ["spread", array, iterable, drop, at]   the iterable's elements from index `drop` on come to the array from index `at` on
   ["assign", object, from, names]       `{ ...from }`, but for these names

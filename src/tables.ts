@@ -117,7 +117,7 @@ export class Tables {
       case "obj": return k === "__proto__" ? "unknown" : "field";
       case "arr": return isIndex(k) ? "field" : k === "length" ? "length" : "unknown";
       case "undef": case "const": case "prim": return "throws";
-      case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside ? "unknown" : "field";
+      case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
       case "fn": case "outside": return "unknown";
       // (what is stored there every instance would have: no rule follows it yet)
@@ -125,8 +125,11 @@ export class Tables {
     }
   }
   /** May the object get a property of its own under the name, or an accessor? */
-  defines(a: AVal, k: string): boolean { return a[0] === "inst" || a[0] === "obj" ? k !== "__proto__" : a[0] === "arr" ? isIndex(k) : a[0] === "cls" && !leadsToPrototype(k); }
-  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k); }
+  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : this.accessors(a, k); }
+  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }
+  /** May it get a property of its own under a name that nobody knows? (Not one of the library's classes, which the library reads
+   *  under some names itself.) */
+  definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || (a[0] === "cls" && !this.p.classes[a[1]]!.library); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
     const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
     if (o[0] === "undef") return "throws";

@@ -247,25 +247,26 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .undef | .prim _ => .throws
   -- (what every function has under these names cannot be stored there, and what comes from outside leads to a class of
   -- the library's again: what the program had stored there would be found in it)
-  | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c then .unknown else .field
+  | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
   | .fn | .outside => .unknown
   -- (what is stored there every instance would have: no rule follows it yet)
   | .proto _ => .unknown
 
 /-- May the object get a property of its own under the name? -/
-def definesOn (s : VSort) (k : Key) : Bool :=
+def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .inst _ | .obj => k ≠ "__proto__"
   | .arr => isIndex k
-  | .cls _ => !leadsToPrototype k
+  -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
+  | .cls c => !leadsToPrototype k && !p.isLibrary c
   | _ => false
 
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
-def accessorOn (s : VSort) (k : Key) : Bool :=
+def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .obj | .inst _ => k ≠ "__proto__"
-  | .cls _ => !leadsToPrototype k
+  | .cls c => !leadsToPrototype k && !p.isLibrary c
   | _ => false
 
 /-- `o[i]`, by the sorts of both. -/

@@ -247,6 +247,7 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   //  another a method may be gone)
   const promise = o.temp(), other = o.temp(), own = o.temp(), notOwn = o.temp(), as2 = o.temp();
   o.emit(["assume", promise, thenable, ["inst", o.classOf(PROMISE)], true]);
+  ownConstructor(o, promise);
   o.emit(["own", own, promise, "then"]);
   o.emit(["assume", notOwn, own, ["typeof", "function"], false]);
   o.emit(["assume", as, promise, ["there", notOwn], true]);
@@ -259,6 +260,14 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   o.emit(["set", p, VALUES, as2]);
   o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);
 }
+/** A promise's own `constructor`, a value or a getter: `then` and `finally` ask it for the species that makes the promise
+ *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. */
+function ownConstructor(o: Out, p: number): void {
+  const own = o.temp(), getter = o.temp();
+  o.emit(["own", own, p, "constructor"]);
+  o.emit(["accessor", getter, p, "constructor", true]);
+  for (const x of [own, getter]) refusedWhere(o, x, "a promise's own constructor, which the library asks for its species");
+}
 /** What `await v` comes out as. */
 export function awaited(o: Out, v: number): number {
   const w = promised(o);
@@ -268,6 +277,7 @@ export function awaited(o: Out, v: number): number {
 /** What a promise gives on to what `then` makes of it: what the functions return, and where `onFulfilled` is no function
  *  the value. What is thrown is what `onRejected` gets. */
 function chained(o: Out, self: number, f: number, g: number, d: number): void {
+  ownConstructor(o, self);
   const r = promised(o), v = read(o, self, VALUES), caught = o.temp(), notFn = o.temp(), on = o.temp();
   o.emit(["catch", caught]);
   settle(o, r, calledLater(o, f, [v]));
@@ -1266,9 +1276,25 @@ export const libraryClasses = new Map<string, LibraryClass>([
     calledLater(o, executor!, [resolve, reject]);
   }], methods: [
     [["then"], [2, (o, self, [f, g], d) => chained(o, self, f!, g!, d)]],
-    [["catch"], [1, (o, self, [g], d) => chained(o, self, undef(o), g!, d)]],
+    // (`catch` and `finally` call the promise's `then`, which may be one that the program has given it)
+    [["catch"], [1, (o, self, [g], d) => o.emit(["callm", d, self, "then", [undef(o), g!]])]],
     // (what the function gives is waited for, and then the value goes on)
-    [["finally"], [1, (o, self, [f], d) => { const r = promised(o); awaited(o, calledLater(o, f!, [])); o.emit(["set", r.p, VALUES, read(o, self, VALUES)]); o.emit(["copy", d, r.p]); }]],
+    [["finally"], [1, (o, self, [f], d) => {
+      ownConstructor(o, self);
+      // (what is no function is handed on as it is; around a function the library makes two that call it, wait for what it
+      //  gives, and then give on the value or throw the reason)
+      const fn = o.temp(), notFn = o.temp(), thenF = o.temp(), catchF = o.temp();
+      o.emit(["assume", fn, f!, ["typeof", "function"], true]);
+      o.emit(["assume", notFn, f!, ["typeof", "function"], false]);
+      o.emit(["fn", thenF, o.code(1, (o, [v], r) => { awaited(o, calledLater(o, fn, [])); const p = promised(o); o.emit(["set", p.p, VALUES, v!]); o.emit(["copy", r, p.p]); })]);
+      o.emit(["fn", catchF, o.code(1, (o, [e], r) => { awaited(o, calledLater(o, fn, [])); o.emit(["throw", e!]); o.emit(["undef", r]); })]);
+      // (each where it is so)
+      const withFn = o.temp(), withNone = o.temp();
+      o.emit(["assume", withFn, self, ["there", fn], true]);
+      o.emit(["assume", withNone, self, ["there", notFn], true]);
+      o.emit(["callm", d, withFn, "then", [thenF, catchF]]);
+      o.emit(["callm", d, withNone, "then", [notFn, notFn]]);
+    }]],
   ] }],
   // (its `constructor` is the library's `Iterator`, not the class here)
   [EACH, { fields: [0, (o, self) => { const c = o.temp(); o.emit(["outside", c]); o.emit(["set", self, "constructor", c]); }], methods: [

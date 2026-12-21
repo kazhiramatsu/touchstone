@@ -33,6 +33,7 @@ export function show(l: Lowered): string {
       case "protoOf": return `${p(i[1])} = the prototype of ${p(i[2])}`;
       case "delete": return `delete of ${p(i[1])}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
+      case "preset": return `${p(i[1])}.${i[2]} := ${p(i[3])} (the library's)`;
       case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
       case "getSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]} this ${p(i[2])}`;
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;

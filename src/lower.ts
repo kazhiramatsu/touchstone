@@ -120,7 +120,7 @@ function spelled(i: Instr): Instr {
     case "accessor": return [i[0], i[1], i[2], i[3] === null ? null : spell(i[3]), i[4]];
     case "set": return ["set", i[1], spell(i[2]), i[3]];
     case "update": return ["update", i[1], i[2], spell(i[3]), i[4], i[5]];
-    case "define": case "getter": case "setter": return [i[0], i[1], spell(i[2]), i[3]];
+    case "define": case "preset": case "getter": case "setter": return [i[0], i[1], spell(i[2]), i[3]];
     case "getSuper": return ["getSuper", i[1], i[2], i[3], spell(i[4])];
     case "callm": { const [op, d, o, k, ...args] = i; return [op, d, o, spell(k), ...args]; }
     case "assign": return ["assign", i[1], i[2], i[3].map(spell)];
@@ -654,7 +654,7 @@ class Lowering {
       for (const k of statics ?? []) {
         let v = this.libraryValue(`${name}.${k}`, n);
         if (v === undefined) this.emit(["outside", v = this.temp(n)], n);
-        this.emit(["define", q, k, v], n);
+        this.emit(["preset", q, k, v], n);
       }
     });
     return q;
@@ -1352,7 +1352,7 @@ class Lowering {
       !this.classAccessors.has(k) ? {} : { may: { of: (ids) => guard(o, [["inst", this.placeOfAny(ids, node)], true]),
         classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).map((m) => ({ id: this.classOf.get(c)!, calls: this.fnOf.get(m) }))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
-    if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
+    if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
     const numbered = this.numbered ??= [...this.accessors].some(isIndexed);
     switch (i[0]) {
       case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "elem": case "values":
@@ -1368,7 +1368,7 @@ class Lowering {
       case "get": return i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));
       case "getSuper": return this.accessors.has(i[4]) ? is({ any: true }) : undefined;
       case "index": return numbered ? is({ any: true }) : is({ guards: [this.accessors.size ? guard(i[3], noNumber) : guard(i[3], ...object), stack(i[3])] });
-      case "define": return is({ names: [i[2]] });
+      case "define": case "preset": return is({ names: [i[2]] });
       case "update": return is({ names: [i[3]] });
       case "set": return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [i[2], INDEX] : [i[2]], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [] });
       case "setIndex": return numbered ? is({ any: true }) : is({ names: [INDEX], guards: [guard(i[2], noNumber), guard(i[3], ...object)] });

@@ -670,7 +670,7 @@ class Prover {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
     if (!bag(a)) { if (a[0] !== "undef" && a[0] !== "const" && a[0] !== "prim") gap(); return; }
-    if (a[0] === "proto" || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
+    if (a[0] === "proto" || (a[0] === "cls" && (this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library)) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
   }
@@ -876,6 +876,9 @@ class Prover {
       case "define": for (const v of this.fresh(this.to(i[1]))) {
         if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.vals[v]![0] === "arr" ? this.slot(v, i[2]) : this.fieldOf(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
       } return;
+      case "preset": for (const v of this.fresh(this.to(i[1]))) {
+        if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else this.gap(`the library's ${i[2]} of ${this.name(v)}`);
+      } return;
       case "getter": case "setter": for (const v of this.fresh(this.to(i[1]))) {
         if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
         this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, (f) => (this.vals[f]![0] === "fn" ? f : -1));
@@ -921,7 +924,7 @@ class Prover {
       case "defineIndex": this.cross(this.to(i[1]), this.to(i[2]), (v, x) => {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), s = this.to(i[3]);
         this.asks(x, this.to(i[2]));
-        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !bag(o) || o[0] === "proto") this.gap(`giving ${this.name(v)} a property by a computed name`);
+        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !this.t.definesAny(o)) this.gap(`giving ${this.name(v)} a property by a computed name`);
         else if (ks) for (const k of ks) this.flow(s, o[0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k));
         else this.flow(s, a[0] === "prim" && a[1] !== "str" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
       }); return;

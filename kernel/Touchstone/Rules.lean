@@ -304,13 +304,13 @@ inductive May (p : Program) : Fact → Prop where
   | getterOfProto {c i k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) → May p (getter (.proto c i) k g e)
   | setterOfProto {c i k q g e} : p.setter c k = some (q, g) → May p (evaluated q e) → May p (setter (.proto c i) k g e)
   | getterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
-      accessorOn v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
+      accessorOn p v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
   | getterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
-      accessorOn v.sort k = false → May p unknown
+      accessorOn p v.sort k = false → May p unknown
   | setterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
-      accessorOn v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
+      accessorOn p v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
   | setterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
-      accessorOn v.sort k = false → May p unknown
+      accessorOn p v.sort k = false → May p unknown
   | getterOwn {o k g e} : May p (hasGetter o k g e) → May p (getter o k g e)
   | setterOwn {o k g e} : May p (hasSetter o k g e) → May p (setter o k g e)
   | getterAbove {c i c' j k g e} : c' ∈ p.chain c → May p (hasGetter (.cls c' j) k g e) →
@@ -379,9 +379,14 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o (.proto c i)) → k.all (· == k') = true → p.setter c k' = some (q, g) → May p (evaluated q e) →
       May p (p.holds a d (.fn g e))
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → definesOn v.sort k = true → May p (field v k w)
+      May p (p.holds a s w) → definesOn p v.sort k = true → May p (field v k w)
   | defineUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
-      definesOn v.sort k = false → May p unknown
+      definesOn p v.sort k = false → May p unknown
+  -- what the library has given one of its classes, which the program's definitions may not
+  | preset {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.preset o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → v.sort.bag = true → May p (field v k w)
+  | presetUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.preset o k s) → May p (p.holds a o v) →
+      v.sort.bag = false → May p unknown
   -- `super.k`: what the class above has for its instances
   | superMethod {a n d o c k q g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
@@ -457,9 +462,9 @@ inductive May (p : Program) : Fact → Prop where
   /-- the object gets the property, and no accessor of its class is asked -/
   | defineIndex {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → x.spells k = true →
-      definesOn v.sort k = true → May p (field v k w)
+      definesOn p v.sort k = true → May p (field v k w)
   | defineIndexUnknown {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
-      May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → definesOn v.sort k = false → May p unknown
+      May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → definesOn p v.sort k = false → May p unknown
   | defineIndexAsks {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
   | elem {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →

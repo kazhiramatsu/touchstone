@@ -152,6 +152,16 @@ messages are in English.
 - **What a program catches and prints as a boolean is no difference to the tests.** A test that a cast throws a TypeError
   and not a ReferenceError passed on the faulty writer while the program caught the error and printed `e instanceof
   TypeError`: the certificate has a boolean there either way. Let the error end the program: how it ends is compared.
+- **A refusal in the kernel's tables refuses the lowering as well.** When `definesOn` refused the library's classes, the
+  lowering's own `define` of their statics went with it, and every program with an `Error` or a `Promise` had no rule: what
+  the library writes itself has an instruction of its own (`preset`).
+- **Before refusing what a program gives the library's objects, look at what the model reads already.** `settle` calls a
+  promise's own `then` (`callm`), iteration an iterator's own `next`: refusing every name of a member took those programs
+  away. Make the model call what the specification calls (`catch` and `finally` invoke `then`), and refuse only what it does
+  not follow (a promise's own `constructor`).
+- **Two calls for the two cases of a value each need their case.** `finally` called `then` for an `onFinally` that is a
+  function and for one that is none, from the same receiver, and the second hid every fault of the first: filter the
+  receiver by the case (`there`).
 - **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
   the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
   ten minutes), not only those of the change.

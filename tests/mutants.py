@@ -24,7 +24,7 @@ MUTANTS = [
     ("`onFulfilled` is given nothing", B, "  settle(o, r, calledLater(o, f, [v]));", "  settle(o, r, calledLater(o, f, []));"),
     ("a rejection is not thrown", B, 'o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); })]);', 'o.emit(["fn", reject, o.code(1, (o, [_e], d) => { o.emit(["undef", d]); })]);'),
     ("the executor is not called", B, "    calledLater(o, executor!, [resolve, reject]);\n", ""),
-    ("`finally` gives nothing on", B, 'o.emit(["set", r.p, VALUES, read(o, self, VALUES)]); o.emit(["copy", d, r.p]); }]],', 'o.emit(["copy", d, r.p]); }]],'),
+    ("`finally` gives nothing on", B, 'const p = promised(o); o.emit(["set", p.p, VALUES, v!]); o.emit(["copy", r, p.p]);', 'const p = promised(o); o.emit(["copy", r, p.p]);'),
     ("what an async function returns settles nothing", L, "    else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);\n", "    else if (this.waiting !== undefined) void v;\n"),
     ("what `Promise.all` is given is not waited for", B, 'o.emit(["putElem", all, made(o, eachAwaited(o, from))]);', 'o.emit(["putElem", all, made(o, iterate(o, from))]);'),
     ("`Promise.resolve` of a promise gives a new one only", B, 'o.emit(["assume", mine, v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]);', 'void mine;'),
@@ -690,6 +690,12 @@ MUTANTS = [
     ("a test before its class is written as any other", W, 'const early = all.some((c) => !after(place.node, c, calls))', 'const early = false'),
     ("a function declaration runs where it stands", W, '      return by !== undefined && by.every((r) => inside(r, m) || after(r, c, calls, seen));', '      void by;'),
     ("a test is written beside a TypeError of the program's", W, '    if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError");\n', ''),
+    ("`catch` calls no `then` that the promise has of its own", B, "[[\"catch\"], [1, (o, self, [g], d) => o.emit([\"callm\", d, self, \"then\", [undef(o), g!]])]],", "[[\"catch\"], [1, (o, self, [g], d) => chained(o, self, undef(o), g!, d)]],"),
+    ("`finally` calls no `then` that the promise has of its own", B, "      o.emit([\"callm\", d, withFn, \"then\", [thenF, catchF]]);\n", "      chained(o, withFn, thenF, catchF, d);\n"),
+    ("a promise's own constructor is asked for nothing", B, "  for (const x of [own, getter]) refusedWhere(o, x, \"a promise's own constructor, which the library asks for its species\");\n", ""),
+    ("the library's statics are given as the program's would be", L, "this.emit([\"preset\", q, k, v], n)", "this.emit([\"define\", q, k, v], n)"),
+    ("what the library gives its classes is lost", P, "if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else", "if (bag(this.vals[v]!)) { } else"),
+    ("one of the library's classes takes the program's definitions", T, ": a[0] === \"cls\" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }", ": a[0] === \"cls\" && !leadsToPrototype(k); }"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

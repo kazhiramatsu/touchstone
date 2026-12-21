@@ -95,6 +95,7 @@ def instr (j : Json) : M Instr := do
   | [.str "protoOf", d, o] => pure (.protoOf (← nat d) (← nat o))
   | [.str "delete", o] => pure (.delete (← nat o))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
+  | [.str "preset", o, .str k, s] => pure (.preset (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
   | [.str "getSuper", d, o, c, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat c) k)
@@ -272,6 +273,7 @@ def ofInstr : Instr → Json
   | .protoOf d o => row "protoOf" [ofNat d, ofNat o]
   | .delete o => row "delete" [ofNat o]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
+  | .preset o k s => row "preset" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
   | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
   | .getSuper d o c k => row "getSuper" [ofNat d, ofNat o, ofNat c, .str k]
