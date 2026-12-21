@@ -46,6 +46,7 @@ const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
+  "RegExp.escape": [['"a.b"'], ["K"]], "BigInt.asIntN": [["K", "K"], ["8", "K"], ["8", "10n"]], "BigInt.asUintN": [["K", "K"], ["8", "K"], ["8", "10n"]],
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
   "JSON.stringify": [["1"], ['"a"', "undefined", "2"], ["undefined"], ["K"], ["[K, [K]]"], ["{ a: K, b: { c: K } }", "F"], ["{ toJSON(k: any): any { console.log(k, this === undefined); return K; } }"], ["{ a: { toJSON(): any { return { b: K }; } } }"], ["{ get a(): any { console.log(\"a\"); return K; } }"],
     ["[K]", "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ["{ a: K }", "G"], ["{ a: K, id: 1 }", '["id", K]', "K"], ["new Map([[K, K]])"], ["new Date(0)"], ["new Int8Array(2)", "F"], ["() => K"]],
@@ -124,7 +125,11 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   });
 }
 for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
-else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(${c === "RegExp" ? '"a", "g"' : "8"}); console.log(typeof r);`); });
+else if (["String", "Number", "Boolean", "RegExp"].includes(c)) program(`new ${c}`, (m) => {
+  for (const as of [[], ["K"], ["K", "K"], ['"a"', '"g"'], ["/x/"]]) for (const args of ways(m, as))
+    m.line(`const r: any = new ${c}(${args}); console.log(typeof r, typeof r.valueOf(), r.constructor === ${c});`);
+});
+else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(8); console.log(typeof r);`); });
 for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   m.line("Error.stackTraceLimit = 0; console.log(Error.stackTraceLimit);");        // (a stack says where the program stands)
   const reads = "console.log(typeof e.message, typeof e.name, typeof e.stack, String(e), e.toString(), e instanceof Error, `${e}`.length, typeof e.cause, Object.keys(e)); console.log(e, [e], { in: e }, JSON.stringify(e)); throw e;";

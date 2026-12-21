@@ -352,11 +352,12 @@ const all = (o: Out, args: number[], d: number, ...kinds: PKind[]): boolean => {
 /** Its arguments become primitives, its result is a number. */
 const toNumber: LibraryCall = (o, args, d) => all(o, args, d, "num");
 const toString: LibraryCall = (o, args, d) => all(o, args, d, "str");
+const toBigInt: LibraryCall = (o, args, d) => all(o, args, d, "other");
 const toBoolean: LibraryCall = (o, args, d) => all(o, args, d, "bool");
 
 const math = Object.fromEntries(
   ["abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32", "cos", "cosh", "exp",
-   "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
+   "expm1", "floor", "f16round", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
    "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
 
 /** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too, and after one with a `%j`
@@ -428,6 +429,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Number.parseInt": toNumber, "Number.parseFloat": toNumber,
   // (these four look at the value's kind and turn nothing into a primitive)
   "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt,
+  "RegExp.escape": toString,
   "String.fromCharCode": toString, "String.fromCodePoint": toString,
   "Date.now": clock, "performance.now": clock,
   "JSON.parse": (o, [text, by], d) => {
@@ -501,7 +503,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   "Array.of": arrayOf,
-  BigInt: (o, args, d) => all(o, args, d, "other"),
+  BigInt: toBigInt, "BigInt.asIntN": toBigInt, "BigInt.asUintN": toBigInt,
   // (Node asks objects for what they have under some of its own symbols, which are `Symbol.for("nodejs...")`: the text has to
   //  stand there)
   Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d, [said]) => all(o, args, d, "other") && Boolean(said) && !said!.startsWith("nodejs."),
@@ -526,14 +528,39 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ])),
 } satisfies Record<string, LibraryCall>));
 
+/** A wrapper keeps only the primitive. It is an object from outside, so asking it for a property is allowed,
+ *  giving it one of the program's to keep is not. Boolean tests its argument without asking it for anything. */
+const wrapped = (convert: boolean): LibraryCall => (o, [v], d) => {
+  if (convert) coerce(o, [v]);
+  o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
+  return true;
+};
+/** A pattern may be asked for its text, or, where it has the library's match symbol, for its source and flags.
+ *  Called without new, RegExp can give back that very object after asking for its constructor. */
+const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
+  coerce(o, [pattern, flags]);
+  if (pattern !== undefined) {
+    const object = o.temp();
+    for (const t of ["object", "function"]) o.emit(["assume", object, pattern, ["typeof", t], true]);
+    coerce(o, [read(o, object, "source"), read(o, object, "flags")]);
+    if (called) {
+      read(o, object, "constructor");
+      o.emit(["copy", d, object]);
+    }
+  }
+  o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
+  return true;
+};
+
 /** Constructors that can be called without `new` too. Only by name: as a function in the IR, Array would say
  *  that no array is an instance of it. */
-export const alsoCalled = new Map<string, LibraryCall>([["Array", array]]);
+export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
-  ...Object.fromEntries(alsoCalled),
-  ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
+  Array: array, RegExp: regexp(false),
+  String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
+  ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
 } satisfies Record<string, LibraryCall>));
@@ -543,6 +570,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
+  "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",

@@ -1595,6 +1595,14 @@ class Lowering {
     if (this.isUndefined(e)) return this.undef(e);
     const lib = this.libraryName(e);
     if (lib !== undefined && libraryClasses.has(lib)) return this.libraryClass(lib);
+    // (Array and RegExp may stand on the right of instanceof. Neither is a function of the program,
+    //  whose instances the rules would rule out.)
+    if (lib !== undefined && alsoCalled.has(lib)) {
+      const f = this.temp(e), d = this.temp(e);
+      this.emit(["outside", f], e);
+      this.emit(["assume", d, f, ["made", "outside"], true], e);
+      return d;
+    }
     // (who has `Symbol` has the symbols by which the library asks objects for what they do)
     if (lib !== undefined) return (lib === "Symbol" ? undefined : this.libraryValue(lib, e)) ?? this.refuse(e, `the library's ${lib} as a value`);
     const why = this.strange(e, s);
