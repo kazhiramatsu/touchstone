@@ -624,7 +624,7 @@ MUTANTS = [
     ("an enum runs code", U, "if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));", "if (ts.isEnumDeclaration(s)) return false;"),
     ("a `this` parameter is not asked", U, 'f.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this") || ', ''),
     ("what a class runs as it is made does not look at `this`", U, "[...(n.heritageClauses ?? []), ...outer(n), ...n.members.flatMap(outer)].some(look)", "false"),
-    ("a test for two classes asks for one", W, "...names.map((c) => `x instanceof ${c}`)", "...names.slice(0, 1).map((c) => `x instanceof ${c}`)"),
+    ("a test for two classes asks for one", W, "const of = names.map((c) => `x instanceof ${c}`)", "const of = names.slice(0, 1).map((c) => `x instanceof ${c}`)"),
     ("what ends behind what begins there", W, "(a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end)", "(b.end - a.end)"),
     ("a program without all of its tests is written", M, "if (without.length) {", "if (false) {"),
     ("an object that nobody got has all that it was to have", O, "!knownTo(whole, o)", "knownTo(whole, o)"),
@@ -687,6 +687,9 @@ MUTANTS = [
     ("`{ x }` reads nothing", U, 'ts.isShorthandPropertyAssignment(p) ? read(p.name) : ', ''),
     ("a `this` that a signature declares is not asked for", U, '    if (checker.getResolvedSignature(c.parent as ts.CallLikeExpression)?.thisParameter || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;\n', ''),
     ("what TypeScript keeps of an import is known by its module alone", U, 'left[0] && same(s, left[0])', 'left[0] && (s.moduleSpecifier as ts.StringLiteral | undefined)?.text === (left[0].moduleSpecifier as ts.StringLiteral).text'),
+    ("a test before its class is written as any other", W, 'const early = all.some((c) => !after(place.node, c, calls))', 'const early = false'),
+    ("a function declaration runs where it stands", W, '      return by !== undefined && by.every((r) => inside(r, m) || after(r, c, calls, seen));', '      void by;'),
+    ("a test is written beside a TypeError of the program's", W, '    if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError");\n', ''),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

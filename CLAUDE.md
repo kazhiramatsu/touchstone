@@ -145,6 +145,13 @@ messages are in English.
   run everything below before it goes out.
 - **A test that fails anyway sees every fault.** `tests/mutants.py` runs the tests without one first.
 - **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
+- **A run that was kept is of the text that ran then.** `node_modules/.cache/touchstone` keeps what each program of `tests/`
+  showed by the program's text and the recorders, not by the checker, so that a faulty checker reads the same runs: the
+  program that `--write` makes of it is another text after a change of the writer or of what is tested. `tests/held.ts`
+  runs that one again where its text is not the kept one; whatever else a change makes the checker write needs the same.
+- **What a program catches and prints as a boolean is no difference to the tests.** A test that a cast throws a TypeError
+  and not a ReferenceError passed on the faulty writer while the program caught the error and printed `e instanceof
+  TypeError`: the certificate has a boolean there either way. Let the error end the program: how it ends is compared.
 - **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
   the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
   ten minutes), not only those of the change.

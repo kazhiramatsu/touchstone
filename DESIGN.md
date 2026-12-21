@@ -194,7 +194,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the functions of the library and of Node and the methods of their classes, an object at every position | 517 programs, 275,000 values seen, none missing |
 | the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
-| the same with those tests written into it (`--write`), asked without an option | 89,735 goals, all proved or never reached, in 46 seconds. Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
+| the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -520,8 +520,12 @@ something else than an A, null or undefined, and in which a call that gives a `T
   the text, follow it like any other and come to the same answer. `tests/run.ts` wants that of each program it has, and so
   holds the option to what it says. There is no test for a cast where a pattern or a loop stores something, and none for a
   class that cannot be named there, that each call makes again (`instanceof` would not let through an instance of another
-  call's), that stands in a case (another case may run first) or whose name is given something else; then nothing is
-  written, and the places are told.
+  call's), that stands in a case (another case may run first) or whose name is given something else, nor where the program has
+  a `TypeError` of its own, which the test would throw; then nothing is written, and the places are told. Where the cast may
+  run before its class is made, the name of the class throws a ReferenceError and not the test's TypeError: there the test
+  catches what `instanceof` throws, as nothing is an instance of the class yet. A function declaration runs wherever its
+  name is called, any other function where it is made, and a member of the class itself once the class has been made, but
+  for what the class runs as it is made: from that the writer knows where the plain test does.
 
 ## Reflection
 

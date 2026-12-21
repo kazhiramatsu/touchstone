@@ -95,7 +95,7 @@ function inert(s: ts.Statement, read: Read): boolean {
 /** The options of TypeScript's own translation, by which a module is run: each by itself (src/modules.mjs has them too). */
 const TRANSLATION: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React };
 /** Is the identifier a name that stands for something by its scope? (`x` in `x.y` and in `{ x }`, not `y`, nor a label.) */
-function refers(n: ts.Identifier): boolean {
+export function refers(n: ts.Identifier): boolean {
   const p = n.parent;
   if (ts.isPropertyAccessExpression(p) || ts.isMetaProperty(p) || ts.isJsxAttribute(p) || ts.isNamedTupleMember(p) || ts.isEnumMember(p) || ts.isPropertyAssignment(p)) return p.name !== n;
   if (ts.isQualifiedName(p)) return p.right !== n;

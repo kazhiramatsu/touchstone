@@ -31,16 +31,16 @@ const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load
 /** What a run under Node showed: what stood where, and which types were wrong; and of several modules the text that ran.
  *  `tested`: the same of the program with a test in the place of each cast, if it has one, and `written`: with the tests
  *  written down that it calls for. */
-export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording }
+export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording; writtenText?: string }
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested);
-  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some(isTest) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper) }) };
+  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some(isTest) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }) };
 }
 /** The answer for the program with its tests written down, and the casts that are without one. */
-function written(t: Result): { result: Result; without: Written["without"] } | undefined {
+function written(t: Result): { result: Result; without: Written["without"]; text: string } | undefined {
   if (!t.goals.some((g) => g.verdict === "tested")) return undefined;
   const { text, without } = write(t), { program, source } = load("written.ts", text);
-  return { result: checkSource(program, source), without };
+  return { result: checkSource(program, source), without, text };
 }
 const isTest = (g: GoalResult): boolean => g.place.kind === "claim" || g.place.kind === "given";
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
@@ -80,11 +80,14 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)
   if (many(w.result) > (w.without.length ? many(r) : many(t))) wrong.push(`with its tests written down ${many(w.result)} goals are open, with its casts as tests ${many(t)}, without them ${many(r)}`);
-  if (run?.written?.failed) return [...wrong, `with its tests written down it does not run: ${run.written.failed}`];
+  // (what was kept of a run is of the text that was written then: where it is written otherwise now, that runs, or is taken from
+  //  the runs that are kept by their texts)
+  const ran = run?.written && (run.writtenText === w.text ? run.written : record(w.result, undefined, keeper));
+  if (ran?.failed) return [...wrong, `with its tests written down it does not run: ${ran.failed}`];
   // (and where each cast has its test it ends as the program with its casts as tests does: a test that cannot run is none)
   const how = (x: Recording): string | undefined => x.ended?.replace(/^Uncaught /, "").split(":")[0];
-  if (!w.without.length && run?.written && run.tested && how(run.written) !== how(run.tested)) wrong.push(`with its tests written down it ends ${run.written.ended ? `with ${run.written.ended}` : "by itself"}, with its casts as tests ${run.tested.ended ? `with ${run.tested.ended}` : "by itself"}`);
-  for (const m of run?.written ? compare(w.result, run.written).slice(0, 5) : []) wrong.push(`with its tests written down ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
+  if (!w.without.length && ran && run?.tested && how(ran) !== how(run.tested)) wrong.push(`with its tests written down it ends ${ran.ended ? `with ${ran.ended}` : "by itself"}, with its casts as tests ${run.tested.ended ? `with ${run.tested.ended}` : "by itself"}`);
+  for (const m of ran ? compare(w.result, ran).slice(0, 5) : []) wrong.push(`with its tests written down ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   return wrong;
 }
 
