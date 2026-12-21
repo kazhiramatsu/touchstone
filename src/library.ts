@@ -656,6 +656,14 @@ export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegE
 /** Only these calls with the whole path written out. The value of Function.prototype.call would let the
  *  program call a different function. No program here can install a getter for Symbol.toStringTag. */
 export const borrowed = new Map<string, LibraryCall>([
+  // (every numeric view has the same fill. The value and the bounds can run code even if the
+  //  array is empty. A receiver that is no view throws)
+  ...NUMBERS.map((k): [string, LibraryCall] => [`${k}.prototype.fill.call`, (o, args, d) => {
+    coerce(o, args.slice(1, 4));
+    return itsArgument(o, args, d, []);
+  }]),
+  ["TextEncoder.prototype.encode.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["nums", d]); return true; }],
+  ["TextDecoder.prototype.decode.call", (o, args, d) => { data(o, args.slice(1, 3)); o.emit(["prim", d, "str"]); return true; }],
   ["Object.prototype.toString.call", (o, _args, d) => { o.emit(["prim", d, "str"]); return true; }],
   ["Object.prototype.hasOwnProperty.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
   ["Object.prototype.propertyIsEnumerable.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
