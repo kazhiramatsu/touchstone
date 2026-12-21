@@ -532,7 +532,7 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
 } satisfies Record<string, Constant>));
 
 /** The array's methods that take any number of arguments, and from which on they are alike. */
-export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2]]);
+export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2], ["toSpliced", 2]]);
 
 /** The array's methods, `a` the array. */
 export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
@@ -585,6 +585,27 @@ const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.em
 /** What goes through the values one by one goes to `d`. */
 const through = (o: Out, values: number, d: number, by = EACH): void => { o.emit(["new", d, o.classOf(by), []]); o.emit(["set", d, VALUES, values]); };
 
+/** Calls `toLocaleString` of an object or a class instance, or its `toString` where it inherits `Object.prototype`'s. */
+export function toLocale(o: Out, target: number, args: number[], d: number): void {
+  const object = o.temp(), noArr = o.temp(), noNums = o.temp(), noOut = o.temp(), mine = o.temp();
+  for (const t of ["object", "function"]) o.emit(["assume", object, target, ["typeof", t], true]);
+  o.emit(["assume", noArr, object, ["arr"], false]);
+  o.emit(["assume", noNums, noArr, ["made", "numbers"], false]);
+  o.emit(["assume", noOut, noNums, ["made", "outside"], false]);
+  o.emit(["assume", mine, noOut, ["has", "toString"], true]);
+  const loc = [args[0] ?? undef(o), args[1] ?? undef(o)];
+  if (o.accessors.has("toLocaleString")) {
+    o.emit(["callm", d, mine, "toLocaleString", loc]);
+  } else {
+    const m = read(o, mine, "toLocaleString"), fn = o.temp(), own = o.temp();
+    o.emit(["assume", fn, m, ["made", "outside"], false]);
+    o.emit(["call", d, fn, mine, loc]);
+    o.emit(["own", own, mine, "toLocaleString"]);
+    o.emit(["call", d, own, mine, loc]);
+  }
+  o.emit(["callm", d, mine, "toString", []]);
+}
+
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
@@ -623,7 +644,63 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   sort: (o, a, args, d) => { asks(o, a, args); moves(o, a); o.emit(["copy", d, a]); },
   toSorted: (o, a, args, d) => { asks(o, a, args); const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
   toReversed: (o, a, _args, d) => { const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
+  toSpliced: (o, a, args, d) => {
+    coerce(o, args.slice(0, 2));
+    const r = made(o);
+    o.emit(["putElem", r, element(o, a)]);
+    for (const v of args.slice(2)) o.emit(["putElem", r, v]);
+    o.emit(["copy", d, r]);
+  },
+  with: (o, a, args, d) => {
+    coerce(o, args.slice(0, 1));
+    const r = made(o);
+    o.emit(["putElem", r, element(o, a)]);
+    o.emit(["putElem", r, args[1] ?? undef(o)]);
+    o.emit(["copy", d, r]);
+  },
+  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); moves(o, a); o.emit(["copy", d, a]); },
+  flat: (o, a, args, d) => {
+    const r = made(o);
+    if (args.length === 0) {
+      const x = element(o, a), sub = o.temp(), one = o.temp();
+      o.emit(["assume", sub, x, ["arr"], true]);
+      o.emit(["putElem", r, element(o, sub)]);
+      o.emit(["assume", one, x, ["arr"], false]);
+      o.emit(["putElem", r, one]);
+    } else {
+      coerce(o, args.slice(0, 1));
+      const all = element(o, a), sub = o.temp();
+      o.emit(["assume", sub, all, ["arr"], true]);
+      o.emit(["elem", all, sub]);
+      o.emit(["putElem", r, all]);
+    }
+    o.emit(["copy", d, r]);
+  },
+  flatMap: (o, a, args, d) => {
+    const r = made(o), v = callback(o, a, args, element(o, a)), xs = o.temp(), one = o.temp();
+    o.emit(["assume", xs, v, ["arr"], true]);
+    o.emit(["putElem", r, element(o, xs)]);
+    o.emit(["assume", one, v, ["arr"], false]);
+    o.emit(["putElem", r, one]);
+    o.emit(["copy", d, r]);
+  },
   join: (o, a, args, d) => { coerce(o, [a, args[0]]); o.emit(["prim", d, "str"]); },
+  toString: ((o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); }) satisfies ArrayCall,
+  toLocaleString: ((o, a, args, d) => {
+    const loc = args.slice(0, 2);
+    if (loc.length) data(o, loc);
+    const all = o.temp(), sub = o.temp(), r = o.temp();
+    o.emit(["elem", all, a]);
+    o.emit(["assume", sub, all, ["arr"], true]);
+    o.emit(["elem", all, sub]);
+    toLocale(o, all, loc, r);
+    o.emit(["coerce", r]);
+    o.emit(["prim", d, "str"]);
+  }) satisfies ArrayCall,
+  valueOf: ((o, a, _args, d) => o.emit(["copy", d, a])) satisfies ArrayCall,
+  hasOwnProperty: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  propertyIsEnumerable: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  isPrototypeOf: ((o, _a, _args, d) => o.emit(["prim", d, "bool"])) satisfies ArrayCall,
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 

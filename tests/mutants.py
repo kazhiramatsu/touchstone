@@ -428,6 +428,23 @@ MUTANTS = [
     ("what ends behind what begins there", W, "(a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end)", "(b.end - a.end)"),
     ("a program without all of its tests is written", M, "if (without.length) {", "if (false) {"),
     ("an object that nobody got has all that it was to have", O, "!knownTo(whole, o)", "knownTo(whole, o)"),
+    # more array methods
+    ("`copyWithin` leaves elements in place", B, '  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); moves(o, a); o.emit(["copy", d, a]); },', '  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },'),
+    ("`copyWithin` coerces only two indices", B, '  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); moves(o, a); o.emit(["copy", d, a]); },', '  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 2)); moves(o, a); o.emit(["copy", d, a]); },'),
+    ("an array's `with` forgets the replacement", B, '    o.emit(["putElem", r, args[1] ?? undef(o)]);\n    o.emit(["copy", d, r]);\n  },\n  copyWithin', '    o.emit(["copy", d, r]);\n  },\n  copyWithin'),
+    ("an array's `with` does not coerce its index", B, '  with: (o, a, args, d) => {\n    coerce(o, args.slice(0, 1));', '  with: (o, a, args, d) => {\n    void args[0];'),
+    ("`toSpliced` forgets the inserted items", B, '    for (const v of args.slice(2)) o.emit(["putElem", r, v]);\n    o.emit(["copy", d, r]);\n  },\n  with', '    o.emit(["copy", d, r]);\n  },\n  with'),
+    ("`toSpliced` does not coerce its counts", B, '  toSpliced: (o, a, args, d) => {\n    coerce(o, args.slice(0, 2));', '  toSpliced: (o, a, args, d) => {\n    void args;'),
+    ("`flat` with a depth flattens only one level", B, '      const all = element(o, a), sub = o.temp();\n      o.emit(["assume", sub, all, ["arr"], true]);\n      o.emit(["elem", all, sub]);\n      o.emit(["putElem", r, all]);', '      const x = element(o, a), sub = o.temp();\n      o.emit(["assume", sub, x, ["arr"], true]);\n      o.emit(["putElem", r, element(o, sub)]);\n      o.emit(["putElem", r, x]);'),
+    ("`flat` does not coerce its depth", B, '    } else {\n      coerce(o, args.slice(0, 1));', '    } else {\n      void args;'),
+    ("`flatMap` does not flatten arrays that its callback gives", B, '    o.emit(["assume", xs, v, ["arr"], true]);\n    o.emit(["putElem", r, element(o, xs)]);', '    o.emit(["assume", xs, v, ["arr"], true]);\n    o.emit(["putElem", r, xs]);'),
+    ("`flatMap` drops non-arrays that its callback gives", B, '    o.emit(["assume", one, v, ["arr"], false]);\n    o.emit(["putElem", r, one]);\n    o.emit(["copy", d, r]);\n  },\n  join', '    o.emit(["assume", one, v, ["arr"], false]);\n    o.emit(["copy", d, r]);\n  },\n  join'),
+    ("an array's `toString` coerces nothing", B, '  toString: ((o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); }) satisfies ArrayCall,', '  toString: ((o, _a, _args, d) => { o.emit(["prim", d, "str"]); }) satisfies ArrayCall,'),
+    ("an array's `toLocaleString` skips nested arrays", B, '    o.emit(["elem", all, a]);\n    o.emit(["assume", sub, all, ["arr"], true]);\n    o.emit(["elem", all, sub]);\n    toLocale', '    o.emit(["elem", all, a]);\n    void sub;\n    toLocale'),
+    ("an array's `toLocaleString` does not coerce what an element gives", B, '    toLocale(o, all, loc, r);\n    o.emit(["coerce", r]);', '    toLocale(o, all, loc, r);'),
+    ("an array's `toLocaleString` ignores its options", B, '    if (loc.length) data(o, loc);\n    const all', '    const all'),
+    ("an array's `hasOwnProperty` does not coerce its key", B, '  hasOwnProperty: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,', '  hasOwnProperty: ((o, _a, _args, d) => { o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,'),
+    ("an array's `propertyIsEnumerable` does not coerce its key", B, '  propertyIsEnumerable: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,', '  propertyIsEnumerable: ((o, _a, _args, d) => { o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
