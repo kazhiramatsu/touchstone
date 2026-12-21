@@ -215,7 +215,8 @@ checker followed tests better and fifty lines said what they had only meant.
 3. **The language**, in the order of what tsc-ts uses. Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a
    class can have; rest and spread; arrays of numbers, errors, `Object`'s functions, names made at run time, what programs
    for the command line use of Node, several modules; generators, promises and async functions, async generators and
-   `for await` (2026-12-21). To come: methods with computed names, `Proxy`. What to mind:
+   `for await` (2026-12-21). To come: methods with computed names, and what looks behind an object (below,
+   "Reflection"). What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
@@ -521,6 +522,72 @@ something else than an A, null or undefined, and in which a call that gives a `T
   class that cannot be named there, that each call makes again (`instanceof` would not let through an instance of another
   call's), that stands in a case (another case may run first) or whose name is given something else; then nothing is
   written, and the places are told.
+
+## Reflection
+
+Designed (2026-12-21), not built. Of garnet's 941 programs 473 cannot be told, and 77 of them for this alone: what looks
+behind an object, and `Proxy`. The reasons, by how many of the 941 have each: `Object.defineProperty` 87, `.prototype` of a
+class 69, `getOwnPropertyDescriptor` 58, `getPrototypeOf` 51, `Object.create` of something else than null 50,
+`setPrototypeOf` 46, `new Proxy` 45, `getOwnPropertyNames` 40, `Object.prototype.toString.call` 37.
+
+**What the rules assume, and what of it goes.** An instance finds its methods and accessors in its class, which nothing
+changes; a class is the only thing an instance inherits from; an object has accessors of its own only where a literal or a
+class statement wrote them; no value is the prototype itself. Each of these becomes a fact that the program's instructions
+make, so that a program which never looks behind an object makes none of them, and its answer stays what it is: the
+slices below are measured on the 941 programs and on tsc-ts, which have to keep every answer that does not depend on what
+they add.
+
+**Decisions.**
+
+- **A prototype is a value**: `proto c i`, the prototype object of the i-th evaluation of class c. `C.prototype` reads it,
+  `Object.getPrototypeOf` and `__proto__` give it. It has the class's members, then what is stored or defined on it, then
+  what the prototypes above have; its `constructor` is `cls c i`. An instance of c reads, calls and stores through what its
+  class's prototype and those above it have been given, beside what the class wrote (both: a "may" fact cannot take the
+  class's method away, and `readAbsent` gives undefined for what a `delete` took). `Sub.prototype instanceof Base` holds; no
+  class type accepts a prototype, for it has none of an instance's fields.
+- **What an object inherits from is a fact where the program changes it**: `relinked o p`, made by `Object.setPrototypeOf`,
+  `__proto__ =`, `Reflect.setPrototypeOf`, `Object.create(p)` and `Reflect.construct` with another `newTarget`. A read, a
+  call and a store on o go through p as well (an accessor found there gets o for its `this`), and `o instanceof C` may come
+  out either way. A goal does not accept a value that may be relinked, even an instance of the right class: its methods may
+  be another's, which is what garnet would call. The kernel's `allowed` asks the certificate for that.
+- **A descriptor is what the lowering takes apart.** `Object.defineProperty(o, k, d)` reads `value`, `get` and `set` of d as
+  the library does (by `[[Get]]`, so d's own getters run), and writes `define`, `getter` and `setter` of o. That o may get an
+  accessor is no longer a literal's and a class's alone (`accessorOn`): an instance and a prototype may too, and their reads
+  ask `getterOwn` already. `writable`, `enumerable` and `configurable` take nothing away from what may stand anywhere, and
+  what a store into a property that cannot be written throws is an error of the engine's, which every `catch` has
+  (`catchEngine`): they are read, and kept by nobody. `getOwnPropertyDescriptor(o, k)` makes an object whose `value` is what
+  o's own property holds (of a prototype, the class's method too), whose `get` and `set` are o's own accessors, a new
+  instruction (`accessorOf d o k get`), and is undefined as well. `getOwnPropertyNames`, `getOwnPropertySymbols` and
+  `Reflect.ownKeys` give lists of texts and symbols, as `Object.keys` does.
+- **A proxy is a value of its own sort**, `proxy a n j`, with its target and its handler as facts. Every instruction on a
+  proxy calls the trap that the handler may have (a read of the handler's property of that name) with the target, the
+  name and the proxy, and does to the target what it would do without one: a read gives both what the trap gives and what
+  the target has. `p instanceof C` may come out either way, and no class type accepts a proxy. This is the slice that
+  touches every rule of the kernel, and goes last of those that are the program's.
+- **The library's prototypes as values** (`Object.prototype.toString.call(x)`, `Array.prototype.map.call(xs, f)`,
+  `Object.prototype.hasOwnProperty.call(o, k)`) are functions of the library with a receiver that the program gives: they
+  belong to the functions of the library as values, and what is stored into one of the library's prototypes stays
+  refused (it would show in every object, and no rule follows that).
+- **What stays refused**: an accessor on an array's element (every read of an element, the library's among them, would have
+  to ask it), a prototype that the program spells by a name it makes as it runs (`maySpell`), and a store into the library's
+  prototypes.
+
+**Slices**, each with its rules, the kernel's check and its proof, the prover, the lowering, and tests in `tests/rules`,
+`tests/refused`, `tests/library.ts` and the grammars; of the 77 programs each frees, as far as the reasons say:
+
+| | what | instructions and values | frees, alone | frees, with those above |
+|---|---|---|---|---|
+| R1 | descriptors: `defineProperty`, `defineProperties`, `getOwnPropertyDescriptor(s)`, `getOwnPropertyNames`, `getOwnPropertySymbols`, `Reflect`'s of these | `accessorOf`; accessors of instances and classes | 26 | 26 |
+| R2 | prototypes as values: `C.prototype`, `getPrototypeOf`, `__proto__` read | `proto c i` | 8 | 37 |
+| R3 | prototypes that change: `setPrototypeOf`, `Object.create(p)`, `__proto__ =`, `Reflect.construct` | `relink`, `relinked o p` | | 50 |
+| R4 | `Proxy`, `Proxy.revocable` | `proxy d t h`, `proxy a n j` | | 56 |
+| R5 | the library's prototypes as receivers' functions | (the library's) | | 77 |
+
+R1 comes first because it frees most alone and changes the fewest rules: own accessors exist, and only where they may stand
+changes. R2 is what R1 needs for a prototype (`Object.defineProperty(C.prototype, ...)`), and R3 needs R2's values. Each slice
+begins with programs written by hand for what it must not let through (a method stored on a prototype after the test of a
+property, a getter defined on an instance that stores what was tested, a relinked instance passed to a parameter of its
+class), and ends with the reader's questions (`tests/review/questions.py`) for its part.
 
 ## Others
 
