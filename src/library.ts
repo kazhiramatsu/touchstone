@@ -196,7 +196,7 @@ function calledLater(o: Out, f: number, args: number[], more?: number): number {
 
 /** The class of promises. What one is fulfilled with it keeps under VALUES, and under RESOLVE and REJECT the functions that
  *  settle it. A rejection is thrown, and whoever catches anything gets what is thrown. */
-export const PROMISE = "Promise", RESOLVE = "\ue001resolve", REJECT = "\ue001reject";
+export const PROMISE = "Promise", REGEXP = "RegExp", RESOLVE = "\ue001resolve", REJECT = "\ue001reject";
 /** The name of a function that the library makes as it runs (`Out.code`): under Node it is one of Node's. */
 export const MADE = "(a function of the library's)";
 interface Settled { p: number; resolve: number; reject: number }
@@ -519,6 +519,27 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d, [said]) => all(o, args, d, "other") && Boolean(said) && !said!.startsWith("nodejs."),
   "Symbol.keyFor": (o, _args, d) => { o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; },
   "Date.UTC": toNumber, "Date.parse": toNumber, Date: (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
+  RegExp: (o, [pattern, flags], d) => {
+    const r = o.temp();
+    o.emit(["new", r, o.classOf(REGEXP), [pattern ?? undef(o), flags ?? undef(o)]]);
+    o.emit(["copy", d, r]);
+    if (pattern !== undefined) {
+      // (without flags, RegExp(r) returns r itself when r is a RegExp or an IsRegExp object with constructor === RegExp)
+      const rx = o.temp(), out = o.temp(), object = o.temp(), mine = o.temp(), sym = o.temp();
+      o.emit(["assume", rx, pattern, ["inst", o.classOf(REGEXP)], true]);
+      o.emit(["copy", d, rx]);
+      o.emit(["assume", out, pattern, ["made", "outside"], true]);
+      o.emit(["copy", d, out]);
+      for (const t of ["object", "function"]) o.emit(["assume", object, pattern, ["typeof", t], true]);
+      o.emit(["assume", mine, object, ["made", "outside"], false]);
+      o.emit(["get", sym, mine, BY_A_SYMBOL]);
+      const isRe = where(o, mine, sym);
+      read(o, isRe, "constructor");
+      o.emit(["copy", d, isRe]);
+    }
+    return true;
+  },
+  "RegExp.escape": (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
   encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString,
   setTimeout: timer, setInterval: timer, clearTimeout: forgets, clearInterval: forgets,
   queueMicrotask: (o, [f], d) => { if (f !== undefined) later(o, f, []); o.emit(["undef", d]); return true; },
@@ -562,7 +583,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
     o.emit(["copy", d, where(o, onlyOutside(o), primVal)]);
     return true;
   },
-  ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
+  ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
 } satisfies Record<string, LibraryCall>));
@@ -834,8 +855,39 @@ export const objectCalls = new Map<string, ArrayCall>(Object.entries({
   }) satisfies ArrayCall,
 } satisfies Record<string, ArrayCall>));
 
+/** What `new RegExp(pattern, flags)` and `RegExp.prototype.compile` read and coerce: `pattern` is coerced unless it is
+ *  a RegExp or an object with `[Symbol.match]` (whose `.source` and `.flags` are read and coerced), and `flags` is coerced. */
+function regexpArgs(o: Out, pattern: number | undefined, flags: number | undefined): void {
+  if (flags !== undefined) o.emit(["coerce", flags]);
+  if (pattern === undefined) return;
+  const object = o.temp(), mine = o.temp(), sym = o.temp();
+  for (const t of ["object", "function"]) o.emit(["assume", object, pattern, ["typeof", t], true]);
+  o.emit(["assume", mine, object, ["made", "outside"], false]);
+  o.emit(["get", sym, mine, BY_A_SYMBOL]);
+  const isRe = where(o, mine, sym);
+  coerce(o, [read(o, isRe, "source"), read(o, isRe, "flags"), pattern]);
+}
+/** What string methods do to a `RegExp` argument: coerce and update its `lastIndex`, and refuse if the program replaced
+ *  its `.exec` or `.constructor` (which V8 calls for matching or species). */
+function useRegExp(o: Out, what: number): void {
+  if (!o.names(REGEXP)) return;
+  const re = o.temp(), ex = o.temp(), ct = o.temp();
+  o.emit(["assume", re, what, ["inst", o.classOf(REGEXP)], true]);
+  o.emit(["coerce", read(o, re, "lastIndex")]);
+  o.emit(["set", re, "lastIndex", prim(o, "num")]);
+  o.emit(["own", ex, re, "exec"]);
+  o.emit(["own", ct, re, "constructor"]);
+  o.emit(["lib", o.temp(), [ex, ct]]);
+}
 /** The methods of a string that do more than give a primitive for plain arguments. */
-const matches: ArrayCall = (o, _s, args, d) => o.emit(["lib", d, args]);
+const matches: ArrayCall = (o, s, [what], d) => {
+  if (what !== undefined) {
+    useRegExp(o, what);
+    byItsSymbol(o, s, what, undefined, d);
+    regexpArgs(o, what, undefined);
+  }
+  o.emit(["outside", d]);
+};
 /** What an object that is given to `replace`, `replaceAll` or `split` gives by the method that it has under a symbol of the
  *  library's, called with the text and the other argument. (`Symbol("x").constructor.replace` is that symbol, and is
  *  something from outside here: what is stored under it is stored under a name that nobody knows.) */
@@ -852,6 +904,7 @@ function byItsSymbol(o: Out, s: number, what: number, other: number | undefined,
   o.emit(["copy", d, r]);
 }
 const replaces: ArrayCall = (o, s, [what, by], d) => {
+  if (what !== undefined) useRegExp(o, what);
   if (what !== undefined) byItsSymbol(o, s, what, by, d);
   coerce(o, [what]);
   if (by !== undefined) {
@@ -877,9 +930,9 @@ const strLocaleCase: ArrayCall = (o, _s, args, d) => {
 };
 export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   // (a group that is not there is undefined among the parts)
-  split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
+  split: (o, s, args, d) => { if (args[0] !== undefined) useRegExp(o, args[0]); if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
   match: matches, matchAll: matches, replace: replaces, replaceAll: replaces,
-  search: (o, s, [what], d) => { if (what !== undefined) byItsSymbol(o, s, what, undefined, d); coerce(o, [what]); o.emit(["prim", d, "num"]); },
+  search: (o, s, [what], d) => { if (what !== undefined) { useRegExp(o, what); byItsSymbol(o, s, what, undefined, d); } coerce(o, [what]); o.emit(["prim", d, "num"]); },
   [ITERATOR]: (o, _s, _args, d) => through(o, prim(o, "str"), d),
   concat: (o, _s, args, d) => { coerce(o, args); o.emit(["prim", d, "str"]); },
   at: strPrim(1, "str", true), charAt: strPrim(1, "str"), repeat: strPrim(1, "str"), normalize: strPrim(1, "str"),
@@ -1050,6 +1103,20 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["TextDecoder", { ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
   ] }],
+  [REGEXP, { outside: true,
+    statics: ["escape", "input", "$_", "lastMatch", "$&", "lastParen", "$+", "leftContext", "$`", "rightContext", "$'", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9"],
+    fields: [0, (o, self) => o.emit(["define", self, "lastIndex", prim(o, "num")])],
+    ctor: [2, (o, _self, [pattern, flags]) => regexpArgs(o, pattern, flags)],
+    getters: [
+      ...["dotAll", "global", "hasIndices", "ignoreCase", "multiline", "sticky", "unicode", "unicodeSets"].map((k): [string, LibraryFunction] => [k, gives("bool")]),
+      ["flags", gives("str")], ["source", gives("str")],
+    ],
+    methods: [
+      [["exec"], [1, (o, self, [text], d) => { o.emit(["coerce", text!]); o.emit(["coerce", read(o, self, "lastIndex")]); o.emit(["set", self, "lastIndex", prim(o, "num")]); o.emit(["outside", d]); }]],
+      [["test"], [1, (o, self, [text], d) => { o.emit(["callm", o.temp(), self, "exec", [text!]]); o.emit(["prim", d, "bool"]); }]],
+      [["toString"], [0, (o, self, _args, d) => { coerce(o, [read(o, self, "source"), read(o, self, "flags")]); o.emit(["prim", d, "str"]); }]],
+      [["compile"], [2, (o, self, [pattern, flags], d) => { regexpArgs(o, pattern, flags); o.emit(["set", self, "lastIndex", prim(o, "num")]); o.emit(["copy", d, self]); }]],
+    ] }],
   ["DataView", { outside: true, ctor: [3, (o, _self, [_buf, offset, length]) => coerce(o, [offset, length])],
     getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
     methods: [

@@ -43,7 +43,7 @@ const ways = (m: Maker, as: readonly string[]): string[] => [filled(m, as), ...(
 /** What has a rule only where its argument is written out. */
 const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 /** What no program can have as a value. */
-const NAMED = /^Array$|Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
+const NAMED = /^Array$|Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|^RegExp$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
@@ -58,6 +58,8 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "BigInt.asIntN": [["8", "255n"], ["K", "1n"], ["8", "K"], ["K", "K"], []],
   "BigInt.asUintN": [["8", "255n"], ["K", "1n"], ["8", "K"], ["K", "K"], []],
   "ArrayBuffer.isView": [["new Uint8Array(2)"], ["new ArrayBuffer(4)"], ["K"], ["1"], []],
+  RegExp: [['"a+"', '"gi"'], ["K", "K"], ["/a+/g"], ["/a+/g", '"i"'], ["undefined", '"g"'], []],
+  "RegExp.escape": [['"a.b"'], ["K"], ["1"], []],
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
@@ -99,7 +101,7 @@ for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
 });
 for (const [name, { ctor, methods }] of libraryClasses) {
-  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "DataView" ? "new DataView(new ArrayBuffer(16))" : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
+  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "RegExp" ? 'new RegExp("a+", "g")' : name === "DataView" ? "new DataView(new ArrayBuffer(16))" : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
   // (a generator is made by a function of the program: one that is handed things and yields them, one that yields what is in
   //  an array and in another generator, and one that catches what it is thrown and yields that)
   const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
@@ -117,6 +119,7 @@ for (const [name, { ctor, methods }] of libraryClasses) {
     }
   });
   if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
+  else if (name === "RegExp") program("new RegExp", (m) => { for (const as of [['"a+"', '"g"'], ["K", "K"], ["/a+/g"], ["/a+/g", '"i"'], ["undefined", '"g"'], []]) m.line(`const c: any = new RegExp(${filled(m, as)}); console.log(c instanceof RegExp, c.source, c.flags, c.global, c.lastIndex); c.lastIndex = 1;`); });
   else if (name === "DataView") program("new DataView", (m) => { for (const as of [["new ArrayBuffer(16)"], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "4", "8"], ["K"]]) m.line(`const c: any = new DataView(${filled(m, as)}); console.log(c instanceof DataView, c.byteLength, c.byteOffset, typeof c.buffer);`); });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
   else if (name !== EACH && name !== HELPER && name !== GENERATOR && name !== ASYNC_GENERATOR) program(`new ${name}`, (m) => {

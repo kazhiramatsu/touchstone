@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, fnCalls, numberCalls, objectCalls, primNumberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REGEXP, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, fnCalls, numberCalls, objectCalls, primNumberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -409,6 +409,7 @@ class Lowering {
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
+      if (ts.isRegularExpressionLiteral(n)) this.libraryNames.add(REGEXP);
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
         if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(key(s));
@@ -1493,7 +1494,7 @@ class Lowering {
       case K.TrueKeyword: return this.constant("bool", "true", e);
       case K.FalseKeyword: return this.constant("bool", "false", e);
       case K.NullKeyword: return this.undef(e);
-      case K.RegularExpressionLiteral: { const d = this.temp(e); this.emit(["outside", d], e); return d; }
+      case K.RegularExpressionLiteral: { const d = this.temp(e); this.makers.add(e); this.emit(["new", d, this.libraryClass(REGEXP), []], e); return d; }
       case K.TemplateExpression: {
         const t = e as ts.TemplateExpression;
         this.take(t.head);
@@ -2365,6 +2366,7 @@ class Lowering {
         if (p === undefined) { this.refuse(t.expression, "extends something that is no class of the program"); continue; }
         // (what a promise's methods give is made by the constructor that the promise has, and its `then` may be another's)
         if (lib === PROMISE) { this.refuse(t.expression, "a class below Promise"); continue; }
+        if (lib === REGEXP) { this.refuse(t.expression, "a class below RegExp"); continue; }
         if (this.isBelow(p, id)) { this.refuse(t.expression, "a class that extends itself"); continue; }
         cls.parent = p;
         sup = this.expr(t.expression);
