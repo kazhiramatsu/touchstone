@@ -166,6 +166,10 @@ P['29_descriptors'] = dict(area='what `Object.defineProperty` and its kin give a
   code=ts(between(library, '/** What of the value is an object of any kind', 'const undef = (o: Out)')) + '\n\n' + ts(between(library, '  "Object.defineProperty": (o, [to, key, desc]', '  "Array.from": (o, [from, f, self], d)')),
   notes='An object may have an accessor of its own: `["getter", o, k, f]` gives o one of each function of the program\'s at f, and `["accessor", d, o, k, true]` gives d the getters that o has of its own under k (under any where k is null). `refusedWhere(o, x, why)` has no rule where something stands at x; `o.theirs(v)` is what of v is an instance of a class of the library\'s. `keys` has the names that the arguments spell, where they are written out.',
   question=Q + ' Think of the order in which the library reads a descriptor and of what runs then, of an object that has the property already, of what a store into it does afterwards, of the `this` of an accessor, and of what the names of an object can be.')
+P['30_borrowed'] = dict(area='a method of the library called with a receiver of the program',
+  code=ts(part('methodsOnly', 'methodPath', 'libraryAlias', 'borrowedMethod', 'libraryFunction', 'withReceiver', 'slicedArguments', 'oneByOne', 'call')) + '\n\n' + ts(library[library.index('/** What `apply` hands over.'):]),
+  notes='The method gets the receiver at `fn.self` and all arguments at `fn.rest`. For an array method a temporary array holds what was read by index. What moves is put back by index.',
+  question=Q + ' What getter, setter, conversion or callback could this leave out? Think of a receiver other than an array, a method passed on, arguments given at two different times, and a store through a name for the prototype.')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({
