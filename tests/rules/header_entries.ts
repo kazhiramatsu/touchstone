@@ -11,3 +11,7 @@ const get = Headers.prototype.get;
 const y: A = get.call(map, new class { toString() { return "y"; } }() as any) as any;
 const z: A = pairs.get("z") as any;
 console.log(x, y, z, get.call(record, "missing"));
+class Entries {
+  [Symbol.iterator]() { return [["w", new class { toString() { return "fourth"; } }()]].values(); }
+}
+console.log(new Headers(new Entries() as any).get("w"));

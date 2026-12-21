@@ -24,3 +24,5 @@ console.log(Object.prototype.hasOwnProperty.call(new A(), new class { toString()
 console.log(Object.prototype.propertyIsEnumerable.call(new A(), new class { toString() { return "a"; } }()));
 const send = Response.json;
 console.log(send(new B()).status, file instanceof Blob, form instanceof FormData);
+const HeaderClass = Headers;
+console.log(headers instanceof HeaderClass);
