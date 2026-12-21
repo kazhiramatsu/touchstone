@@ -83,7 +83,13 @@ messages are in English.
   may delete it), so asking whether a promise's `then` is a function let every promise be its own value. What only the
   program can have written is asked with `own`.
 - **What survives the mutation run is a test that nobody wrote**, until it is shown to change nothing. Of the survivors of
-  52298f3..802be6c a reader found thirty that make a wrong "proved" (`tests/rules/changed_out_of_sight.ts` and three more).
+  52298f3..802be6c a reader found thirty that make a wrong "proved" (`tests/rules/changed_out_of_sight.ts` and three more),
+  and of those of 47f2793..ff24d4e thirty more (`tests/rules/settled_in_odd_ways.ts` and four more), and on the way a wrong
+  "proved" of the checker itself.
+- **A test that something is no instance of a class lets nothing through where the class is never made**: what holds the
+  class is empty, and the test asks it. `x.k |= y` left out the instances of the classes with an accessor `k` so, and lost
+  the store of every object where such a class stood in a function that never ran. Leave out only what is made at the top of
+  the module, which is always there (`inOne`); everywhere else write the read and the store.
 - **How far things are told apart must not depend on types**, but for the way that says so: `tests/properties.ts` puts `any` in
   the place of every type. A budget that is counted in instructions does, if types add some.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else

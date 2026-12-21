@@ -1965,10 +1965,13 @@ class Lowering {
 
   /** `x.k |= r`, with what comes of it at `d`: of several objects that may stand there each gets what comes of its own, and not of
    *  another's. (An instance of a class with an accessor of the name is read, and then stored into.) False where it has to be
-   *  written as a read and a store for all of them. */
+   *  written as a read and a store for all of them: where such a class may never be made, for a test that something is no
+   *  instance of a class lets nothing through where there is none. What is made at the top of the module is there. */
   private inOne(t: ts.Expression, d: number, r: number, op: Bitwise): boolean {
     const name = ts.isPropertyAccessExpression(t) ? this.nameOf(t.name) : undefined, object = this.parts.get(t)?.object;
     if (name === undefined || object === undefined || this.looseAccessors.has(name) || isIndexed(name) || this.libraryPath(t) !== undefined || this.goalOf(this.typeOf(t))) return false;
+    const inside = (c: ts.Node): boolean => ts.findAncestor(c.parent, (p) => isFunction(p) || ts.isClassLike(p) || ts.isClassStaticBlockDeclaration(p)) !== undefined;
+    if ((this.classAccessors.get(name) ?? []).some(inside)) return false;
     this.take((t as ts.PropertyAccessExpression).name);
     const some = (q: number, c: number, truth: boolean): number => { const s = this.temp(t); this.emit(["assume", s, q, ["inst", c], truth], t); return s; };
     const classes = (this.classAccessors.get(name) ?? []).map((c) => this.classOf.get(c)!);
