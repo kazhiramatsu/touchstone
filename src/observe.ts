@@ -243,7 +243,11 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const inferred = (o: ts.Node): string | undefined => {
       const p = o.parent;
       if (through(p)) return inferred(p);
-      if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) return nameOf(p.name);
+      if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) {
+        // (a function takes the symbol's description in brackets, not the key by which the IR knows it)
+        const k = nameOf(p.name);
+        return k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : k;
+      }
       if ((ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) && p.initializer === o && ts.isIdentifier(p.name)) return p.name.text;
       if (ts.isShorthandPropertyAssignment(p) && p.objectAssignmentInitializer === o) return p.name.text;
       if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
