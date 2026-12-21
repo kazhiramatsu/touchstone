@@ -144,5 +144,5 @@ export const oneName = (path: string): string => names.get(path) ?? path;
 /** The module's name with `node:` before it, where it is Node's. */
 export const moduleName = (text: string): string => (builtinModules.includes(text) && !text.startsWith("node:") ? `node:${text}` : text);
 /** What a module exports that is a global too: there it has its rules. */
-const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|set\w+|clear\w+)$)/;
+const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|URLSearchParams|set\w+|clear\w+)$)/;
 export const globalName = (path: string): string => { const m = GLOBAL.exec(path); return m ? m[1] ?? (m[2] ? `process.${m[2]}` : m[3]!) : path; };

@@ -102,9 +102,10 @@ piece("the tables", () => {
   // does not have would be found in it (`"return" in xs.values()`)
   const up = (o: object, n: number): object[] => Array.from({ length: n }, () => (o = Object.getPrototypeOf(o) as object)), helper = ([].keys() as unknown as { map(f: () => 0): object }).map(() => 0);
   const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
+  const chain = (name: string | undefined): object[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [(globalThis as unknown as Record<string, { prototype: object }>)[name!]!.prototype, ...chain(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
     // (an error's name and message are its own here)
-    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator](), new Headers().keys(), new FormData().keys(), new URLSearchParams().keys()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : [chain(name)], here = methods(name);
     for (const protos of things) {
       const node = own(...protos, ...(error ? [Error.prototype] : [])), missing = node.filter((k) => ![...here, "constructor", ...(error ? ["name", "message"] : [])].includes(k)), more = here.filter((k) => !node.includes(k));
       if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);

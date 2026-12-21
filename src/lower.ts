@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REGEXP, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, fnCalls, numberCalls, objectCalls, primNumberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, FETCH, GENERATOR, HELPER, MADE, PROMISE, REGEXP, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, fnCalls, numberCalls, objectCalls, primNumberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -2367,6 +2367,7 @@ class Lowering {
         // (what a promise's methods give is made by the constructor that the promise has, and its `then` may be another's)
         if (lib === PROMISE) { this.refuse(t.expression, "a class below Promise"); continue; }
         if (lib === REGEXP) { this.refuse(t.expression, "a class below RegExp"); continue; }
+        if (lib !== undefined && FETCH.has(lib)) { this.refuse(t.expression, `a class below ${lib}`); continue; }
         if (this.isBelow(p, id)) { this.refuse(t.expression, "a class that extends itself"); continue; }
         cls.parent = p;
         sup = this.expr(t.expression);

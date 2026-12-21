@@ -498,6 +498,25 @@ MUTANTS = [
     ("`structuredClone` drops Map values", B, '  cloneClass("Map", (c, is) => { o.emit(["set", c, KEYS, where(o, child, is)]); o.emit(["set", c, VALUES, where(o, child, is)]); });', '  cloneClass("Map", (c, is) => { o.emit(["set", c, KEYS, where(o, child, is)]); });'),
     ("`structuredClone` drops Set values", B, '  cloneClass("Set", (c, is) => o.emit(["set", c, VALUES, where(o, child, is)]));', '  cloneClass("Set");'),
     ("`structuredClone` drops Error `cause`", B, '      has(o, ce, "cause", where(o, child, isErr));\n      o.emit(["copy", out, where(o, ce, isErr)]);', '      o.emit(["copy", out, where(o, ce, isErr)]);'),
+    # Fetch API
+    ("Fetch `Blob` constructor does not coerce non-Blob parts", B, '    o.emit(["assume", nonBlob, x, ["inst", o.classOf("Blob")], false]);\n    o.emit(["coerce", nonBlob]);', '    o.emit(["assume", nonBlob, x, ["inst", o.classOf("Blob")], false]);'),
+    ("Fetch `Blob` constructor ignores options", B, '  if (opts !== undefined) coerce(o, [read(o, opts, "type"), read(o, opts, "endings"), ...(lastModified ? [read(o, opts, "lastModified")] : [])]);', '  void opts; void lastModified;'),
+    ("Fetch `File` constructor does not coerce its name", B, '    ctor: [3, (o, _self, [bits, name, opts]) => { blobParts(o, bits, opts, true); if (name !== undefined) o.emit(["coerce", name]); }],', '    ctor: [3, (o, _self, [bits, _name, opts]) => { blobParts(o, bits, opts, true); }],'),
+    ("Fetch `Blob.prototype.slice` does not coerce its arguments", B, '      [["slice"], [3, (o, _self, args, d) => { coerce(o, args); o.emit(["new", d, o.classOf("Blob"), []]); }]],', '      [["slice"], [3, (o, _self, _args, d) => { o.emit(["new", d, o.classOf("Blob"), []]); }]],'),
+    ("Fetch `Headers` init ignores pair iteration", B, '  coerce(o, [iterate(o, x), owned(o, init)]);', '  coerce(o, [owned(o, init)]);'),
+    ("Fetch `Headers` init ignores record getters", B, '  coerce(o, [iterate(o, x), owned(o, init)]);', '  coerce(o, [iterate(o, x)]);'),
+    ("Fetch `URLSearchParams.forEach` ignores non-function name", B, '        o.emit(["assume", notFn, f!, ["typeof", "function"], false]);\n        show(o, [notFn]);', '        o.emit(["assume", notFn, f!, ["typeof", "function"], false]);'),
+    ("Fetch `FormData` drops a `Blob` wrapped into `File`", B, '  o.emit(["set", self, VALUES, where(o, freshFile, copied(o, isBlob, outBlob))]);\n', ''),
+    ("Fetch `Response` body ignores overwritten `.stream()`", B, '  o.emit(["callm", st, isBlob, "stream", []]);\n  o.emit(["lib", o.temp(), [st]]);', '  void st;'),
+    ("Fetch `Response` body does not coerce non-Blob body", B, '  o.emit(["assume", nonBlob, body, ["inst", o.classOf("Blob")], false]);\n  o.emit(["coerce", nonBlob]);', '  o.emit(["assume", nonBlob, body, ["inst", o.classOf("Blob")], false]);'),
+    ("Fetch `ResponseInit` ignores `status` and `statusText`", B, '  coerce(o, [read(o, init, "status"), read(o, init, "statusText")]);\n  headersInit(o, read(o, init, "headers"));', '  headersInit(o, read(o, init, "headers"));'),
+    ("Fetch `Response.json` does not serialize its value", B, '    if (value !== undefined) serialized(o, value);\n    if (init !== undefined) responseInit(o, init);', '    if (init !== undefined) responseInit(o, init);'),
+    ("Fetch `Response.redirect` does not coerce its arguments", B, '  "Response.redirect": (o, [url, status], d) => { coerce(o, [url, status]); o.emit(["new", d, o.classOf("Response"), []]); return true; },', '  "Response.redirect": (o, _args, d) => { o.emit(["new", d, o.classOf("Response"), []]); return true; },'),
+    ("Fetch `Request` constructor does not coerce non-Request input", B, '      o.emit(["assume", nonReq, input!, ["inst", o.classOf("Request")], false]);\n      o.emit(["coerce", nonReq]);', '      o.emit(["assume", nonReq, input!, ["inst", o.classOf("Request")], false]);'),
+    ("Fetch `RequestInit` ignores `signal` and `dispatcher`", B, '  o.emit(["lib", o.temp(), [read(o, init, "signal"), read(o, init, "dispatcher")]]);\n}', '}'),
+    ("Fetch subclass is allowed", L, '        if (lib !== undefined && FETCH.has(lib)) { this.refuse(t.expression, `a class below ${lib}`); continue; }\n', ''),
+    ("Fetch `Blob` dropped by `structuredClone`", B, '    o.emit(["copy", out, where(o, c, onlyBlob)]);\n  }\n  cloneClass("File");', '  }\n  cloneClass("File");'),
+    ("Fetch `settle` treats an array of numbers as a thenable", B, '  o.emit(["assume", nonNums, mine, ["made", "numbers"], false]);', '  o.emit(["copy", nonNums, mine]);'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

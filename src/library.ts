@@ -218,11 +218,16 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   o.emit(["assume", given, foreign(o), ["there", outside], true]);
   o.emit(["set", p, VALUES, given]);
   o.emit(["assume", mine, v, ["made", "outside"], false]);
+  // (an array of numbers cannot hold a function on `.then`, so it is never a thenable)
+  const nums = o.temp(), nonNums = o.temp();
+  o.emit(["assume", nums, mine, ["made", "numbers"], true]);
+  o.emit(["set", p, VALUES, nums]);
+  o.emit(["assume", nonNums, mine, ["made", "numbers"], false]);
   // (a primitive and undefined are what they are, and so is null, which may be the same here; of an object it is asked
   //  whether it has a `then`)
   const object = o.temp(), notObject = o.temp(), prim = o.temp();
-  for (const t of ["object", "function"]) o.emit(["assume", object, mine, ["typeof", t], true]);
-  o.emit(["assume", notObject, mine, ["typeof", "object"], false]);
+  for (const t of ["object", "function"]) o.emit(["assume", object, nonNums, ["typeof", t], true]);
+  o.emit(["assume", notObject, nonNums, ["typeof", "object"], false]);
   o.emit(["assume", prim, notObject, ["typeof", "function"], false]);
   o.emit(["set", p, VALUES, prim]);
   o.emit(["assume", plain, object, ["has", "then"], false]);
@@ -453,6 +458,15 @@ function cloneOne(o: Out, src: number, child: number, out: number): void {
   cloneClass("Set", (c, is) => o.emit(["set", c, VALUES, where(o, child, is)]));
   cloneClass(REGEXP);
   cloneClass("DataView");
+  if (o.names("Blob")) {
+    const isBlob = o.temp(), onlyBlob = o.temp(), c = o.temp();
+    o.emit(["assume", isBlob, nonOut, ["inst", o.classOf("Blob")], true]);
+    if (o.names("File")) o.emit(["assume", onlyBlob, isBlob, ["inst", o.classOf("File")], false]);
+    else o.emit(["copy", onlyBlob, isBlob]);
+    o.emit(["new", c, o.classOf("Blob"), []]);
+    o.emit(["copy", out, where(o, c, onlyBlob)]);
+  }
+  cloneClass("File");
   if (ERRORS.some((k) => o.names(k))) {
     const isErr = o.temp();
     o.emit(["assume", isErr, nonOut, ["inst", o.classOf("Error")], true]);
@@ -471,7 +485,7 @@ function cloneOne(o: Out, src: number, child: number, out: number): void {
   drop(["arr"]);
   drop(["made", "numbers"]);
   { const next = o.temp(); o.emit(["assume", next, plainSrc, ["has", "toString"], true]); plainSrc = next; }
-  for (const k of ["Date", "Map", "Set", "Error", REGEXP, "DataView", "WeakMap", "WeakSet", PROMISE, "TextEncoder", "TextDecoder"])
+  for (const k of ["Date", "Map", "Set", "Error", REGEXP, "DataView", ...FETCH, "WeakMap", "WeakSet", PROMISE, "TextEncoder", "TextDecoder"])
     if (o.names(k) || (k === "Error" && ERRORS.some((e) => o.names(e)))) drop(["inst", o.classOf(k)]);
   const plainObj = o.temp();
   o.emit(["obj", plainObj]);
@@ -625,6 +639,14 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   "RegExp.escape": (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
+  "Response.error": (o, _args, d) => { o.emit(["new", d, o.classOf("Response"), []]); return true; },
+  "Response.json": (o, [value, init], d) => {
+    if (value !== undefined) serialized(o, value);
+    if (init !== undefined) responseInit(o, init);
+    o.emit(["new", d, o.classOf("Response"), []]);
+    return true;
+  },
+  "Response.redirect": (o, [url, status], d) => { coerce(o, [url, status]); o.emit(["new", d, o.classOf("Response"), []]); return true; },
   encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString,
   setTimeout: timer, setInterval: timer, clearTimeout: forgets, clearInterval: forgets,
   queueMicrotask: (o, [f], d) => { if (f !== undefined) later(o, f, []); o.emit(["undef", d]); return true; },
@@ -1153,6 +1175,86 @@ const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define",
  *  the error is: so they are asked for at any time from here on. */
 function headed(o: Out, e: number): void { for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }
 
+/** Web Fetch API classes whose subclasses are refused (Node inspects their getters and hooks). */
+export const FETCH = new Set(["Blob", "File", "Headers", "FormData", "URLSearchParams", "Response", "Request"]);
+/** A promise settled with `v` goes to `d`. */
+const promiseOf = (o: Out, v: number, d: number): void => { const r = promised(o); o.emit(["set", r.p, VALUES, v]); o.emit(["copy", d, r.p]); };
+/** `Headers` / `URLSearchParams` init: iterable of `[k, v]` pairs (or another instance), or a record of own properties. */
+function headersInit(o: Out, init: number): void {
+  const x = iterate(o, init);
+  coerce(o, [iterate(o, x), owned(o, init)]);
+}
+/** `Blob` / `File` parts and options: iterates parts (coercing non-Blob items) and coerces option fields. */
+function blobParts(o: Out, parts: number | undefined, opts: number | undefined, lastModified = false): void {
+  if (parts !== undefined) {
+    const x = iterate(o, parts), nonBlob = o.temp();
+    o.emit(["assume", nonBlob, x, ["inst", o.classOf("Blob")], false]);
+    o.emit(["coerce", nonBlob]);
+  }
+  if (opts !== undefined) coerce(o, [read(o, opts, "type"), read(o, opts, "endings"), ...(lastModified ? [read(o, opts, "lastModified")] : [])]);
+}
+/** `Response` / `Request` body: calls `.stream()` on a Blob (refusing a non-plain custom stream), and coerces other bodies. */
+function bodyInit(o: Out, body: number): void {
+  const myBlob = o.temp(), isBlob = o.temp(), nonBlob = o.temp(), st = o.temp();
+  o.emit(["assume", myBlob, body, ["made", "outside"], false]);
+  o.emit(["assume", isBlob, myBlob, ["inst", o.classOf("Blob")], true]);
+  o.emit(["callm", st, isBlob, "stream", []]);
+  o.emit(["lib", o.temp(), [st]]);
+  o.emit(["assume", nonBlob, body, ["inst", o.classOf("Blob")], false]);
+  o.emit(["coerce", nonBlob]);
+}
+/** `ResponseInit`: reads and coerces `status` and `statusText`, and reads `headers`. */
+function responseInit(o: Out, init: number): void {
+  coerce(o, [read(o, init, "status"), read(o, init, "statusText")]);
+  headersInit(o, read(o, init, "headers"));
+}
+/** `RequestInit`: reads and coerces string fields, reads `headers` and `body`, and checks `signal` and `dispatcher`. */
+function requestInit(o: Out, init: number): void {
+  for (const k of ["method", "referrer", "referrerPolicy", "mode", "credentials", "cache", "redirect", "integrity", "duplex"])
+    o.emit(["coerce", read(o, init, k)]);
+  for (const k of ["keepalive", "window"]) read(o, init, k);
+  headersInit(o, read(o, init, "headers"));
+  bodyInit(o, read(o, init, "body"));
+  o.emit(["lib", o.temp(), [read(o, init, "signal"), read(o, init, "dispatcher")]]);
+}
+/** `FormData.prototype.append` / `set`: keeps a `File` or wraps a `Blob` into a `File`, and coerces other values to strings. */
+const formPut: LibraryFunction = [3, (o, self, [name, value, filename], d) => {
+  coerce(o, [name, filename]);
+  const isBlob = o.temp(), nonBlob = o.temp(), isFile = o.temp(), outBlob = o.temp(), freshFile = o.temp();
+  o.emit(["assume", isBlob, value!, ["inst", o.classOf("Blob")], true]);
+  o.emit(["assume", isFile, value!, ["inst", o.classOf("File")], true]);
+  o.emit(["assume", outBlob, value!, ["made", "outside"], true]);
+  o.emit(["new", freshFile, o.classOf("File"), []]);
+  o.emit(["set", self, VALUES, isFile]);
+  o.emit(["set", self, VALUES, where(o, freshFile, copied(o, isBlob, outBlob))]);
+  o.emit(["assume", nonBlob, value!, ["inst", o.classOf("Blob")], false]);
+  o.emit(["coerce", nonBlob]);
+  o.emit(["set", self, VALUES, where(o, prim(o, "str"), nonBlob)]);
+  o.emit(["undef", d]);
+}];
+/** Values stored in a `FormData` (never undefined). */
+const formValues = (o: Out, self: number): number => {
+  const v = o.temp();
+  o.emit(["assume", v, read(o, self, VALUES), ["typeof", "undefined"], false]);
+  return v;
+};
+/** Body-reading methods shared by `Response` and `Request`. */
+const bodyMethods: LibraryClass["methods"] = [
+  [["blob"], [0, (o, _self, _args, d) => { const b = o.temp(); o.emit(["new", b, o.classOf("Blob"), []]); promiseOf(o, b, d); }]],
+  [["arrayBuffer"], [0, (o, _self, _args, d) => promiseOf(o, onlyOutside(o), d)]],
+  [["text"], [0, (o, _self, _args, d) => promiseOf(o, prim(o, "str"), d)]],
+  [["json"], [0, (o, _self, _args, d) => promiseOf(o, foreign(o), d)]],
+  [["formData"], [0, (o, _self, _args, d) => {
+    const fd = o.temp(), f = o.temp();
+    o.emit(["new", fd, o.classOf("FormData"), []]);
+    o.emit(["new", f, o.classOf("File"), []]);
+    o.emit(["set", fd, VALUES, prim(o, "str")]);
+    o.emit(["set", fd, VALUES, f]);
+    promiseOf(o, fd, d);
+  }]],
+  [["bytes"], [0, (o, _self, _args, d) => { const ns = o.temp(); o.emit(["nums", ns]); promiseOf(o, ns, d); }]],
+];
+
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
   ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"],
@@ -1212,6 +1314,95 @@ export const libraryClasses = new Map<string, LibraryClass>([
       ...["setInt8", "setUint8", "setInt16", "setUint16", "setInt32", "setUint32", "setFloat16", "setFloat32", "setFloat64", "setBigInt64", "setBigUint64"].map((k): LibraryClass["methods"][number] =>
         [[k], [2, (o, _self, [offset, value], d) => { coerce(o, [offset, value]); o.emit(["undef", d]); }]]),
     ] }],
+  ["Blob", { outside: true, ctor: [2, (o, _self, [parts, opts]) => blobParts(o, parts, opts)],
+    getters: [["type", gives("str")], ["size", gives("num")]],
+    methods: [
+      [["slice"], [3, (o, _self, args, d) => { coerce(o, args); o.emit(["new", d, o.classOf("Blob"), []]); }]],
+      [["arrayBuffer"], [0, (o, _self, _args, d) => promiseOf(o, onlyOutside(o), d)]],
+      [["text"], [0, (o, _self, _args, d) => promiseOf(o, prim(o, "str"), d)]],
+      [["bytes"], [0, (o, _self, _args, d) => { const ns = o.temp(); o.emit(["nums", ns]); promiseOf(o, ns, d); }]],
+      [["stream"], [0, (o, _self, _args, d) => o.emit(["copy", d, onlyOutside(o)])]],
+    ] }],
+  ["File", { above: "Blob", outside: true,
+    ctor: [3, (o, _self, [bits, name, opts]) => { blobParts(o, bits, opts, true); if (name !== undefined) o.emit(["coerce", name]); }],
+    getters: [["name", gives("str")], ["lastModified", gives("num")]],
+    methods: [] }],
+  ["Headers", { outside: true, ctor: [1, (o, _self, [init]) => headersInit(o, init!)],
+    methods: [
+      [["append"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["undef", d]); }]],
+      [["delete"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["undef", d]); }]],
+      [["get"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); }]],
+      [["has"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["prim", d, "bool"]); }]],
+      [["set"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["undef", d]); }]],
+      [["getSetCookie"], [0, (o, _self, _args, d) => o.emit(["copy", d, listOf(o, prim(o, "str"))])]],
+      [["keys"], each((o) => prim(o, "str"))],
+      [["values"], each((o) => prim(o, "str"))],
+      [["entries", ITERATOR], each((o) => pair(o, prim(o, "str"), prim(o, "str")))],
+      [["forEach"], [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [prim(o, "str"), prim(o, "str"), self]]); o.emit(["undef", d]); }]],
+    ] }],
+  ["FormData", { outside: true,
+    methods: [
+      [["append"], formPut],
+      [["delete"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["undef", d]); }]],
+      [["get"], [1, (o, self, [name], d) => { o.emit(["coerce", name!]); o.emit(["get", d, self, VALUES]); }]],
+      [["getAll"], [1, (o, self, [name], d) => { o.emit(["coerce", name!]); o.emit(["copy", d, listOf(o, formValues(o, self))]); }]],
+      [["has"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["prim", d, "bool"]); }]],
+      [["set"], formPut],
+      [["keys"], each((o) => prim(o, "str"))],
+      [["values"], each(formValues)],
+      [["entries", ITERATOR], each((o, self) => pair(o, prim(o, "str"), formValues(o, self)))],
+      [["forEach"], [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [formValues(o, self), prim(o, "str"), self]]); o.emit(["undef", d]); }]],
+    ] }],
+  ["URLSearchParams", { outside: true, getters: sized, ctor: [1, (o, _self, [init]) => headersInit(o, init!)],
+    methods: [
+      [["append"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["undef", d]); }]],
+      [["delete"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["undef", d]); }]],
+      [["get"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); }]],
+      [["getAll"], [1, (o, _self, [name], d) => { o.emit(["coerce", name!]); o.emit(["copy", d, listOf(o, prim(o, "str"))]); }]],
+      [["has"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["prim", d, "bool"]); }]],
+      [["set"], [2, (o, _self, [name, value], d) => { coerce(o, [name, value]); o.emit(["undef", d]); }]],
+      [["sort"], nothing],
+      [["entries", ITERATOR], each((o) => pair(o, prim(o, "str"), prim(o, "str")))],
+      [["forEach"], [2, (o, self, [f, t], d) => {
+        const notFn = o.temp();
+        o.emit(["assume", notFn, f!, ["typeof", "function"], false]);
+        show(o, [notFn]);
+        o.emit(["call", o.temp(), f!, t!, [prim(o, "str"), prim(o, "str"), self]]);
+        o.emit(["undef", d]);
+      }]],
+      [["keys"], each((o) => prim(o, "str"))],
+      [["values"], each((o) => prim(o, "str"))],
+      [["toString"], gives("str")],
+    ] }],
+  ["Response", { outside: true, statics: ["error", "json", "redirect"],
+    ctor: [2, (o, _self, [body, init]) => { bodyInit(o, body!); responseInit(o, init!); }],
+    getters: [
+      ["type", gives("str")], ["url", gives("str")], ["redirected", gives("bool")],
+      ["status", gives("num")], ["ok", gives("bool")], ["statusText", gives("str")],
+      ["headers", [0, (o, _self, _args, d) => o.emit(["new", d, o.classOf("Headers"), []])]],
+      ["body", [0, (o, _self, _args, d) => { o.emit(["outside", d]); o.emit(["undef", d]); }]],
+      ["bodyUsed", gives("bool")],
+    ],
+    methods: [[["clone"], [0, (o, _self, _args, d) => o.emit(["new", d, o.classOf("Response"), []])]], ...bodyMethods] }],
+  ["Request", { outside: true,
+    ctor: [2, (o, _self, [input, init]) => {
+      const nonReq = o.temp();
+      o.emit(["assume", nonReq, input!, ["inst", o.classOf("Request")], false]);
+      o.emit(["coerce", nonReq]);
+      requestInit(o, init!);
+    }],
+    getters: [
+      ["method", gives("str")], ["url", gives("str")],
+      ["headers", [0, (o, _self, _args, d) => o.emit(["new", d, o.classOf("Headers"), []])]],
+      ["destination", gives("str")], ["referrer", gives("str")], ["referrerPolicy", gives("str")],
+      ["mode", gives("str")], ["credentials", gives("str")], ["cache", gives("str")],
+      ["redirect", gives("str")], ["integrity", gives("str")], ["keepalive", gives("bool")],
+      ["isReloadNavigation", gives("bool")], ["isHistoryNavigation", gives("bool")],
+      ["signal", [0, (o, _self, _args, d) => o.emit(["copy", d, onlyOutside(o)])]],
+      ["body", [0, (o, _self, _args, d) => { o.emit(["outside", d]); o.emit(["undef", d]); }]],
+      ["bodyUsed", gives("bool")], ["duplex", gives("str")], ["attribute", nothing],
+    ],
+    methods: [[["clone"], [0, (o, _self, _args, d) => o.emit(["new", d, o.classOf("Request"), []])]], ...bodyMethods] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (the executor runs at once, with the functions that settle the promise: they are made for it. Every promise is made

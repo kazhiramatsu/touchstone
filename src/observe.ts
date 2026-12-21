@@ -88,7 +88,7 @@ function native(name, p) {
   }
 }
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
-for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
+for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator](), new Headers().keys(), new FormData().keys(), new URLSearchParams().keys()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const generatorProto = proto(proto((function* () { })()));
 native(${JSON.stringify(GENERATOR)}, generatorProto);
