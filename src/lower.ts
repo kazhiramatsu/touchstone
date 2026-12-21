@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -694,7 +694,7 @@ class Lowering {
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.libraryPath(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" || k === "Headers.prototype.get" ? k : undefined;
+    return k === "Math" || k === "JSON" || k === "Atomics" || (k !== undefined && borrowed.has(k)) ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -715,13 +715,16 @@ class Lowering {
   /** A function of the library's as a value is one that calls it with whatever it is given. (Not one that asks its `this`
    *  what to make.) */
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
+    const entry = borrowed.get(path);
     const call = /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
-    return call && ((o, d) => o.emit(["fn", d, this.libraryCode(path, 0, true, (into, fn) => {
+    if (!entry && !call) return undefined;
+    return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
       const [args, more] = this.oneByOne([[], fn.rest!], this.file);
-      if (!call(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
-    })]));
+      if (entry) entry.method(into, fn.self, args, fn.ret);
+      else if (!call!(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
+    })]);
   }
-  private isValue(path: string | undefined): boolean { return path !== undefined && (libraryConstants.has(path) || nodeConstants.has(path) || /^process\.env\.\w+$/.test(path)); }
+  private isValue(path: string | undefined): boolean { return path !== undefined && (libraryConstants.has(path) || borrowed.has(path) || nodeConstants.has(path) || /^process\.env\.\w+$/.test(path)); }
   /** The place of a variable, a parameter, a function or a class the program declares. */
   private variable(s: ts.Symbol): number {
     const d = key(s)!;
@@ -1879,6 +1882,48 @@ class Lowering {
     return this.prim("other", e);
   }
 
+  /** Only a known method or a constant that holds it. Another object may have its own
+   *  `call`, or a function that chooses a constructor by its receiver. */
+  private borrowedMethod(e: ts.Expression): boolean {
+    const path = this.libraryPath(bare(e)) ?? this.libraryAlias(e);
+    return path !== undefined && borrowed.has(path);
+  }
+  /** Hand over the receiver separately. A bound function keeps both the receiver and the
+   *  arguments given now. Those that it gets at its call follow them. */
+  private withReceiver(k: "call" | "apply" | "bind", f: number, [fixed, more]: Args, e: ts.CallExpression): number {
+    const d = this.temp(e);
+    let self = fixed[0];
+    const args = fixed.slice(1);
+    if (self === undefined && more !== undefined) {
+      self = this.temp(e);
+      this.emit(["get", self, more, "0"], e);
+      const rest = this.temp(e);
+      this.emit(["arr", rest], e);
+      this.emit(["spread", rest, more, 1, 0], e);
+      more = rest;
+    }
+    const receiver = self ?? this.undef(e);
+    if (k === "apply") {
+      const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
+      this.emit(from === undefined ? ["call", d, f, receiver, []] : ["call", d, f, receiver, [], applied(this.out(e, true), from)], e);
+    } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
+    else {
+      const bound = this.libraryCode(MADE, 0, true, (o, fn) => {
+        // (after a spread nobody knows where the later arguments begin)
+        if (more !== undefined) {
+          const v = o.temp();
+          o.emit(["elem", v, more]);
+          o.emit(["elem", v, fn.rest!]);
+          o.emit(["putElem", fn.rest!, v]);
+        }
+        o.emit(["call", fn.ret, f, receiver, args, fn.rest!]);
+      });
+      this.emit(["fn", d, bound], e);
+    }
+    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
+    return d;
+  }
+
   private call(e: ts.CallExpression): number {
     let c: ts.Expression = e.expression;
     // (`(a.b)()`, `(a.b as F)()` and `a.b!()` call b with a for `this`; `(0, a.b)()` does not)
@@ -1895,7 +1940,7 @@ class Lowering {
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
-    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? borrowed.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
@@ -1903,6 +1948,11 @@ class Lowering {
       // (what Reflect deletes may be undefined afterwards, as it is for `delete`)
       if (lib === "Reflect.deleteProperty") push(this.deletes, this.fn, { node: e, name: more === undefined ? keys[1] : undefined });
       return known(this.out(e), args, d, this.saidOf(e), more, keys) ? d : this.refuse(e, `this use of ${lib}`);
+    }
+    if (lib === "Reflect.apply" && e.arguments[0] && this.borrowedMethod(e.arguments[0])) {
+      this.takeAll(c);
+      const [args] = this.oneByOne(this.given(e), e);
+      return this.withReceiver("apply", args[0]!, [args.slice(1)], e);
     }
     // (a method of a value that the library has is asked of that)
     if (lib !== undefined && !(ts.isPropertyAccessExpression(c) && this.isValue(this.libraryPath(c.expression)))) return this.refuse(e, lib);
@@ -1926,10 +1976,10 @@ class Lowering {
       if (k === undefined) { f = this.temp(of); this.emit(["index", f, o, this.expr(by as ts.Expression)], of); } else this.takeAll(by);
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
-      const d = this.temp(e);
-      const alias = this.libraryAlias(of.expression);
+      if ((k === "call" || k === "apply" || k === "bind") && this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
+      const d = this.temp(e), alias = this.libraryAlias(of.expression);
       if (alias !== undefined && k !== undefined) {
-        const path = `${alias}.${k}`, method = libraryCalls.get(path) ?? borrowed.get(path);
+        const path = `${alias}.${k}`, method = libraryCalls.get(path);
         if (method) {
           const [each, rest] = this.oneByOne(args, e);
           return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.refuse(e, `this use of ${alias}.${k}`);

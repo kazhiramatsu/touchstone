@@ -696,23 +696,6 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
-/** Only calls where the whole path is known. The value of Function.prototype.call would let the
- *  program call a different function. No program here can install a getter for Symbol.toStringTag. */
-export const borrowed = new Map<string, LibraryCall>([
-  // (every numeric view has the same fill. The value and the bounds can run code even if the
-  //  array is empty. A receiver that is no view throws)
-  ...NUMBERS.map((k): [string, LibraryCall] => [`${k}.prototype.fill.call`, (o, args, d) => {
-    coerce(o, args.slice(1, 4));
-    return itsArgument(o, args, d, []);
-  }]),
-  ["Headers.prototype.get.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; }],
-  ["TextEncoder.prototype.encode.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["nums", d]); return true; }],
-  ["TextDecoder.prototype.decode.call", (o, args, d) => { data(o, args.slice(1, 3)); o.emit(["prim", d, "str"]); return true; }],
-  ["Object.prototype.toString.call", (o, _args, d) => { o.emit(["prim", d, "str"]); return true; }],
-  ["Object.prototype.hasOwnProperty.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
-  ["Object.prototype.propertyIsEnumerable.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
-]);
-
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false),
@@ -728,7 +711,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
  *  wherever it is named. */
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
-  Math: opaque, JSON: opaque, Atomics: opaque, "Headers.prototype.get": opaque,
+  Math: opaque, JSON: opaque, Atomics: opaque,
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),
@@ -1293,3 +1276,50 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [[ASYNC_ITERATOR], itself],
   ] }],
 ]);
+
+/** What `apply` hands over. An array gives each argument by its index. Anything else may run a
+ *  getter at each step, even in saying how many there are. Its iterator has nothing to do with it. */
+export function applied(o: Out, from: number): number {
+  const args = made(o), arrays = o.temp(), other = o.temp(), item = o.temp();
+  o.emit(["assume", arrays, from, ["arr"], true]);
+  o.emit(["spread", args, arrays, 0, 0]);
+  o.emit(["assume", other, from, ["arr"], false]);
+  o.emit(["coerce", read(o, other, "length")]);
+  o.emit(["index", item, other, prim(o, "num")]);
+  o.emit(["putElem", args, item]);
+  return args;
+}
+
+/** ToObject keeps every object, a function among them. A primitive gets a wrapper like one
+ *  made with `new String`. For null and undefined the engine throws. */
+function boxed(o: Out, v: number): number {
+  const object = objectsOf(o, v), primitive = o.temp(), wrapper = o.temp();
+  for (const t of ["string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", primitive, v, ["typeof", t], true]);
+  opaque(o, wrapper);
+  o.emit(["copy", object, where(o, wrapper, primitive)]);
+  return object;
+}
+
+/** The method as a function, with the receiver the caller supplies. The recorder knows a
+ *  class's method by its first name. The others are native functions without a name there. */
+export const borrowed = new Map<string, { method: ArrayCall; name: string }>();
+const borrow = (from: string, k: string, method: ArrayCall, name?: string): void => {
+  borrowed.set(`${from}.prototype.${k}`, { method, name: name ?? MADE });
+};
+// (toString asks for Symbol.toStringTag. No program here can install a getter under that symbol.)
+borrow("Object", "toString", (o, _a, _args, d) => o.emit(["prim", d, "str"]));
+borrow("Object", "valueOf", (o, a, _args, d) => o.emit(["copy", d, boxed(o, a)]));
+borrow("Object", "hasOwnProperty", asksKey);
+borrow("Object", "propertyIsEnumerable", asksKey);
+borrow("Object", "isPrototypeOf", saysYesOrNo);
+borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); });
+// (every numeric view has the same fill. Both bounds and the value can run code)
+for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
+  coerce(o, args.slice(0, 3));
+  o.emit(["copy", d, a]);
+});
+for (const name of ["TextEncoder", "TextDecoder"]) {
+  for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
+    for (const k of keys) borrow(name, k, (o, a, args, d) => body(o, a, args.slice(0, count), d), `${name}.${keys[0]}`);
+  }
+}
