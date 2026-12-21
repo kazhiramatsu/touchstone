@@ -131,6 +131,10 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   });
 }
 for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
+else if (["Blob", "Headers", "Request", "Response"].includes(c)) program(`new ${c}`, (m) => {
+  const args = c === "Blob" ? ['["a", new Uint8Array(2)]', 'ASKED(type: "text/plain")'] : c === "Headers" ? ['ASKED(name: "text")'] : c === "Request" ? ['"https://example.invalid/"'] : ["new Uint8Array(3)"];
+  for (const a of ways(m, args)) m.line(`const r: any = new ${c}(${a}); console.log(typeof r, r.size, r.url, r.status);`);
+});
 else if (["String", "Number", "Boolean", "RegExp"].includes(c)) program(`new ${c}`, (m) => {
   for (const as of [[], ["K"], ["K", "K"], ['"a"', '"g"'], ["/x/"]]) for (const args of ways(m, as))
     m.line(`const r: any = new ${c}(${args}); console.log(typeof r, typeof r.valueOf(), r.constructor === ${c});`);

@@ -607,6 +607,15 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
   return true;
 };
 
+/** A request or response may keep the body, a signal and more besides. Only what already comes from outside,
+ *  numbers and primitives may go in. A Blob and Headers take copies of the bytes or texts: there the program
+ *  can give a list or a record of plain things too. */
+const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
+  if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);
+  o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
+  return true;
+};
+
 /** Constructors that can be called without `new` too. Only by name: as a function in the IR, Array would say
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
@@ -614,6 +623,7 @@ export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegE
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false),
+  Blob: webObject(true), Headers: webObject(true), Request: webObject(false), Response: webObject(false),
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)

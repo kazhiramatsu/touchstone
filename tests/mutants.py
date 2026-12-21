@@ -398,6 +398,12 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("a web constructor for Request gives nothing", B, 'Request: webObject(false),', ''),
+    ("a web constructor for Response gives nothing", B, 'Response: webObject(false),', ''),
+    ("a web constructor for Headers gives nothing", B, 'Headers: webObject(true),', ''),
+    ("a web constructor for Blob gives nothing", B, 'Blob: webObject(true),', ''),
+    ("a web constructor looks into no parts or headers", B, 'if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);', 'if (!copies) o.emit(["lib", o.temp(), args]);'),
+    ("a web constructor keeps whatever it is given", B, 'if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);', 'if (copies) data(o, args);'),
     ("a match cannot take an array for concat", B, 'concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),', ''),
     ("a match takes anything into the result of concat", B, '["lib", d, args.map((v) => flatten(o, v))]', '["outside", d]'),
     ("a clone keeps the prototype of the original", B, 'o.emit(["copy", to, where(o, object, plain)]);', 'o.emit(["copy", to, plain]);'),
