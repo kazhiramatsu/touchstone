@@ -43,7 +43,7 @@ const ways = (m: Maker, as: readonly string[]): string[] => [filled(m, as), ...(
 /** What has a rule only where its argument is written out. */
 const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 /** What no program can have as a value. */
-const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
+const NAMED = /^Array$|Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
@@ -54,6 +54,10 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "Object.fromEntries": [["[[K, K]]"], ["[[K, K], [1, K]]"], ["new Map([[K, K]])"], ["[K]"], ["5"], ["undefined"], ["[[K, K]].values()"]],
   "Object.values": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"'], ["1"], ["new Int8Array(2)"]], "Object.entries": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"']],
   "Object.hasOwn": [["K", "K"], ["{ a: 1 }", '"a"']], "Object.create": [["null"]], "Symbol.for": [['"a"'], ['"a"', "K"], ["`b`"]], "Error.captureStackTrace": [["{}"], ["K"], ["{}", "K"]], "Array.from": ITERABLES,
+  Array: [[], ["3"], ["-1"], ["K"], ["K", "K"], ["1", "K"], ["undefined"], ["[K]"]],
+  "BigInt.asIntN": [["8", "255n"], ["K", "1n"], ["8", "K"], ["K", "K"], []],
+  "BigInt.asUintN": [["8", "255n"], ["K", "1n"], ["8", "K"], ["K", "K"], []],
+  "ArrayBuffer.isView": [["new Uint8Array(2)"], ["new ArrayBuffer(4)"], ["K"], ["1"], []],
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
@@ -123,7 +127,8 @@ for (const [name, { ctor, methods }] of libraryClasses) {
       m.line(`const c: any = new (${name} as any)(${m.args([from])}); console.log(typeof c, c instanceof ${name}, c.constructor === ${name}); ${through("c")}`);
   });
 }
-for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
+for (const c of libraryNews.keys()) if (c === "Array") program("new Array", (m) => { for (const as of given["Array"]!) for (const args of ways(m, as)) m.line(`const r: any = new Array(${args}); console.log(typeof r, Array.isArray(r), r.length, typeof r[0]); r[0] = ${m.object()}; ${through("r")}`); });
+else if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
 else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(${c === "RegExp" ? '"a", "g"' : "8"}); console.log(typeof r);`); });
 for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   m.line("Error.stackTraceLimit = 0; console.log(Error.stackTraceLimit);");        // (a stack says where the program stands)

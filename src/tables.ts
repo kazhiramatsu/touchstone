@@ -20,18 +20,18 @@ export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fi
   "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce",
   "reduceRight", "toReversed", "toSorted", "toSpliced", "with", ITERATOR]);
 export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]);
-export const libraryStatics = new Set(["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "asUintN", "asIntN", "for", "keyFor"]);
+export const libraryStatics = new Set(["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "asUintN", "asIntN", "for", "keyFor", "isArray", "from", "fromAsync", "of"]);
 
 export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd",
   "padStart", "repeat", "search", "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart",
-  "trimEnd", "toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed",
-  "toPrecision"]);
+  "trimLeft", "trimEnd", "trimRight", "toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase",
+  "toExponential", "toFixed", "toPrecision"]);
 
 export const dataMethods = new Set([...primToPrim, "hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice",
   "fill", "copyWithin", "join", "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", ITERATOR, "next", "return",
   "split", "match", "matchAll", "replace", "replaceAll", "getTime", "toISOString", "toJSON", "isDirectory", "isFile", "isSymbolicLink", "write", "end",
-  "close", "kill", "ref", "unref", "postMessage", "terminate"]);
+  "close", "kill", "ref", "unref", "postMessage", "terminate", "getReader", "read"]);
 
 /** What an array of numbers of the library's has that gives another, and what gives a primitive. */
 export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]);

@@ -356,8 +356,8 @@ const toBoolean: LibraryCall = (o, args, d) => all(o, args, d, "bool");
 
 const math = Object.fromEntries(
   ["abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32", "cos", "cosh", "exp",
-   "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
-   "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
+   "expm1", "f16round", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow",
+   "random", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
 
 /** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too, and after one with a `%j`
  *  a text of JSON. */
@@ -403,6 +403,23 @@ export const forgets: LibraryCall = (o, args, d) => { o.emit(["lib", o.temp(), a
 /** What is behind the time is given to the function, and the timer keeps it, where the program can find it. */
 const timer: LibraryCall = (o, [f, ms, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); if (ms !== undefined) o.emit(["coerce", ms]); o.emit(["lib", d, args]); return true; };
 
+/** `new Array(...)` and `Array(...)`: one numeric argument is the length (holes only), one non-number is its sole element,
+ *  and two or more arguments are its elements. With a spread the arity is unknown, so every argument may be an element. */
+const makeArray: LibraryCall = (o, args, d, _said, more) => {
+  const r = made(o);
+  if (more !== undefined) {
+    for (const a of args) o.emit(["putElem", r, a]);
+  } else if (args.length === 1) {
+    const one = o.temp();
+    o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);
+    o.emit(["define", r, "0", one]);
+  } else {
+    for (let i = 0; i < args.length; i++) o.emit(["define", r, String(i), args[i]!]);
+  }
+  o.emit(["copy", d, r]);
+  return true;
+};
+
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...Object.fromEntries(promiseCalls),
   ...math,
@@ -412,8 +429,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   Boolean: isIt,
   parseInt: toNumber, parseFloat: toNumber, isNaN: toBoolean, isFinite: toBoolean,
   "Number.parseInt": toNumber, "Number.parseFloat": toNumber,
-  // (these four look at the value's kind and turn nothing into a primitive)
-  "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt,
+  // (these look at the value's kind and turn nothing into a primitive)
+  "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt, "ArrayBuffer.isView": isIt,
   "String.fromCharCode": toString, "String.fromCodePoint": toString,
   "Date.now": clock, "performance.now": clock,
   "JSON.parse": (o, [text, by], d) => {
@@ -486,8 +503,17 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["copy", d, listOf(o, y)]);
     return true;
   },
-  "Array.of": (o, args, d) => { const r = made(o); for (const a of args) o.emit(["putElem", r, a]); o.emit(["copy", d, r]); return true; },
+  Array: makeArray,
+  "Array.of": (o, args, d, _said, more) => {
+    const r = made(o);
+    if (more !== undefined) for (const a of args) o.emit(["putElem", r, a]);
+    else for (let i = 0; i < args.length; i++) o.emit(["define", r, String(i), args[i]!]);
+    o.emit(["copy", d, r]);
+    return true;
+  },
   BigInt: (o, args, d) => all(o, args, d, "other"),
+  "BigInt.asIntN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),
+  "BigInt.asUintN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),
   // (Node asks objects for what they have under some of its own symbols, which are `Symbol.for("nodejs...")`: the text has to
   //  stand there)
   Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d, [said]) => all(o, args, d, "other") && Boolean(said) && !said!.startsWith("nodejs."),
@@ -514,6 +540,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
 
 /** `new X(...)` of the library's, where the result holds nothing the program made. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
+  Array: makeArray,
   ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),

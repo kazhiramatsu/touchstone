@@ -83,14 +83,14 @@ def functionMembers : List Key :=
 (A class of the library's has its own written out.) -/
 def libraryStatics : List Key :=
   ["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt",
-   "asUintN", "asIntN", "for", "keyFor"]
+   "asUintN", "asIntN", "for", "keyFor", "isArray", "from", "fromAsync", "of"]
 
 /-- A primitive's methods that answer a primitive when their arguments are plain. -/
 def primToPrim : List Key :=
   ["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes",
    "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd", "padStart", "repeat", "search",
-   "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase",
-   "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
+   "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimLeft", "trimEnd", "trimRight",
+   "toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
 
 /-- The methods of an array of numbers that give another one or itself, and those that give a number, a text or nothing.
 (Those that take a function are not here, nor those of Node's `Buffer` but the few that are used.) -/
@@ -120,7 +120,8 @@ def dataMethods : List Key :=
   primToPrim ++ ["hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice", "fill", "copyWithin", "join",
    "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", "\uE001iterator", "next",
    "return", "split", "match", "matchAll", "replace", "replaceAll", "getTime", "toISOString", "toJSON", "isDirectory",
-   "isFile", "isSymbolicLink", "write", "end", "close", "kill", "ref", "unref", "postMessage", "terminate"]
+   "isFile", "isSymbolicLink", "write", "end", "close", "kill", "ref", "unref", "postMessage", "terminate",
+   "getReader", "read"]
 
 /-- May an array keep an element, or what was stored under a computed index, by the name? (`xs["0"]`, `xs[-1]`) -/
 def namesElement (k : Key) : Bool :=

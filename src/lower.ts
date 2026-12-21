@@ -667,7 +667,7 @@ class Lowering {
   /** A function of the library's as a value is one that calls it with whatever it is given. (Not one that asks its `this`
    *  what to make.) */
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
-    const call = /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
+    const call = path === "Array" || /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
     return call && ((o, d) => o.emit(["fn", d, this.libraryCode(path, 0, true, (into, fn) => {
       const [args, more] = this.oneByOne([[], fn.rest!], this.file);
       if (!call(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);

@@ -445,6 +445,13 @@ MUTANTS = [
     ("an array's `toLocaleString` ignores its options", B, '    if (loc.length) data(o, loc);\n    const all', '    const all'),
     ("an array's `hasOwnProperty` does not coerce its key", B, '  hasOwnProperty: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,', '  hasOwnProperty: ((o, _a, _args, d) => { o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,'),
     ("an array's `propertyIsEnumerable` does not coerce its key", B, '  propertyIsEnumerable: ((o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,', '  propertyIsEnumerable: ((o, _a, _args, d) => { o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,'),
+    # Array constructor, Array.of, Math.f16round, BigInt.asIntN / asUintN
+    ("`new Array` with one non-number drops it", B, '    o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);\n    o.emit(["define", r, "0", one]);', '    o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);'),
+    ("`new Array` with a spread keeps only one argument", B, '  if (more !== undefined) {\n    for (const a of args) o.emit(["putElem", r, a]);', '  if (more !== undefined) {\n    const one = o.temp(); o.emit(["assume", one, args[0]!, ["typeof", "number"], false]); o.emit(["define", r, "0", one]);'),
+    ("`new Array` with several arguments drops the second", B, '  } else {\n    for (let i = 0; i < args.length; i++) o.emit(["define", r, String(i), args[i]!]);\n  }\n  o.emit(["copy", d, r]);\n  return true;\n};', '  } else {\n    if (args.length) o.emit(["define", r, "0", args[0]!]);\n  }\n  o.emit(["copy", d, r]);\n  return true;\n};'),
+    ("`BigInt.asIntN` does not coerce its second argument", B, '  "BigInt.asIntN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),', '  "BigInt.asIntN": (o, args, d) => all(o, args.slice(0, 1), d, "other"),'),
+    ("`BigInt.asUintN` does not coerce its second argument", B, '  "BigInt.asUintN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),', '  "BigInt.asUintN": (o, args, d) => all(o, args.slice(0, 1), d, "other"),'),
+    ("`Array` is exposed as a function value", L, 'const call = path === "Array" || /Array\\.(from|of)$/.test(path)', 'const call = /Array\\.(from|of)$/.test(path)'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
