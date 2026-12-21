@@ -765,10 +765,10 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   set: (o, _a, [from, offset], d) => {
     coerce(o, [offset]);
     if (from !== undefined) {
-      const x = o.temp();
+      const item = o.temp();
       o.emit(["coerce", read(o, from, "length")]);
-      o.emit(["index", x, from, prim(o, "num")]);
-      o.emit(["coerce", x]);
+      o.emit(["index", item, from, prim(o, "num")]);
+      o.emit(["coerce", item]);
     }
     o.emit(["undef", d]);
   },

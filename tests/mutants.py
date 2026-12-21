@@ -457,7 +457,7 @@ MUTANTS = [
     ("an array forgets the key for `hasOwnProperty`", B, 'hasOwnProperty: asksKey,', 'hasOwnProperty: saysYesOrNo,'),
     ("an array forgets the key for `propertyIsEnumerable`", B, 'propertyIsEnumerable: asksKey,', 'propertyIsEnumerable: saysYesOrNo,'),
     ("an array gives itself for `isPrototypeOf`", B, 'isPrototypeOf: saysYesOrNo,', 'isPrototypeOf: sameArray,'),
-    ("an array of numbers takes the source of `set` without asking for a number", B, '      o.emit(["index", x, from, prim(o, "num")]);\n      o.emit(["coerce", x]);', '      o.emit(["index", x, from, prim(o, "num")]);'),
+    ("an array of numbers takes the source of `set` without asking for a number", B, '      o.emit(["index", item, from, prim(o, "num")]);\n      o.emit(["coerce", item]);', '      o.emit(["index", item, from, prim(o, "num")]);'),
     ("the options of an error are an object", B, 'for (const t of ["object", "function"]) o.emit(["assume", object, options!', 'for (const t of ["object"]) o.emit(["assume", object, options!'),
     ("the first line of a stack is there from the beginning", B, 'for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }', "void read(o, e, \"name\"); }"),
     ("a stack is a text", B, 'for (const k of ["stack", ...OF_AN_ERROR]) o.emit', "for (const k of OF_AN_ERROR) o.emit"),
