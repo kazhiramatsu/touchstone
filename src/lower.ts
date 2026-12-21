@@ -457,6 +457,8 @@ class Lowering {
       const lib = this.libraryPath(n.expression), k = n.arguments[1] && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? this.keyOf(n.arguments[1]) : undefined;
       if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && k !== undefined) { this.accessors.add(k); this.looseAccessors.add(k); }
       if (lib === "Reflect.deleteProperty") this.deleted.add(k ?? "any");
+      // (the symbols that the library lists are an object's own, and among them may be one that the program writes out)
+      if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") { this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }
     }
   }
   /** The class of the program that the expression names: by its own name, by that of a variable that begins with it, or by

@@ -99,6 +99,10 @@ messages are in English.
   the program gives such an object of its own (an accessor by `Object.defineProperty`) is not seen there, and has no rule.
 - **The library may make the text `prototype`**, which `maySpell` assumes no program makes: `Object.getOwnPropertyNames` of
   a function has it. What gives the names of a function has no rule where they are not counted ones.
+- **A key that the library hands over may be one that the program writes out.** The symbols that
+  `Object.getOwnPropertySymbols` lists are an object's own, an iterator's among them, and to the kernel a symbol names a
+  numbered field: an iterator copied by its symbol went unseen, and the loop over the copy was "never reached". Where a
+  program can come by such a symbol, a key that may be a symbol may be that one (`iteratorNames` in `src/lower.ts`).
 - **A class's name is not there while the class is made.** Its static fields and blocks run before the name of a
   declaration stands for it, and before a `const` that is given the class expression has it: a test that names the class,
   in a function that they call, throws where the cast would not (`runs` in `src/write.ts`). `tests/held.ts` asks that the

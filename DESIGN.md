@@ -601,6 +601,12 @@ with a receiver of their own, which a spread may hand them; and the names of a f
 otherwise; tsc-ts answers as it did, in the same memory: a holder for an instance's own accessor is made only where an
 instance has one.
 
+The symbols that `Object.getOwnPropertySymbols` and `Reflect.ownKeys` list may be those that the program writes out, an
+iterator's among them, and the kernel takes a symbol for a numbered field. Where a program asks for them, a key that may be a
+symbol may be the key of an iterator's method as well, which is what the lowering already did where a program names
+`Symbol.iterator` as a value (`iteratorNames` in `src/lower.ts`); R1 as first built left it out, and the loop over an
+iterator copied by its symbol was "never reached" (`tests/rules/symbols_that_the_library_lists.ts`).
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

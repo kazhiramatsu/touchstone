@@ -595,6 +595,8 @@ MUTANTS = [
     ("a spread of an instance calls none of its own getters", P, '    if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;', '    if (a[0] !== "obj" && a[0] !== "cls") return;'),
     ("an instance gets no accessor of its own", T, 'return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__"', 'return a[0] === "obj" ? k !== "__proto__"'),
     ("the names of a function are any but `prototype`", B, 'refusedWhere(o, f, "the names of a function, `prototype` among them");', 'void f;'),
+    ("the symbols that the library lists are none that the program writes out", L, '{ this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }', '{ }'),
+    ("the symbols that the library lists may be an iterator's, not an async one's", L, '{ this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }', '{ this.iteratorNames.add(ITERATOR); }'),
     ("an accessor of every name is none", P, 'i[3] === null ? this.all(this[of], v).map(([, h]) => h) : [this.own(of, v, i[3])]', 'i[3] === null ? [] : [this.own(of, v, i[3])]'),
     ("a test is written for a class that runs code as it is made", W, '    if (goal.some((c) => runs(decls.get(c)))) throw new NoPlace("its class runs code as it is made, before its name stands for it");\n', ''),
     ("a pattern's default is taken for what is stored", W, '{ if (inPattern(p)) throw new NoPlace("it is a pattern\'s target, with a default"); return p.right; }', "return p.right;"),
