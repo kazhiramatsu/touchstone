@@ -663,6 +663,15 @@ class Lowering {
     const of = this.libraryPath(e.expression);
     return of && `${of}.${e.name.text}`;
   }
+  /** A constant initialized with the library's object. Only a single declaration and the initializer
+   *  itself count. The type of a receiver tells us nothing about whose method is called. */
+  private libraryAlias(e: ts.Expression): string | undefined {
+    const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
+        !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
+    const k = this.libraryName(bare(d.initializer));
+    return k === "Math" || k === "JSON" || k === "Atomics" ? k : undefined;
+  }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
     // (each variable of the environment is a text)
@@ -1878,6 +1887,14 @@ class Lowering {
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
       const d = this.temp(e);
+      const alias = this.libraryAlias(of.expression);
+      if (alias !== undefined && k !== undefined) {
+        const method = libraryCalls.get(`${alias}.${k}`);
+        if (method) {
+          const [each, rest] = this.oneByOne(args, e);
+          return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.refuse(e, `this use of ${alias}.${k}`);
+        }
+      }
       // (a pattern made here has never been in the hands of the program)
       const pattern = k === undefined ? undefined : patternCalls.get(k), base = bare(of.expression);
       if (pattern && (ts.isRegularExpressionLiteral(base) || (ts.isNewExpression(base) && this.libraryPath(base.expression) === "RegExp"))) {

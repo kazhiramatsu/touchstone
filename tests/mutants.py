@@ -398,6 +398,11 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("a constant has no methods of Math", B, ' Math: opaque,', ''),
+    ("a constant has no methods of JSON", B, ' JSON: opaque,', ''),
+    ("a constant has no methods of Atomics", B, ' Atomics: opaque,', ''),
+    ("a constant loses its library object", L, 'const alias = this.libraryAlias(of.expression);', 'const alias = undefined;'),
+    ("a constant takes a local for the library", L, 'const k = this.libraryName(bare(d.initializer));', 'const k = d.initializer.getText(this.file);'),
     ("a borrowed fill has no value or bounds", B, '    coerce(o, args.slice(1, 4));', ''),
     ("a borrowed fill gives back nothing", B, '    return itsArgument(o, args, d, []);', '    o.emit(["undef", d]); return true;'),
     ("a borrowed encoder needs no text", B, '["TextEncoder.prototype.encode.call", (o, args, d) => { coerce(o, [args[1]]);', '["TextEncoder.prototype.encode.call", (o, args, d) => {'),

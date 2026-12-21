@@ -684,6 +684,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
  *  wherever it is named. */
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
+  Math: opaque, JSON: opaque, Atomics: opaque,
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),

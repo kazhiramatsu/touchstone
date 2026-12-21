@@ -14,7 +14,7 @@ void { set [any.a](v: any) { } };
 void { __proto__: any };
 void String.raw`a`;
 void globalThis;
-void Math;
+void Reflect;
 void Array.from;
 void Object.getOwnPropertyDescriptors(any);
 void Symbol.for(any.a);
