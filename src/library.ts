@@ -482,6 +482,16 @@ const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
   opaque(o, d);
   return true;
 };
+/** Headers takes a record or an iterable of pairs. Both the names and the values become texts.
+ *  Neither the pairs nor the objects that gave the texts are kept. */
+const headers: LibraryCall = (o, [from], d) => {
+  if (from !== undefined) {
+    o.emit(["coerce", owned(o, from)]);
+    o.emit(["coerce", iterate(o, iterate(o, from))]);
+  }
+  opaque(o, d);
+  return true;
+};
 /** A request can keep a body, a signal or a dispatcher. Only plain things can go there, even in a record
  *  whose other fields the constructor only reads. */
 const request: LibraryCall = (o, [url, options], d) => {
@@ -653,7 +663,7 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
-/** Only these calls with the whole path written out. The value of Function.prototype.call would let the
+/** Only calls where the whole path is known. The value of Function.prototype.call would let the
  *  program call a different function. No program here can install a getter for Symbol.toStringTag. */
 export const borrowed = new Map<string, LibraryCall>([
   // (every numeric view has the same fill. The value and the bounds can run code even if the
@@ -662,6 +672,7 @@ export const borrowed = new Map<string, LibraryCall>([
     coerce(o, args.slice(1, 4));
     return itsArgument(o, args, d, []);
   }]),
+  ["Headers.prototype.get.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; }],
   ["TextEncoder.prototype.encode.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["nums", d]); return true; }],
   ["TextDecoder.prototype.decode.call", (o, args, d) => { data(o, args.slice(1, 3)); o.emit(["prim", d, "str"]); return true; }],
   ["Object.prototype.toString.call", (o, _args, d) => { o.emit(["prim", d, "str"]); return true; }],
@@ -672,7 +683,7 @@ export const borrowed = new Map<string, LibraryCall>([
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false),
-  Blob: webObject(true), Headers: webObject(true), Request: request, Response: response,
+  Blob: webObject(true), Headers: headers, Request: request, Response: response,
   URLSearchParams: webObject(true), File: webObject(true), FormData: webObject(false), AbortController: webObject(false),
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
@@ -684,7 +695,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
  *  wherever it is named. */
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
-  Math: opaque, JSON: opaque, Atomics: opaque,
+  Math: opaque, JSON: opaque, Atomics: opaque, "Headers.prototype.get": opaque,
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),

@@ -669,8 +669,8 @@ class Lowering {
     const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
-    const k = this.libraryName(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" ? k : undefined;
+    const k = this.libraryPath(bare(d.initializer));
+    return k === "Math" || k === "JSON" || k === "Atomics" || k === "Headers.prototype.get" ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -1889,7 +1889,7 @@ class Lowering {
       const d = this.temp(e);
       const alias = this.libraryAlias(of.expression);
       if (alias !== undefined && k !== undefined) {
-        const method = libraryCalls.get(`${alias}.${k}`);
+        const path = `${alias}.${k}`, method = libraryCalls.get(path) ?? borrowed.get(path);
         if (method) {
           const [each, rest] = this.oneByOne(args, e);
           return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.refuse(e, `this use of ${alias}.${k}`);
