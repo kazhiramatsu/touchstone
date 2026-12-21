@@ -159,6 +159,12 @@ def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Pr
 
 end Value
 
+/-- The class whose chain an instance or a prototype finds what is above it in: its own. -/
+def Value.chainOf : Value → Option ClassId
+  | .inst c _ _ _ _ => some c
+  | .proto c _ => some c
+  | _ => none
+
 /-- What `Object.getPrototypeOf` gives of the value, and `__proto__` reads: an instance's class's prototype, the prototype or
 the class above, or one of the library's. (An object may have been made with none, and something from outside may have a
 property of that name itself, as `JSON.parse` makes one; of undefined and null it throws.) -/
@@ -271,6 +277,9 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeHasSetter {a n d s k v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
       May p (p.holds a s v) → May p (setter v k g e) → May p (p.holds a d v)
+  | assumeHasInherited {a n d s k v c c' j w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
+      May p (p.holds a s v) → v.chainOf = some c → c' ∈ p.chain c → May p (field (.proto c' j) k w) →
+      May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
       mayArr v.sort b = true → May p (p.holds a d v)
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
@@ -295,6 +304,9 @@ inductive May (p : Program) : Fact → Prop where
   | readStatic {o k v} : readOf p o.sort k = .static → v.foreign = true → May p (read o k v)
   /-- a class has what the classes above it have -/
   | readAbove {c i c' j k v} : c' ∈ p.chain c → May p (field (.cls c' j) k v) → May p (read (.cls c i) k v)
+  /-- an instance and a prototype find what the prototypes of their class and of those above it have been given -/
+  | readInherited {o c c' j k v} : o.chainOf = some c → c' ∈ p.chain c → inheritsAt p o.sort k = true →
+      May p (field (.proto c' j) k v) → May p (read o k v)
   -- accessors
   | getterOf {c i b m j k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) →
       May p (getter (.inst c i b m j) k g e)
@@ -317,6 +329,10 @@ inductive May (p : Program) : Fact → Prop where
       May p (getter (.cls c i) k g e)
   | setterAbove {c i c' j k g e} : c' ∈ p.chain c → May p (hasSetter (.cls c' j) k g e) →
       May p (setter (.cls c i) k g e)
+  | getterInherited {o c c' j k g e} : o.chainOf = some c → c' ∈ p.chain c → May p (hasGetter (.proto c' j) k g e) →
+      May p (getter o k g e)
+  | setterInherited {o c c' j k g e} : o.chainOf = some c → c' ∈ p.chain c → May p (hasSetter (.proto c' j) k g e) →
+      May p (setter o k g e)
   | get {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.get d o k) → May p (p.holds a o v) →
       May p (read v k w) → May p (p.holds a d w)
   | getCalls {a n d o k v g e} : May p (runs a) → p.instr a.fn n = some (.get d o k) → May p (p.holds a o v) →
@@ -552,6 +568,10 @@ inductive May (p : Program) : Fact → Prop where
       May p (field (.cls c' j) k (.fn g e)) → May p (call a n g e (.cls c i) args d)
   | invokeAboveOutside {a n c i c' j k args d w} : May p (invoke a n (.cls c i) k args d) → c' ∈ p.chain c →
       May p (field (.cls c' j) k w) → callsLibrary p w.sort = true → May p unknown
+  | invokeInherited {a n o c c' j k args d g e} : May p (invoke a n o k args d) → o.chainOf = some c → c' ∈ p.chain c →
+      May p (field (.proto c' j) k (.fn g e)) → May p (call a n g e o args d)
+  | invokeInheritedOutside {a n o c c' j k args d w} : May p (invoke a n o k args d) → o.chainOf = some c →
+      c' ∈ p.chain c → May p (field (.proto c' j) k w) → callsLibrary p w.sort = true → May p unknown
   | invokeMethod {a n c i b m j k args d q g e} : May p (invoke a n (.inst c i b m j) k args d) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.inst c i b m j) args d)
   | invokeMethodProto {a n c i k args d q g e} : May p (invoke a n (.proto c i) k args d) →

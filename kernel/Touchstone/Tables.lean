@@ -225,6 +225,13 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else .plain
   | .fn | .outside => if leadsToPrototype k then .unknown else .plain
 
+/-- Does a read of the name find what the prototypes above have been given, where the object has nothing of its own there?
+(An instance's field that it is born with is its own.) -/
+def inheritsAt (p : Program) (s : VSort) (k : Key) : Bool :=
+  match readOf p s k with
+  | .own | .made | .library => true
+  | _ => false
+
 /-- Storing a property by its name. -/
 inductive Store where
   | field
@@ -250,8 +257,8 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
   | .fn | .outside => .unknown
-  -- (what is stored there every instance would have: no rule follows it yet)
-  | .proto _ => .unknown
+  -- (what is stored there every instance of the class finds, and every one of a class below it)
+  | .proto c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
 
 /-- May the object get a property of its own under the name? -/
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
@@ -260,12 +267,13 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   | .arr => isIndex k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
+  | .proto _ => k ≠ "__proto__"
   | _ => false
 
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
 def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
-  | .obj | .inst _ => k ≠ "__proto__"
+  | .obj | .inst _ | .proto _ => k ≠ "__proto__"
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | _ => false
 

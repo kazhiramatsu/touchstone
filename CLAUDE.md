@@ -162,6 +162,12 @@ messages are in English.
 - **Two calls for the two cases of a value each need their case.** `finally` called `then` for an `onFinally` that is a
   function and for one that is none, from the same receiver, and the second hid every fault of the first: filter the
   receiver by the case (`there`).
+- **A question about a real object shares it with every other question.** `tests/tables.ts` reads and stores on one
+  `A.prototype` for all of them: once a prototype took stores, what one question stored the next one read. Put back what a
+  question changes there (a class's and a prototype's are deleted or restored).
+- **A step that waits for something to appear waits in `lacking`.** A second set for the steps that wait for a prototype to be
+  given something cost tsc-ts 4% of its time, an insertion at every read of every instance; the steps that wait for an
+  accessor are the same steps.
 - **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
   the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
   ten minutes), not only those of the change.

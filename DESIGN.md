@@ -183,7 +183,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 569 answered, none wrongly (3,093 goals, 2,918 proved or never reached; 3,524,000 values seen); 372 "cannot tell". 21 of the 569 have open goals, and 18 of these 21 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 941 programs | 573 answered, none wrongly (3,186 goals, 2,999 proved or never reached; 3,557,000 values seen); 368 "cannot tell". 25 of the 573 have open goals, and 22 of these 25 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
@@ -625,6 +625,19 @@ text). The recorder asked what a value inherits from before what it is, and so t
 walked a value's chain from the value itself, and took a class's prototype for an instance in the same way. Of the 941
 programs 4 more are answered (cannot tell 384 to 380), none wrongly; most of the others that read a prototype store on one,
 or call a method's `.call`.
+
+**R2b, as built** (2026-12-22): what a program stores on a prototype of the program's classes, or defines there, under a
+name that it writes. The prototype keeps it as any object keeps its own properties, and every instance of the class and of the
+classes below it, and every prototype below, finds it where it has nothing of its own under the name (`inherited`,
+`protosAbove` and `inheritsAt` in the kernel: a field that an instance is born with hides the prototype's): a read, an
+accessor that runs on a read or a store, a call of a method, `in`, and a read under a name that nobody knows, for which an
+instance and a prototype are looked up in the prototypes above (`lookedUp`). The rules are the classes' own for what is above
+them (`readAbove`, `getterAbove`, `invokeAbove`), over the chain of prototypes. Still without a rule: a store on a prototype
+under a name that is worked out, a delete there, and the prototypes of the library's classes. TypeScript types `C.prototype`
+as a `C`, which it is not: where one stands in such a place the goal is open. Of the 941 programs 4 more are answered
+(cannot tell 372 to 368), all four with such a prototype where a class is asked for; tsc-ts answers as it did, in the same
+memory and within 2% of the time (the prover looks only at the prototypes that have been given something, and a step that
+waits for one waits with those that wait for an accessor).
 
 What the library reads of its own classes and instances without asking (found by a review of 524fc29). A program has no rule
 for defining or storing anything on one of the library's classes (`Error.prepareStackTrace`, which V8 calls; `Promise.resolve`,

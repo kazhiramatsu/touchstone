@@ -86,7 +86,7 @@ MUTANTS = [
     ("what an object has under names that nobody knows stays behind", "  sub (c.elemsOf u) (c.elemsOf t) &&\n  (c.fieldsOf u)", "  (c.fieldsOf u)"),
     ("an object's properties stay behind", '  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.numbered || sub e.2 (c.fieldOf t e.1)) &&', '  true &&'),
     ("what an accessor gives in a spread is gone", "        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (c.fieldOf t e.1)", "        | some _ => true"),
-    ("behind a setter alone is the library's function", "  | .library => some (.undef :: .outside :: heldOf p c a k)", "  | .library => some (.outside :: heldOf p c a k)"),
+    ("behind a setter alone is the library's function", "  | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k))", "  | .library => some (.outside :: (heldOf p c a k ++ inherited p c a k))"),
     ("a spread runs no accessor", "    | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&\n", "    | .fn g i =>\n"),
     ("what can only be stored is not there", "  (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&", "  true &&"),
     ('data from outside has no properties', ' && (u.sort != .outside || sub foreignVals (c.elemsOf t))', ''),
@@ -120,7 +120,7 @@ MUTANTS = [
     ('nor one that names what is stored', '      | .key => coercible c [j] &&\n          match keysOf j with\n          | some ks => ks.all (storeOk', '      | .key =>\n          match keysOf j with\n          | some ks => ks.all (storeOk'),
     ('an object put among numbers is asked for nothing', '      | .number => coercible c (c.seen p x s)', '      | .number => true'),
     ("a library's class is called without a word", '  | .call d g self args => (c.seen p x g).all fun f => !callsLibrary p f.sort &&\n', '  | .call d g self args => (c.seen p x g).all fun f =>\n'),
-    ("a library's function found in an object is called without a word", '  (heldOf p c a k).all (fun g => !callsLibrary p g.sort) && callsOk', '  callsOk'),
+    ("a library's function found in an object is called without a word", '  (heldOf p c a k ++ inherited p c a k).all (fun g => !callsLibrary p g.sort) &&\n  callsOk', '  callsOk'),
     ('what an object has under numbers stays behind', 'but.contains e.1 && e.1 != Cert.numbered || sub e.2', 'but.contains e.1 || sub e.2'),
     ('numbers come from nowhere', '  (u.sort != .nums || sub flatVals (c.elemsOf t))', '  true'),
     ('an array of numbers has nothing to spread', '        | .numbers => (c.elemsOf t).contains (.prim .num)', '        | .numbers => true'),
@@ -165,6 +165,14 @@ MUTANTS = [
     ("what the library gives its classes is not kept", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag\n"),
     ("the library gives what keeps nothing", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => sub (c.seen p x s) (c.fieldOf a k)\n"),
     ("a store under a name nobody knows reaches one of the library's classes", "| .cls q => !p.fromOutside q && !p.isLibrary q |", "| .cls q => !p.fromOutside q |"),
+    ("an instance finds nothing that its prototypes were given", "  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k))", "  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))"),
+    ("a constructor that a prototype was given is not found", "  | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)", "  | .made => some (classVals a ++ heldOf p c a k)"),
+    ("what a name of the library's finds on a prototype above is lost", "  | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k))", "  | .library => some (.undef :: .outside :: heldOf p c a k)"),
+    ("what a prototype above has under a getter runs nowhere", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k ++ (protosAbove p a).flatMap (c.getterAt · k)", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k"),
+    ("what a prototype above has under a setter is not called", "  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k ++ (protosAbove p a).flatMap (c.setterAt · k)", "  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k"),
+    ("a call does not find a method that a prototype was given", "  callsOk p c x n (heldOf p c a k ++ inherited p c a k) a args d &&", "  callsOk p c x n (heldOf p c a k) a args d &&"),
+    ("`in` does not see what the prototypes were given", "(c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty &&", "(c.fieldOf a k).isEmpty &&"),
+    ("a name that is worked out is not looked for in the prototypes", "  | .inst q s => .inst q s :: (p.chain q).map .proto\n", "  | .inst q s => [.inst q s]\n"),
 ]
 wanted = [a for a in sys.argv[1:] if not a.startswith("-j")]
 jobs = max([int(a[2:]) for a in sys.argv[1:] if a.startswith("-j")], default=1)

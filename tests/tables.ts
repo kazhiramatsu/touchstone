@@ -90,10 +90,12 @@ for (const [a, make] of VALUES) {
     const store = t.store(a, k), o = make() as any;
     if (store !== "unknown") {
       // (an array of numbers is given nothing but primitives)
-      const kept = store === "flat" ? "a text" : {}, had = o !== undefined && o !== null && Object.hasOwn(o, key), w = tried(() => { o[key] = kept; return o[key]; });
+      const kept = store === "flat" ? "a text" : {}, had = o !== undefined && o !== null && Object.hasOwn(o, key);
+      const was = had ? Object.getOwnPropertyDescriptor(o, key) : undefined, w = tried(() => { o[key] = kept; return o[key]; });
       asked++;
-      // (a class is one and the same for all the questions)
+      // (a class is one and the same for all the questions, and so is a prototype, whose methods are put back)
       if (a[0] === "cls" && !had) delete o[key];
+      if (a[0] === "proto") { if (was) Object.defineProperty(o, key, was); else delete o[key]; }
       // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word)
       const ok = store === "field" ? w === kept : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);

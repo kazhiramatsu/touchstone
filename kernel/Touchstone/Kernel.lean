@@ -300,10 +300,18 @@ def classesUp (p : Program) (q : ClassId) : List AVal := .cls q :: (p.chain q).m
 def memberNames (p : Program) (q : ClassId) : List Key :=
   (p.chain q).flatMap fun r => match p.classes[r]? with | some k => k.members.map (·.1) | none => []
 
-/-- What the object is looked up in: a class in those above it too. -/
+/-- What the object is looked up in: a class in those above it too, an instance and a prototype in the prototypes above. -/
 def lookedUp (p : Program) : AVal → List AVal
   | .cls q => classesUp p q
+  | .inst q s => .inst q s :: (p.chain q).map .proto
+  | .proto q => .proto q :: (p.chain q).map .proto
   | a => [a]
+
+/-- The prototypes of the classes on its chain, of an instance or a prototype: what they have been given it finds where it has
+nothing of its own. -/
+def protosAbove (p : Program) : AVal → List AVal
+  | .inst q _ | .proto q => (p.chain q).map .proto
+  | _ => []
 
 /-- The names under which there may be something special: under any other the object has only what it may have under every
 name. -/
@@ -318,6 +326,9 @@ def heldOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   | .cls q => (classesUp p q).flatMap (c.fieldOf · k)
   | _ => c.fieldOf a k
 
+/-- What the prototypes above hold under the name. -/
+def inherited (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal := (protosAbove p a).flatMap (c.fieldOf · k)
+
 /-- The functions that a class has made, for what one of its members says: wherever the class was evaluated. -/
 def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
   | some (r, g) => (c.evalsOf r).map (.fn g)
@@ -326,7 +337,7 @@ def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
 /-- The functions that reading the property calls. -/
 def gettersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k
+  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k ++ (protosAbove p a).flatMap (c.getterAt · k)
   | .cls q => (classesUp p q).flatMap (c.getterAt · k)
   | _ => c.getterAt a k
 
@@ -339,7 +350,7 @@ def ownAccessors (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal
 /-- The functions that storing it calls. -/
 def settersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k
+  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k ++ (protosAbove p a).flatMap (c.setterAt · k)
   | .cls q => (classesUp p q).flatMap (c.setterAt · k)
   | _ => c.setterAt a k
 
@@ -388,11 +399,11 @@ def protosOf (p : Program) : AVal → List AVal
 /-- What reading a property can give; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
-  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))
+  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k))
   | .born => some (heldOf p c a k)
-  | .library => some (.undef :: .outside :: heldOf p c a k)
+  | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k))
   | .static => some (foreignVals ++ heldOf p c a k)
-  | .made => some (classVals a ++ heldOf p c a k)
+  | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)
   | .proto => some (protoVals a ++ heldOf p c a k)
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
@@ -514,7 +525,8 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
 /-- The call of the method `k` of `a`. -/
 def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k : Key) (args : Args)
     (d : Option PlaceId) : Bool :=
-  (heldOf p c a k).all (fun g => !callsLibrary p g.sort) && callsOk p c x n (heldOf p c a k) a args d &&
+  (heldOf p c a k ++ inherited p c a k).all (fun g => !callsLibrary p g.sort) &&
+  callsOk p c x n (heldOf p c a k ++ inherited p c a k) a args d &&
   callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&
   match invokeOf p a.sort k with
   | .throws => true
@@ -554,7 +566,8 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
   | .there q => !(c.seen p x q).isEmpty
   | .number k t => !(gettersOf p c a k).isEmpty || ((readSet p c a k).getD []).any (·.mayNumber t b)
   | .has k => mayHave p a.sort k b ||
-      (b && !((c.fieldOf a k).isEmpty && (gettersOf p c a k).isEmpty && (settersOf p c a k).isEmpty))
+      (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
+        (settersOf p c a k).isEmpty))
   | .arr => mayArr a.sort b
   | .typeof t => mayTypeof a.sort t b
   | .made m => isMade a.sort m == b

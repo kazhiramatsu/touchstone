@@ -121,12 +121,13 @@ export class Tables {
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
       case "fn": case "outside": return "unknown";
       // (what is stored there every instance would have: no rule follows it yet)
-      case "proto": return "unknown";
+      // (what is stored there every instance of the class finds, and every one of a class below it)
+      case "proto": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
     }
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : this.accessors(a, k); }
-  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }
+  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" || a[0] === "proto" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }
   /** May it get a property of its own under a name that nobody knows? (Not one of the library's classes, which the library reads
    *  under some names itself.) */
   definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || (a[0] === "cls" && !this.p.classes[a[1]]!.library); }

@@ -590,10 +590,11 @@ MUTANTS = [
     ("a getter of a receiver of its own is the object's", B, '  "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {\n    if (v === undefined || rest.length) return false;', '  "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {\n    if (v === undefined) return false;'),
     ("a setter of a receiver of its own is the object's", B, '  "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {\n    if (v === undefined || rest.length) return false;', '  "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {\n    if (v === undefined) return false;'),
     ("a number spells no name of a property", L, '    return v === undefined ? undefined : String(v);', '    return undefined;'),
-    ("an instance's own accessor is not asked", P, '      return [...theirs, ...this.look(this.own(of, v, k))];', '      return theirs;'),
-    ("an instance that gets an accessor wakes nobody", P, '{ for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }', '{ }'),
+    ("an instance's own accessor is not asked", P, 'for (const b of [v, ...this.protos(v)]) if (!this[of].has(b))', 'for (const b of this.protos(v)) if (!this[of].has(b))'),
+    ("an instance that gets an accessor wakes nobody", P, '        for (const s of this.lacking) { s.again = true; this.wake(s); }\n        this.lacking.clear();\n', ''),
+    ("a prototype that is given something wakes nobody", P, ' || (of === this.field && a === "proto")) {', ') {'),
     ("a spread of an instance calls none of its own getters", P, '    if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;', '    if (a[0] !== "obj" && a[0] !== "cls") return;'),
-    ("an instance gets no accessor of its own", T, 'return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__"', 'return a[0] === "obj" ? k !== "__proto__"'),
+    ("an instance gets no accessor of its own", T, 'return a[0] === "obj" || a[0] === "inst" || a[0] === "proto" ? k !== "__proto__"', 'return a[0] === "obj" || a[0] === "proto" ? k !== "__proto__"'),
     ("the names of a function are any but `prototype`", B, 'refusedWhere(o, f, "the names of a function, `prototype` among them");', 'void f;'),
     ("a program that names no class of the web's asks something from outside for their methods", L, ' && !this.webNamed ? undefined : written(outsideCalls)', ' && false ? undefined : written(outsideCalls)'),
     ("no class of the web's is ever named", L, '      if (ts.isIdentifier(n) && WEB.has(n.text) && this.libraryName(n)) this.webNamed = true;\n', ''),
@@ -696,6 +697,13 @@ MUTANTS = [
     ("the library's statics are given as the program's would be", L, "this.emit([\"preset\", q, k, v], n)", "this.emit([\"define\", q, k, v], n)"),
     ("what the library gives its classes is lost", P, "if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else", "if (bag(this.vals[v]!)) { } else"),
     ("one of the library's classes takes the program's definitions", T, ": a[0] === \"cls\" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }", ": a[0] === \"cls\" && !leadsToPrototype(k); }"),
+    ("an instance reads nothing that its prototypes were given", P, "        if (what !== \"static\") for (const h of this.inherited(v, k)) all(h);\n", ""),
+    ("the accessors of the prototypes above are not looked at", P, "for (const b of [v, ...this.protos(v)]) if (!this[of].has(b))", "for (const b of [v]) if (!this[of].has(b))"),
+    ("a call does not look at the prototypes above", P, "for (const h of [...this.held(v, k), ...this.inherited(v, k)]) for (const w of this.look(h)) {", "for (const h of this.held(v, k)) for (const w of this.look(h)) {"),
+    ("`in` does not look at the prototypes above", P, "[...this.kept(v, t[1]), ...this.inherited(v, t[1])].some(", "this.kept(v, t[1]).some("),
+    ("a name that is worked out is not looked for in the prototypes", P, "for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.every(b), any);", "for (const b of [v, ...this.above(v)]) this.flow(this.every(b), any);"),
+    ("a prototype takes no store", T, "      case \"proto\": return k === \"__proto__\" ? \"unknown\" : this.member(a[1], k)?.[1][1] === \"accessor\" ? \"accessor\" : \"field\";", "      case \"proto\": return \"unknown\";"),
+    ("a prototype takes no accessor", T, "return a[0] === \"obj\" || a[0] === \"inst\" || a[0] === \"proto\" ? k !== \"__proto__\"", "return a[0] === \"obj\" || a[0] === \"inst\" ? k !== \"__proto__\""),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

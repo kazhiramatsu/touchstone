@@ -206,7 +206,12 @@ class Prover {
   private readonly followers = new Map<number, { by: Step; f: (k: string, h: Holder) => void }[]>();
   private readonly watchers = new Map<number, Set<Step>>();
   /** Those that have asked an instance without one for an accessor of its own: they look again when an instance gets one. */
+  /** The steps for which an instance or a prototype has no accessor of its own yet, or a prototype above has not been given
+   *  anything: the first that one gets wakes them. (Few have any: a holder for each name that is read of each instance would be
+   *  much of the memory.) */
   private readonly lacking = new Set<Step>();
+  /** The prototypes of a class's chain, by the class. */
+  private readonly chainProtos = new Map<number, number[]>();
   /** What has been copied from which thing to which. */
   private readonly copied = new Set<string>();
   private readonly thrown: Holder;
@@ -387,7 +392,11 @@ class Prover {
     let m = of.get(v);
     if (!m) {
       of.set(v, (m = new Map()));
-      if ((of === this.getters || of === this.setters) && this.vals[v]![0] === "inst") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }
+      const a = this.vals[v]![0];
+      if (((of === this.getters || of === this.setters) && (a === "inst" || a === "proto")) || (of === this.field && a === "proto")) {
+        for (const s of this.lacking) { s.again = true; this.wake(s); }
+        this.lacking.clear();
+      }
     }
     let h = m.get(k);
     if (!h) {
@@ -435,6 +444,21 @@ class Prover {
   }
   /** Where it finds one: a class also in the classes above it. */
   private held(v: number, k: string): Holder[] { return [...this.kept(v, k), ...this.above(v).flatMap((c) => this.kept(c, k))]; }
+  /** The prototypes of an instance's or a prototype's class and of the classes above it, as values: what they have been given
+   *  it finds where it has nothing of its own. */
+  private protos(v: number): number[] {
+    const a = this.vals[v]!;
+    if (a[0] !== "inst" && a[0] !== "proto") return [];
+    let ps = this.chainProtos.get(a[1]);
+    if (!ps) this.chainProtos.set(a[1], (ps = this.t.chain(a[1]).map((c) => this.val(["proto", c]))));
+    return ps;
+  }
+  /** Where those keep the property, of those that have been given something: the others the step waits for. */
+  private inherited(v: number, k: string): Holder[] {
+    const hs: Holder[] = [];
+    for (const b of this.protos(v)) if (this.field.has(b)) hs.push(...this.kept(b, k)); else this.lacking.add(this.now);
+    return hs;
+  }
   /** The classes above a class, as values. */
   private above(v: number): number[] { const a = this.vals[v]!; return a[0] === "cls" ? this.t.chain(a[1]).slice(1).map((c) => this.val(["cls", c])) : []; }
   /** The functions that an accessor of the object's own has. */
@@ -446,8 +470,10 @@ class Prover {
     //  that is read of every other one would be much of the memory)
     if (a[0] === "inst" || a[0] === "proto") {
       const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k), theirs = m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : [];
-      if (!this[of].has(v)) { this.lacking.add(this.now); return theirs; }
-      return [...theirs, ...this.look(this.own(of, v, k))];
+      // (and what the prototypes above have been given)
+      const all = [...theirs];
+      for (const b of [v, ...this.protos(v)]) if (!this[of].has(b)) this.lacking.add(this.now); else all.push(...this.look(this.own(of, b, k)));
+      return all;
     }
     return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
   }
@@ -594,6 +620,7 @@ class Prover {
         if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && (a[0] === "inst" || a[0] === "proto") ? this.val(["cls", a[1]]) : this.outside[0]!);
         if (m) method(m[0], m[1]);
         for (const h of this.held(v, k)) all(h);
+        if (what !== "static") for (const h of this.inherited(v, k)) all(h);
         return true;
       }
       // (a class's prototype, which nothing stores over)
@@ -634,7 +661,7 @@ class Prover {
   }
   private accessorNames(v: number, w: PKind): string[] {
     const a = this.vals[v]!, own = (b: number): string[] => [...this.all(this.getters, b), ...this.all(this.setters, b)].map(([k]) => k);
-    const names = a[0] === "inst" || a[0] === "proto" ? [...this.t.accessorsOf(a[1]), ...own(v)] : [v, ...this.above(v)].flatMap(own);
+    const names = a[0] === "inst" || a[0] === "proto" ? [...this.t.accessorsOf(a[1]), ...[v, ...this.protos(v)].flatMap(own)] : [v, ...this.above(v)].flatMap(own);
     return [...new Set(names)].filter((k) => maySpell(w, k));
   }
   /** All that reading the thing under any name gives, but for what its getters do. */
@@ -644,7 +671,7 @@ class Prover {
       const any = this.holder({ all: v });
       this.anys.set(v, (h = any));
       this.put(any, this.flat[0]!);
-      for (const b of [v, ...this.above(v)]) this.flow(this.every(b), any);
+      for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.every(b), any);
       for (const k of this.special(v, "str")) this.reading(v, k, (w) => this.put(any, w), () => { }, (c, f) => this.bound(c, f, any));
     }
     return h;
@@ -660,7 +687,7 @@ class Prover {
     if (w === "str") this.flow(this.any(v), to);
     else {
       this.put(to, this.flat[0]!);
-      for (const b of [v, ...this.above(v)]) this.flow(this.numbered(b), to);
+      for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.numbered(b), to);
       for (const k of this.special(v, w)) this.readInto(d, v, k, from);
     }
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("getters", v, k)) this.enterFn(g, v, from, [[]], d);
@@ -726,7 +753,7 @@ class Prover {
   }
   private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder): void {
     const a = this.vals[v]!;
-    for (const h of this.held(v, k)) for (const w of this.look(h)) {
+    for (const h of [...this.held(v, k), ...this.inherited(v, k)]) for (const w of this.look(h)) {
       const b = this.vals[w]!;
       if (b[0] === "fn") this.enter(n, b[1], b[2], v, from, args, d); else if (this.t.callsLibrary(b)) this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
     }
@@ -748,7 +775,7 @@ class Prover {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": case "same": case "there": case "value": return false;
-      case "has": return this.t.mayHave(a, t[1], truth) || (truth && (this.kept(v, t[1]).some((h) => this.look(h).length > 0) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
+      case "has": return this.t.mayHave(a, t[1], truth) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.look(h).length > 0) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
       case "arr": return mayArr(a, truth);
       case "typeof": return mayTypeof(a, t[1], truth);
       case "made": return (a[0] === { outside: "outside", literal: "obj", function: "fn", numbers: "nums" }[t[1]]) === truth;
