@@ -731,7 +731,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 
-/** Those of an array of numbers that call what they are given: with a number, its index and the array. */
+/** Those of an array of numbers that call what they are given, or coerce non-plain arguments. */
 export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); o.emit(["nums", d]); },
   filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },
@@ -740,6 +740,77 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   find: finds, findLast: finds,
   reduce: folds, reduceRight: folds,
   ...Object.fromEntries(["sort", "toSorted"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { asks(o, a, args); o.emit(["nums", d]); }])),
+  set: (o, _a, [from, offset], d) => {
+    if (offset !== undefined) o.emit(["coerce", offset]);
+    if (from !== undefined) {
+      o.emit(["coerce", read(o, from, "length")]);
+      const v = o.temp();
+      o.emit(["index", v, from, prim(o, "num")]);
+      o.emit(["coerce", v]);
+    }
+    o.emit(["undef", d]);
+  },
+  with: (o, _a, args, d) => { coerce(o, args.slice(0, 2)); o.emit(["nums", d]); },
+  at: (o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "num"]); o.emit(["undef", d]); },
+  indexOf: (o, _a, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "num"]); },
+  lastIndexOf: (o, _a, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "num"]); },
+  includes: (o, _a, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); },
+  join: (o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "str"]); },
+  slice: (o, _a, args, d) => { coerce(o, args.slice(0, 2)); o.emit(["nums", d]); },
+  subarray: (o, _a, args, d) => { coerce(o, args.slice(0, 2)); o.emit(["nums", d]); },
+  fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
+  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
+} satisfies Record<string, ArrayCall>));
+
+/** The methods of a number primitive that coerce a non-plain argument. */
+const numFmt: ArrayCall = (o, _n, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "str"]); };
+export const primNumberCalls = new Map<string, ArrayCall>(Object.entries({
+  toPrecision: numFmt, toFixed: numFmt, toExponential: numFmt,
+  toString: numFmt,
+  valueOf: ((o, _n, _args, d) => o.emit(["prim", d, "num"])) satisfies ArrayCall,
+  toLocaleString: ((o, _n, args, d) => { const loc = args.slice(0, 2); if (loc.length) data(o, loc); o.emit(["prim", d, "str"]); }) satisfies ArrayCall,
+  hasOwnProperty: ((o, _n, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  propertyIsEnumerable: ((o, _n, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  isPrototypeOf: ((o, _n, _args, d) => o.emit(["prim", d, "bool"])) satisfies ArrayCall,
+} satisfies Record<string, ArrayCall>));
+
+/** Object.prototype methods on a function of the program (which can have no own properties). */
+export const fnCalls = new Map<string, ArrayCall>(Object.entries({
+  hasOwnProperty: ((o, _f, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  propertyIsEnumerable: ((o, _f, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "bool"]); }) satisfies ArrayCall,
+  isPrototypeOf: ((o, _f, _args, d) => o.emit(["prim", d, "bool"])) satisfies ArrayCall,
+  toLocaleString: ((o, _f, _args, d) => o.emit(["prim", d, "str"])) satisfies ArrayCall,
+} satisfies Record<string, ArrayCall>));
+
+/** Object.prototype methods on an object, class instance, boolean or bigint: call an own or class method if present,
+ *  and otherwise run Object.prototype's (with coercion for property keys). */
+const objectProto = (k: string, coerceKey: boolean): ArrayCall => (o, target, args, d) => {
+  const m = read(o, target, k), fn = o.temp(), own = o.temp(), inherited = o.temp();
+  o.emit(["assume", fn, m, ["made", "outside"], false]);
+  o.emit(["call", d, fn, target, args]);
+  o.emit(["own", own, target, k]);
+  o.emit(["call", d, own, target, args]);
+  o.emit(["assume", inherited, m, ["made", "outside"], true]);
+  if (coerceKey) coerce(o, args.slice(0, 1).map((x) => where(o, x, inherited)));
+  o.emit(["copy", d, where(o, prim(o, "bool"), inherited)]);
+};
+export const objectCalls = new Map<string, ArrayCall>(Object.entries({
+  hasOwnProperty: objectProto("hasOwnProperty", true),
+  propertyIsEnumerable: objectProto("propertyIsEnumerable", true),
+  isPrototypeOf: objectProto("isPrototypeOf", false),
+  toLocaleString: ((o, target, args, d) => {
+    const m = read(o, target, "toLocaleString"), fn = o.temp(), own = o.temp(), inherited = o.temp();
+    const loc = [args[0] ?? undef(o), args[1] ?? undef(o)];
+    o.emit(["assume", fn, m, ["made", "outside"], false]);
+    o.emit(["call", d, fn, target, loc]);
+    o.emit(["own", own, target, "toLocaleString"]);
+    o.emit(["call", d, own, target, loc]);
+    o.emit(["assume", inherited, m, ["made", "outside"], true]);
+    const big = o.temp();
+    o.emit(["assume", big, target, ["typeof", "bigint"], true]);
+    if (args.length) data(o, args.slice(0, 2).map((x) => where(o, x, big)));
+    o.emit(["callm", d, where(o, target, inherited), "toString", []]);
+  }) satisfies ArrayCall,
 } satisfies Record<string, ArrayCall>));
 
 /** The methods of a string that do more than give a primitive for plain arguments. */
@@ -756,7 +827,7 @@ function byItsSymbol(o: Out, s: number, what: number, other: number | undefined,
   // (a symbol of the library's is no name of a class's member: it is stored under a name that nobody knows, which any name
   //  reads, also one that nobody has)
   o.emit(["get", m, mine, BY_A_SYMBOL]);
-  o.emit(["call", r, m, mine, [s, other ?? undef(o)]]);
+  o.emit(["call", r, m, mine, other === undefined ? [s] : [s, other]]);
   o.emit(["copy", d, r]);
 }
 const replaces: ArrayCall = (o, s, [what, by], d) => {
@@ -774,10 +845,33 @@ const replaces: ArrayCall = (o, s, [what, by], d) => {
   }
   o.emit(["prim", d, "str"]);
 };
+const strPrim = (n: number, k: PKind, maybeUndef = false): ArrayCall => (o, _s, args, d) => {
+  coerce(o, args.slice(0, n));
+  o.emit(["prim", d, k]);
+  if (maybeUndef) o.emit(["undef", d]);
+};
+const strLocaleCase: ArrayCall = (o, _s, args, d) => {
+  if (args[0] !== undefined) coerce(o, [elements(o, args[0])]);
+  o.emit(["prim", d, "str"]);
+};
 export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   // (a group that is not there is undefined among the parts)
   split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
   match: matches, matchAll: matches, replace: replaces, replaceAll: replaces,
+  search: (o, s, [what], d) => { if (what !== undefined) byItsSymbol(o, s, what, undefined, d); coerce(o, [what]); o.emit(["prim", d, "num"]); },
+  [ITERATOR]: (o, _s, _args, d) => through(o, prim(o, "str"), d),
+  concat: (o, _s, args, d) => { coerce(o, args); o.emit(["prim", d, "str"]); },
+  at: strPrim(1, "str", true), charAt: strPrim(1, "str"), repeat: strPrim(1, "str"), normalize: strPrim(1, "str"),
+  padStart: strPrim(2, "str"), padEnd: strPrim(2, "str"), slice: strPrim(2, "str"), substr: strPrim(2, "str"), substring: strPrim(2, "str"),
+  charCodeAt: strPrim(1, "num"), codePointAt: strPrim(1, "num", true),
+  indexOf: strPrim(2, "num"), lastIndexOf: strPrim(2, "num"),
+  includes: strPrim(2, "bool"), startsWith: strPrim(2, "bool"), endsWith: strPrim(2, "bool"),
+  toLocaleLowerCase: strLocaleCase, toLocaleUpperCase: strLocaleCase,
+  localeCompare: (o, _s, args, d) => { coerce(o, args.slice(0, 1)); if (args[1] !== undefined) coerce(o, [elements(o, args[1])]); if (args[2] !== undefined) data(o, args.slice(2, 3)); o.emit(["prim", d, "num"]); },
+  trim: strPrim(0, "str"), trimStart: strPrim(0, "str"), trimLeft: strPrim(0, "str"), trimEnd: strPrim(0, "str"), trimRight: strPrim(0, "str"),
+  toLowerCase: strPrim(0, "str"), toUpperCase: strPrim(0, "str"), toWellFormed: strPrim(0, "str"), isWellFormed: strPrim(0, "bool"),
+  toString: strPrim(0, "str"), valueOf: strPrim(0, "str"), toLocaleString: strPrim(0, "str"),
+  hasOwnProperty: strPrim(1, "bool"), propertyIsEnumerable: strPrim(1, "bool"), isPrototypeOf: strPrim(0, "bool"),
 } satisfies Record<string, ArrayCall>));
 
 /** What something from outside is asked for and given more than plain things: a listener, a message, a callback. It may be an
@@ -805,6 +899,20 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
   filter: chosen, forEach: found, some: found, every: found, find: found, findLast: found, findIndex: found, findLastIndex: found,
   reduce: folded, reduceRight: folded,
   sort: (o, a, [f], d) => { const r = o.temp(); if (f !== undefined) { o.emit(["call", r, f, undef(o), [foreign(o), foreign(o)]]); o.emit(["coerce", r]); } o.emit(["copy", d, a]); },
+  concat: (o, _a, args, d) => {
+    const r = made(o);
+    o.emit(["putElem", r, foreign(o)]);
+    for (const v of args) {
+      const xs = o.temp(), one = o.temp();
+      o.emit(["assume", xs, v, ["arr"], true]);
+      o.emit(["putElem", r, element(o, xs)]);
+      o.emit(["assume", one, v, ["arr"], false]);
+      o.emit(["putElem", r, one]);
+      o.emit(["coerce", v]);
+    }
+    o.emit(["copy", d, r]);
+    o.emit(["prim", d, "str"]);
+  },
 } satisfies Record<string, ArrayCall>));
 
 // ----- the classes -----

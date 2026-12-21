@@ -452,6 +452,21 @@ MUTANTS = [
     ("`BigInt.asIntN` does not coerce its second argument", B, '  "BigInt.asIntN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),', '  "BigInt.asIntN": (o, args, d) => all(o, args.slice(0, 1), d, "other"),'),
     ("`BigInt.asUintN` does not coerce its second argument", B, '  "BigInt.asUintN": (o, args, d) => all(o, args.slice(0, 2), d, "other"),', '  "BigInt.asUintN": (o, args, d) => all(o, args.slice(0, 1), d, "other"),'),
     ("`Array` is exposed as a function value", L, 'const call = path === "Array" || /Array\\.(from|of)$/.test(path)', 'const call = /Array\\.(from|of)$/.test(path)'),
+    # string, number, TypedArray, Object.prototype, and outside .concat() methods
+    ("a TypedArray's `set` does not coerce its offset", B, '    if (offset !== undefined) o.emit(["coerce", offset]);\n    if (from !== undefined) {\n      o.emit(["coerce", read(o, from, "length")]);', '    if (from !== undefined) {\n      o.emit(["coerce", read(o, from, "length")]);'),
+    ("a TypedArray's `set` does not read `length`", B, '      o.emit(["coerce", read(o, from, "length")]);\n      const v = o.temp();\n      o.emit(["index", v, from, prim(o, "num")]);', '      const v = o.temp();\n      o.emit(["index", v, from, prim(o, "num")]);'),
+    ("a TypedArray's `set` does not coerce its elements", B, '      o.emit(["index", v, from, prim(o, "num")]);\n      o.emit(["coerce", v]);', '      o.emit(["index", v, from, prim(o, "num")]);'),
+    ("a TypedArray's `with` does not coerce its value", B, '  with: (o, _a, args, d) => { coerce(o, args.slice(0, 2)); o.emit(["nums", d]); },', '  with: (o, _a, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["nums", d]); },'),
+    ("a number's formatting method coerces nothing", B, 'const numFmt: ArrayCall = (o, _n, args, d) => { coerce(o, args.slice(0, 1)); o.emit(["prim", d, "str"]); };', 'const numFmt: ArrayCall = (o, _n, _args, d) => { o.emit(["prim", d, "str"]); };'),
+    ("a number's `toLocaleString` ignores its options", B, '  toLocaleString: ((o, _n, args, d) => { const loc = args.slice(0, 2); if (loc.length) data(o, loc); o.emit(["prim", d, "str"]); }) satisfies ArrayCall,', '  toLocaleString: ((o, _n, _args, d) => { o.emit(["prim", d, "str"]); }) satisfies ArrayCall,'),
+    ("an object's `hasOwnProperty` does not coerce its key", B, '  if (coerceKey) coerce(o, args.slice(0, 1).map((x) => where(o, x, inherited)));\n', ''),
+    ("an object's `hasOwnProperty` ignores an own outside function", B, '  o.emit(["own", own, target, k]);\n  o.emit(["call", d, own, target, args]);\n', ''),
+    ("an object's `toLocaleString` does not fall back to `toString`", B, '    o.emit(["callm", d, where(o, target, inherited), "toString", []]);\n  }) satisfies ArrayCall,', '  }) satisfies ArrayCall,'),
+    ("an object given to `search` has nothing under a symbol", B, '  search: (o, s, [what], d) => { if (what !== undefined) byItsSymbol(o, s, what, undefined, d); coerce(o, [what]); o.emit(["prim", d, "num"]); },', '  search: (o, _s, [what], d) => { coerce(o, [what]); o.emit(["prim", d, "num"]); },'),
+    ("a string's `concat` coerces nothing", B, '  concat: (o, _s, args, d) => { coerce(o, args); o.emit(["prim", d, "str"]); },', '  concat: (o, _s, _args, d) => { o.emit(["prim", d, "str"]); },'),
+    ("a string's `toLocaleUpperCase` ignores locale elements", B, 'const strLocaleCase: ArrayCall = (o, _s, args, d) => {\n  if (args[0] !== undefined) coerce(o, [elements(o, args[0])]);', 'const strLocaleCase: ArrayCall = (o, _s, _args, d) => {'),
+    ("a string's `localeCompare` ignores its options", B, 'if (args[2] !== undefined) data(o, args.slice(2, 3)); o.emit(["prim", d, "num"]);', 'o.emit(["prim", d, "num"]);'),
+    ("`outside.concat` drops elements of array arguments", B, '      o.emit(["assume", xs, v, ["arr"], true]);\n      o.emit(["putElem", r, element(o, xs)]);\n      o.emit(["assume", one, v, ["arr"], false]);\n      o.emit(["putElem", r, one]);\n      o.emit(["coerce", v]);', '      o.emit(["assume", xs, v, ["arr"], true]);\n      o.emit(["assume", one, v, ["arr"], false]);\n      o.emit(["putElem", r, one]);\n      o.emit(["coerce", v]);'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

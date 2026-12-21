@@ -90,8 +90,8 @@ for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "itera
 /** What has no translation yet, whose call is refused. */
 const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
 const uses = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
-for (const f of stringCalls.keys()) program(`a string's ${f}`, (m) => {
-  for (const as of /^match/.test(f) ? [['"b"'], ["/b/g"], ["/(x)?b/g"], []] : [["K"], ["K", "K"], ['"b"', "K"], ["/(x)?b/g", "F"], ["/(?<n>b)/g", "G"], ['"b"', "F"], ["/b/g", '"$&c"'], [], ["undefined", "undefined"]]) m.line(`const r: any = ("abc" as any).${f}(${filled(m, as)}); console.log(typeof r); ${through("r")}`);
+for (const f of stringCalls.keys()) program(`a string's ${f === ITERATOR ? "iterator" : f}`, (m) => {
+  for (const as of /^match/.test(f) ? [['"b"'], ["/b/g"], ["/(x)?b/g"], []] : [["K"], ["K", "K"], ['"b"', "K"], ["/(x)?b/g", "F"], ["/(?<n>b)/g", "G"], ['"b"', "F"], ["/b/g", '"$&c"'], [], ["undefined", "undefined"]]) m.line(`const r: any = ("abc" as any)${call(f)}(${filled(m, as)}); console.log(typeof r); ${through("r")}`);
 });
 for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (m) => {
   if (/^(on|once|addListener)$/.test(f)) m.line(`const p: any = process.stdout; console.log(p.${f}("nothing", ${back}) === p);`);
