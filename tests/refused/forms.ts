@@ -78,7 +78,7 @@ const texts: any = String; texts.fromCharCode(1); new texts(1);
 const failing: any = TypeError; failing.mine = 1; failing[0] = 1; failing("x"); ({ m: failing } as any).m("x"); [1].map(Date as any);
 const called: any = () => 1; called[0] = 1; called[any.a] = 1; called[true as any] = 1;
 const bytes: any = new Int8Array(1); bytes[undefined as any] = any; bytes[true as any] = any; bytes[any.a] = any;
-void "a".concat(...list);
+void "a".slice(...list);
 list.splice(...(list as [any]));
 class C22 extends Plain { m(): any { return { toString(): string { return super.toString(); } }; } } String(new C22().m());
 function* early(x = yield 1): any { } early();

@@ -730,7 +730,21 @@ const replaces: ArrayCall = (o, s, [what, by], d) => {
   }
   o.emit(["prim", d, "str"]);
 };
+/** A position, a count, a text to look for or to put beside this one: each can run the program on its way to
+ *  a primitive. A character or a code point can be missing. */
+const converted = (kind: PKind, count: number, missing = false): ArrayCall => (o, _s, args, d) => {
+  all(o, args.slice(0, count), d, kind);
+  if (missing) o.emit(["undef", d]);
+};
 export const stringCalls = new Map<string, ArrayCall>(Object.entries({
+  [ITERATOR]: (o, _s, _args, d) => through(o, prim(o, "str"), d),
+  trimLeft: converted("str", 0), trimRight: converted("str", 0),
+  concat: converted("str", Infinity), repeat: converted("str", 1), normalize: converted("str", 1),
+  slice: converted("str", 2), substr: converted("str", 2), substring: converted("str", 2),
+  padStart: converted("str", 2), padEnd: converted("str", 2),
+  at: converted("str", 1, true), charAt: converted("str", 1), charCodeAt: converted("num", 1), codePointAt: converted("num", 1, true),
+  indexOf: converted("num", 2), lastIndexOf: converted("num", 2),
+  includes: converted("bool", 2), startsWith: converted("bool", 2), endsWith: converted("bool", 2),
   // (a group that is not there is undefined among the parts)
   split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
   match: matches, matchAll: matches, replace: replaces, replaceAll: replaces,
