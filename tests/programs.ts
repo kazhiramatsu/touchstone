@@ -277,7 +277,8 @@ export class Maker {
         case 2: return `(${this.expr("map", d)} as any).set(${this.expr("prim", 0)}, ${this.expr(this.lie("inst"), d)})`;
         default: return this.expr("map", 0);
       }
-      case "arr": switch (r.below(8)) {
+      case "arr": switch (r.below(9)) {
+        case 8: return `Array.prototype.${r.pick(["slice", "toReversed"])}.call({ length: 1, 0: ${this.expr("inst", d)} })`;
         case 7: return r.pick([() => `((...xs: any[]): any => xs)(${this.args(d)})`, () => `[${this.expr("inst", 0)}, ...(${this.expr("arr", d)} as any)]`, () => `((${this.fresh("p")}: any, ...xs: any[]): any => [...xs])(${this.args(d)})`])();
         case 6: return r.pick([() => `[...(${this.expr("map", d)} as any).values()]`, () => `[...new Set<any>([${this.expr("inst", d)}])]`, () => `[...(${this.expr("arr", d)} as any).entries()].map((${this.fresh("p")}: any): any => ${this.expr("inst", 0)})`])();
         case 0: case 1: return `[${Array.from({ length: r.below(3) }, () => this.expr(this.lie("inst"), d)).join(", ")}${r.chance(0.15) ? `, ...(${this.expr("arr", 0)} as any)` : ""}]`.replace("[, ", "[");

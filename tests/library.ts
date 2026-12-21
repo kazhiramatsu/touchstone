@@ -9,7 +9,7 @@ import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
-import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
@@ -90,6 +90,33 @@ for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => 
   if (!/^(set|clear|queueMicrotask)/.test(f)) m.line(`const r: any = [${m.args(["K", "K"])}].map(${f} as any); console.log(r.length); for (const x of r) console.log(typeof x);`);
 });
 const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`);
+/** What has no translation yet, whose call is refused. */
+const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
+// A prototype's function keeps its rule when another object supplies `this`. Try an instance
+// of the program's, as well as one that has the internal slots a method may require.
+const receivers: Record<string, string> = {
+  Array: "[K, K]", Object: "K", String: '"abc"', Number: "3", Boolean: "true", BigInt: "4n", Symbol: 'Symbol("s")',
+  DataView: "new DataView(new ArrayBuffer(32))", Date: "new Date(0)", TextEncoder: "new TextEncoder()", TextDecoder: "new TextDecoder()",
+  Headers: "new Headers()", Map: "new Map([[K, K]])", Set: "new Set([K])", WeakMap: "new WeakMap([[K, K]])", WeakSet: "new WeakSet([K])",
+};
+for (const name of new Set([...borrowed.keys()].map((p) => p.split(".")[0]!))) program(`borrowed from ${name}`, (m) => {
+  for (const path of borrowed.keys()) {
+    if (!path.startsWith(name + ".")) continue;
+    const k = path.split(".")[2]!, f = `${name}.prototype${call(k)}`;
+    if (REFUSED.includes(k)) continue;
+    const like = name === "Array" && k === "toLocaleString" ? "[1, 2]" : receivers[name] ?? (/Array$/.test(name) ? `new ${name}(2)` : `new ${name}("x")`);
+    const args = name === "Array" && k === "toLocaleString" ? ["'en'"] : k.startsWith("toLocale") ? ["'en'", "{}"] : k === "localeCompare" ? ["K", "'en'", "{}"]
+      : k === "decode" ? ["new Uint8Array(1)", "ASKED(stream: false)"] : k === "encodeInto" ? ['"a"', "new Uint8Array(2)"]
+      : k === "set" && /Array$/.test(name) ? ["{ length: 1, get 0() { return K; } }", "0"]
+      : /^(?:map|filter|flatMap|every|some|forEach|find.*|reduce.*|sort|toSorted)$/.test(k) ? ["G", "K"] : ["K", "K", "K", "K"];
+    if (name === "Array" && k !== "toLocaleString") {
+      const like = "{ get length() { return 2; }, get 0() { return K; }, set 0(x: any) { console.log(typeof x); }, 1: K }";
+      m.line(`const a = ${m.args([like])}, r: any = ${f}.apply(a, [${filled(m, args)}]); console.log(typeof r, a.length, typeof a[1]);`);
+    }
+    m.line(`const f = ${f}; const r: any = f.call(${m.object()}, ${filled(m, args)}); console.log(typeof r);`);
+    m.line(`const r: any = Reflect.apply(${f}, ${m.args([like])}, [${filled(m, args)}]); console.log(typeof r);`);
+  }
+});
 for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
   if (f === "toLocaleString") {
     for (const as of [[], ["K"], ["K", "K"], ["K", "K", "K"]]) m.line(`const x = new class { toLocaleString(a: any, b: any): any { console.log(a, b); return ${m.object()}; } }(); console.log(([[x]] as any).toLocaleString(${m.args(as)}));`);
@@ -100,8 +127,6 @@ for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "itera
     m.line(`const xs: any[] = [${xs}, 2, , undefined]; const r: any = (xs as any)${call(f)}(${args.join(", ")}); console.log(typeof r, Array.isArray(r), r === xs, xs.length); for (const x of xs) void x; if (Array.isArray(r) || typeof r === "object" && r !== null && typeof r.next === "function") for (const x of r) void x;`);
   }
 });
-/** What has no translation yet, whose call is refused. */
-const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
 const uses = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
 for (const f of patternCalls.keys()) program(`a pattern's ${f}`, (m) => {
   for (const a of ["K", "[K]", "2", "undefined"]) m.line(`console.log(/1/.${f}(${m.args([a])}));`);

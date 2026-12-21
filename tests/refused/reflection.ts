@@ -35,7 +35,7 @@ new WeakRef(y);
 A.prototype.a = y;
 (A as any).prototype.m = () => y;
 Array.prototype.push = null as any;
-String.prototype.trim.call(x);
+Function.prototype.apply.call(x, y, []);
 ((v: any) => v).call(null, y);
 ((v: any) => v).apply(null, [y]);
 ((v: any) => v).bind(null, y);

@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -286,6 +286,8 @@ class Lowering {
   private readonly theirs: { fn: number; node: ts.Node; v: number; d: number }[] = [];
   /** Has one of them an index for its name? */
   private numbered: boolean | undefined;
+  private borrowedArrays = false;
+  private readonly prototypeMethods = new Map<ts.PropertyAccessExpression, string>();
   /** Which of `process` and `process.argv` stand somewhere as values. */
   private readonly processBy = new Set<string>();
   /** The places of what the library has made once, by its name. */
@@ -362,6 +364,9 @@ class Lowering {
       this.coerce(v, this.file);
       uncaught(this.out(this.file), v);
     }
+    // (a borrowed shift, splice or reverse can delete an index, including a field
+    //  that a class gives every instance before the program can see it)
+    if (this.borrowedArrays) for (const c of this.classes) c.born = c.born.filter((k) => !namesElement(k));
     this.settle();
     this.refuseTheRest();
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
@@ -418,6 +423,7 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
+      if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
       const text = this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
@@ -693,8 +699,8 @@ class Lowering {
     const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
-    const k = this.libraryPath(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" || k === "Headers.prototype.get" ? k : undefined;
+    const k = this.methodPath(bare(d.initializer));
+    return k === "Math" || k === "JSON" || k === "Atomics" || (k !== undefined && borrowed.has(k)) ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -715,13 +721,17 @@ class Lowering {
   /** A function of the library's as a value is one that calls it with whatever it is given. (Not one that asks its `this`
    *  what to make.) */
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
+    const entry = borrowed.get(path);
+    if (entry && path.startsWith("Array.prototype.")) this.borrowedArrays = true;
     const call = /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
-    return call && ((o, d) => o.emit(["fn", d, this.libraryCode(path, 0, true, (into, fn) => {
+    if (!entry && !call) return undefined;
+    return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
       const [args, more] = this.oneByOne([[], fn.rest!], this.file);
-      if (!call(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
-    })]));
+      if (entry) entry.method(into, fn.self, args, fn.ret);
+      else if (!call!(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
+    })]);
   }
-  private isValue(path: string | undefined): boolean { return path !== undefined && (libraryConstants.has(path) || nodeConstants.has(path) || /^process\.env\.\w+$/.test(path)); }
+  private isValue(path: string | undefined): boolean { return path !== undefined && (libraryConstants.has(path) || borrowed.has(path) || nodeConstants.has(path) || /^process\.env\.\w+$/.test(path)); }
   /** The place of a variable, a parameter, a function or a class the program declares. */
   private variable(s: ts.Symbol): number {
     const d = key(s)!;
@@ -1344,7 +1354,8 @@ class Lowering {
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
-        const kept = KEEPING.has(i[3]) ? ["Map", "Set", EACH].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        // (the next step of a borrowed array iterator can run the receiver's getters)
+        const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: SIZED.has(i[3]) ? ["size"] : [], guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
@@ -1655,6 +1666,10 @@ class Lowering {
   private identifier(e: ts.Identifier): number {
     const s = this.symbol(e);
     if (this.isUndefined(e)) return this.undef(e);
+    if (e.text === "arguments" && !s?.declarations?.length) {
+      const q = this.slicedArguments(e);
+      if (q !== undefined) return q;
+    }
     const lib = this.libraryName(e);
     if (lib !== undefined && libraryClasses.has(lib)) return this.libraryClass(lib);
     // (Array and RegExp may stand on the right of instanceof. Neither is a function of the program,
@@ -1669,6 +1684,27 @@ class Lowering {
     if (lib !== undefined) return (lib === "Symbol" ? undefined : this.libraryValue(lib, e)) ?? this.refuse(e, `the library's ${lib} as a value`);
     const why = this.strange(e, s);
     return s && !why ? this.read(this.variable(s), e) : this.refuse(e, `${e.text}, ${why}`);
+  }
+  /** Only where slice reads them, by index. An arrow sees the arguments of the
+   *  function around it. Even a function without a rest parameter can be given more. */
+  private slicedArguments(e: ts.Identifier): number | undefined {
+    const call = e.parent;
+    if (!ts.isCallExpression(call)) return undefined;
+    const c = bare(call.expression);
+    const method = this.libraryPath(c) === "Reflect.apply" && call.arguments[1] === e ? call.arguments[0]
+      : ts.isPropertyAccessExpression(c) && ["call", "apply", "bind"].includes(c.name.text) && call.arguments[0] === e ? c.expression : undefined;
+    if (!method || (this.methodPath(bare(method)) ?? this.libraryAlias(method)) !== "Array.prototype.slice") return undefined;
+    const f = ts.findAncestor(e, (p) => isFunction(p) && !ts.isArrowFunction(p)), id = f && this.fnOf.get(f);
+    if (id === undefined) return undefined;
+    const fn = this.fns[id]!;
+    if (fn.rest === null) this.writing(id, () => this.emit(["arr", fn.rest = this.temp(e)], e));
+    const d = this.temp(e), x = this.temp(e);
+    this.emit(["obj", d], e);
+    this.emit(["define", d, "length", this.prim("num", e)], e);
+    for (const q of fn.params) this.emit(["copy", x, q], e);
+    this.emit(["elem", x, fn.rest!], e);
+    this.emit(["defineIndex", d, this.prim("num", e), x], e);
+    return d;
   }
   /** Why the name cannot be read or assigned as a variable, a function or a class of the program's. */
   private strange(e: ts.Identifier, s: ts.Symbol | undefined): string | undefined {
@@ -1797,6 +1833,34 @@ class Lowering {
     }
     return out;
   }
+  /** A name for the prototype itself, only where every use takes a known method.
+   *  A single store through the name, or passing the prototype on, rules this out. */
+  private methodsOnly(d: ts.VariableDeclaration, e: ts.PropertyAccessExpression): void {
+    const lib = this.libraryPath(e), id = d.name;
+    if ((lib !== "Array.prototype" && lib !== "Object.prototype") || !ts.isIdentifier(id) ||
+        !ts.isVariableDeclarationList(d.parent) || !(d.parent.flags & ts.NodeFlags.Const) || ambient(d)) return;
+    const s = this.symbol(id);
+    if (s?.declarations?.length !== 1) return;
+    const uses = new Map<ts.PropertyAccessExpression, string>();
+    const escapes = (n: ts.Node): boolean => {
+      if (!ts.isIdentifier(n)) return !!ts.forEachChild(n, escapes);
+      if (n === id || n.text !== id.text) return false;
+      const p = n.parent;
+      if (ts.isExportSpecifier(p)) return true;
+      if (this.symbol(n) !== s) return false;
+      if (!ts.isPropertyAccessExpression(p) || p.expression !== n) return true;
+      const path = `${lib}.${p.name.text}`, at = p.parent;
+      if (!borrowed.has(path)) return true;
+      uses.set(p, path);
+      return !(ts.isTypeOfExpression(at) || (ts.isPropertyAccessExpression(at) && at.expression === p) ||
+        (ts.isVariableDeclaration(at) && at.initializer === p && ts.isIdentifier(at.name)) ||
+        (ts.isCallExpression(at) && at.arguments[0] === p && this.libraryPath(at.expression) === "Reflect.apply"));
+    };
+    if (!escapes(this.file) && uses.size) {
+      this.prototypeMethods.set(e, lib);
+      for (const [use, path] of uses) this.prototypeMethods.set(use, path);
+    }
+  }
   /** A prototype is safe to look at here only where nobody can keep it. Even an indexed write of a number
    *  through another name for it can change what every array or bigint has. */
   private looksOnly(e: ts.Expression): boolean {
@@ -1811,7 +1875,13 @@ class Lowering {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     const lib = this.libraryPath(e), of = this.libraryPath(e.expression);
-    if ((lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
+    const method = this.prototypeMethods.get(e);
+    if (method && borrowed.has(method)) {
+      this.receiver(e.expression, `.${e.name.text}`);
+      this.take(e.name, e.questionDotToken);
+      return this.libraryValue(method, e)!;
+    }
+    if (method || (lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
       this.takeAll(e);
       const f = this.temp(e), d = this.temp(e);
       this.emit(["outside", f], e);
@@ -1863,6 +1933,8 @@ class Lowering {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     this.take(e.questionDotToken);
+    const path = this.methodPath(e);
+    if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.libraryValue(path, e)!; }
     const k = this.named(e.argumentExpression);
     if (e.expression.kind === K.SuperKeyword && k !== undefined) { this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
@@ -1882,6 +1954,55 @@ class Lowering {
     return this.prim("other", e);
   }
 
+  /** A method by its written name, including the one under the iterator symbol. */
+  private methodPath(e: ts.Expression): string | undefined {
+    if (ts.isPropertyAccessExpression(e)) return this.prototypeMethods.get(e) ?? this.libraryPath(e);
+    if (!ts.isElementAccessExpression(e)) return this.libraryName(e);
+    const k = this.named(e.argumentExpression), path = this.libraryPath(e.expression);
+    return k !== undefined && path?.endsWith(".prototype") ? `${path}.${k}` : undefined;
+  }
+  /** Only a known method or a constant that holds it. Another object may have its own
+   *  `call`, or a function that chooses a constructor by its receiver. */
+  private borrowedMethod(e: ts.Expression): boolean {
+    const path = this.methodPath(bare(e)) ?? this.libraryAlias(e);
+    return path !== undefined && borrowed.has(path);
+  }
+  /** Hand over the receiver separately. A bound function keeps both the receiver and the
+   *  arguments given now. Those that it gets at its call follow them. */
+  private withReceiver(k: "call" | "apply" | "bind", f: number, [fixed, more]: Args, e: ts.CallExpression): number {
+    const d = this.temp(e);
+    let self = fixed[0];
+    const args = fixed.slice(1);
+    if (self === undefined && more !== undefined) {
+      self = this.temp(e);
+      this.emit(["get", self, more, "0"], e);
+      const rest = this.temp(e);
+      this.emit(["arr", rest], e);
+      this.emit(["spread", rest, more, 1, 0], e);
+      more = rest;
+    }
+    const receiver = self ?? this.undef(e);
+    if (k === "apply") {
+      const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
+      this.emit(from === undefined ? ["call", d, f, receiver, []] : ["call", d, f, receiver, [], applied(this.out(e, true), from)], e);
+    } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
+    else {
+      const bound = this.libraryCode(MADE, 0, true, (o, fn) => {
+        // (after a spread nobody knows where the later arguments begin)
+        if (more !== undefined) {
+          const v = o.temp();
+          o.emit(["elem", v, more]);
+          o.emit(["elem", v, fn.rest!]);
+          o.emit(["putElem", fn.rest!, v]);
+        }
+        o.emit(["call", fn.ret, f, receiver, args, fn.rest!]);
+      });
+      this.emit(["fn", d, bound], e);
+    }
+    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
+    return d;
+  }
+
   private call(e: ts.CallExpression): number {
     let c: ts.Expression = e.expression;
     // (`(a.b)()`, `(a.b as F)()` and `a.b!()` call b with a for `this`; `(0, a.b)()` does not)
@@ -1898,7 +2019,7 @@ class Lowering {
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
-    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? borrowed.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
@@ -1906,6 +2027,11 @@ class Lowering {
       // (what Reflect deletes may be undefined afterwards, as it is for `delete`)
       if (lib === "Reflect.deleteProperty") push(this.deletes, this.fn, { node: e, name: more === undefined ? keys[1] : undefined });
       return known(this.out(e), args, d, this.saidOf(e), more, keys) ? d : this.refuse(e, `this use of ${lib}`);
+    }
+    if (lib === "Reflect.apply" && e.arguments[0] && this.borrowedMethod(e.arguments[0])) {
+      this.takeAll(c);
+      const [args] = this.oneByOne(this.given(e), e);
+      return this.withReceiver("apply", args[0]!, [args.slice(1)], e);
     }
     // (a method of a value that the library has is asked of that)
     if (lib !== undefined && !(ts.isPropertyAccessExpression(c) && this.isValue(this.libraryPath(c.expression)))) return this.refuse(e, lib);
@@ -1929,10 +2055,10 @@ class Lowering {
       if (k === undefined) { f = this.temp(of); this.emit(["index", f, o, this.expr(by as ts.Expression)], of); } else this.takeAll(by);
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
-      const d = this.temp(e);
-      const alias = this.libraryAlias(of.expression);
+      if ((k === "call" || k === "apply" || k === "bind") && this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
+      const d = this.temp(e), alias = this.libraryAlias(of.expression);
       if (alias !== undefined && k !== undefined) {
-        const path = `${alias}.${k}`, method = libraryCalls.get(path) ?? borrowed.get(path);
+        const path = `${alias}.${k}`, method = libraryCalls.get(path);
         if (method) {
           const [each, rest] = this.oneByOne(args, e);
           return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.refuse(e, `this use of ${alias}.${k}`);

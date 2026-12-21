@@ -699,23 +699,6 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
-/** Only calls where the whole path is known. The value of Function.prototype.call would let the
- *  program call a different function. No program here can install a getter for Symbol.toStringTag. */
-export const borrowed = new Map<string, LibraryCall>([
-  // (every numeric view has the same fill. The value and the bounds can run code even if the
-  //  array is empty. A receiver that is no view throws)
-  ...NUMBERS.map((k): [string, LibraryCall] => [`${k}.prototype.fill.call`, (o, args, d) => {
-    coerce(o, args.slice(1, 4));
-    return itsArgument(o, args, d, []);
-  }]),
-  ["Headers.prototype.get.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; }],
-  ["TextEncoder.prototype.encode.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["nums", d]); return true; }],
-  ["TextDecoder.prototype.decode.call", (o, args, d) => { data(o, args.slice(1, 3)); o.emit(["prim", d, "str"]); return true; }],
-  ["Object.prototype.toString.call", (o, _args, d) => { o.emit(["prim", d, "str"]); return true; }],
-  ["Object.prototype.hasOwnProperty.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
-  ["Object.prototype.propertyIsEnumerable.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
-]);
-
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false),
@@ -731,7 +714,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
  *  wherever it is named. */
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
-  Math: opaque, JSON: opaque, Atomics: opaque, "Headers.prototype.get": opaque,
+  Math: opaque, JSON: opaque, Atomics: opaque,
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),
@@ -747,7 +730,9 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
 export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2], ["toSpliced", 2]]);
 
 /** The array's methods, `a` the array. */
-export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
+// A borrowed method works on the elements read by index. Its callback sees the receiver itself.
+interface ArrayOut extends Out { receiver?: number }
+export type ArrayCall = (o: ArrayOut, a: number, args: number[], d: number) => void;
 
 /** One of its elements, or undefined: there may be none. */
 const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
@@ -813,10 +798,10 @@ const coerce = (o: Out, args: (number | undefined)[]): void => { for (const a of
 /** A new array, made by this call. */
 const made = (o: Out): number => { const r = o.temp(); o.emit(["arr", r]); return r; };
 /** The callback is called with an element, its index and the array, and with `thisArg` for `this`. */
-const callback = (o: Out, a: number, args: number[], x: number): number => {
+const callback = (o: ArrayOut, a: number, args: number[], x: number): number => {
   const r = o.temp();
   const f = args[0] ?? undef(o);
-  o.emit(["call", r, f, args[1] ?? undef(o), [x, prim(o, "num"), a]]);
+  o.emit(["call", r, f, args[1] ?? undef(o), [x, prim(o, "num"), o.receiver ?? a]]);
   return r;
 };
 const answers = (k: PKind): ArrayCall => (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["prim", d, k]); };
@@ -834,8 +819,10 @@ const seeks = (k: PKind): ArrayCall => (o, _a, args, d) => { coerce(o, args.slic
 const folds: ArrayCall = (o, a, args, d) => {
   const x = element(o, a);
   o.emit(["copy", d, args[1] ?? x]);
+  // (what a function as a value receives by its rest parameter may have no initial value)
+  if (o.receiver !== undefined) o.emit(["copy", d, x]);
   const r = o.temp();
-  o.emit(["call", r, args[0] ?? undef(o), undef(o), [d, x, prim(o, "num"), a]]);
+  o.emit(["call", r, args[0] ?? undef(o), undef(o), [d, x, prim(o, "num"), o.receiver ?? a]]);
   o.emit(["copy", d, r]);
 };
 const asks = (o: Out, a: number, args: number[]): void => {
@@ -1296,3 +1283,133 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [[ASYNC_ITERATOR], itself],
   ] }],
 ]);
+
+/** What `apply` hands over. An array gives each argument by its index. Anything else may run a
+ *  getter at each step, even in saying how many there are. Its iterator has nothing to do with it. */
+export function applied(o: Out, from: number): number {
+  const args = made(o), arrays = o.temp(), other = o.temp(), item = o.temp();
+  o.emit(["assume", arrays, from, ["arr"], true]);
+  o.emit(["spread", args, arrays, 0, 0]);
+  o.emit(["assume", other, from, ["arr"], false]);
+  o.emit(["coerce", read(o, other, "length")]);
+  o.emit(["index", item, other, prim(o, "num")]);
+  o.emit(["putElem", args, item]);
+  return args;
+}
+
+/** ToObject keeps every object, a function among them. A primitive gets a wrapper like one
+ *  made with `new String`. For null and undefined the engine throws. */
+function boxed(o: Out, v: number): number {
+  const object = objectsOf(o, v), primitive = o.temp(), wrapper = o.temp();
+  for (const t of ["string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", primitive, v, ["typeof", t], true]);
+  opaque(o, wrapper);
+  o.emit(["copy", object, where(o, wrapper, primitive)]);
+  return object;
+}
+
+/** The method as a function, with the receiver the caller supplies. The recorder knows a
+ *  class's method by its first name. The others are native functions without a name there. */
+export const borrowed = new Map<string, { method: ArrayCall; name: string }>();
+const borrow = (from: string, k: string, method: ArrayCall, name?: string): void => {
+  borrowed.set(`${from}.prototype.${k}`, { method, name: name ?? MADE });
+};
+// (toString asks for Symbol.toStringTag. No program here can install a getter under that symbol.)
+borrow("Object", "toString", (o, _a, _args, d) => o.emit(["prim", d, "str"]));
+borrow("Object", "valueOf", (o, a, _args, d) => o.emit(["copy", d, boxed(o, a)]));
+borrow("Object", "hasOwnProperty", asksKey);
+borrow("Object", "propertyIsEnumerable", asksKey);
+borrow("Object", "isPrototypeOf", saysYesOrNo);
+borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); });
+// (every numeric view has the same fill. Both bounds and the value can run code)
+for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
+  coerce(o, args.slice(0, 3));
+  o.emit(["copy", d, a]);
+});
+// (the operations on collections ask for their internal slots, even on a subclass that
+//  replaces a method. In particular a store on a collection from outside still has no rule.
+//  A promise can choose another constructor or call another `then`, so is left out)
+for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "TextEncoder", "TextDecoder"]) {
+  for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
+    for (const k of keys) borrow(name, k, (o, a, args, d) => {
+      const self = o.temp();
+      // (toJSON asks whatever it is given for its own toISOString)
+      if (name === "Date" && k === "toJSON") o.emit(["copy", self, a]);
+      else o.emit(["assume", self, a, ["inst", o.classOf(name)], true]);
+      body(o, self, args.slice(0, count), d);
+    // (Date groups different methods with the same rule. Only the two names for UTC are aliases.)
+    }, `${name}.${name !== "Date" ? keys[0] : k === "toGMTString" ? "toUTCString" : k}`);
+  }
+}
+// (the two properties are asked of the receiver, even one that is no error)
+for (const name of ERRORS) borrow(name, "toString", (o, a, _args, d) => { headed(o, a); o.emit(["prim", d, "str"]); }, "Error.toString");
+
+// (only the unboxing methods require a string. The others ask for a text, but a method
+//  found under a symbol gets the original receiver, even when it is an object)
+for (const [k, method] of stringCalls) {
+  if (Object.hasOwn(keyMethods, k)) continue;
+  borrow("String", k, (o, a, args, d) => { o.emit(["coerce", a]); method(o, a, args, d); });
+}
+for (const k of ["toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd", "toWellFormed", "isWellFormed"]) {
+  borrow("String", k, (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, k === "isWellFormed" ? "bool" : "str"]); });
+}
+for (const [k, method] of numericCalls) if (!Object.hasOwn(keyMethods, k)) borrow("Number", k, method);
+for (const [name, kind] of [["String", "str"], ["Boolean", "bool"], ["Number", "num"], ["BigInt", "other"], ["Symbol", "other"]] as const) {
+  borrow(name, "valueOf", (o, _a, _args, d) => o.emit(["prim", d, kind]));
+  if (name !== "Number") borrow(name, "toString", converted("str", name === "BigInt" ? 1 : 0));
+}
+
+// (a typed array's sort, map and set run code too. A method borrowed from a view
+//  still works on a different view. The three methods marked absent are no functions)
+for (const name of NUMBERS) {
+  for (const [k, method] of numberCalls) if (method !== absent && !Object.hasOwn(keyMethods, k)) borrow(name, k, (o, a, args, d) => method({ ...o, receiver: a }, a, args, d));
+}
+
+// Object's toLocaleString asks for toString. Array's toString asks for join, and falls
+// back to Object's toString. Either method can be the program's and give anything.
+const asksFor = (k: string): ArrayCall => (o, v, _args, d) => {
+  const a = o.temp(), other = o.temp();
+  o.emit(["assume", a, v, ["arr"], true]);
+  o.emit(["assume", other, v, ["arr"], false]);
+  o.emit(["coerce", a]);
+  o.emit(["prim", d, "str"]);
+  o.emit(["callm", d, other, k, []]);
+};
+borrow("Object", "toLocaleString", asksFor("toString"));
+borrow("Array", "toString", asksFor("join"));
+
+/** ArraySpeciesCreate asks an array for its constructor. Arrays here cannot be given
+ *  another constructor or an accessor, and no program here can give anything a
+ *  Symbol.species or Symbol.isConcatSpreadable. Thus only arrays spread in concat. */
+const species = new Set(["slice", "splice", "filter", "map", "concat", "flat", "flatMap"]);
+const resize = new Set(["push", "pop", "shift", "unshift", "splice"]);
+const inPlace = new Set(["reverse", "sort", "fill", "copyWithin"]);
+for (const [k, method] of arrayCalls) {
+  if (k === "toString" || method === sameArray || method === asksKey || method === saysYesOrNo) continue;
+  borrow("Array", k, (o, v, args, d) => {
+    const self = boxed(o, v);
+    if (species.has(k)) {
+      const arrays = o.temp();
+      o.emit(["assume", arrays, self, ["arr"], true]);
+      read(o, arrays, "constructor");
+    }
+    // (concat treats its receiver as the first argument, including a non-array as one item)
+    if (k === "concat") { method(o, made(o), [self, ...args], d); return; }
+
+    // The same method works on the elements of any receiver. Read them by index,
+    // never by iteration. The length and indices may all be accessors. Keep the
+    // receiver for the callback and for those methods that return it.
+    o.emit(["coerce", read(o, v, "length")]);
+    const index = prim(o, "num"), items = made(o);
+    if (k !== "push" && k !== "fill" && k !== "keys") {
+      const item = o.temp();
+      o.emit(["index", item, v, index]);
+      o.emit(["putElem", items, item]);
+    }
+    const same = inPlace.has(k);
+    method({ ...o, receiver: self }, items, args, same ? o.temp() : d);
+    // (what moves or is added may go to any index, even one the receiver never had)
+    if (same || (resize.has(k) && k !== "pop")) o.emit(["setIndex", self, index, element(o, items)]);
+    if (resize.has(k)) o.emit(["set", self, "length", prim(o, "num")]);
+    if (same) o.emit(["copy", d, self]);
+  });
+}
