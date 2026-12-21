@@ -199,6 +199,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
     case "fn": return `the function ${l.program.fns[v[1]]!.name}`;
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
+    case "proto": return `the prototype of ${l.program.classes[v[1]]!.name}`;
     case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name === GENERATOR ? "what a generator function gives" : name === ASYNC_GENERATOR ? "what an async generator function gives" : name; }
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": return "an array of numbers of the library's";

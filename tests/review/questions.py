@@ -43,6 +43,8 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["spread", array, iterable, drop, at]   the iterable's elements from index `drop` on come to the array from index `at` on
   ["assign", object, from, names]       `{ ...from }`, but for these names
   ["values", to, object]                all that the object has itself
+  ["protoOf", to, object]               what the object inherits from: Object.getPrototypeOf, `__proto__`
+  ["delete", object]                    `delete object.k`: the object's own property goes
   ["elem", to, iterable]   ["putElem", array, from]   ["undef", to]   ["prim", to, kind]   ["fn", to, function]
   ["norule", why]                       no translation: the analysis gives no answer for the program
 
@@ -166,6 +168,11 @@ P['29_descriptors'] = dict(area='what `Object.defineProperty` and its kin give a
   code=ts(between(library, '/** What of the value is an object of any kind', 'const undef = (o: Out)')) + '\n\n' + ts(between(library, '  "Object.defineProperty": (o, [to, key, desc]', '  "Array.from": (o, [from, f, self], d)')),
   notes='An object may have an accessor of its own: `["getter", o, k, f]` gives o one of each function of the program\'s at f, and `["accessor", d, o, k, true]` gives d the getters that o has of its own under k (under any where k is null). `refusedWhere(o, x, why)` has no rule where something stands at x; `o.theirs(v)` is what of v is an instance of a class of the library\'s. `keys` has the names that the arguments spell, where they are written out.',
   question=Q + ' Think of the order in which the library reads a descriptor and of what runs then, of an object that has the property already, of what a store into it does afterwards, of the `this` of an accessor, and of what the names of an object can be.')
+P['30_prototypes'] = dict(area='a class\'s prototype as a value: what reads it, what it has, and what it inherits from',
+  code=lean(between(rules, '/-- What `Object.getPrototypeOf` gives of the value', '/-- What can come to be in a run. -/')) + '\n\n' +
+    lean(between(kernel, '/-- A class\'s prototype. -/', '/-- What reading a property can give; `none` where there is no rule. -/')),
+  notes='`proto c i` is the prototype of the instances of the i-th evaluation of class c (`.proto c` to the certificate). Reading `prototype` of a class gives it, unless the class is one of the library\'s or below one (`belowLibrary`, no rule); `protoOf` gives what a value inherits from (`Object.getPrototypeOf`, `__proto__`). A prototype reads like an instance of its class that has none of its fields: the class\'s methods, its getters run with the prototype for `this`, `constructor` is the class. A store, a definition and a delete on a prototype have no rule (`delete` is told to the kernel for that). `own`, `values` and a descriptor\'s `get` and `set` give a prototype its class\'s methods and accessors, which are its own.',
+  question=Q + ' Think of a class below another, of a class whose evaluation is not the first, of a method or an accessor that is the class\'s and one that is a class\'s above, of `constructor` and of a method of that name, of a prototype at a place of its class\'s type, of `instanceof` both ways, of what a descriptor and a spread of a prototype give, and of the library\'s classes and those below them.')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

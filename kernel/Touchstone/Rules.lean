@@ -44,6 +44,8 @@ inductive Value where
   | cls (c : ClassId) (i : Nat)
   /-- an instance made by that evaluation's class value: the `j`-th that instruction `n` of activation `a` has made -/
   | inst (c : ClassId) (i : Nat) (a : Act) (n j : Nat)
+  /-- the prototype of the instances of that evaluation's class value -/
+  | proto (c : ClassId) (i : Nat)
   | obj (a : Act) (n j : Nat)
   | arr (a : Act) (n j : Nat)
   /-- an array of numbers of the library's -/
@@ -71,6 +73,7 @@ def sort : Value → VSort
   | fn _ _ => .fn
   | cls c _ => .cls c
   | inst c _ _ _ _ => .inst c
+  | proto c _ => .proto c
   | obj _ _ _ => .obj
   | arr _ _ _ => .arr
   | nums _ => .nums
@@ -155,6 +158,18 @@ def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Pr
   (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .other = true)
 
 end Value
+
+/-- What `Object.getPrototypeOf` gives of the value, and `__proto__` reads: an instance's class's prototype, the prototype or
+the class above, or one of the library's. (An object may have been made with none, and something from outside may have a
+property of that name itself, as `JSON.parse` makes one; of undefined and null it throws.) -/
+def Program.protoGives (p : Program) : Value → Value → Prop
+  | .inst c i _ _ _, w => w = .proto c i
+  | .proto c _, w => (∃ q j, p.parent c = some q ∧ w = .proto q j) ∨ (p.parent c = none ∧ w.sort = .outside)
+  | .cls c _, w => (∃ q j, p.parent c = some q ∧ w = .cls q j) ∨ (p.parent c = none ∧ w.sort = .outside)
+  | .undef, _ => False
+  | .obj _ _ _, w => w.sort = .outside ∨ w = .undef
+  | .outside _, w => w.foreign = true
+  | _, w => w.sort = .outside
 
 /-- What can come to be in a run. -/
 inductive Fact where
@@ -269,6 +284,11 @@ inductive May (p : Program) : Fact → Prop where
   | readAbsent {o k} : readOf p o.sort k = .own → May p (read o k .undef)
   | readLibrary {o k v} : readOf p o.sort k = .library → v.sort = .outside ∨ v = .undef → May p (read o k v)
   | readMade {c i b m j k} : readOf p (.inst c) k = .made → May p (read (.inst c i b m j) k (.cls c i))
+  /-- a prototype has the class's methods, and its `constructor` is the class -/
+  | readMethodProto {c i k q g e} : p.method c k = some (q, g) → May p (evaluated q e) →
+      May p (read (.proto c i) k (.fn g e))
+  | readMadeProto {c i k} : readOf p (.proto c) k = .made → May p (read (.proto c i) k (.cls c i))
+  | readProto {c i k} : readOf p (.cls c) k = .proto → May p (read (.cls c i) k (.proto c i))
   | readSize {o k v} : readOf p o.sort k = .size → v.anyOf .num = true ∨ v = .undef → May p (read o k v)
   | readNone {o k} : readOf p o.sort k = .absent → May p (read o k .undef)
   | readPlain {o k v} : readOf p o.sort k = .plain → v.foreign = true → May p (read o k v)
@@ -280,6 +300,9 @@ inductive May (p : Program) : Fact → Prop where
       May p (getter (.inst c i b m j) k g e)
   | setterOf {c i b m j k q g e} : p.setter c k = some (q, g) → May p (evaluated q e) →
       May p (setter (.inst c i b m j) k g e)
+  /-- the class's accessors are the prototype's, and run with it for `this` there -/
+  | getterOfProto {c i k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) → May p (getter (.proto c i) k g e)
+  | setterOfProto {c i k q g e} : p.setter c k = some (q, g) → May p (evaluated q e) → May p (setter (.proto c i) k g e)
   | getterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
       accessorOn v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
   | getterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
@@ -336,6 +359,25 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → k.all (· == k') = true → May p (hasSetter v k' g e) → May p (p.holds a d (.fn g e))
   | own {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
+  | protoOf {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
+      p.protoGives v w → May p (p.holds a d w)
+  /-- the prototype of one of the library's classes, or of a class below one, has what the library has put there -/
+  | protoOfLibrary {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) →
+      May p (p.holds a o (.inst c i b m j)) → p.belowLibrary c = true → May p unknown
+  /-- what a prototype loses, every instance of its class does, and finds what the classes above have: no rule follows that -/
+  | deleteProto {a n o v} : May p (runs a) → p.instr a.fn n = some (.delete o) → May p (p.holds a o v) →
+      v.sort.isProto = true → May p unknown
+  /-- what a prototype has itself: its class's methods, and their accessors -/
+  | ownProto {a n d o k c i q g e} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o (.proto c i)) →
+      p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
+  | valuesProto {a n d o k c i q g e} : May p (runs a) → p.instr a.fn n = some (.values d o) →
+      May p (p.holds a o (.proto c i)) → p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
+  | accessorGetProto {a n d o k c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true) →
+      May p (p.holds a o (.proto c i)) → k.all (· == k') = true → p.getter c k' = some (q, g) → May p (evaluated q e) →
+      May p (p.holds a d (.fn g e))
+  | accessorSetProto {a n d o k c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false) →
+      May p (p.holds a o (.proto c i)) → k.all (· == k') = true → p.setter c k' = some (q, g) → May p (evaluated q e) →
+      May p (p.holds a d (.fn g e))
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → definesOn v.sort k = true → May p (field v k w)
   | defineUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
@@ -507,6 +549,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (field (.cls c' j) k w) → callsLibrary p w.sort = true → May p unknown
   | invokeMethod {a n c i b m j k args d q g e} : May p (invoke a n (.inst c i b m j) k args d) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.inst c i b m j) args d)
+  | invokeMethodProto {a n c i k args d q g e} : May p (invoke a n (.proto c i) k args d) →
+      p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.proto c i) args d)
   | invokePrim {a n o k args d w} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .prim →
       w.givenBy k = true → May p (p.holds a d w)
   | invokeSelf {a n o k args d} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .self →

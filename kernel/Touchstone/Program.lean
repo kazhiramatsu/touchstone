@@ -136,6 +136,11 @@ inductive Instr where
   /-- the function of the object's own accessor under the name, or under any where there is none: its getter or its setter,
   which `Object.getOwnPropertyDescriptor` gives as `get` and `set` -/
   | accessor (d o : PlaceId) (k : Option Key) (get : Bool)
+  /-- what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` -/
+  | protoOf (d o : PlaceId)
+  /-- `delete o.k`: the object's own property goes. (What a read gives may be undefined anyway; that of a prototype would be
+  what those above it have) -/
+  | delete (o : PlaceId)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)
@@ -203,6 +208,8 @@ structure Class where
   outside : Bool
   /-- the properties that each instance has got before any code can look at it: the constructors store them first -/
   born : List Key
+  /-- one of the library's, written here: its prototype is the library's object, with what the library has put there -/
+  library : Bool := false
   deriving Repr, Inhabited
 
 /-- Function 0 is the module's own code. -/
@@ -226,7 +233,7 @@ def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>
     c :: match p.classes[c]? with
-      | some ⟨_, some q, _, _, _, _, _, _⟩ => p.chainFrom fuel q
+      | some ⟨_, some q, _, _, _, _, _, _, _⟩ => p.chainFrom fuel q
       | _ => []
 
 /-- The class and its ancestors, nearest first. -/
@@ -292,6 +299,14 @@ def ctor (p : Program) (c : ClassId) : Option (ClassId × FnId) :=
     match p.classes[q]? with
     | some cls => cls.ctor.map (q, ·)
     | none => none
+
+def isLibrary (p : Program) (c : ClassId) : Bool :=
+  match p.classes[c]? with
+  | some k => k.library
+  | none => false
+
+/-- Is one of the library's classes above it, whose prototype may have anything from outside? -/
+def belowLibrary (p : Program) (c : ClassId) : Bool := (p.chain c).any p.isLibrary
 
 def parent (p : Program) (c : ClassId) : Option ClassId :=
   match p.classes[c]? with

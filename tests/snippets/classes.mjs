@@ -49,10 +49,13 @@ export class Maker {
   }
   v() { return this.r.pick(this.vs); }
   make() { const r = this.r, c = r.pick(this.cs), a = () => r.pick([this.tag(), this.vs.length ? this.v() : this.tag(), this.tag()]); return `new ${c}(${r.pick(["", a(), `${a()}, ${a()}`])})`; }
-  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `${this.v()}.${r.pick(["held2", "look2", "look2?.()", "up?.()", "up?.(1)", `mine?.(${this.v()})`])}`, () => `(${r.pick(this.cs)} as any).${r.pick(["one", "two", "of?.()", `of?.(${this.v()})`])}`, () => `new (class N${this.i}_${this.n++} extends ${r.pick(this.cs)} { f: any = ${this.v()}; look(): any { return [super.look(), this.f][${r.pick([0, 1])}]; } } as any)(${this.tag()}).look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`])(); }
+  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `${this.v()}.${r.pick(["held2", "look2", "look2?.()", "up?.()", "up?.(1)", `mine?.(${this.v()})`])}`, () => `(${r.pick(this.cs)} as any).${r.pick(["one", "two", "of?.()", `of?.(${this.v()})`])}`, () => `new (class N${this.i}_${this.n++} extends ${r.pick(this.cs)} { f: any = ${this.v()}; look(): any { return [super.look(), this.f][${r.pick([0, 1])}]; } } as any)(${this.tag()}).look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`,
+    // (a class's prototype, what a value inherits from, and a method with a prototype for \`this\`)
+    () => `${r.pick(this.cs)}.prototype`, () => `Object.getPrototypeOf(${this.v()})`, () => `(${this.v()} as any).__proto__`, () => `Object.getPrototypeOf(${r.pick(this.cs)})`,
+    () => `(${r.pick(this.cs)}.prototype as any).look()`])(); }
   test(v) {
     const r = this.r;
-    return r.pick([() => `${v}.kind === ${this.tag()}`, () => `${v}.kind !== ${this.tag()}`, () => `${this.tag()} === ${v}?.kind`, () => `${v}["kind"] === ${this.tag()}`, () => `${v} instanceof ${r.pick(this.cs)}`, () => `!(${v} instanceof ${r.pick(this.cs)})`, () => `"${r.pick(["held", "look", "t", "zz"])}" in ${v}`, () => `${v}.kind === ${this.v()}.kind`, () => `(${this.test(v)} && ${this.test(v)})`, () => `(${this.test(v)} || ${this.test(v)})`, () => `${v}.constructor === ${r.pick(this.cs)}`])();
+    return r.pick([() => `${v}.kind === ${this.tag()}`, () => `${v}.kind !== ${this.tag()}`, () => `${this.tag()} === ${v}?.kind`, () => `${v}["kind"] === ${this.tag()}`, () => `${v} instanceof ${r.pick(this.cs)}`, () => `!(${v} instanceof ${r.pick(this.cs)})`, () => `"${r.pick(["held", "look", "t", "zz"])}" in ${v}`, () => `${v}.kind === ${this.v()}.kind`, () => `(${this.test(v)} && ${this.test(v)})`, () => `(${this.test(v)} || ${this.test(v)})`, () => `${v}.constructor === ${r.pick(this.cs)}`, () => `${v} === ${r.pick(this.cs)}.prototype`, () => `Object.getPrototypeOf(${v}) === ${r.pick(this.cs)}.prototype`])();
   }
   statement(d) {
     const r = this.r;

@@ -32,7 +32,7 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
 /** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. Of the library's
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. */
-type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
+type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
 
 export interface Recording extends Outcome {
   /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
@@ -110,6 +110,9 @@ function name(v) {
   }
   if (hasOf(made, v)) return getOf(made, v);
   if (isArray(v)) return ["arr", "?"];
+  // (a class's prototype is no instance of the class above it, whose prototype it has; one of the library's is its own)
+  if (hasOf(library, v)) return ["outside"];
+  if (hasOf(protos, v)) return ["proto", getOf(protos, v)];
   const p = proto(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
   // (a DataView, or one of a class below it, is a view too: ask for its class first)
@@ -130,6 +133,7 @@ export function $N(at, v) {
 export function $S(q, v) {
   let d = name(v);
   if (d[0] === "inst") { keep(v); know(met, v); }
+  if (d[0] === "proto") keep(v);
   if (d[0] === "const") {                    // (of a place that takes a thousand different numbers the kind is enough)
     const k = q + d[1], n = many[k] ?? 0;
     if (n > 1000) d = ["prim", d[1]]; else many[k] = n + 1;
@@ -139,12 +143,12 @@ export function $S(q, v) {
 }
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
-function method(d, at) { const f = d !== undefined && d.value; if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
+function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
 export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
-  for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1]);
-  for (let i = 0; i < fixed.length; i++) method(own(v, named(fixed[i][0])), fixed[i][1]);
+  for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1], ms[i][2]);
+  for (let i = 0; i < fixed.length; i++) method(own(v, named(fixed[i][0])), fixed[i][1], fixed[i][2]);
   const d = own(v, "name");
   if (name !== undefined && d !== undefined && d.value === "") define(v, "name", { value: name, configurable: true });
 }
@@ -159,7 +163,7 @@ export function $M(kind, at, v, ms) {
   if (called[at] === false) return v;
   if (kind === "arr" && v !== null && typeof v === "object") $N(at, v);
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
-  if (ms) for (let i = 0; i < ms.length; i++) method(own(v, named(ms[i][0])), ms[i][1]);
+  if (ms) for (let i = 0; i < ms.length; i++) method(own(v, named(ms[i][0])), ms[i][1], ms[i][2]);
   return v;
 }
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
@@ -255,11 +259,15 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return undefined;
     };
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : n.expression.getText() === "Symbol.asyncIterator" ? ASYNC_ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
-    /** The methods among the members, by their names. (Of two members of one name the later is there, but for a signature,
-     *  which is nowhere. A private one nobody else can name.) */
+    /** The methods among the members, by their names, and the functions of the accessors, which a descriptor gives. (Of two
+     *  members of one name the later is there, but for a signature, which is nowhere, and a getter and a setter, which are one
+     *  accessor. A private one nobody else can name.) */
     const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
-      const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName), k = ts.isMethodDeclaration(m) && fnOf.has(m) ? name(m) : undefined;
-      return k === undefined || ms.slice(i + 1).some((x) => name(x) === k && !(ts.isMethodDeclaration(x) && !x.body)) ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m)])];
+      const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName);
+      const kind = (x: ts.NamedDeclaration): string => (ts.isGetAccessor(x) ? "get" : ts.isSetAccessor(x) ? "set" : "value");
+      const k = (ts.isMethodDeclaration(m) || ts.isGetAccessor(m) || ts.isSetAccessor(m)) && fnOf.has(m as ts.FunctionLikeDeclaration) ? name(m) : undefined;
+      const later = ms.slice(i + 1).some((x) => name(x) === k && (kind(x) === kind(m) || kind(x) === "value" || kind(m) === "value") && !(ts.isMethodDeclaration(x) && !x.body));
+      return k === undefined || later ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m), f.createStringLiteral(kind(m))])];
     }));
     /** At the start of a function: what it was given. */
     const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => {
@@ -404,6 +412,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       // (what settles a promise is a function that Node makes for it)
       case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name]]; }
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
+      case "proto": return [["proto", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {
         const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
@@ -451,14 +460,15 @@ export function compare(r: Result, seen: Recording): Miss[] {
   const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isParameter(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
   walk(r.file);
   const tell = (v: Sight): string => {
-    const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "fn") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
-    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
+    const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "proto" || v[0] === "fn") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
+    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "proto" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
     switch (v[0]) {
       case "undef": return "undefined";
       case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
       case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
       case "fn": return `the function ${name ?? "(function)"}`;
       case "cls": return `the class ${name ?? "(class)"}`;
+      case "proto": return `the prototype of ${name ?? "(class)"}`;
       case "inst": return at && n ? `the ${name} made at ${position(n)}` : name ?? "(class)";
       case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
       case "step": return "what an iterator gave";

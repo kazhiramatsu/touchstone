@@ -99,6 +99,16 @@ messages are in English.
   the program gives such an object of its own (an accessor by `Object.defineProperty`) is not seen there, and has no rule.
 - **The library may make the text `prototype`**, which `maySpell` assumes no program makes: `Object.getOwnPropertyNames` of
   a function has it. What gives the names of a function has no rule where they are not counted ones.
+- **A prototype has its class's members as its own**, where an instance has them from its class: what asks for an object's
+  own properties (`own`, `values`, a descriptor's `get` and `set`) gives a prototype its class's methods and accessors, or
+  what a descriptor of `C.prototype` gives is lost.
+- **What a delete takes from a prototype lets the class above answer.** The kernel takes the method of the class that
+  declares it; after `delete Sub.prototype.m` it is `Base`'s. `delete` is told to the kernel, which has no rule for it there.
+- **The library's classes are written here with their members, not with all that their prototypes hold**
+  (`Error.prototype.message` is a text): no prototype of one, or of a class below one, is a value.
+- **An oracle can take a prototype for an instance.** The recorder asked what a value inherits from before what it is, and
+  named `Sub.prototype` an instance of `Base`; `tests/lies.ts` walked a value's chain from the value itself. Neither had met a
+  prototype at a place before R2a.
 - **A key that the library hands over may be one that the program writes out.** The symbols that
   `Object.getOwnPropertySymbols` lists are an object's own, an iterator's among them, and to the kernel a symbol names a
   numbered field: an iterator copied by its symbol went unseen, and the loop over the copy was "never reached". Where a

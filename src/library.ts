@@ -606,6 +606,9 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
   "Reflect.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
   "Object.getOwnPropertyDescriptors": (o, [v], d) => { o.emit(["obj", d]); if (v !== undefined) { prototyped(o, v); o.emit(["setIndex", d, prim(o, "str"), descriptor(o, v, undefined, undefined)]); } return true; },
+  // (what the object inherits from: of an instance its class's prototype, of a prototype or a class the one above)
+  "Object.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
+  "Reflect.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
   "Object.getOwnPropertyNames": (o, [v], d) => { if (v !== undefined) prototyped(o, v); o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; },
   "Object.getOwnPropertySymbols": (o, _args, d) => { o.emit(["copy", d, listOf(o, prim(o, "other"))]); return true; },
   "Reflect.ownKeys": (o, [v], d) => { if (v !== undefined) prototyped(o, v); const k = prim(o, "str"); o.emit(["prim", k, "other"]); o.emit(["copy", d, listOf(o, k)]); return true; },

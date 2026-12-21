@@ -40,6 +40,8 @@ const VALUES: [AVal, () => unknown][] = [
   [["fn", 4, 0], () => own], [["fn", 5, 0], () => arrow], [["fn", 1, 0], () => A.prototype.m],
   [["cls", 0], () => A], [["cls", 1], () => B],
   [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
+  // (one and the same for every question, as a class is)
+  [["proto", 0], () => A.prototype], [["proto", 1], () => B.prototype], [["proto", 2], () => C.prototype], [["proto", 3], () => D.prototype], [["proto", 4], () => E.prototype],
   [["obj", 0], () => ({})], [["obj", 0], () => ({ q: 1 })],
   [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
   [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
@@ -62,7 +64,7 @@ const tried = (f: () => unknown): unknown => { try { return f(); } catch { retur
 const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.some((c) => v instanceof c) &&
   (typeof v !== "object" || v === null || depth > 3 || Object.values(v).every((x) => foreign(x, depth + 1)));
 const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
-const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" ? t.method(a[1], k)?.[1] : undefined);
+const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" || a[0] === "proto" ? t.method(a[1], k)?.[1] : undefined);
 const FNS = new Map<number, unknown>([[1, A.prototype.m], [2, B.prototype.m], [3, B.prototype.n], [4, C.prototype.toString], [5, C.prototype.valueOf], [6, D.prototype.constructor]]);
 
 for (const [a, make] of VALUES) {
@@ -72,7 +74,7 @@ for (const [a, make] of VALUES) {
     const read = t.read(a, k), key = real(k), v = tried(() => (make() as any)[key]), m = method(a, k);
     asked++;
     const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
-      read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] :
+      read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
       read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[key] && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
     if (!fine) say(`reading .${k} of ${of}`, read, v);
     const call = t.invoke(a, k);
@@ -111,7 +113,7 @@ for (const [a, make] of VALUES) {
     // what is stored there: the table knows where it is kept, or says that it is not
     const o = make() as any, kept = {}, w = tried(() => { const at = index() as any; o[at] = kept; return o[at]; });
     asked++;
-    if (a[0] === "cls") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
+    if (a[0] === "cls" || a[0] === "proto") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
     if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : how !== "flat" && w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
     // tests
     const e = index(), inst = tried(() => (make() as any) instanceof (e as any));

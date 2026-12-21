@@ -14,6 +14,8 @@ inductive VSort where
   | fn
   | cls (c : ClassId)
   | inst (c : ClassId)
+  /-- the prototype of a class's instances: `C.prototype` -/
+  | proto (c : ClassId)
   | obj
   | arr
   /-- an array of numbers of the library's -/
@@ -28,12 +30,16 @@ def foreign : VSort → Bool
   | .undef | .prim _ | .outside => true
   | _ => false
 
+def isProto : VSort → Bool
+  | .proto _ => true
+  | _ => false
+
 /-- Holds nothing the program made and runs none of its code. -/
 def plain (s : VSort) : Bool := s.foreign || s = .nums
 
-/-- An instance, an object literal's object or a class: properties by name. -/
+/-- An instance, a prototype, an object literal's object or a class: properties by name. -/
 def bag : VSort → Bool
-  | .inst _ | .obj | .cls _ => true
+  | .inst _ | .proto _ | .obj | .cls _ => true
   | _ => false
 
 /-- May arithmetic on it give a bigint? (An object's `valueOf` may give one.) -/
@@ -166,6 +172,8 @@ inductive Read where
   | static
   /-- an instance's `constructor`: its class, unless the object has a property of the name -/
   | made
+  /-- a class's `prototype`, which nothing can store over -/
+  | proto
   /-- a length, or an element of an array of numbers: a number, or undefined -/
   | size
   | absent
@@ -191,6 +199,13 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if objectMembers.contains k then .library
     else if (p.bornNames c).contains k then .born
     else .own
+  -- (a prototype has what its class has for the instances, and has no field of theirs)
+  | .proto c =>
+    if (p.member c k).isSome then .own
+    else if k = "constructor" then .made
+    else if leadsToPrototype k then .unknown
+    else if objectMembers.contains k then .library
+    else .own
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
   -- (nothing is kept under another name: `storeOf` refuses it, and of an array of numbers what is no number either)
   | .arr =>
@@ -199,8 +214,9 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if leadsToPrototype k then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
     else .absent
-  | .cls _ =>
-    if leadsToPrototype k then .unknown
+  | .cls c =>
+    if k = "prototype" then (if p.belowLibrary c then .unknown else .proto)
+    else if leadsToPrototype k then .unknown
     else if functionMembers.contains k || objectMembers.contains k then .static
     else .own
   | .nums =>
@@ -234,6 +250,8 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
   | .fn | .outside => .unknown
+  -- (what is stored there every instance would have: no rule follows it yet)
+  | .proto _ => .unknown
 
 /-- May the object get a property of its own under the name? -/
 def definesOn (s : VSort) (k : Key) : Bool :=
@@ -297,7 +315,7 @@ def iterOf : VSort → Iter
   | .nums => .numbers
   | .outside => .plain
   -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
-  | .undef | .prim _ | .fn | .cls _ | .inst _ | .obj => .throws
+  | .undef | .prim _ | .fn | .cls _ | .inst _ | .proto _ | .obj => .throws
 
 /-- Calling a method by its name, besides the program's own functions found as a property or a class's method. -/
 inductive Invoke where
@@ -328,7 +346,7 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     if !((primMembers q).contains k || objectMembers.contains k) then .throws
     else if primToPrim.contains k then .prim
     else .unknown
-  | .inst c => if (p.member c k).isSome then .throws else invokeObject k
+  | .inst c | .proto c => if (p.member c k).isSome then .throws else invokeObject k
   | .obj => invokeObject k
   | .fn =>
     if k = "toString" then .prim
@@ -362,6 +380,8 @@ a constructor of things from outside (`String`); one of the program's has made n
 def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   match e, v with
   | .cls c, .inst c' => if p.isSub c' c then truth || !p.once c else !truth
+  -- (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
+  | .cls c, .proto c' => if p.isSub c' c && c' != c then truth || !p.once c else !truth
   | .cls c, .outside => !truth || p.fromOutside c
   | .fn, .outside => true
   | .cls _, _ | .fn, _ => !truth
@@ -400,7 +420,7 @@ def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .prim .bool => decide (t = "boolean") == truth
   | .prim .other => !truth || t = "bigint" || t = "symbol"
   | .fn | .cls _ => decide (t = "function") == truth
-  | .inst _ | .obj | .arr | .nums => decide (t = "object") == truth
+  | .inst _ | .proto _ | .obj | .arr | .nums => decide (t = "object") == truth
   -- (a primitive that came in is one like any other)
   | .outside => !truth || t = "object" || t = "function"
 

@@ -44,6 +44,8 @@ function reads(i: Instr): Read[] {
     case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" || t[0] === "same" || t[0] === "there" ? [(q: number): Instr => ["assume", i[1], i[2], [t[0], q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
     case "get": case "own": return [(q) => [i[0], i[1], q, i[3]]];
     case "accessor": return [(q) => [i[0], i[1], q, i[3], i[4]]];
+    case "protoOf": return [(q) => [i[0], i[1], q]];
+    case "delete": return [(q) => ["delete", q]];
     case "set": case "define": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
@@ -87,7 +89,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "update 0", "update 1", "values 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {
@@ -135,7 +137,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
       `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
-      `    static { $C("0:84", this, [["m n", "30:82"]], []); }`,
+      `    static { $C("0:84", this, [["m n", "30:82", "value"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
       `    "m n"(x) { $S(3, this); $S(4, x); $S(7, $S(5, x).push($S(6, 1))); return $S(9, $M("arr", "69:79", $O("69:79", $S(8, x)).slice())); }`,
       `}`,

@@ -183,7 +183,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 557 answered, none wrongly (3,027 goals, 2,863 proved or never reached; 3,470,000 values seen); 384 "cannot tell". 19 of the 557 have open goals, and 16 of these 19 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 941 programs | 561 answered, none wrongly (3,080 goals, 2,905 proved or never reached; 3,520,000 values seen); 380 "cannot tell". 21 of the 561 have open goals, and 18 of these 21 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
@@ -606,6 +606,21 @@ iterator's among them, and the kernel takes a symbol for a numbered field. Where
 symbol may be the key of an iterator's method as well, which is what the lowering already did where a program names
 `Symbol.iterator` as a value (`iteratorNames` in `src/lower.ts`); R1 as first built left it out, and the loop over an
 iterator copied by its symbol was "never reached" (`tests/rules/symbols_that_the_library_lists.ts`).
+
+**R2a, as built** (2026-12-21): what reads a prototype. A class's prototype is a value, `proto c i` (`.proto c` to the
+certificate): `C.prototype` reads it, and `Object.getPrototypeOf`, `Reflect.getPrototypeOf` and a read of `__proto__`
+(`protoOf`) give it of an instance, and the prototype or the class above of a prototype or a class. It has the class's
+methods and accessors, which run with it for `this`, and the class for its `constructor`; what asks for an object's own
+properties (`own`, `values`, a descriptor's `get` and `set`) has the class's too, for they are the prototype's own.
+`Sub.prototype instanceof Base` holds, `Base.prototype instanceof Base` does not, and no class type takes it. Still without a
+rule, for R2b: what is stored, defined or deleted on a prototype (`delete` is now an instruction, so that the kernel sees one
+on a prototype: the class above would answer for the method that went); and the prototype of one of the library's classes,
+or of a class below one (`library` in a class), which has what the library has put there (`Error.prototype.message` is a
+text). The recorder asked what a value inherits from before what it is, and so took `Sub.prototype` for an instance of
+`Base`, and did not know the functions of a class's accessors, which a descriptor of a prototype gives; `tests/lies.ts`
+walked a value's chain from the value itself, and took a class's prototype for an instance in the same way. Of the 941
+programs 4 more are answered (cannot tell 384 to 380), none wrongly; most of the others that read a prototype store on one,
+or call a method's `.call`.
 
 ## Others
 

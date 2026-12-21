@@ -617,7 +617,7 @@ class Lowering {
     if (known !== undefined) return known;
     const { above, fields, ctor, getters, methods, statics, outside } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
-    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [] };
+    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [], library: true };
     this.libraryPlaces.set(name, q);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
     const write = (what: string, [params, body]: LibraryFunction): number => this.libraryCode(`${name}.${what}`, params, false, (o, fn) => body(o, fn.self, fn.params, fn.ret));
@@ -1322,9 +1322,10 @@ class Lowering {
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
     const numbered = this.numbered ??= [...this.accessors].some(isIndexed);
     switch (i[0]) {
-      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "elem": case "values":
-      // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well)
-      case "getter": case "setter": case "throw": case "catch": case "norule": return undefined;
+      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "elem": case "values":
+      // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
+      //  delete takes away the narrowing asks of `deletes`)
+      case "getter": case "setter": case "throw": case "catch": case "norule": case "delete": return undefined;
       // (one that has been made for this call, or for this literal)
       case "spread": return undefined;
       case "assign": return ts.isCallExpression(node) || this.accessors.size ? is({ any: true }) : undefined;
@@ -1629,7 +1630,7 @@ class Lowering {
         if (!(ts.isPropertyAccessExpression(o) || ts.isElementAccessExpression(o)) || o.expression.kind === K.SuperKeyword) return this.refuse(e, "deleting something else than a property");
         this.take(o, o.questionDotToken);
         if (/^process\.env\./.test(this.libraryPath(o) ?? "")) { this.takeAll(o); return this.prim("bool", e); }
-        this.receiver(o.expression, "delete");
+        this.emit(["delete", this.receiver(o.expression, "delete")], e);
         push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.named(o.argumentExpression) });
         if (ts.isPropertyAccessExpression(o)) this.take(o.name); else this.coerce(this.index(o.argumentExpression), o);
         return this.prim("bool", e);
@@ -1833,7 +1834,9 @@ class Lowering {
     const o = this.receiver(e.expression, `.${e.name.text}`);
     this.parts.set(e, { object: o });
     const d = this.temp(e), known = this.narrowed(e);
-    if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else this.emit(["get", d, o, k], e);
+    // (what the object inherits from, which no program gives a property of that name: see `maySpell`)
+    if (k === "__proto__") this.emit(["protoOf", d, o], e);
+    else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else this.emit(["get", d, o, k], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }

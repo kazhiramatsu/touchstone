@@ -6,7 +6,7 @@ const any: any = new Plain(), list: any[] = [any];
 // expressions
 new AggregateError(...(list as [any]));
 new Intl.Collator();
-void (class { }).prototype;
+void (function () { }).prototype;
 void import("node:fs");
 void import.meta;
 void { get [any.a](): any { return 1; } };
@@ -16,7 +16,7 @@ void String.raw`a`;
 void globalThis;
 void Reflect;
 void Array.from;
-void Object.getPrototypeOf(any);
+void Object.setPrototypeOf(any, null);
 void Symbol.for(any.a);
 void JSON.parse("1", (k: string, v: any): any => new Plain());
 void (Object.keys as any)();

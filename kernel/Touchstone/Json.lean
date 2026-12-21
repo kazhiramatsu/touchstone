@@ -92,6 +92,8 @@ def instr (j : Json) : M Instr := do
   | [.str "set", o, .str k, s] => pure (.set (← nat o) k (← nat s))
   | [.str "own", d, o, .str k] => pure (.own (← nat d) (← nat o) k)
   | [.str "accessor", d, o, k, b] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?))
+  | [.str "protoOf", d, o] => pure (.protoOf (← nat d) (← nat o))
+  | [.str "delete", o] => pure (.delete (← nat o))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
@@ -129,7 +131,9 @@ def cls (j : Json) : M Class := do
   pure { name := ← (← j.getObjVal? "name").getStr?, parent := ← opt (← j.getObjVal? "parent"),
          members := ← list member (← j.getObjVal? "members"), init := ← opt (← j.getObjVal? "init"),
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool?,
-         outside := ← (← j.getObjVal? "outside").getBool?, born := ← list (·.getStr?) (← j.getObjVal? "born") }
+         outside := ← (← j.getObjVal? "outside").getBool?, born := ← list (·.getStr?) (← j.getObjVal? "born"),
+         -- (written only where it is one: a checker that knows of none sends none)
+         library := ((j.getObjVal? "library").toOption.bind (·.getBool?.toOption)).getD false }
 
 def program (j : Json) : M Program := do
   pure { fns := ← array fn (← j.getObjVal? "fns"), classes := ← array cls (← j.getObjVal? "classes"),
@@ -150,6 +154,7 @@ def aval (j : Json) : M AVal := do
   | [.str "fn", f, x] => pure (.fn (← nat f) (← nat x))
   | [.str "cls", c] => pure (.cls (← nat c))
   | [.str "inst", c, s] => pure (.inst (← nat c) (← nat s))
+  | [.str "proto", c] => pure (.proto (← nat c))
   | [.str "obj", s] => pure (.obj (← nat s))
   | [.str "arr", s] => pure (.arr (← nat s))
   | [.str "nums"] => pure .nums
@@ -264,6 +269,8 @@ def ofInstr : Instr → Json
   | .set o k s => row "set" [ofNat o, .str k, ofNat s]
   | .own d o k => row "own" [ofNat d, ofNat o, .str k]
   | .accessor d o k b => row "accessor" [ofNat d, ofNat o, (match k with | some k => .str k | none => .null), .bool b]
+  | .protoOf d o => row "protoOf" [ofNat d, ofNat o]
+  | .delete o => row "delete" [ofNat o]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
   | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
@@ -293,10 +300,10 @@ def ofProgram (p : Program) : Json :=
   .mkObj [
     ("fns", .arr (p.fns.map fun f => .mkObj [("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
       ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
-    ("classes", .arr (p.classes.map fun c => .mkObj [("name", .str c.name), ("parent", ofOpt c.parent),
+    ("classes", .arr (p.classes.map fun c => Json.mkObj ([("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
-      ("born", .arr (c.born.map (.str ·)).toArray)])),
+      ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else [])))),
     ("home", .arr (p.home.map ofNat))]
 
 end Touchstone.Json

@@ -35,6 +35,10 @@ export type Instr =
   | ["own", number, number, string]
   /** the function of the object's own accessor, its getter (`true`) or its setter, under the name or under any (`null`) */
   | ["accessor", number, number, string | null, boolean]
+  /** what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` */
+  | ["protoOf", number, number]
+  /** `delete o.k`: the object's own property goes */
+  | ["delete", number]
   | ["define", number, string, number]
   | ["getter", number, string, number]
   | ["setter", number, string, number]
@@ -80,6 +84,9 @@ export interface Class {
   outside: boolean;
   /** The properties that each instance has got before any code can look at it. */
   born: string[];
+  /** One of the library's, written here: its prototype is the library's object, with what the library has put there. (Only
+   *  there is it said, so that a kernel that knows of none reads what it is sent.) */
+  library?: true;
 }
 
 export interface Program {
@@ -100,6 +107,8 @@ export type AVal =
   | ["fn", number, number]
   | ["cls", number]
   | ["inst", number, number]
+  /** the prototype of a class's instances */
+  | ["proto", number]
   | ["obj", number]
   | ["arr", number]
   | ["nums"]
@@ -150,7 +159,7 @@ export function target(i: Instr): number | undefined {
   switch (i[0]) {
     case "set": case "define": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
       return i[1];
   }
 }
@@ -167,13 +176,13 @@ export function sources(i: Instr): number[] {
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
     case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
-    case "get": case "own": case "accessor": case "getSuper": return [i[2]];
+    case "get": case "own": case "accessor": case "protoOf": case "getSuper": return [i[2]];
     case "set": case "define": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
     case "setIndex": case "defineIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
     case "putElem": case "spread": case "assign": return [i[1], i[2]];
-    case "coerce": case "throw": return [i[1]];
+    case "coerce": case "throw": case "delete": return [i[1]];
     case "call": return [i[2], i[3], ...given(i[4], i[5])];
     case "callm": return [i[2], ...given(i[4], i[5])];
     case "new": return [i[2], ...given(i[3], i[4])];

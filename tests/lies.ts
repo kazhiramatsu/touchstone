@@ -71,7 +71,8 @@ function say(v) {
   const c = own(p, "constructor"), name = typeof c === "function" ? own(c, "name") : undefined;
   return "a " + (typeof name === "string" ? name : "?");
 }
-function is(v, n) { for (let o = typeof v === "object" ? v : null; o !== null; o = proto(o)) if (protos.get(n)?.has(o)) return true; return false; }
+// (from what it inherits from: a class's prototype is no instance of the class)
+function is(v, n) { for (let o = typeof v === "object" ? proto(v) : null; o !== null; o = proto(o)) if (protos.get(n)?.has(o)) return true; return false; }
 export const $G = (vs, looks, others) => vs.map((v, k) => (k < looks.length ? looks[k] : others)?.(v) ?? v);
 export function $W(v, iterator, result) {
   if (v === undefined || v === null || Array.isArray(v) || typeof v[Symbol.iterator] !== "function") return v;

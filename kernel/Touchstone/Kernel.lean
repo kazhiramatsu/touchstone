@@ -33,6 +33,7 @@ inductive AVal where
   | fn (f : FnId) (x : Ctx)
   | cls (c : ClassId)
   | inst (c : ClassId) (s : Nat)
+  | proto (c : ClassId)
   | obj (s : Nat)
   | arr (s : Nat)
   | nums
@@ -85,12 +86,17 @@ def sort : AVal → VSort
   | fn _ _ => .fn
   | cls c => .cls c
   | inst c _ => .inst c
+  | proto c => .proto c
   | obj _ => .obj
   | arr _ => .arr
   | nums => .nums
   | outside => .outside
 
 /-- The name without a primitive's text. -/
+def isProto : AVal → Bool
+  | proto _ => true
+  | _ => false
+
 def whole : AVal → AVal
   | const q => .prim q.kind
   | like _ => .prim .num
@@ -302,7 +308,8 @@ def lookedUp (p : Program) : AVal → List AVal
 /-- The names under which there may be something special: under any other the object has only what it may have under every
 name. -/
 def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
-  objectMembers ++ functionMembers ++ (match a with | .inst q _ => memberNames p q ++ p.bornNames q | _ => []) ++
+  objectMembers ++ functionMembers ++
+    (match a with | .inst q _ => memberNames p q ++ p.bornNames q | .proto q => memberNames p q | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
 /-- What the object holds under the name, a class also what those above it do. -/
@@ -319,7 +326,7 @@ def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
 /-- The functions that reading the property calls. -/
 def gettersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ => madeBy c (p.getter q k) ++ c.getterAt a k
+  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k
   | .cls q => (classesUp p q).flatMap (c.getterAt · k)
   | _ => c.getterAt a k
 
@@ -332,7 +339,7 @@ def ownAccessors (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal
 /-- The functions that storing it calls. -/
 def settersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ => madeBy c (p.setter q k) ++ c.setterAt a k
+  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k
   | .cls q => (classesUp p q).flatMap (c.setterAt · k)
   | _ => c.setterAt a k
 
@@ -344,12 +351,39 @@ def gives (p : Program) (c : Cert) (x : Ctx) (S : List AVal) : Option PlaceId �
 /-- The class's own function under the name, made wherever the class was. -/
 def methodVals (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ => madeBy c (p.method q k)
+  | .inst q _ | .proto q => madeBy c (p.method q k)
   | _ => []
 
 def classVals : AVal → List AVal
-  | .inst q _ => [.cls q]
+  | .inst q _ | .proto q => [.cls q]
   | _ => []
+
+/-- A class's prototype. -/
+def protoVals : AVal → List AVal
+  | .cls q => [.proto q]
+  | _ => []
+
+/-- What a prototype has itself of its class: the methods under the name, or under any. -/
+def protoMethods (p : Program) (c : Cert) : AVal → Option Key → List AVal
+  | .proto q, some k => madeBy c (p.method q k)
+  | .proto q, none => (memberNames p q).flatMap fun k => madeBy c (p.method q k)
+  | _, _ => []
+
+/-- And its accessors, getters or setters. -/
+def protoAccessors (p : Program) (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal :=
+  match a with
+  | .proto q => ((k.map ([·])).getD (memberNames p q)).flatMap fun k => madeBy c (if get then p.getter q k else p.setter q k)
+  | _ => []
+
+/-- What `Object.getPrototypeOf` gives of it. -/
+def protosOf (p : Program) : AVal → List AVal
+  | .inst q _ => [.proto q]
+  | .proto q => match p.parent q with | some r => [.proto r] | none => [.outside]
+  | .cls q => match p.parent q with | some r => [.cls r] | none => [.outside]
+  | .undef => []
+  | .obj _ => [.outside, .undef]
+  | .outside => foreignVals
+  | _ => [.outside]
 
 /-- What reading a property can give; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
@@ -359,6 +393,7 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
   | .library => some (.undef :: .outside :: heldOf p c a k)
   | .static => some (foreignVals ++ heldOf p c a k)
   | .made => some (classVals a ++ heldOf p c a k)
+  | .proto => some (protoVals a ++ heldOf p c a k)
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
   | .plain => some foreignVals
@@ -463,7 +498,7 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
 /-- It stores under such a name. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
   if a.sort.bag then
-    (match a with | .cls q => !p.fromOutside q | _ => true) &&
+    (match a with | .cls q => !p.fromOutside q | .proto _ => false | _ => true) &&
     (namesOf p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
@@ -575,8 +610,11 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub (passed p c x b (c.seen p x s) t) (c.seen p x d)
   | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
-  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)
-  | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b) (c.seen p x d)
+  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k ++ protoMethods p c a (some k)) (c.seen p x d)
+  | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b ++ protoAccessors p c a k b) (c.seen p x d)
+  | .protoOf d o => (c.seen p x o).all fun a =>
+      (match a with | .inst q _ => !p.belowLibrary q | _ => true) && sub (protosOf p a) (c.seen p x d)
+  | .delete o => (c.seen p x o).all fun a => !a.sort.isProto
   | .define o k s => (c.seen p x o).all fun a => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a =>
       accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
@@ -619,7 +657,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&
       match keysOf j with
       | some ks => ks.all fun k => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
-      | none => a.sort.bag &&
+      | none => a.sort.bag && !a.isProto &&
           sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with
@@ -644,7 +682,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
         | .throws | .unknown => true) &&
       (c.seen p x s).all fun u => iterOf u.sort != .unknown
   | .assign o s but => (c.seen p x o).all fun t => decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)
-  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))
+  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d)
   | .coerce s => coercible c (c.seen p x s)
   | .call d g self args => (c.seen p x g).all fun f => !callsLibrary p f.sort &&
       match f with

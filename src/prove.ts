@@ -444,7 +444,7 @@ class Prover {
     const a = this.vals[v]!;
     // (an instance has what its class has, and what it has been given itself. Few have been given any: a holder for each name
     //  that is read of every other one would be much of the memory)
-    if (a[0] === "inst") {
+    if (a[0] === "inst" || a[0] === "proto") {
       const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k), theirs = m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : [];
       if (!this[of].has(v)) { this.lacking.add(this.now); return theirs; }
       return [...theirs, ...this.look(this.own(of, v, k))];
@@ -560,6 +560,7 @@ class Prover {
       case "fn": return `the function ${this.p.fns[a[1]]!.name}`;
       case "cls": return `the class ${this.p.classes[a[1]]!.name}`;
       case "inst": return `an instance of ${this.p.classes[a[1]]!.name}`;
+      case "proto": return `the prototype of the class ${this.p.classes[a[1]]!.name}`;
       case "obj": return "an object";
       case "arr": return "an array";
       case "nums": return "an array of numbers";
@@ -588,13 +589,15 @@ class Prover {
     switch (what) {
       case "born": for (const h of this.held(v, k)) all(h); return true;
       case "own": case "library": case "static": case "made": {
-        const m = what === "own" && a[0] === "inst" ? this.t.method(a[1], k) : undefined;
+        const m = what === "own" && (a[0] === "inst" || a[0] === "proto") ? this.t.method(a[1], k) : undefined;
         if (what === "library") one(this.flat[0]!);
-        if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && a[0] === "inst" ? this.val(["cls", a[1]]) : this.outside[0]!);
+        if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && (a[0] === "inst" || a[0] === "proto") ? this.val(["cls", a[1]]) : this.outside[0]!);
         if (m) method(m[0], m[1]);
         for (const h of this.held(v, k)) all(h);
         return true;
       }
+      // (a class's prototype, which nothing stores over)
+      case "proto": if (a[0] === "cls") one(this.val(["proto", a[1]])); for (const h of this.held(v, k)) all(h); return true;
       case "size": one(this.flat[0]!); one(this.flat[1]!); return true;
       case "absent": one(this.flat[0]!); return true;
       case "plain": this.outside.forEach(one); return true;
@@ -624,12 +627,12 @@ class Prover {
   /** The names under which a thing has something that it is not given, where an index of the kind may spell them; and those of
    *  its accessors. */
   private special(v: number, w: PKind): string[] {
-    const a = this.vals[v]!, names = [...objectMembers, ...functionMembers, ...(a[0] === "inst" ? this.t.members(a[1]) : [])];
+    const a = this.vals[v]!, names = [...objectMembers, ...functionMembers, ...(a[0] === "inst" || a[0] === "proto" ? this.t.members(a[1]) : [])];
     return names.filter((k) => maySpell(w, k));
   }
   private accessorNames(v: number, w: PKind): string[] {
     const a = this.vals[v]!, own = (b: number): string[] => [...this.all(this.getters, b), ...this.all(this.setters, b)].map(([k]) => k);
-    const names = a[0] === "inst" ? [...this.t.accessorsOf(a[1]), ...own(v)] : [v, ...this.above(v)].flatMap(own);
+    const names = a[0] === "inst" || a[0] === "proto" ? [...this.t.accessorsOf(a[1]), ...own(v)] : [v, ...this.above(v)].flatMap(own);
     return [...new Set(names)].filter((k) => maySpell(w, k));
   }
   /** All that reading the thing under any name gives, but for what its getters do. */
@@ -665,7 +668,7 @@ class Prover {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
     if (!bag(a)) { if (a[0] !== "undef" && a[0] !== "const" && a[0] !== "prim") gap(); return; }
-    if ((a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
+    if (a[0] === "proto" || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
   }
@@ -726,7 +729,7 @@ class Prover {
       if (b[0] === "fn") this.enter(n, b[1], b[2], v, from, args, d); else if (this.t.callsLibrary(b)) this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
     }
     if (this.accessors("getters", v, k).length) this.gap(`calling what the accessor .${k} of ${this.name(v)} gives`);
-    const m = a[0] === "inst" ? this.t.method(a[1], k) : undefined;
+    const m = a[0] === "inst" || a[0] === "proto" ? this.t.method(a[1], k) : undefined;
     if (m) for (const e of this.look(this.evalsOf(m[0]))) this.enter(n, m[1], e, v, from, args, d);
     const gives = (vs: number[]): void => { if (d !== undefined) for (const w of vs) this.put(this.to(d), w); };
     switch (this.t.invoke(a, k)) {
@@ -838,11 +841,35 @@ class Prover {
       }
       case "get": { const o = this.to(i[2]); for (const v of this.fresh(o)) this.readInto(i[1], v, i[3], o); return; }
       case "set": { const o = this.to(i[1]); for (const v of this.fresh(o)) this.storeInto(v, i[2], i[3], o); return; }
-      case "own": for (const v of this.fresh(this.to(i[2]))) for (const h of this.kept(v, i[3])) this.flow(h, this.to(i[1])); return;
+      case "own": for (const v of this.fresh(this.to(i[2]))) {
+        for (const h of this.kept(v, i[3])) this.flow(h, this.to(i[1]));
+        const a = this.vals[v]!, m = a[0] === "proto" ? this.t.method(a[1], i[3]) : undefined;
+        if (m) this.bound(m[0], m[1], this.to(i[1]));
+      } return;
+      // (what a prototype loses every instance does, and finds what is above: no rule follows that yet)
+      case "delete": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "proto") this.gap(`deleting a property of ${this.name(v)}`); return;
+      case "protoOf": for (const v of this.fresh(this.to(i[2]))) {
+        const a = this.vals[v]!, d = this.to(i[1]), outside = this.val(["outside"]), parent = a[0] === "inst" || a[0] === "proto" || a[0] === "cls" ? this.p.classes[a[1]]!.parent : null;
+        switch (a[0]) {
+          case "undef": break;
+          // (that of one of the library's classes, or of a class below one, has what the library has put there)
+          case "inst": if (this.t.belowLibrary(a[1])) this.gap(`the prototype of ${this.name(v)}`); else this.put(d, this.val(["proto", a[1]])); break;
+          case "proto": case "cls": this.put(d, parent === null ? outside : this.val([a[0], parent])); break;
+          // (one may have been made with no prototype, and one from outside may have a property of the name itself)
+          case "obj": this.put(d, outside); this.put(d, this.val(["undef"])); break;
+          case "outside": for (const w of this.outside) this.put(d, w); break;
+          default: this.put(d, outside);
+        }
+      } return;
       // (of every name, which it looks at again when the object gets another)
       case "accessor": for (const v of this.fresh(this.to(i[2]))) {
         const of = i[4] ? "getters" : "setters";
         for (const h of i[3] === null ? this.all(this[of], v).map(([, h]) => h) : [this.own(of, v, i[3])]) this.flow(h, this.to(i[1]));
+        const a = this.vals[v]!;
+        if (a[0] === "proto") for (const k of i[3] === null ? this.t.members(a[1]) : [i[3]]) {
+          const m = i[4] ? this.t.getter(a[1], k) : this.t.setter(a[1], k);
+          if (m) this.bound(m[0], m[1], this.to(i[1]));
+        }
       } return;
       case "define": for (const v of this.fresh(this.to(i[1]))) {
         if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.vals[v]![0] === "arr" ? this.slot(v, i[2]) : this.fieldOf(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
@@ -892,7 +919,7 @@ class Prover {
       case "defineIndex": this.cross(this.to(i[1]), this.to(i[2]), (v, x) => {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), s = this.to(i[3]);
         this.asks(x, this.to(i[2]));
-        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !bag(o)) this.gap(`giving ${this.name(v)} a property by a computed name`);
+        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !bag(o) || o[0] === "proto") this.gap(`giving ${this.name(v)} a property by a computed name`);
         else if (ks) for (const k of ks) this.flow(s, o[0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k));
         else this.flow(s, a[0] === "prim" && a[1] !== "str" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
       }); return;
@@ -934,7 +961,11 @@ class Prover {
         this.cross(this.to(i[1]), this.to(i[2]), (t, u) => { if (this.vals[t]![0] === "obj") this.assign(t, u, i[3], this.to(i[2])); });
         return;
       }
-      case "values": for (const v of this.fresh(this.to(i[2]))) this.flow(this.every(v), this.to(i[1])); return;
+      case "values": for (const v of this.fresh(this.to(i[2]))) {
+        this.flow(this.every(v), this.to(i[1]));
+        const a = this.vals[v]!;
+        if (a[0] === "proto") for (const k of this.t.members(a[1])) { const m = this.t.method(a[1], k); if (m) this.bound(m[0], m[1], this.to(i[1])); }
+      } return;
       case "coerce": this.coerce(this.to(i[1])); return;
       case "call": {
         const f = this.to(i[2]), self = this.to(i[3]);

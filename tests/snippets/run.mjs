@@ -75,7 +75,7 @@ function run(snippets) {
   // what the certificate has at each `see`
   const has = new Map();
   // (what an iterator gives is itself here, and an object in Node)
-  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : ERRORS.includes(l.program.classes[v[1]].name) ? ["outside"] : [l.program.classes[v[1]].name]) : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
+  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : ERRORS.includes(l.program.classes[v[1]].name) ? ["outside"] : [l.program.classes[v[1]].name]) : v[0] === "proto" ? [`proto ${l.program.classes[v[1]].name}`] : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
   const walk = (n) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "see" && n.arguments.length === 2 && ts.isNumericLiteral(n.arguments[0])) {
       const set = new Set();
@@ -90,7 +90,9 @@ function run(snippets) {
   // what it is given when the program runs
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   const saw = new Map();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
+  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : mine(v) ? `proto ${v.constructor.name}` : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
+  // (a class's prototype is no instance of the class above it, whose prototype it has. The library's are its own)
+  function mine(v) { return Object.hasOwn(v, "constructor") && typeof v.constructor === "function" && v.constructor.prototype === v && /^class\b/.test(Function.prototype.toString.call(v.constructor)); }
   const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^[^#].*Error$/.test(k) || k === "Error") k = "outside"; s.add(k); };
   const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;

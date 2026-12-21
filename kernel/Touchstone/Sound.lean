@@ -32,6 +32,7 @@ def Cert.name (c : Cert) : Value → AVal
   | .fn f env => .fn f (c.ctx env)
   | .cls k _ => .cls k
   | .inst k _ a n _ => .inst k (c.siteAt (c.ctx a) n)
+  | .proto k _ => .proto k
   | .obj a n _ => .obj (c.siteAt (c.ctx a) n)
   | .arr a n _ => .arr (c.siteAt (c.ctx a) n)
   | .nums _ => .nums
@@ -285,6 +286,14 @@ theorem In.sub {S T : List AVal} {v : Value} (h : In c S v) (hs : sub S T = true
         rcases hs with hs | hs
         · exact ⟨a, along_mem hs a hm, hn⟩
         · exact ⟨a, allIn_mem hs a hm, hn⟩
+theorem In.left {S : List AVal} {v : Value} (h : In c S v) (T : List AVal) : In c (S ++ T) v := by
+  obtain ⟨a, ha, hn⟩ := h
+  exact ⟨a, List.mem_append_left _ ha, hn⟩
+
+theorem In.right {T : List AVal} {v : Value} (S : List AVal) (h : In c T v) : In c (S ++ T) v := by
+  obtain ⟨a, ha, hn⟩ := h
+  exact ⟨a, List.mem_append_right _ ha, hn⟩
+
 theorem names_undef : Names c .undef .undef := ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, trivial⟩
 theorem names_outside {i : Nat} : Names c .outside (.outside i) := ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, trivial⟩
 theorem names_cls {k : ClassId} {i : Nat} : Names c (.cls k) (.cls k i) := ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, trivial⟩
@@ -591,6 +600,123 @@ theorem method_mem {q r : ClassId} {s : Nat} {k : Key} {g : FnId} {x : Ctx} (h :
   simp only [methodVals, h]
   exact made_mem hx
 
+theorem method_mem_proto {q r : ClassId} {k : Key} {g : FnId} {x : Ctx} (h : p.method q k = some (r, g))
+    (hx : x ∈ c.evalsOf r) : AVal.fn g x ∈ methodVals p c (.proto q) k := by
+  simp only [methodVals, h]
+  exact made_mem hx
+
+theorem names_proto {k : ClassId} {i : Nat} : Names c (.proto k) (.proto k i) := ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, trivial⟩
+
+/-- A class that the program has is the first of its chain. -/
+theorem chain_self {q : ClassId} {cls : Class} (h : p.classes[q]? = some cls) : q ∈ p.chain q := by
+  have hq : q < p.classes.size := by
+    rcases Nat.lt_or_ge q p.classes.size with hlt | hge
+    · exact hlt
+    · rw [Array.getElem?_eq_none hge] at h; cases h
+  have hpos : 1 ≤ p.classes.size := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le q) hq)
+  obtain ⟨n, hn⟩ : ∃ n, p.classes.size = n + 1 := ⟨p.classes.size - 1, (Nat.sub_add_cancel hpos).symm⟩
+  simp [Program.chain, hn, Program.chainFrom]
+
+/-- What an instance finds under a name is a member of a class of its chain under that name. -/
+theorem member_names {q r : ClassId} {k : Key} {m : Member} (h : p.member q k = some (r, m)) : k ∈ memberNames p q := by
+  unfold Program.member at h
+  obtain ⟨r', hr', hf⟩ := List.exists_of_findSome?_eq_some h
+  split at hf
+  · rename_i cls hcls
+    obtain ⟨m', hm', _⟩ := Option.map_eq_some_iff.mp hf
+    have hk : k ∈ cls.members.map (·.1) := by
+      obtain ⟨l1, l2, hl, _⟩ := List.lookup_eq_some_iff.mp hm'
+      simp [hl]
+    simp only [memberNames, List.mem_flatMap]
+    refine ⟨r', ?_, by rw [hcls]; exact hk⟩
+    split at hr'
+    · simp only [List.mem_singleton] at hr'; subst hr'; exact chain_self hcls
+    · exact hr'
+  · cases hf
+
+theorem method_some {q r : ClassId} {k : Key} {g : FnId} (h : p.method q k = some (r, g)) :
+    p.member q k = some (r, .method g) := by
+  unfold Program.method at h
+  split at h
+  · rename_i r' f hm; cases h; exact hm
+  · cases h
+
+theorem getter_some {q r : ClassId} {k : Key} {g : FnId} (h : p.getter q k = some (r, g)) :
+    ∃ m, p.member q k = some (r, m) := by
+  unfold Program.getter at h
+  split at h
+  · rename_i r' g' s hm; cases h; exact ⟨_, hm⟩
+  · cases h
+
+theorem setter_some {q r : ClassId} {k : Key} {g : FnId} (h : p.setter q k = some (r, g)) :
+    ∃ m, p.member q k = some (r, m) := by
+  unfold Program.setter at h
+  split at h
+  · rename_i r' s g' hm; cases h; exact ⟨_, hm⟩
+  · cases h
+
+/-- What a prototype has itself of its class's accessors. -/
+theorem proto_accessor {q r : ClassId} {k : Option Key} {k' : Key} {g : FnId} {x : Ctx} {get : Bool}
+    (hk : k.all (· == k') = true) (hg : (if get then p.getter q k' else p.setter q k') = some (r, g))
+    (hx : x ∈ c.evalsOf r) : AVal.fn g x ∈ protoAccessors p c (.proto q) k get := by
+  simp only [protoAccessors, List.mem_flatMap]
+  refine ⟨k', ?_, by rw [hg]; exact made_mem hx⟩
+  cases k with
+  | some j => simp only [Option.all_some, beq_iff_eq] at hk; subst hk; simp
+  | none =>
+    simp only [Option.map_none, Option.getD_none]
+    cases get with
+    | true => obtain ⟨_, hm⟩ := getter_some (by simpa using hg); exact member_names hm
+    | false => obtain ⟨_, hm⟩ := setter_some (by simpa using hg); exact member_names hm
+
+theorem out_in {S : List AVal} {w : Value} (hS : AVal.outside ∈ S) (hw : w.sort = .outside) : In c S w := by
+  cases w <;> simp only [Value.sort, reduceCtorEq] at hw
+  exact ⟨.outside, hS, names_outside⟩
+
+/-- What `Object.getPrototypeOf` gives is among what the certificate says it does. -/
+theorem proto_in {b : AVal} {v w : Value} (hn : Names c b v) (hg : p.protoGives v w) : In c (protosOf p b) w := by
+  cases v with
+  | undef => exact hg.elim
+  | prim q =>
+    have hw : w.sort = .outside := hg
+    rcases prim_names hn with hb | hb | ⟨ts, hb, _⟩ <;> subst hb <;> exact out_in (by simp [protosOf]) hw
+  | inst k i a n j =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    have hw : w = .proto k i := hg
+    subst hw
+    exact ⟨.proto k, by simp [protosOf], names_proto⟩
+  | proto k i =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    simp only [Program.protoGives] at hg
+    rcases hg with ⟨q, j, hq, hw⟩ | ⟨hq, hw⟩
+    · subst hw; exact ⟨.proto q, by simp [protosOf, hq], names_proto⟩
+    · exact out_in (by simp [protosOf, hq]) hw
+  | cls k i =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    simp only [Program.protoGives] at hg
+    rcases hg with ⟨q, j, hq, hw⟩ | ⟨hq, hw⟩
+    · subst hw; exact ⟨.cls q, by simp [protosOf, hq], names_cls⟩
+    · exact out_in (by simp [protosOf, hq]) hw
+  | obj a n j =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    simp only [Program.protoGives] at hg
+    rcases hg with hw | hw
+    · exact out_in (by simp [protosOf]) hw
+    · subst hw; exact ⟨.undef, by simp [protosOf], names_undef⟩
+  | outside i =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    simp only [protosOf]
+    exact in_foreign hg
+  | fn f e =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    exact out_in (by simp [protosOf]) hg
+  | arr a n j =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    exact out_in (by simp [protosOf]) hg
+  | nums i =>
+    have hb := hn.name (by simp); simp only [Cert.name] at hb; subst hb
+    exact out_in (by simp [protosOf]) hg
+
 /-- What the object has itself is among what it has. -/
 theorem held_own {a : AVal} {k : Key} {v : Value} (h : In c (c.fieldOf a k) v) : In c (heldOf p c a k) v := by
   unfold heldOf
@@ -833,7 +959,8 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hb : Kee
   rw [← hn.name (keeps_ne_prim hb)] at hv
   obtain ⟨b, hb', hbn⟩ := held_own (p := p) hv
   have hr : readOf p a.sort k = .own ∨ readOf p a.sort k = .born ∨ readOf p a.sort k = .library ∨
-      readOf p a.sort k = .made ∨ readOf p a.sort k = .static ∨ readOf p a.sort k = .unknown := by
+      readOf p a.sort k = .made ∨ readOf p a.sort k = .static ∨ readOf p a.sort k = .unknown ∨
+      readOf p a.sort k = .proto := by
     rw [hn.sort]
     rcases hb with hb | ⟨hb, hk⟩
     · cases o <;> simp only [Value.sort, VSort.bag, readOf] at hb ⊢ <;> (first | contradiction | skip) <;>
@@ -841,7 +968,7 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hb : Kee
     · rw [hb]
       simp [readOf, hk]
   unfold readSet at hS
-  rcases hr with hr | hr | hr | hr | hr | hr <;> rw [hr] at hS <;>
+  rcases hr with hr | hr | hr | hr | hr | hr | hr <;> rw [hr] at hS <;>
     simp only [Option.some.injEq, reduceCtorEq] at hS <;> (subst hS; exact ⟨b, by simp [hb'], hbn⟩)
 
 /-- A number does not lead to a prototype. -/
@@ -1143,6 +1270,26 @@ theorem no_member {q : ClassId} {s : Nat} {k : Key} (h : k ∉ namesOf p c (.ins
       exact absurd (by simp [hlr]) this
   · rfl
 
+theorem no_member_proto {q : ClassId} {k : Key} (h : k ∉ namesOf p c (.proto q)) : p.member q k = none := by
+  have hc : k ≠ "constructor" := by
+    intro hc; have := (not_named h).1; rw [hc] at this; simp [objectMembers] at this
+  simp only [namesOf, List.mem_append, not_or] at h
+  have hm := h.1.2
+  simp only [memberNames, List.mem_flatMap, not_exists, not_and] at hm
+  simp only [Program.member, hc, ite_false, List.findSome?_eq_none_iff]
+  intro r hr
+  have := hm r hr
+  split
+  · rename_i cls hcls
+    rw [hcls] at this
+    simp only [Option.map_eq_none_iff]
+    cases hl : cls.members.lookup k with
+    | none => rfl
+    | some m =>
+      obtain ⟨l1, l2, hlr, _⟩ := List.lookup_eq_some_iff.mp hl
+      exact absurd (by simp [hlr]) this
+  · rfl
+
 theorem not_born {q : ClassId} {s : Nat} {k : Key} (h : k ∉ namesOf p c (.inst q s)) : k ∉ p.bornNames q := by
   simp only [namesOf, List.mem_append, not_or] at h
   exact h.1.2.2
@@ -1154,12 +1301,12 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
   obtain ⟨ho, hf, hl⟩ := not_named h
   have hp : k ≠ "__proto__" ∧ k ≠ "constructor" := by
     constructor <;> (intro hc; rw [hc] at ho; simp [objectMembers] at ho)
+  have hpr : k ≠ "prototype" := by intro hc; rw [hc] at hf; simp [functionMembers] at hf
   have hq : leadsToPrototype k = false := by
-    have : k ≠ "prototype" := by intro hc; rw [hc] at hf; simp [functionMembers] at hf
-    simp [leadsToPrototype, this, hp.1]
+    simp [leadsToPrototype, hpr, hp.1]
   cases a <;> simp only [AVal.sort, VSort.bag, Bool.false_eq_true] at hb
   · rename_i q
-    have hr : readOf p (.cls q) k = .own := by simp [readOf, hq, hf, ho]
+    have hr : readOf p (.cls q) k = .own := by simp [readOf, hpr, hq, hf, ho]
     refine ⟨hr, ?_⟩
     have hs : ∀ b ∈ classesUp p q, c.fieldOf b k = c.elemsOf b ++ if namesElement k = true then c.numberedOf b else [] := by
       intro b hb
@@ -1175,6 +1322,12 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
     simp [readSet, AVal.sort, hr, methodVals, Program.method, hm, madeBy, heldOf, lookedUp, Cert.fieldOf, this]
+  · rename_i q
+    have hm := no_member_proto h
+    have hr : readOf p (.proto q) k = .own := by simp [readOf, hm, hp.2, hq, ho]
+    refine ⟨hr, ?_⟩
+    have := (hl _ List.mem_cons_self).1
+    simp [readSet, AVal.sort, hr, methodVals, Program.method, hm, madeBy, heldOf, lookedUp, Cert.fieldOf, this]
   · have hr : readOf p .obj k = .own := by simp [readOf, hp.1, ho]
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
@@ -1187,6 +1340,9 @@ theorem calls_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ nam
   · simp only [gettersOf, settersOf, List.flatMap_eq_nil_iff, Cert.getterAt, Cert.setterAt]
     exact ⟨fun b hb => by simp [(hl b hb).2.1], fun b hb => by simp [(hl b hb).2.2]⟩
   · have hm := no_member h
+    have := hl _ List.mem_cons_self
+    simp [gettersOf, settersOf, Program.getter, Program.setter, hm, madeBy, Cert.getterAt, Cert.setterAt, this.2.1, this.2.2]
+  · have hm := no_member_proto h
     have := hl _ List.mem_cons_self
     simp [gettersOf, settersOf, Program.getter, Program.setter, hm, madeBy, Cert.getterAt, Cert.setterAt, this.2.1, this.2.2]
   · have := hl _ List.mem_cons_self
@@ -1358,9 +1514,10 @@ theorem any_there {a : AVal} {o v : Value} {w : PKind} {k : Key} {S : List AVal}
     · cases hbm
 
 /-- An object of properties takes one under every name that does not lead to a prototype. -/
-theorem bag_defines {s : VSort} {k : Key} (hb : s.bag = true) (hk : leadsToPrototype k = false) : definesOn s k = true := by
+theorem bag_defines {a : AVal} {k : Key} (hb : a.sort.bag = true) (hn : (!a.isProto) = true) (hk : leadsToPrototype k = false) :
+    definesOn a.sort k = true := by
   have hp : k ≠ "__proto__" := by intro hc; subst hc; simp [leadsToPrototype] at hk
-  cases s <;> simp [VSort.bag] at hb <;> simp [definesOn, hk, hp]
+  cases a <;> simp [AVal.sort, AVal.isProto, VSort.bag] at hb hn <;> simp [AVal.sort, definesOn, hk, hp]
 
 theorem storeAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} {g : FnId} {e : Act}
     (hn : Names c a o) (hk : maySpell w k = true) (hg : Covered p c (setter o k g e))
@@ -1400,6 +1557,10 @@ theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k
           exact h.1.1
         simp [storeOf, leadsToPrototype, hp, hq, hf, this]
       · simp only [storeOf, hp, ite_false]; split <;> simp
+      · rename_i q
+        have ha : a = .proto q := by cases a <;> simp_all [AVal.sort]
+        subst ha
+        simp [storeAnyOk, AVal.sort, VSort.bag] at h
       · simp [storeOf, hp]
   · rw [← hn.sort]
     simp only [storeAnyOk, hb, Bool.false_eq_true, ite_false] at h
@@ -1752,6 +1913,30 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [readSet, AVal.sort, readOf, method_member hm, ite_true, Option.some.injEq] at hS
     subst hS
     exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (method_mem hm ihe.2)), Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
+  | readMethodProto hm _ ihe =>
+    intro a hn S hS
+    have ha := hn.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    simp only [readSet, AVal.sort, readOf, method_member hm, ite_true, Option.some.injEq] at hS
+    subst hS
+    exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (method_mem_proto hm ihe.2)), Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
+  | readMadeProto hr =>
+    intro a hn S hS
+    have ha := hn.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    simp only [readSet, AVal.sort, hr, classVals, Option.some.injEq] at hS
+    subst hS
+    exact ⟨.cls _, by simp, names_cls⟩
+  | readProto hr =>
+    intro a hn S hS
+    have ha := hn.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    simp only [readSet, AVal.sort, hr, protoVals, Option.some.injEq] at hS
+    subst hS
+    exact ⟨.proto _, by simp, names_proto⟩
   | readAbsent hr =>
     intro a hn S hS
     rw [← hn.sort] at hr
@@ -1809,11 +1994,12 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [Cert.name] at ha
     subst ha
     obtain ⟨b, hb, hbn⟩ := held_above (p := p) hc ihf.2
-    have hr (q k) : readOf p (.cls q) k = .unknown ∨ readOf p (.cls q) k = .static ∨ readOf p (.cls q) k = .own := by
+    have hr (q k) : readOf p (.cls q) k = .unknown ∨ readOf p (.cls q) k = .static ∨ readOf p (.cls q) k = .own ∨
+        readOf p (.cls q) k = .proto := by
       simp only [readOf]
       (repeat' split) <;> simp
     unfold readSet at hS
-    rcases hr _ _ with hr | hr | hr <;> rw [AVal.sort, hr] at hS <;> simp only [Option.some.injEq, reduceCtorEq] at hS <;>
+    rcases hr _ _ with hr | hr | hr | hr <;> rw [AVal.sort, hr] at hS <;> simp only [Option.some.injEq, reduceCtorEq] at hS <;>
       (subst hS; exact ⟨b, by simp [hb], hbn⟩)
   -- accessors
   | getterOf hm _ ihe =>
@@ -1821,6 +2007,14 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [Cert.name, gettersOf, hm]
     exact List.mem_append_left _ (made_mem ihe.2)
   | setterOf hm _ ihe =>
+    refine ⟨rfl, ihe.1, ?_⟩
+    simp only [Cert.name, settersOf, hm]
+    exact List.mem_append_left _ (made_mem ihe.2)
+  | getterOfProto hm _ ihe =>
+    refine ⟨rfl, ihe.1, ?_⟩
+    simp only [Cert.name, gettersOf, hm]
+    exact List.mem_append_left _ (made_mem ihe.2)
+  | setterOfProto hm _ ihe =>
     refine ⟨rfl, ihe.1, ?_⟩
     simp only [Cert.name, settersOf, hm]
     exact List.mem_append_left _ (made_mem ihe.2)
@@ -1908,21 +2102,82 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
-    exact put ihr (In.sub ⟨_, own_accessor (get := true) (by simp) hk hf, Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
+    exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := true) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
   | accessorSet _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
-    exact put ihr (In.sub ⟨_, own_accessor (get := false) (by simp) hk hf, Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
+    exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := false) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
+  | deleteProto _ hin _ hv ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have h := this b hb
+    rw [hnb.sort, hv] at h
+    cases h
+  | protoOf _ hin _ hg ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    exact put ihr ((proto_in hnb hg).sub (this b hb).2)
+  | protoOfLibrary _ hin _ hl ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have hn := hnb.name (by simp)
+    simp only [Cert.name] at hn
+    subst hn
+    have h := (this _ hb).1
+    simp [hl] at h
+  | @ownProto a n d o k cl i q g e _ hin _ hm _ ihr iho ihe =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have ha := hnb.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    have hmem : AVal.fn g (c.ctx e) ∈ protoMethods p c (.proto cl) (some k) := by
+      simp only [protoMethods, hm]
+      exact made_mem ihe.2
+    exact put ihr (In.sub ⟨_, List.mem_append_right _ hmem, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩ (this _ hb))
+  | @valuesProto a n d o k cl i q g e _ hin _ hm _ ihr iho ihe =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have ha := hnb.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    have hmem : AVal.fn g (c.ctx e) ∈ protoMethods p c (.proto cl) none := by
+      simp only [protoMethods, List.mem_flatMap]
+      exact ⟨_, member_names (method_some hm), by simp only [hm]; exact made_mem ihe.2⟩
+    exact put ihr (In.sub ⟨_, hmem, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩ (this _ hb).2)
+  | accessorGetProto _ hin _ hk hg _ ihr iho ihe =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have ha := hnb.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    have hmem := proto_accessor (c := c) (get := true) hk (by simpa using hg) ihe.2
+    exact put ihr (In.sub ⟨_, List.mem_append_right _ hmem, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩ (this _ hb))
+  | accessorSetProto _ hin _ hk hg _ ihr iho ihe =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have ha := hnb.name (by simp)
+    simp only [Cert.name] at ha
+    subst ha
+    have hmem := proto_accessor (c := c) (get := false) hk (by simpa using hg) ihe.2
+    exact put ihr (In.sub ⟨_, List.mem_append_right _ hmem, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩ (this _ hb))
   | own _ hin _ _ ihr iho ihf =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihf.2
     rw [← hnb.name (keeps_ne_prim ihf.1)] at hf
-    exact put ihr (hf.sub (this b hb))
+    exact put ihr ((hf.left _).sub (this b hb))
   | define _ hin _ _ hf ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -2249,7 +2504,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       exact (see ihr ihs).sub (h _ (keys_spell hnj hks hsp)).2
     · rename_i hks
       simp only [Bool.and_eq_true] at h
-      exact any_there hnb h.1 (any_spells hnj hks hsp).1 (see ihr ihs) h.2
+      exact any_there hnb h.1.1 (any_spells hnj hks hsp).1 (see ihr ihs) h.2
   | defineIndexUnknown _ hin _ _ hsp hd ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -2266,7 +2521,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       cases h
     · rename_i hks
       simp only [Bool.and_eq_true] at h
-      have h := bag_defines h.1 (any_spells hnj hks hsp).2
+      have h := bag_defines h.1.1 h.1.2 (any_spells hnj hks hsp).2
       rw [hnb.sort, hd] at h
       cases h
   | defineIndexAsks _ hin _ _ ihr iho ihi =>
@@ -2492,11 +2747,11 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     exact hv (hnb.sort.symm.trans (this b hb).1)
   | values _ hin _ _ ihr iho ihf =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihf.2
     rw [← hnb.name (keeps_ne_prim ihf.1)] at hf
-    obtain ⟨S, hS, hv⟩ := every_in (this b hb) hf
+    obtain ⟨S, hS, hv⟩ := every_in (this b hb).1 hf
     exact put ihr (hv.sub hS)
   | coerce _ hin _ ihr ihs => exact coercible_in (hi ihr hin) (see ihr ihs)
   | coerceElem _ hs _ ihc ihe =>
@@ -2567,6 +2822,12 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [Cert.name] at hb
     subst hb
     exact ⟨hfa, ihe.1, _, hnb, (invokeOk_parts hok).2.2.1 _ _ (method_mem hm ihe.2)⟩
+  | invokeMethodProto _ hm _ ihi ihe =>
+    obtain ⟨hfa, b, hnb, hok⟩ := ihi
+    have hb := hnb.name (by simp)
+    simp only [Cert.name] at hb
+    subst hb
+    exact ⟨hfa, ihe.1, _, hnb, (invokeOk_parts hok).2.2.1 _ _ (method_mem_proto hm ihe.2)⟩
   | invokePrim _ hk hw ihi =>
     obtain ⟨hfa, b, hnb, hok⟩ := ihi
     rw [← hnb.sort] at hk
