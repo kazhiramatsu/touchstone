@@ -286,6 +286,7 @@ class Lowering {
   private readonly theirs: { fn: number; node: ts.Node; v: number; d: number }[] = [];
   /** Has one of them an index for its name? */
   private numbered: boolean | undefined;
+  private borrowedArrays = false;
   /** Which of `process` and `process.argv` stand somewhere as values. */
   private readonly processBy = new Set<string>();
   /** The places of what the library has made once, by its name. */
@@ -362,6 +363,9 @@ class Lowering {
       this.coerce(v, this.file);
       uncaught(this.out(this.file), v);
     }
+    // (a borrowed shift, splice or reverse can delete an index, including a field
+    //  that a class gives every instance before the program can see it)
+    if (this.borrowedArrays) for (const c of this.classes) c.born = c.born.filter((k) => !namesElement(k));
     this.settle();
     this.refuseTheRest();
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
@@ -716,6 +720,7 @@ class Lowering {
    *  what to make.) */
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
     const entry = borrowed.get(path);
+    if (entry && path.startsWith("Array.prototype.")) this.borrowedArrays = true;
     const call = /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
     if (!entry && !call) return undefined;
     return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
@@ -1346,7 +1351,8 @@ class Lowering {
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
-        const kept = KEEPING.has(i[3]) ? ["Map", "Set", EACH].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        // (the next step of a borrowed array iterator can run the receiver's getters)
+        const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: SIZED.has(i[3]) ? ["size"] : [], guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });

@@ -727,7 +727,9 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
 export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2], ["toSpliced", 2]]);
 
 /** The array's methods, `a` the array. */
-export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
+// A borrowed method works on the elements read by index. Its callback sees the receiver itself.
+interface ArrayOut extends Out { receiver?: number }
+export type ArrayCall = (o: ArrayOut, a: number, args: number[], d: number) => void;
 
 /** One of its elements, or undefined: there may be none. */
 const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
@@ -793,10 +795,10 @@ const coerce = (o: Out, args: (number | undefined)[]): void => { for (const a of
 /** A new array, made by this call. */
 const made = (o: Out): number => { const r = o.temp(); o.emit(["arr", r]); return r; };
 /** The callback is called with an element, its index and the array, and with `thisArg` for `this`. */
-const callback = (o: Out, a: number, args: number[], x: number): number => {
+const callback = (o: ArrayOut, a: number, args: number[], x: number): number => {
   const r = o.temp();
   const f = args[0] ?? undef(o);
-  o.emit(["call", r, f, args[1] ?? undef(o), [x, prim(o, "num"), a]]);
+  o.emit(["call", r, f, args[1] ?? undef(o), [x, prim(o, "num"), o.receiver ?? a]]);
   return r;
 };
 const answers = (k: PKind): ArrayCall => (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["prim", d, k]); };
@@ -814,8 +816,10 @@ const seeks = (k: PKind): ArrayCall => (o, _a, args, d) => { coerce(o, args.slic
 const folds: ArrayCall = (o, a, args, d) => {
   const x = element(o, a);
   o.emit(["copy", d, args[1] ?? x]);
+  // (what a function as a value receives by its rest parameter may have no initial value)
+  if (o.receiver !== undefined) o.emit(["copy", d, x]);
   const r = o.temp();
-  o.emit(["call", r, args[0] ?? undef(o), undef(o), [d, x, prim(o, "num"), a]]);
+  o.emit(["call", r, args[0] ?? undef(o), undef(o), [d, x, prim(o, "num"), o.receiver ?? a]]);
   o.emit(["copy", d, r]);
 };
 const asks = (o: Out, a: number, args: number[]): void => {
@@ -1354,5 +1358,55 @@ for (const [name, kind] of [["String", "str"], ["Boolean", "bool"], ["Number", "
 // (a typed array's sort, map and set run code too. A method borrowed from a view
 //  still works on a different view. The three methods marked absent are no functions)
 for (const name of NUMBERS) {
-  for (const [k, method] of numberCalls) if (method !== absent && !Object.hasOwn(keyMethods, k)) borrow(name, k, method);
+  for (const [k, method] of numberCalls) if (method !== absent && !Object.hasOwn(keyMethods, k)) borrow(name, k, (o, a, args, d) => method({ ...o, receiver: a }, a, args, d));
+}
+
+// Object's toLocaleString asks for toString. Array's toString asks for join, and falls
+// back to Object's toString. Either method can be the program's and give anything.
+const asksFor = (k: string): ArrayCall => (o, v, _args, d) => {
+  const a = o.temp(), other = o.temp();
+  o.emit(["assume", a, v, ["arr"], true]);
+  o.emit(["assume", other, v, ["arr"], false]);
+  o.emit(["coerce", a]);
+  o.emit(["prim", d, "str"]);
+  o.emit(["callm", d, other, k, []]);
+};
+borrow("Object", "toLocaleString", asksFor("toString"));
+borrow("Array", "toString", asksFor("join"));
+
+/** ArraySpeciesCreate asks an array for its constructor. Arrays here cannot be given
+ *  another constructor or an accessor, and no program here can give anything a
+ *  Symbol.species or Symbol.isConcatSpreadable. Thus only arrays spread in concat. */
+const species = new Set(["slice", "splice", "filter", "map", "concat", "flat", "flatMap"]);
+const resize = new Set(["push", "pop", "shift", "unshift", "splice"]);
+const inPlace = new Set(["reverse", "sort", "fill", "copyWithin"]);
+for (const [k, method] of arrayCalls) {
+  if (k === "toString" || method === sameArray || method === asksKey || method === saysYesOrNo) continue;
+  borrow("Array", k, (o, v, args, d) => {
+    const self = boxed(o, v);
+    if (species.has(k)) {
+      const arrays = o.temp();
+      o.emit(["assume", arrays, self, ["arr"], true]);
+      read(o, arrays, "constructor");
+    }
+    // (concat treats its receiver as the first argument, including a non-array as one item)
+    if (k === "concat") { method(o, made(o), [self, ...args], d); return; }
+
+    // The same method works on the elements of any receiver. Read them by index,
+    // never by iteration. The length and indices may all be accessors. Keep the
+    // receiver for the callback and for those methods that return it.
+    o.emit(["coerce", read(o, v, "length")]);
+    const index = prim(o, "num"), items = made(o);
+    if (k !== "push" && k !== "fill" && k !== "keys") {
+      const item = o.temp();
+      o.emit(["index", item, v, index]);
+      o.emit(["putElem", items, item]);
+    }
+    const same = inPlace.has(k);
+    method({ ...o, receiver: self }, items, args, same ? o.temp() : d);
+    // (what moves or is added may go to any index, even one the receiver never had)
+    if (same || (resize.has(k) && k !== "pop")) o.emit(["setIndex", self, index, element(o, items)]);
+    if (resize.has(k)) o.emit(["set", self, "length", prim(o, "num")]);
+    if (same) o.emit(["copy", d, self]);
+  });
 }

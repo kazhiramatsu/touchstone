@@ -638,8 +638,22 @@ MUTANTS = [
     ("a borrowed method takes no radix", B, 'borrow("Number", k, method);', 'borrow("Number", k, saysYesOrNo);'),
     ("a borrowed valueOf of a primitive gives its wrapper", B, 'borrow(name, "valueOf", (o, _a, _args, d) => o.emit(["prim", d, kind]));', 'borrow(name, "valueOf", sameArray);'),
     ("a borrowed bigint gives its text without a base", B, 'converted("str", name === "BigInt" ? 1 : 0)', 'converted("str", 0)'),
-    ("a borrowed typed array method has no rule", B, 'borrow(name, k, method);', 'void method;'),
+    ("a borrowed typed array method has no rule", B, 'borrow(name, k, (o, a, args, d) => method({ ...o, receiver: a }, a, args, d));', 'void method;' ),
     ("a borrowed iterator method has no name", L, '    if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.libraryValue(path, e)!; }', ''),
+    ("a borrowed array method ignores the length", B, '    o.emit(["coerce", read(o, v, "length")]);', ''),
+    ("a borrowed array method reads no indices", B, '      o.emit(["index", item, v, index]);', ''),
+    ("a borrowed array method keeps its items for its callback", B, '[x, prim(o, "num"), o.receiver ?? a]', '[x, prim(o, "num"), a]'),
+    ("a borrowed array method gives reduce no first element", B, '  if (o.receiver !== undefined) o.emit(["copy", d, x]);', ''),
+    ("a borrowed array method gives reduce no receiver", B, '[d, x, prim(o, "num"), o.receiver ?? a]', '[d, x, prim(o, "num"), a]'),
+    ("a borrowed array method forgets the first item in concat", B, 'method(o, made(o), [self, ...args], d);', 'method(o, made(o), args, d);'),
+    ("a borrowed array method sets no index", B, 'o.emit(["setIndex", self, index, element(o, items)]);', 'void items;'),
+    ("a borrowed array method does not set the length", B, '    if (resize.has(k)) o.emit(["set", self, "length", prim(o, "num")]);', ''),
+    ("a borrowed array method does not give back its receiver", B, '    if (same) o.emit(["copy", d, self]);', ''),
+    ("a borrowed array method never moves an index", B, 'if (same || (resize.has(k)', 'if (false || (resize.has(k)'),
+    ("a borrowed array method never deletes a field", L, 'if (this.borrowedArrays) for (const c of this.classes)', 'if (false) for (const c of this.classes)'),
+    ("a borrowed array method can run nothing at the next step", L, '...(this.borrowedArrays ? [] : [EACH])', 'EACH'),
+    ("a borrowed array method has no join to call", B, 'borrow("Array", "toString", asksFor("join"));', ''),
+    ("a borrowed array method has no toString to call", B, 'borrow("Object", "toLocaleString", asksFor("toString"));', ''),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
