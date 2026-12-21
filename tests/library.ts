@@ -46,6 +46,7 @@ const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
+  "Response.json": [["K"], ["{ toJSON() { return K; } }", "ASKED(status: 201)"]], "Response.redirect": [['"https://example.invalid/"', '302'], ["K", "K"]],
   "Object.getOwnPropertyNames": [["K"], ["[K]"], ["new Array(3)"], ["{ get x() { return K; } }"], ["'ab'"], ["undefined"]],
   "RegExp.escape": [['"a.b"'], ["K"]], "BigInt.asIntN": [["K", "K"], ["8", "K"], ["8", "10n"]], "BigInt.asUintN": [["K", "K"], ["8", "K"], ["8", "10n"]],
   structuredClone: [["K"], ["[K, { a: K }]"], ["{ get a() { return K; } }"], ["new Map([[K, K]])"], ["new Set([K])"], ["new Date(0)"], ["new Uint8Array(2)"], ["K", "ASKED(transfer: [])"], []],
@@ -109,6 +110,11 @@ for (const f of stringCalls.keys()) program(`a string's ${f}`, (m) => {
 });
 for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (m) => {
   if (/^(on|once|addListener)$/.test(f)) m.line(`const p: any = process.stdout; console.log(p.${f}("nothing", ${back}) === p);`);
+  else if (["text", "json", "arrayBuffer", "bytes", "blob", "formData"].includes(f)) m.line(`const res = new Response("1", { headers: { "content-type": "application/x-www-form-urlencoded" } }); console.log(typeof await res.${f}());`);
+  else if (f === "clone") m.line('console.log(new Response("x").clone().status);');
+  else if (["get", "getSetCookie", "has", "set", "append", "delete"].includes(f)) m.line(`console.log((new Headers() as any).${f}("x", "y"));`);
+  else if (f === "getAll") m.line('console.log(new FormData().getAll("x"));');
+  else if (f === "stream" || f === "getReader" || f === "read") m.line('console.log((await new Blob(["x"]).stream().getReader().read()).value);');
   else if (f === "concat") m.line(`const xs: any = /a/.exec("a"); console.log(xs.concat(["z"], 1), xs.concat(...[[2], [3]]));`);
   else if (f === "postMessage") return;                  // (a port comes from a thread alone)
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
@@ -147,6 +153,9 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   });
 }
 for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
+else if (c === "File") program("new File", (m) => m.line('console.log(new File(["x"], "x", { get type() { return "text/plain"; } }).size);'));
+else if (c === "URLSearchParams") program("new URLSearchParams", (m) => m.line('console.log(new URLSearchParams({ get x() { return "x"; } }).get("x"));'));
+else if (c === "AbortController" || c === "FormData") program(`new ${c}`, (m) => m.line(`console.log(typeof new ${c}());`));
 else if (["Blob", "Headers", "Request", "Response"].includes(c)) program(`new ${c}`, (m) => {
   const args = c === "Blob" ? ['["a", new Uint8Array(2)]', 'ASKED(type: "text/plain")'] : c === "Headers" ? ['ASKED(name: "text")'] : c === "Request" ? ['"https://example.invalid/"'] : ["new Uint8Array(3)"];
   for (const a of ways(m, args)) m.line(`const r: any = new ${c}(${a}); console.log(typeof r, r.size, r.url, r.status);`);

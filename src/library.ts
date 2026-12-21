@@ -474,10 +474,50 @@ const clone: LibraryCall = (o, [from, options], d) => {
   return true;
 };
 
+/** An object that holds nothing of the program's, even when read through another name. */
+const opaque = (o: Out, d: number): void => o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
+/** Some constructors take copies of bytes and texts. Others may keep their arguments. */
+const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
+  if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);
+  opaque(o, d);
+  return true;
+};
+/** A request can keep a body, a signal or a dispatcher. Only plain things can go there, even in a record
+ *  whose other fields the constructor only reads. */
+const request: LibraryCall = (o, [url, options], d) => {
+  if (url !== undefined) o.emit(["lib", o.temp(), [url]]);
+  if (options !== undefined) {
+    data(o, [options]);
+    for (const k of ["body", "signal", "dispatcher"]) o.emit(["lib", o.temp(), [read(o, options, k)]]);
+  }
+  opaque(o, d);
+  return true;
+};
+/** For a response, a plain record without an async iterator becomes a text. A stream may be kept. */
+const response: LibraryCall = (o, [body, options], d) => {
+  if (body !== undefined) {
+    data(o, [body]);
+    const streams = o.temp();
+    o.emit(["assume", streams, body, ["has", ASYNC_ITERATOR], true]);
+    o.emit(["lib", o.temp(), [streams]]);
+  }
+  if (options !== undefined) data(o, [options]);
+  opaque(o, d);
+  return true;
+};
+
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...Object.fromEntries(promiseCalls),
   ...math,
   structuredClone: clone,
+  "Response.json": (o, [v, options], d) => {
+    if (v !== undefined) serialized(o, v);
+    if (options !== undefined) data(o, [options]);
+    opaque(o, d);
+    return true;
+  },
+  "Response.redirect": (o, args, d) => { coerce(o, args.slice(0, 2)); opaque(o, d); return true; },
+  "Response.error": (o, _args, d) => { opaque(o, d); return true; },
   "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
   String: toString,
   Number: toNumber,
@@ -609,23 +649,23 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
   return true;
 };
 
-/** A request or response may keep the body, a signal and more besides. Only what already comes from outside,
- *  numbers and primitives may go in. A Blob and Headers take copies of the bytes or texts: there the program
- *  can give a list or a record of plain things too. */
-const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
-  if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);
-  o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
-  return true;
-};
-
 /** Constructors that can be called without `new` too. Only by name: as a function in the IR, Array would say
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
+/** Only these calls with the whole path written out. The value of Function.prototype.call would let the
+ *  program call a different function. No program here can install a getter for Symbol.toStringTag. */
+export const borrowed = new Map<string, LibraryCall>([
+  ["Object.prototype.toString.call", (o, _args, d) => { o.emit(["prim", d, "str"]); return true; }],
+  ["Object.prototype.hasOwnProperty.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
+  ["Object.prototype.propertyIsEnumerable.call", (o, args, d) => { coerce(o, [args[1]]); o.emit(["prim", d, "bool"]); return true; }],
+]);
+
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false),
-  Blob: webObject(true), Headers: webObject(true), Request: webObject(false), Response: webObject(false),
+  Blob: webObject(true), Headers: webObject(true), Request: request, Response: response,
+  URLSearchParams: webObject(true), File: webObject(true), FormData: webObject(false), AbortController: webObject(false),
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
@@ -638,6 +678,7 @@ export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
+  ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),
   "Symbol.iterator": "other", "Symbol.asyncIterator": "other",
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
@@ -909,7 +950,13 @@ const folded: ArrayCall = (o, a, [f, first], d) => {
   o.emit(["call", r, f ?? undef(o), undef(o), [d, foreign(o), foreign(o), a]]);
   o.emit(["copy", d, r]);
 };
+/** Bodies, headers and form data from outside. A call may keep all of its arguments and give any of them
+ *  back, even under another name or through a promise. */
+const plainCall: ArrayCall = (o, _self, args, d) => o.emit(["lib", d, args]);
 export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
+  text: plainCall, bytes: plainCall, arrayBuffer: plainCall, json: plainCall, clone: plainCall, formData: plainCall, blob: plainCall,
+  get: plainCall, getAll: plainCall, getSetCookie: plainCall, has: plainCall, set: plainCall, append: plainCall, delete: plainCall,
+  stream: plainCall, getReader: plainCall, read: plainCall,
   // (an array from outside, for instance the result of a match, takes the elements of an array into the
   //  result. They too must be plain before we can call the result something from outside)
   concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),

@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -1772,7 +1772,7 @@ class Lowering {
     }
     if (lib === "BigInt.prototype.constructor") { this.takeAll(e); return this.libraryValue("BigInt", e)!; }
     // (what one of the library's classes has itself it has as any class does)
-    if (lib !== undefined && !this.isValue(of) && !libraryClasses.has(of!) || this.isValue(lib)) {
+    if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !libraryClasses.has(of!) || this.isValue(lib)) {
       const v = this.libraryValue(lib!, e);
       if (v !== undefined) this.takeAll(e);
       return v ?? this.refuse(e, lib!);
@@ -1848,7 +1848,7 @@ class Lowering {
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
-    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? borrowed.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
