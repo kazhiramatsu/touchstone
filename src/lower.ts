@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -250,6 +250,8 @@ class Lowering {
   private readonly libraryNames = new Set<string>();
   /** Iterator symbols that the program can put under another name. */
   private readonly iteratorNames = new Set<string>();
+  /** Does the program name one of the web's classes that have rules (`WEB`)? */
+  private webNamed = false;
   /** Has a class a static `name`? */
   private staticName = false;
   /** Does the program throw anything itself? */
@@ -425,6 +427,7 @@ class Lowering {
         if (k === ITERATOR || k === ASYNC_ITERATOR) this.iteratorNames.add(k);
       }
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
+      if (ts.isIdentifier(n) && WEB.has(n.text) && this.libraryName(n)) this.webNamed = true;
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
         if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(key(s));
@@ -1942,7 +1945,8 @@ class Lowering {
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
       // which has no rule for it)
       const written = (methods: ReadonlyMap<string, ArrayCall>): ArrayCall | undefined => (k !== undefined && (more === undefined || fixed.length >= (alike.get(k) ?? Infinity)) ? methods.get(k) : undefined);
-      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], written(outsideCalls)], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
+      const outside = k !== undefined && webCalls.has(k) && !this.webNamed ? undefined : written(outsideCalls);
+      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], outside], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
       for (const [test, method] of kinds) {
         // (something from outside may be an array and may be a string. If it is not asked here it is not asked as one of
         //  those either, but by the name)

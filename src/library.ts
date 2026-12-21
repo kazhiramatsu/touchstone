@@ -1083,6 +1083,12 @@ const folded: ArrayCall = (o, a, [f, first], d) => {
 /** Bodies, headers and form data from outside. A call may keep all of its arguments and give any of them
  *  back, even under another name or through a promise. */
 const plainCall: ArrayCall = (o, _self, args, d) => o.emit(["lib", d, args]);
+/** The web's classes that have rules, and the names of those of their methods that are below. A program that names none of
+ *  the classes asks something from outside by these names alone, which has no rule for them; otherwise each call of a `Map`'s
+ *  `get` or `set` would test its receiver for one of these objects. */
+export const WEB = new Set(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"]);
+export const webCalls = new Set(["text", "bytes", "arrayBuffer", "json", "clone", "formData", "blob", "get", "getAll", "getSetCookie",
+  "has", "set", "append", "delete", "stream", "getReader", "read"]);
 export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
   text: plainCall, bytes: plainCall, arrayBuffer: plainCall, json: plainCall, clone: plainCall, formData: plainCall, blob: plainCall,
   get: plainCall, getAll: plainCall, getSetCookie: plainCall, has: plainCall, set: plainCall, append: plainCall, delete: plainCall,
