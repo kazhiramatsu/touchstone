@@ -538,9 +538,30 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ])),
 } satisfies Record<string, LibraryCall>));
 
+/** An object from outside (not undefined or a primitive): `typeof` is `"object"`, never `"string"`, `"number"` or `"boolean"`. */
+const onlyOutside = (o: Out): number => {
+  const tmp = foreign(o), d = o.temp();
+  o.emit(["assume", d, tmp, ["made", "outside"], true]);
+  return d;
+};
+
 /** `new X(...)` of the library's, where the result holds nothing the program made. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: makeArray,
+  String: (o, [v], d) => { if (v !== undefined) o.emit(["coerce", v]); o.emit(["copy", d, onlyOutside(o)]); return true; },
+  Number: (o, [v], d) => { if (v !== undefined) o.emit(["coerce", v]); o.emit(["copy", d, onlyOutside(o)]); return true; },
+  Boolean: (o, _args, d) => { o.emit(["copy", d, onlyOutside(o)]); return true; },
+  Object: (o, [v], d) => {
+    if (v === undefined) { o.emit(["obj", d]); return true; }
+    const empty = o.temp(), madeObj = o.temp(), primVal = o.temp();
+    o.emit(["assume", empty, v, ["typeof", "undefined"], true]);
+    o.emit(["obj", madeObj]);
+    o.emit(["copy", d, where(o, madeObj, empty)]);
+    for (const t of ["object", "function"]) o.emit(["assume", d, v, ["typeof", t], true]);
+    for (const t of ["string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", primVal, v, ["typeof", t], true]);
+    o.emit(["copy", d, where(o, onlyOutside(o), primVal)]);
+    return true;
+  },
   ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
@@ -1029,6 +1050,16 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["TextDecoder", { ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
   ] }],
+  ["DataView", { outside: true, ctor: [3, (o, _self, [_buf, offset, length]) => coerce(o, [offset, length])],
+    getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
+    methods: [
+      ...["getInt8", "getUint8", "getInt16", "getUint16", "getInt32", "getUint32", "getFloat16", "getFloat32", "getFloat64"].map((k): LibraryClass["methods"][number] =>
+        [[k], [1, (o, _self, [offset], d) => { o.emit(["coerce", offset!]); o.emit(["prim", d, "num"]); }]]),
+      ...["getBigInt64", "getBigUint64"].map((k): LibraryClass["methods"][number] =>
+        [[k], [1, (o, _self, [offset], d) => { o.emit(["coerce", offset!]); o.emit(["prim", d, "other"]); }]]),
+      ...["setInt8", "setUint8", "setInt16", "setUint16", "setInt32", "setUint32", "setFloat16", "setFloat32", "setFloat64", "setBigInt64", "setBigUint64"].map((k): LibraryClass["methods"][number] =>
+        [[k], [2, (o, _self, [offset, value], d) => { coerce(o, [offset, value]); o.emit(["undef", d]); }]]),
+    ] }],
   ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (the executor runs at once, with the functions that settle the promise: they are made for it. Every promise is made

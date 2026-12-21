@@ -401,7 +401,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       case "inst": case "obj": case "arr": {
         const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
-        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
+        if (v[0] === "obj") return ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["step"], ["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of

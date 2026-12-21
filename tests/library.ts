@@ -99,7 +99,7 @@ for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
 });
 for (const [name, { ctor, methods }] of libraryClasses) {
-  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (/^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
+  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "DataView" ? "new DataView(new ArrayBuffer(16))" : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
   // (a generator is made by a function of the program: one that is handed things and yields them, one that yields what is in
   //  an array and in another generator, and one that catches what it is thrown and yields that)
   const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
@@ -117,6 +117,7 @@ for (const [name, { ctor, methods }] of libraryClasses) {
     }
   });
   if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
+  else if (name === "DataView") program("new DataView", (m) => { for (const as of [["new ArrayBuffer(16)"], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "4", "8"], ["K"]]) m.line(`const c: any = new DataView(${filled(m, as)}); console.log(c instanceof DataView, c.byteLength, c.byteOffset, typeof c.buffer);`); });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
   else if (name !== EACH && name !== HELPER && name !== GENERATOR && name !== ASYNC_GENERATOR) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
@@ -129,6 +130,7 @@ for (const [name, { ctor, methods }] of libraryClasses) {
 }
 for (const c of libraryNews.keys()) if (c === "Array") program("new Array", (m) => { for (const as of given["Array"]!) for (const args of ways(m, as)) m.line(`const r: any = new Array(${args}); console.log(typeof r, Array.isArray(r), r.length, typeof r[0]); r[0] = ${m.object()}; ${through("r")}`); });
 else if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
+else if (/^(String|Number|Boolean|Object)$/.test(c)) program(`new ${c}`, (m) => { for (const as of [[], ["K"], ['"a"'], ["5"], ["false"], ["null"], ["undefined"], ["{ a: K }"]]) for (const args of ways(m, as)) m.line(`const r: any = new ${c}(${args}); console.log(typeof r, r instanceof ${c});`); });
 else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(${c === "RegExp" ? '"a", "g"' : "8"}); console.log(typeof r);`); });
 for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   m.line("Error.stackTraceLimit = 0; console.log(Error.stackTraceLimit);");        // (a stack says where the program stands)
