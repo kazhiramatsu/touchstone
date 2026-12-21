@@ -626,6 +626,13 @@ walked a value's chain from the value itself, and took a class's prototype for a
 programs 4 more are answered (cannot tell 384 to 380), none wrongly; most of the others that read a prototype store on one,
 or call a method's `.call`.
 
+Still wrong (found by a review of 524fc29): a definition or a store on one of the library's classes, or on an instance of
+one, under a name that the library reads itself (`Error.captureStackTrace` replaced by `Object.defineProperty`, a promise's
+own `then` or `constructor`) is taken for any other, and what the library then calls of it is never asked: such a program
+is "proved", or its places "never reached", where Node puts another value there. The kernel's `definesOn` and `accessorOn` know no program, and so not which
+classes are the library's; once they do, the lowering's own definitions of the library's statics have to stay apart from
+the program's.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
