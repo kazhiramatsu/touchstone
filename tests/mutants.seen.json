@@ -288,6 +288,8 @@
  "a prototype is harmless under another name": "refused/keeping_prototypes.ts",
  "a prototype takes no accessor": "rules/stored_on_prototypes.ts",
  "a prototype takes no store": "rules/stored_on_prototypes.ts",
+ "a prototype that holds something under any name alone is passed over": "refused/prototypes.ts",
+ "a prototype that is given something under any name wakes nobody": "refused/prototypes.ts",
  "a prototype that is given something wakes nobody": "rules/what_prototypes_are_given.ts",
  "a rejection is not thrown": "rules/settled_in_odd_ways.ts",
  "a request keeps the program's own references": "refused/web_references.ts",

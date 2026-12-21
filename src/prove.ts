@@ -456,7 +456,7 @@ class Prover {
   /** Where those keep the property, of those that have been given something: the others the step waits for. */
   private inherited(v: number, k: string): Holder[] {
     const hs: Holder[] = [];
-    for (const b of this.protos(v)) if (this.field.has(b)) hs.push(...this.kept(b, k)); else this.lacking.add(this.now);
+    for (const b of this.protos(v)) if (this.field.has(b) || this.elems.has(b)) hs.push(...this.kept(b, k)); else this.lacking.add(this.now);
     return hs;
   }
   /** The classes above a class, as values. */
@@ -478,7 +478,15 @@ class Prover {
     return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
   }
   /** What may stand at any index, or under any name. */
-  private elemsOf(v: number): Holder { let h = this.elems.get(v); if (!h) this.elems.set(v, (h = this.holder({ elem: v }))); return h; }
+  private elemsOf(v: number): Holder {
+    let h = this.elems.get(v);
+    if (!h) {
+      this.elems.set(v, (h = this.holder({ elem: v })));
+      // (what a prototype is given under any name its instances find too: those that waited for it look again)
+      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }
+    }
+    return h;
+  }
   /** Where an array keeps what is stored at the index. */
   private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(this.field, v, k, { elem: v }) : this.elemsOf(v); }
   /** All that the thing has, and what it has under the names of elements. */

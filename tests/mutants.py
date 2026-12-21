@@ -704,6 +704,8 @@ MUTANTS = [
     ("a name that is worked out is not looked for in the prototypes", P, "for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.every(b), any);", "for (const b of [v, ...this.above(v)]) this.flow(this.every(b), any);"),
     ("a prototype takes no store", T, "      case \"proto\": return k === \"__proto__\" ? \"unknown\" : this.member(a[1], k)?.[1][1] === \"accessor\" ? \"accessor\" : \"field\";", "      case \"proto\": return \"unknown\";"),
     ("a prototype takes no accessor", T, "return a[0] === \"obj\" || a[0] === \"inst\" || a[0] === \"proto\" ? k !== \"__proto__\"", "return a[0] === \"obj\" || a[0] === \"inst\" ? k !== \"__proto__\""),
+    ("a prototype that holds something under any name alone is passed over", P, 'if (this.field.has(b) || this.elems.has(b)) hs.push', 'if (this.field.has(b)) hs.push'),
+    ("a prototype that is given something under any name wakes nobody", P, '      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }\n', ''),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
