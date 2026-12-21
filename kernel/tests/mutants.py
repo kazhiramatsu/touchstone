@@ -56,6 +56,11 @@ MUTANTS = [
     ("a property of any text is kept with those of numbers where it is defined", "(c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])", "(c.elemsOf a ++ c.numberedOf a)"),
     ("the name of what is defined is asked for no text", "  | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&", "  | .defineIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>"),
     ("what a field holds is asked of nobody", "  | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)", "  | .own _ _ _ => true"),
+    ("an instance's own getter is not called", "  | .inst q _ => madeBy c (p.getter q k) ++ c.getterAt a k", "  | .inst q _ => madeBy c (p.getter q k)"),
+    ("an instance's own setter is not called", "  | .inst q _ => madeBy c (p.setter q k) ++ c.setterAt a k", "  | .inst q _ => madeBy c (p.setter q k)"),
+    ("what an object's own accessor is made of is asked of nobody", "  | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b) (c.seen p x d)", "  | .accessor _ _ _ _ => true"),
+    ("an accessor under any name is none", "  | none => ((if get then c.gettersAt a else c.settersAt a).map (·.2)).flatten", "  | none => []"),
+    ("a getter is taken for a setter", "  | some k => ((if get then c.gettersAt a else c.settersAt a).lookup k).getD []", "  | some k => ((if get then c.settersAt a else c.gettersAt a).lookup k).getD []"),
     ("the getter that `super` names is not called", "      (c.seen p x o).all fun a => callsOk p c x (some n) (madeBy c (p.getter q k)) a ⟨[], none⟩ (some d)", "      true"),
     ("the method that `super` names is forgotten", "sub (madeBy c (p.method q k)) (c.seen p x d) &&\n", "true &&\n"),
     # an array's elements

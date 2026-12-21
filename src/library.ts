@@ -23,6 +23,8 @@ export interface Out {
   code(params: number, body: (o: Out, args: number[], d: number) => void): number;
   /** The place, at the top of the module, of every promise that is made. */
   promises(): number;
+  /** A place that gets what of the value is an instance of a class of the library's: written when all of those are known. */
+  theirs(v: number): number;
 }
 
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
@@ -340,7 +342,8 @@ export const unknown = (o: Out): number => { const xs = made(o); o.emit(["putEle
  *  known. Where a
  *  spread hands them over nobody knows how many there are: `args` has the first APART of those one by one, and ends with
  *  `more`, which is what any of the others may be. */
-export type LibraryCall = (o: Out, args: number[], d: number, said: readonly (string | null | undefined)[], more?: number) => boolean;
+/** `said`: the texts that the arguments are where they are written out; `keys`: the names of properties that they spell. */
+export type LibraryCall = (o: Out, args: number[], d: number, said: readonly (string | null | undefined)[], more?: number, keys?: readonly (string | undefined)[]) => boolean;
 /** How many arguments the functions here tell apart at most. */
 export const APART = 4;
 
@@ -471,6 +474,36 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Error.isError": isIt, "Error.captureStackTrace": (o, [e], d) => { if (e !== undefined) { o.emit(["define", e, "stack", prim(o, "str")]); headed(o, e); } o.emit(["undef", d]); return true; },
   "Object.isFrozen": isIt, "Object.isSealed": isIt, "Object.isExtensible": isIt,
   "Object.hasOwn": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  // (the object is given back by Object's, and Reflect's say whether it went)
+  // (what is not given is undefined, and the call throws: then it makes nothing)
+  "Object.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["copy", d, to ?? undef(o)]); return true; },
+  "Reflect.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["prim", d, "bool"]); return true; },
+  // (each of what the second has itself is a descriptor, under a name that nobody here knows)
+  "Object.defineProperties": (o, [to, all], d) => { defined(o, to ?? undef(o), prim(o, "str"), undefined, owned(o, all ?? undef(o))); o.emit(["copy", d, to ?? undef(o)]); return true; },
+  "Object.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
+  "Reflect.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
+  "Object.getOwnPropertyDescriptors": (o, [v], d) => { o.emit(["obj", d]); if (v !== undefined) { prototyped(o, v); o.emit(["setIndex", d, prim(o, "str"), descriptor(o, v, undefined, undefined)]); } return true; },
+  "Object.getOwnPropertyNames": (o, [v], d) => { if (v !== undefined) prototyped(o, v); o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; },
+  "Object.getOwnPropertySymbols": (o, _args, d) => { o.emit(["copy", d, listOf(o, prim(o, "other"))]); return true; },
+  "Reflect.ownKeys": (o, [v], d) => { if (v !== undefined) prototyped(o, v); const k = prim(o, "str"); o.emit(["prim", k, "other"]); o.emit(["copy", d, listOf(o, k)]); return true; },
+  "Reflect.has": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  // (with a receiver of its own a getter would get another `this`)
+  "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {
+    if (v === undefined || rest.length) return false;
+    const k = keys?.[1];
+    o.emit(k !== undefined ? ["get", d, v, k] : ["index", d, v, key ?? undef(o)]);
+    return true;
+  },
+  "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {
+    if (v === undefined || rest.length) return false;
+    const k = keys?.[1], w = value ?? undef(o);
+    o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
+    o.emit(["prim", d, "bool"]);
+    return true;
+  },
+  // (what is deleted the lowering has been told of)
+  "Reflect.deleteProperty": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  "Reflect.isExtensible": isIt, "Reflect.preventExtensions": isIt,
   "Array.from": (o, [from, f, self], d) => {
     if (from === undefined) return false;
     const x = elements(o, from);
@@ -542,6 +575,60 @@ const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["el
 /** Its elements change places. */
 const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
 const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
+/** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
+const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
+/** No rule where something stands at x: the library makes a function that says so, and calls it only then. */
+function refusedWhere(o: Out, x: number, why: string): void {
+  const f = o.temp(), g = o.temp(), none = o.temp();
+  o.emit(["fn", f, o.code(0, (o) => o.emit(["norule", why]))]);
+  o.emit(["assume", g, f, ["there", x], true]);
+  o.emit(["undef", none]);
+  o.emit(["call", o.temp(), g, none, []]);
+}
+/** Where the names that a function has itself are made: `prototype` is one of them, and that no program makes this text and
+ *  takes it for the name of a property is assumed (`maySpell`). (Those that can be counted leave it out: `Object.keys`.) */
+const prototyped = (o: Out, v: number): void => { const f = o.temp(); o.emit(["assume", f, v, ["typeof", "function"], true]); refusedWhere(o, f, "the names of a function, `prototype` among them"); };
+/** What `Object.defineProperty(to, key, desc)` reads of the descriptor, by [[Get]] as the library does, so that its getters
+ *  run, and what the object gets of it: a value of its own under the name, or an accessor of a function of the program's.
+ *  A function from outside would be called with the program's object, and an accessor under a name that is worked out could
+ *  stand anywhere: neither has a rule. Whether the property can be written, counted or defined again takes nothing away
+ *  from what may stand anywhere, and what a store into it throws is the engine's error, which every catch has. */
+function defined(o: Out, to: number, key: number, k: string | undefined, desc: number): void {
+  read(o, desc, "enumerable");
+  read(o, desc, "configurable");
+  const value = read(o, desc, "value");
+  read(o, desc, "writable");
+  const get = read(o, desc, "get"), set = read(o, desc, "set"), at = objectsOf(o, to);
+  // (what an accessor of it may give is read anew where it has been tested: it is defined under the name as well)
+  o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", at, k, value]);
+  for (const [f, which] of [[get, "getter"], [set, "setter"]] as const) {
+    const fn = o.temp(), mine = o.temp(), other = o.temp();
+    o.emit(["assume", fn, f, ["typeof", "function"], true]);
+    o.emit(["assume", mine, fn, ["made", "function"], true]);
+    o.emit(["assume", other, fn, ["made", "function"], false]);
+    refusedWhere(o, other, "an accessor that is no function of the program's");
+    if (k === undefined) { refusedWhere(o, mine, "an accessor under a name that is worked out"); continue; }
+    // (only where there is one: an object that cannot have an accessor of its own has no rule, even of no function. One of
+    //  the library's classes may be read by the library itself, which asks no accessor of its own: a promise's
+    //  `constructor`)
+    const on = o.temp(), theirs = o.temp();
+    o.emit(["assume", on, at, ["there", mine], true]);
+    o.emit([which, on, k, mine]);
+    o.emit(["assume", theirs, o.theirs(at), ["there", mine], true]);
+    refusedWhere(o, theirs, "an accessor of an object of the library's");
+  }
+}
+/** A descriptor of what the value has under the name: its `value` as a read gives it, which is more than the property has
+ *  itself, and its own accessors, or undefined. */
+function descriptor(o: Out, v: number, key: number | undefined, k: string | undefined): number {
+  const d = o.temp(), value = o.temp();
+  o.emit(["obj", d]);
+  o.emit(k !== undefined ? ["get", value, v, k] : ["index", value, v, key ?? prim(o, "str")]);
+  o.emit(["define", d, "value", value]);
+  for (const a of ["writable", "enumerable", "configurable"]) o.emit(["define", d, a, prim(o, "bool")]);
+  for (const [a, get] of [["get", true], ["set", false]] as const) { const f = o.temp(); o.emit(["accessor", f, v, k ?? null, get]); o.emit(["undef", f]); o.emit(["define", d, a, f]); }
+  return d;
+}
 const undef = (o: Out): number => { const x = o.temp(); o.emit(["undef", x]); return x; };
 const coerce = (o: Out, args: (number | undefined)[]): void => { for (const a of args) if (a !== undefined) o.emit(["coerce", a]); };
 /** A new array, made by this call. */

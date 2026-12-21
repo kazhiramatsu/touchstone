@@ -29,6 +29,7 @@ export function show(l: Lowered): string {
       case "get": return `${p(i[1])} = ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
       case "set": return `${p(i[1])}.${i[2]} = ${p(i[3])}`;
       case "own": return `${p(i[1])} = own ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
+      case "accessor": return `${p(i[1])} = ${i[4] ? "getter" : "setter"} of ${p(i[2])}.${i[3] ?? "*"}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
       case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
       case "getSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]} this ${p(i[2])}`;

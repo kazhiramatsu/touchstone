@@ -329,6 +329,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (getter v k g e) → May p unknown
   | updateSetter {a n d o k y op v g e} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
       May p (p.holds a o v) → May p (setter v k g e) → May p unknown
+  /-- what an object's own accessor is made of: its getter or its setter, under the name or under any -/
+  | accessorGet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true) →
+      May p (p.holds a o v) → k.all (· == k') = true → May p (hasGetter v k' g e) → May p (p.holds a d (.fn g e))
+  | accessorSet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false) →
+      May p (p.holds a o v) → k.all (· == k') = true → May p (hasSetter v k' g e) → May p (p.holds a d (.fn g e))
   | own {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →

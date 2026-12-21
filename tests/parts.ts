@@ -43,6 +43,7 @@ function reads(i: Instr): Read[] {
     case "copy": return [(q) => ["copy", i[1], q]];
     case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" || t[0] === "same" || t[0] === "there" ? [(q: number): Instr => ["assume", i[1], i[2], [t[0], q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
     case "get": case "own": return [(q) => [i[0], i[1], q, i[3]]];
+    case "accessor": return [(q) => [i[0], i[1], q, i[3], i[4]]];
     case "set": case "define": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];

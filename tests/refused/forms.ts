@@ -16,7 +16,7 @@ void String.raw`a`;
 void globalThis;
 void Math;
 void Array.from;
-void Object.getOwnPropertyNames(any);
+void Object.getPrototypeOf(any);
 void Symbol.for(any.a);
 void JSON.parse("1", (k: string, v: any): any => new Plain());
 void (Object.keys as any)();

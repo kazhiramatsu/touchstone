@@ -133,6 +133,9 @@ inductive Instr where
   | define (o : PlaceId) (k : Key) (s : PlaceId)
   /-- what the object's own property holds: no program reads only that, but a field's type is asked of it -/
   | own (d o : PlaceId) (k : Key)
+  /-- the function of the object's own accessor under the name, or under any where there is none: its getter or its setter,
+  which `Object.getOwnPropertyDescriptor` gives as `get` and `set` -/
+  | accessor (d o : PlaceId) (k : Option Key) (get : Bool)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)

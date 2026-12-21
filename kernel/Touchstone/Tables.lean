@@ -243,10 +243,10 @@ def definesOn (s : VSort) (k : Key) : Bool :=
   | .cls _ => !leadsToPrototype k
   | _ => false
 
-/-- May it get an accessor? -/
+/-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
 def accessorOn (s : VSort) (k : Key) : Bool :=
   match s with
-  | .obj => k ≠ "__proto__"
+  | .obj | .inst _ => k ≠ "__proto__"
   | .cls _ => !leadsToPrototype k
   | _ => false
 

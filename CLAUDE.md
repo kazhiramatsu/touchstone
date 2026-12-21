@@ -90,9 +90,15 @@ messages are in English.
   ff24d4e..bcfd711 forty (`tests/rules/iterated_by_their_types.ts` and nine more), and on the way three wrong answers of
   the checker itself.
 - **A fault that a program shows can hide in a file of several.** To the checker a getter of one block runs wherever
-  another block reads by a key that a variable holds, and the goal that the fault would prove is open for that. Each test
-  that is made of such a program is run against its fault before it goes in; and a refusal in code that nothing calls is
-  no gap, so a test of one calls it.
+  another block reads by a key that a variable holds, and the goal that the fault would prove is open for that; and where
+  any object has an accessor under a name, nothing under that name is narrowed anywhere. Each test that is made of such a
+  program is run against its fault before it goes in, and a narrowing is tested under a name of its own; a refusal in code
+  that nothing calls is no gap, so a test of one calls it. `tests/mutants.py` asks `tests/run.ts`, `tests/forms.ts`, the
+  grammars and the random programs, not `tests/library.ts`: a fault that only that sees is unseen.
+- **The library reads some of its own objects without asking them**: a promise's `constructor` as `for await` takes it. What
+  the program gives such an object of its own (an accessor by `Object.defineProperty`) is not seen there, and has no rule.
+- **The library may make the text `prototype`**, which `maySpell` assumes no program makes: `Object.getOwnPropertyNames` of
+  a function has it. What gives the names of a function has no rule where they are not counted ones.
 - **A class's name is not there while the class is made.** Its static fields and blocks run before the name of a
   declaration stands for it, and before a `const` that is given the class expression has it: a test that names the class,
   in a function that they call, throws where the cast would not (`runs` in `src/write.ts`). `tests/held.ts` asks that the

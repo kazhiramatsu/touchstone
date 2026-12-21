@@ -162,6 +162,10 @@ P['28_casts_as_tests'] = dict(area='casts that are taken for tests',
   code=ts(part('claim', 'classPlace', 'passed', 'givenFor', 'call')) + '\n\n' + ts(top("      case K.AsExpression: case K.TypeAssertionExpression", "      case K.NumericLiteral")),
   notes='With `tested` the analysis answers for a program in which every `x as A` throws where x is neither an instance of A nor null or undefined, and in which a call is such a cast where its declared result is a type parameter. Every such place that can throw is told.',
   question='Where can a value get past a cast that is listed, or should be, to a place that is called proved?')
+P['29_descriptors'] = dict(area='what `Object.defineProperty` and its kin give an object, and what a descriptor says of it',
+  code=ts(between(library, '/** What of the value is an object of any kind', 'const undef = (o: Out)')) + '\n\n' + ts(between(library, '  "Object.defineProperty": (o, [to, key, desc]', '  "Array.from": (o, [from, f, self], d)')),
+  notes='An object may have an accessor of its own: `["getter", o, k, f]` gives o one of each function of the program\'s at f, and `["accessor", d, o, k, true]` gives d the getters that o has of its own under k (under any where k is null). `refusedWhere(o, x, why)` has no rule where something stands at x; `o.theirs(v)` is what of v is an instance of a class of the library\'s. `keys` has the names that the arguments spell, where they are written out.',
+  question=Q + ' Think of the order in which the library reads a descriptor and of what runs then, of an object that has the property already, of what a store into it does afterwards, of the `this` of an accessor, and of what the names of an object can be.')
 for name, p in P.items():
     (OUT / f"{name}.md").write_text(COMMON % p)
 (OUT / "schema.json").write_text(json.dumps({

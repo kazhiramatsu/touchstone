@@ -86,7 +86,15 @@ export class Maker {
       () => `try { (undefined as any).x; } catch (e: any) { ${this.see("e")}; if (e instanceof ${r.pick(["TypeError", "Error", `F${this.i}`])}) { ${this.see("e")}; w = e; } else { ${this.see("e")}; } }`, () => `const f${this.n}: any = ${r.pick(["Object.values", "Object.entries", "Object.assign", "Object.fromEntries"])}; ${this.see(`f${this.n++}(${r.pick([o, `[[${this.key()}, ${this.mark()}]]`])})?.x`)};`,
       () => `const t${this.n} = ${this.key()}; ${p}[t${this.n}] = ${this.mark()}; ${this.see(`${p}[t${this.n++}]`)};`, () => `if ("${r.pick(["x", "y", "toString"])}" in ${o}) { ${this.see(o)}; ${d ? this.statement(d - 1) : ""} } else { ${this.see(o)}; }`,
       () => `class N${this.n} { [${this.key()}]: any = ${this.mark()}; x: any = v; } o0 = new N${this.n++}(); ${this.see("o0.x")}; ${this.see(`o0[${this.key()}]`)};`, () => `${p}[${this.key()}] ${r.pick(["??=", "||=", "&&="])} ${this.mark()}; ${this.see(`${p}.x`)};`, () => `[${p}[${this.key()}], w] = [${this.mark()}, ${p}[${this.key()}]]; ${this.see("w")}; ${this.see(`${p}.y`)};`,
-      () => `new Map([[${this.key()}, ${this.mark()}]] as any).forEach((z: any, k: any): any => { ${p}[k] = z; }); ${this.see(`${p}.x`)};`, () => { const f = `(z: any): void => { ${this.see("z")}; }`, x = this.mark(); return this.r.chance(0.05) ? `setTimeout(...([${f}, 0, ${x}] as [any, any, any]));` : `setTimeout(${f}, 0, "b");`; },
+      () => `new Map([[${this.key()}, ${this.mark()}]] as any).forEach((z: any, k: any): any => { ${p}[k] = z; }); ${this.see(`${p}.x`)};`,
+      // (what the library defines on an object, and what it tells of it)
+      () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { value: ${this.mark()}, writable: true, enumerable: ${r.pick(["true", "false"])}, configurable: true }); ${this.see(`${p}["${k}"]`)}; ${this.see(`${p}[${this.key()}]`)};`; },
+      () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { get(): any { ${this.see("this")}; return ${this.mark()}; }, configurable: true }); ${this.see(`${p}["${k}"]`)}; ${this.see(`${p}[${this.key()}]`)};`; },
+      () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { set(z: any) { ${this.see("this")}; ${this.see("z")}; }, configurable: true }); ${p}["${k}"] = ${this.mark()};`; },
+      () => `Object.defineProperties(${p}, { ${r.pick(["x", "y"])}: { value: ${this.mark()}, configurable: true } }); ${this.see(`${p}.x`)}; ${this.see(`${p}.y`)};`,
+      () => `const d${this.n} = Object.getOwnPropertyDescriptor(${o}, ${this.key()}); ${this.see(`d${this.n}?.value`)}; ${this.see(`d${this.n}?.get`)}; ${this.see(`d${this.n++}?.set`)};`,
+      () => `${this.see(`Reflect.get(${o}, ${this.key()})`)}; Reflect.set(${p}, ${this.key()}, ${this.mark()}); ${this.see(`Reflect.has(${o}, ${this.key()})`)}; ${this.see(`${p}.x`)};`,
+      () => `for (const k of Reflect.ownKeys(${o})) { tick(); ${this.see(`(${o} as any)[k]`)}; }`, () => { const f = `(z: any): void => { ${this.see("z")}; }`, x = this.mark(); return this.r.chance(0.05) ? `setTimeout(...([${f}, 0, ${x}] as [any, any, any]));` : `setTimeout(${f}, 0, "b");`; },
     ])();
   }
 }

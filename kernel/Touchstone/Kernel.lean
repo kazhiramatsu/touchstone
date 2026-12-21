@@ -319,14 +319,20 @@ def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
 /-- The functions that reading the property calls. -/
 def gettersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ => madeBy c (p.getter q k)
+  | .inst q _ => madeBy c (p.getter q k) ++ c.getterAt a k
   | .cls q => (classesUp p q).flatMap (c.getterAt · k)
   | _ => c.getterAt a k
+
+/-- The functions of the object's own accessors, getters or setters, under the name or under any. -/
+def ownAccessors (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal :=
+  match k with
+  | some k => ((if get then c.gettersAt a else c.settersAt a).lookup k).getD []
+  | none => ((if get then c.gettersAt a else c.settersAt a).map (·.2)).flatten
 
 /-- The functions that storing it calls. -/
 def settersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
-  | .inst q _ => madeBy c (p.setter q k)
+  | .inst q _ => madeBy c (p.setter q k) ++ c.setterAt a k
   | .cls q => (classesUp p q).flatMap (c.setterAt · k)
   | _ => c.setterAt a k
 
@@ -570,6 +576,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
   | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k) (c.seen p x d)
+  | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b) (c.seen p x d)
   | .define o k s => (c.seen p x o).all fun a => definesOn a.sort k && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a =>
       accessorOn a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)

@@ -116,7 +116,7 @@ export class Tables {
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "inst" || a[0] === "obj" ? k !== "__proto__" : a[0] === "arr" ? isIndex(k) : a[0] === "cls" && !leadsToPrototype(k); }
-  accessors(a: AVal, k: string): boolean { return a[0] === "obj" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k); }
+  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
     const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
     if (o[0] === "undef") return "throws";

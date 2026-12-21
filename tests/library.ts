@@ -41,9 +41,9 @@ const filled = (m: Maker, as: readonly string[]): string => as.map((a) => (a ===
 /** The arguments as they are, all of them from a spread, and from a spread behind the first. */
 const ways = (m: Maker, as: readonly string[]): string[] => [filled(m, as), ...(as.length ? [`...([${filled(m, as)}] as any)`] : []), ...(as.length > 1 ? [`${filled(m, as.slice(0, 1))}, ...([${filled(m, as.slice(1))}] as any)`] : [])];
 /** What has a rule only where its argument is written out. */
-const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
+const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace", "Object.defineProperty", "Reflect.defineProperty", "Reflect.get", "Reflect.set"];
 /** What no program can have as a value. */
-const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
+const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\.|^Reflect\.[gs]et$/;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
@@ -54,6 +54,15 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "Object.fromEntries": [["[[K, K]]"], ["[[K, K], [1, K]]"], ["new Map([[K, K]])"], ["[K]"], ["5"], ["undefined"], ["[[K, K]].values()"]],
   "Object.values": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"'], ["1"], ["new Int8Array(2)"]], "Object.entries": [["K"], ["[K, K]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ['"ab"']],
   "Object.hasOwn": [["K", "K"], ["{ a: 1 }", '"a"']], "Object.create": [["null"]], "Symbol.for": [['"a"'], ['"a"', "K"], ["`b`"]], "Error.captureStackTrace": [["{}"], ["K"], ["{}", "K"]], "Array.from": ITERABLES,
+  // (a descriptor's getters run as it is read; an accessor has a rule where its name is written out)
+  "Object.defineProperty": [["K", '"a"', "{ value: K }"], ["{}", "K", "{ value: K, writable: false }"], ["K", '"a"', "ASKED(value: K)"], ["K"], ["[K]", "0", "{ value: K }"], ["{}", '"a"', "{ get(): any { return K; } }"], ["K", '"b"', "{ set(v: any): void { console.log(typeof v); } }"], ["K", '"c"', "ASKED(enumerable: true)"], ["K", '"d"', "ASKED(get: undefined)"], ["K", '"a"']], "Reflect.defineProperty": [["K", '"a"', "{ value: K }"], ["{}", "K", "{ value: K, writable: false }"], ["K", '"a"', "ASKED(value: K)"], ["K"], ["[K]", "0", "{ value: K }"], ["{}", '"a"', "{ get(): any { return K; } }"], ["K", '"b"', "{ set(v: any): void { console.log(typeof v); } }"], ["K", '"c"', "ASKED(enumerable: true)"], ["K", '"d"', "ASKED(get: undefined)"], ["K", '"a"']],
+  "Object.defineProperties": [["{}", '{ a: { value: K }, b: { get value(): any { console.log("value"); return K; } } }'], ["K", "{ a: { value: K, enumerable: true } }"], ["{}", "K"], ["K"]],
+  "Object.getOwnPropertyDescriptor": [["K", '"id"'], ["{ a: K }", '"a"'], ["{ get a(): any { console.log(1); return K; } }", '"a"'], ["[K]", "0"], ["K", "K"], ['"ab"', "0"]],
+  "Object.getOwnPropertyDescriptors": [["K"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ["[K]"], ['"ab"']],
+  ...Object.fromEntries(["Object.getOwnPropertyNames", "Object.getOwnPropertySymbols", "Reflect.ownKeys"].map((k) => [k, [["K"], ['"ab"'], ["[K]"], ["{ a: K, [Symbol.iterator]: K }"]]])),
+  "Reflect.get": [["K", '"id"'], ["{ a: K }", '"a"'], ["{ get a(): any { console.log(1); return K; } }", '"a"'], ["[K]", "0"], ["K", "K"]],
+  "Reflect.set": [["K", '"id"', "K"], ["{}", "K", "K"], ["{ set a(v: any) { console.log(typeof v); } }", '"a"', "K"], ["[K]", "0", "K"]],
+  "Reflect.has": [["K", '"id"'], ["{ a: K }", "K"], ["[K]", "0"]], "Reflect.deleteProperty": [["K", '"id"'], ["{ a: K }", "K"], ["[K]", "0"]],
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),

@@ -183,7 +183,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 465 answered, none wrongly (2,700 goals, 2,562 proved or never reached; 2,800,000 values seen); 473 "cannot tell". 15 of the 465 have open goals, and 13 of these 15 do put something else there when they run |
+| garnet's conformance fixtures, 941 programs | 485 answered, none wrongly (2,923 goals, 2,784 proved or never reached; 2,890,000 values seen); 453 "cannot tell". 16 of the 485 have open goals, and 13 of these 16 do put something else there when they run (the one that R1 added does not: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
@@ -525,7 +525,7 @@ something else than an A, null or undefined, and in which a call that gives a `T
 
 ## Reflection
 
-Designed (2026-12-21), not built. Of garnet's 941 programs 473 cannot be told, and 77 of them for this alone: what looks
+Designed (2026-12-21); R1 built the same day. Of garnet's 941 programs 473 could not be told, and 77 of them for this alone: what looks
 behind an object, and `Proxy`. The reasons, by how many of the 941 have each: `Object.defineProperty` 87, `.prototype` of a
 class 69, `getOwnPropertyDescriptor` 58, `getPrototypeOf` 51, `Object.create` of something else than null 50,
 `setPrototypeOf` 46, `new Proxy` 45, `getOwnPropertyNames` 40, `Object.prototype.toString.call` 37.
@@ -577,7 +577,7 @@ they add.
 
 | | what | instructions and values | frees, alone | frees, with those above |
 |---|---|---|---|---|
-| R1 | descriptors: `defineProperty`, `defineProperties`, `getOwnPropertyDescriptor(s)`, `getOwnPropertyNames`, `getOwnPropertySymbols`, `Reflect`'s of these | `accessorOf`; accessors of instances and classes | 26 | 26 |
+| R1 | descriptors: `defineProperty`, `defineProperties`, `getOwnPropertyDescriptor(s)`, `getOwnPropertyNames`, `getOwnPropertySymbols`, `Reflect`'s of these | `accessor`; accessors of instances and classes | 26 | 26 |
 | R2 | prototypes as values: `C.prototype`, `getPrototypeOf`, `__proto__` read | `proto c i` | 8 | 37 |
 | R3 | prototypes that change: `setPrototypeOf`, `Object.create(p)`, `__proto__ =`, `Reflect.construct` | `relink`, `relinked o p` | | 50 |
 | R4 | `Proxy`, `Proxy.revocable` | `proxy d t h`, `proxy a n j` | | 56 |
@@ -588,6 +588,18 @@ changes. R2 is what R1 needs for a prototype (`Object.defineProperty(C.prototype
 begins with programs written by hand for what it must not let through (a method stored on a prototype after the test of a
 property, a getter defined on an instance that stores what was tested, a relinked instance passed to a parameter of its
 class), and ends with the reader's questions (`tests/review/questions.py`) for its part.
+
+**R1, as built** (2026-12-21). An instance may have accessors of its own beside its class's (`accessorOn`, and `gettersOf` and
+`settersOf` in the kernel), and `accessor d o k get` gives a descriptor its `get` and `set`: the object's own accessors under
+the name, or under any. `Object.defineProperty`, `defineProperties`, `getOwnPropertyDescriptor(s)`, `getOwnPropertyNames`,
+`getOwnPropertySymbols` and `Reflect`'s `defineProperty`, `getOwnPropertyDescriptor`, `ownKeys`, `has`, `get`, `set`,
+`deleteProperty`, `isExtensible` and `preventExtensions` have rules (`defined` and `descriptor` in `src/library.ts`). Still
+refused: an accessor of a function from outside, under a name that is worked out, of an array's element, and of an object of
+the library's, which the library itself reads without asking (a promise's `constructor`); `Reflect.get` and `Reflect.set`
+with a receiver of their own, which a spread may hand them; and the names of a function, which have `prototype` among them
+(what may be counted leaves it out: `Object.keys`). Of the 941 programs 20 more are answered (cannot tell 473 to 453) and none
+otherwise; tsc-ts answers as it did, in the same memory: a holder for an instance's own accessor is made only where an
+instance has one.
 
 ## Others
 

@@ -205,6 +205,8 @@ class Prover {
   /** What is done when a thing has something under another name; and who has looked at the names of its accessors. */
   private readonly followers = new Map<number, { by: Step; f: (k: string, h: Holder) => void }[]>();
   private readonly watchers = new Map<number, Set<Step>>();
+  /** Those that have asked an instance without one for an accessor of its own: they look again when an instance gets one. */
+  private readonly lacking = new Set<Step>();
   /** What has been copied from which thing to which. */
   private readonly copied = new Set<string>();
   private readonly thrown: Holder;
@@ -383,7 +385,10 @@ class Prover {
   /** What the thing has under the name, in one of the tables. */
   private named(of: Map<number, Map<string, Holder>>, v: number, k: string, is: Holder["is"]): Holder {
     let m = of.get(v);
-    if (!m) of.set(v, (m = new Map()));
+    if (!m) {
+      of.set(v, (m = new Map()));
+      if ((of === this.getters || of === this.setters) && this.vals[v]![0] === "inst") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }
+    }
     let h = m.get(k);
     if (!h) {
       m.set(k, (h = this.holder(is)));
@@ -437,7 +442,13 @@ class Prover {
   /** Those that reading the property calls, or storing it. */
   private accessors(of: "getters" | "setters", v: number, k: string): number[] {
     const a = this.vals[v]!;
-    if (a[0] === "inst") { const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k); return m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : []; }
+    // (an instance has what its class has, and what it has been given itself. Few have been given any: a holder for each name
+    //  that is read of every other one would be much of the memory)
+    if (a[0] === "inst") {
+      const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k), theirs = m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : [];
+      if (!this[of].has(v)) { this.lacking.add(this.now); return theirs; }
+      return [...theirs, ...this.look(this.own(of, v, k))];
+    }
     return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
   }
   /** What may stand at any index, or under any name. */
@@ -617,7 +628,8 @@ class Prover {
     return names.filter((k) => maySpell(w, k));
   }
   private accessorNames(v: number, w: PKind): string[] {
-    const a = this.vals[v]!, names = a[0] === "inst" ? this.t.accessorsOf(a[1]) : [v, ...this.above(v)].flatMap((b) => [...this.all(this.getters, b), ...this.all(this.setters, b)].map(([k]) => k));
+    const a = this.vals[v]!, own = (b: number): string[] => [...this.all(this.getters, b), ...this.all(this.setters, b)].map(([k]) => k);
+    const names = a[0] === "inst" ? [...this.t.accessorsOf(a[1]), ...own(v)] : [v, ...this.above(v)].flatMap(own);
     return [...new Set(names)].filter((k) => maySpell(w, k));
   }
   /** All that reading the thing under any name gives, but for what its getters do. */
@@ -697,7 +709,8 @@ class Prover {
       this.anywhereTo(u, any);
       this.follow(u, (k, h) => { if (!but.includes(k)) this.flow(h, this.fieldOf(t, k)); });
     }
-    if (a[0] !== "obj" && a[0] !== "cls") return;
+    // (what has accessors of its own: an instance may too)
+    if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;
     for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, this.fieldOf(t, k)); }
     for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.look(h).length) this.put(this.fieldOf(t, k), this.flat[0]!);
   }
@@ -826,6 +839,11 @@ class Prover {
       case "get": { const o = this.to(i[2]); for (const v of this.fresh(o)) this.readInto(i[1], v, i[3], o); return; }
       case "set": { const o = this.to(i[1]); for (const v of this.fresh(o)) this.storeInto(v, i[2], i[3], o); return; }
       case "own": for (const v of this.fresh(this.to(i[2]))) for (const h of this.kept(v, i[3])) this.flow(h, this.to(i[1])); return;
+      // (of every name, which it looks at again when the object gets another)
+      case "accessor": for (const v of this.fresh(this.to(i[2]))) {
+        const of = i[4] ? "getters" : "setters";
+        for (const h of i[3] === null ? this.all(this[of], v).map(([, h]) => h) : [this.own(of, v, i[3])]) this.flow(h, this.to(i[1]));
+      } return;
       case "define": for (const v of this.fresh(this.to(i[1]))) {
         if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.vals[v]![0] === "arr" ? this.slot(v, i[2]) : this.fieldOf(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
       } return;

@@ -15,6 +15,7 @@ abbrev M := Except String
 
 def nat (j : Json) : M Nat := j.getNat?
 def opt (j : Json) : M (Option Nat) := if j.isNull then pure none else some <$> nat j
+def optKey (j : Json) : M (Option String) := if j.isNull then pure none else some <$> j.getStr?
 def list (f : Json → M α) (j : Json) : M (List α) := do (← j.getArr?).toList.mapM f
 def array (f : Json → M α) (j : Json) : M (Array α) := do (← j.getArr?).mapM f
 
@@ -90,6 +91,7 @@ def instr (j : Json) : M Instr := do
   | [.str "get", d, o, .str k] => pure (.get (← nat d) (← nat o) k)
   | [.str "set", o, .str k, s] => pure (.set (← nat o) k (← nat s))
   | [.str "own", d, o, .str k] => pure (.own (← nat d) (← nat o) k)
+  | [.str "accessor", d, o, k, b] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
@@ -261,6 +263,7 @@ def ofInstr : Instr → Json
   | .get d o k => row "get" [ofNat d, ofNat o, .str k]
   | .set o k s => row "set" [ofNat o, .str k, ofNat s]
   | .own d o k => row "own" [ofNat d, ofNat o, .str k]
+  | .accessor d o k b => row "accessor" [ofNat d, ofNat o, (match k with | some k => .str k | none => .null), .bool b]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
   | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]

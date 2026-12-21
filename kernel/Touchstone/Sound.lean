@@ -607,7 +607,7 @@ theorem held_above {q r : ClassId} {k : Key} {v : Value} (hr : r ∈ p.chain q) 
   obtain ⟨b, hb, hn⟩ := h
   exact ⟨b, List.mem_flatMap.mpr ⟨_, class_up hr, hb⟩, hn⟩
 
-/-- What has an accessor itself is no instance. -/
+/-- What has an accessor itself is an object of properties. -/
 theorem accessorOn_bag {s : VSort} {k : Key} (h : accessorOn s k = true) : s.bag = true := by
   cases s <;> simp only [accessorOn, Bool.false_eq_true] at h <;> rfl
 
@@ -615,12 +615,14 @@ theorem getter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn o.sort k = 
     f ∈ gettersOf p c (c.name o) k := by
   cases o <;> simp only [Value.sort, accessorOn, Bool.false_eq_true] at ha
   · simp only [Cert.name] at h ⊢; exact List.mem_flatMap.mpr ⟨_, List.mem_cons_self, h⟩
+  · simp only [Cert.name, gettersOf] at h ⊢; exact List.mem_append_right _ h
   · simpa only [Cert.name, gettersOf] using h
 
 theorem setter_own {o : Value} {k : Key} {f : AVal} (ha : accessorOn o.sort k = true) (h : f ∈ c.setterAt (c.name o) k) :
     f ∈ settersOf p c (c.name o) k := by
   cases o <;> simp only [Value.sort, accessorOn, Bool.false_eq_true] at ha
   · simp only [Cert.name] at h ⊢; exact List.mem_flatMap.mpr ⟨_, List.mem_cons_self, h⟩
+  · simp only [Cert.name, settersOf] at h ⊢; exact List.mem_append_right _ h
   · simpa only [Cert.name, settersOf] using h
 
 /-- A call of one of these functions has been looked at. -/
@@ -733,6 +735,21 @@ theorem lookup_entry {l : List (Key × List AVal)} {k : Key} {b : AVal} (h : b �
   | some S =>
     obtain ⟨l1, l2, hlr, _⟩ := List.lookup_eq_some_iff.mp hl
     exact ⟨S, by simp [hlr], by simpa [hl] using h⟩
+
+/-- What an object has as an accessor of its own under a name is one of those under that name or under any. -/
+theorem own_accessor {L : List (Key × List AVal)} {b f : AVal} {k : Option Key} {k' : Key} {get : Bool}
+    (hL : L = (if get then c.gettersAt b else c.settersAt b)) (hk : k.all (· == k') = true) (h : f ∈ (L.lookup k').getD []) :
+    f ∈ ownAccessors c b k get := by
+  subst hL
+  cases k with
+  | some j =>
+    simp only [Option.all_some, beq_iff_eq] at hk
+    subst hk
+    simpa only [ownAccessors] using h
+  | none =>
+    obtain ⟨S, hS, hf⟩ := lookup_entry h
+    simp only [ownAccessors, List.mem_flatten, List.mem_map]
+    exact ⟨S, ⟨_, hS, rfl⟩, hf⟩
 
 /-- What may stand under any name may stand under this one: of an array, if it is one of an element. -/
 theorem in_elems {a : AVal} {k : Key} {v : Value} (hk : a.sort = .arr → namesElement k = true)
@@ -1170,7 +1187,8 @@ theorem calls_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ nam
   · simp only [gettersOf, settersOf, List.flatMap_eq_nil_iff, Cert.getterAt, Cert.setterAt]
     exact ⟨fun b hb => by simp [(hl b hb).2.1], fun b hb => by simp [(hl b hb).2.2]⟩
   · have hm := no_member h
-    simp [gettersOf, settersOf, Program.getter, Program.setter, hm, madeBy]
+    have := hl _ List.mem_cons_self
+    simp [gettersOf, settersOf, Program.getter, Program.setter, hm, madeBy, Cert.getterAt, Cert.setterAt, this.2.1, this.2.2]
   · have := hl _ List.mem_cons_self
     simp [gettersOf, settersOf, Cert.getterAt, Cert.setterAt, this.2.1, this.2.2]
 
@@ -1801,11 +1819,11 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | getterOf hm _ ihe =>
     refine ⟨rfl, ihe.1, ?_⟩
     simp only [Cert.name, gettersOf, hm]
-    exact made_mem ihe.2
+    exact List.mem_append_left _ (made_mem ihe.2)
   | setterOf hm _ ihe =>
     refine ⟨rfl, ihe.1, ?_⟩
     simp only [Cert.name, settersOf, hm]
-    exact made_mem ihe.2
+    exact List.mem_append_left _ (made_mem ihe.2)
   | getterMade _ hin _ ha _ ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -1884,6 +1902,20 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     exact ⟨ihr, storeOk_call hnb ihg (this b hb)⟩
+  | accessorGet _ hin _ hk _ ihr iho ihg =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have hf := ihg.2.2
+    rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
+    exact put ihr (In.sub ⟨_, own_accessor (get := true) (by simp) hk hf, Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
+  | accessorSet _ hin _ hk _ ihr iho ihg =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have hf := ihg.2.2
+    rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
+    exact put ihr (In.sub ⟨_, own_accessor (get := false) (by simp) hk hf, Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb))
   | own _ hin _ _ ihr iho ihf =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
