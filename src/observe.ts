@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ASYNC_ITERATOR, ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -405,6 +405,9 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
+        // (a cloned collection may be inside the result, or come from a call of structuredClone by another name:
+        //  then no expression names the new instance)
+        if (own === undefined && CLONED_CLASSES.includes(name) && !ts.isNewExpression(node)) return [["inst", name], ["inst", `${name} ${at}`]];
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];

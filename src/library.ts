@@ -425,9 +425,57 @@ const array: LibraryCall = (o, args, d, said, more) => {
   return arrayOf(o, [one], d, said);
 };
 
+export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView"];
+/** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
+ *  copied arrays, so that even a cycle, or two paths to the same copy, lead to the same stores. What stands in
+ *  them is a copy in turn, never the original. Collections and dates keep the library's prototype. */
+const clone: LibraryCall = (o, [from, options], d) => {
+  if (from === undefined) { o.emit(["undef", d]); return true; }      // (Node throws)
+  if (options !== undefined) {
+    // (a list of buffers, or something from outside. No object of the program is handed over for transfer)
+    o.emit(["lib", o.temp(), [flatten(o, read(o, options, "transfer"))]]);
+  }
+  const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
+  o.emit(["obj", object]);
+  o.emit(["defineIndex", object, prim(o, "str"), copies]);
+  // (errors have special rules for the stack, the name and the cause, and can even change class)
+  const errors = o.temp();
+  o.emit(["assume", errors, all, ["inst", o.classOf("Error")], true]);
+  o.emit(["lib", o.temp(), [errors]]);
+  const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
+    const c = o.classOf(k), q = o.temp();
+    o.emit(["new", q, c, []]);
+    if (k === "Map") o.emit(["set", q, KEYS, copies]);
+    if (k === "Map" || k === "Set") o.emit(["set", q, VALUES, copies]);
+    return { c, q };
+  });
+  // (the outside part of a copy still holds nothing the program made. Numbers in a view stay numbers)
+  for (const [v, to] of [[all, copies], [from, d]] as const) {
+    for (const t of ["undefined", "boolean", "number", "bigint", "string"]) o.emit(["assume", to, v, ["typeof", t], true]);
+    for (const k of ["outside", "numbers"] as const) o.emit(["assume", to, v, ["made", k], true]);
+    const items = o.temp(), other = o.temp();
+    o.emit(["assume", items, v, ["arr"], true]);
+    o.emit(["copy", to, where(o, array, items)]);
+    o.emit(["assume", other, v, ["typeof", "object"], true]);
+    let rest = other;
+    for (const { c, q } of kept) {
+      const is = o.temp(), no = o.temp();
+      o.emit(["assume", is, rest, ["inst", c], true]);
+      o.emit(["copy", to, where(o, q, is)]);
+      o.emit(["assume", no, rest, ["inst", c], false]);
+      rest = no;
+    }
+    const plain = o.temp();
+    o.emit(["assume", plain, rest, ["arr"], false]);
+    o.emit(["copy", to, where(o, object, plain)]);
+  }
+  return true;
+};
+
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...Object.fromEntries(promiseCalls),
   ...math,
+  structuredClone: clone,
   "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
   String: toString,
   Number: toNumber,

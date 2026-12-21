@@ -25,7 +25,7 @@ x.__defineSetter__("a", (v: any) => { });
 ({ get [keys[0]!]() { return y; } });
 ({ set [keys[0]!](v: any) { } });
 class G { static [keys[0]!](): any { return y; } } let Either: any = class { }; Either = class { a = 1; }; class H extends Either { }
-structuredClone(x);
+structuredClone(x, { transfer: [y] });
 Map.groupBy([y], (v: any) => v);
 (Map as any).groupBy([y], (v: any) => v);
 new WeakRef(y);
