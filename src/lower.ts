@@ -203,6 +203,8 @@ const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression
   ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e);
 /** The expression in them. */
 const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
+/** What stands in parentheses: the same value, and the same reference (`(a.b)()` calls b with a). */
+const inParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
 
 /** The kind of node, for people. (Some kinds have a second name, `LastStatement`, and the number gives that one back.) */
 const kind = (n: ts.Node): string => Object.keys(K).find((k) => K[k as keyof typeof K] === n.kind)!;
@@ -676,6 +678,8 @@ class Lowering {
   }
   /** The name of a global that the library or Node has, or of what the program imports from one of Node's modules. */
   private libraryName(e: ts.Expression): string | undefined {
+    // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
+    e = inParens(e);
     if (!ts.isIdentifier(e)) return undefined;
     const s = this.symbol(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
     if (d && this.program.isSourceFileDefaultLibrary(d.getSourceFile())) return e.text;
@@ -689,6 +693,7 @@ class Lowering {
   }
   /** The same with the members that are named behind it: `Math.max`, `process.stdout.write`. */
   private libraryPath(e: ts.Expression): string | undefined {
+    e = inParens(e);
     if (!ts.isPropertyAccessExpression(e)) return this.libraryName(e);
     const of = this.libraryPath(e.expression);
     return of && `${of}.${e.name.text}`;
@@ -1956,6 +1961,7 @@ class Lowering {
 
   /** A method by its written name, including the one under the iterator symbol. */
   private methodPath(e: ts.Expression): string | undefined {
+    e = inParens(e);
     if (ts.isPropertyAccessExpression(e)) return this.prototypeMethods.get(e) ?? this.libraryPath(e);
     if (!ts.isElementAccessExpression(e)) return this.libraryName(e);
     const k = this.named(e.argumentExpression), path = this.libraryPath(e.expression);

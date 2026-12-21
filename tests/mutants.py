@@ -667,6 +667,7 @@ MUTANTS = [
     ("a borrowed slice sees only its own arguments", L, 'const f = ts.findAncestor(e, (p) => isFunction(p) && !ts.isArrowFunction(p)), id = f && this.fnOf.get(f);', 'const f = ts.findAncestor(e, isFunction), id = f && this.fnOf.get(f);'),
     ("a borrowed method cannot be read through a name for the prototype", L, 'this.methodsOnly(n, n.initializer);', 'void n;'),
     ("a borrowed prototype can be used for a store", L, 'if (!escapes(this.file) && uses.size) {', 'if (!escapes(this.file) || uses.size) {'),
+    ("a path of the library's in parentheses is nobody's", L, '  private libraryPath(e: ts.Expression): string | undefined {\n    e = inParens(e);\n', '  private libraryPath(e: ts.Expression): string | undefined {\n'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

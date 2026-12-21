@@ -103,8 +103,10 @@ function rewritten(text: string, r: Random): string {
       if (ts.isBinaryExpression(n) && (n.operatorToken.kind === K.EqualsEqualsEqualsToken || n.operatorToken.kind === K.ExclamationEqualsEqualsToken) && ts.isStringLiteral(n.right) && r.chance(0.5)) n = f.createBinaryExpression(n.right, n.operatorToken, n.left);
       const isTest = (ts.isIfStatement(p ?? root) || ts.isWhileStatement(p ?? root)) && (p as ts.IfStatement).expression === o;
       if (isTest && r.chance(0.4)) return f.createPrefixUnaryExpression(K.ExclamationToken, f.createPrefixUnaryExpression(K.ExclamationToken, f.createParenthesizedExpression(n as ts.Expression)));
-      // (around what has a value of its own: not a name in a declaration, a library's, `super` or a directive)
+      // (around what has a value of its own: not a name in a declaration, a property's name, `{ 0: x }` too, a library's,
+      //  `super` or a directive)
       const plain = ts.isExpression(o) && !(inPattern(o) && (ts.isArrayLiteralExpression(o) || ts.isObjectLiteralExpression(o) || ts.isBinaryExpression(o))) && !ts.isSpreadElement(o) && !ts.isOmittedExpression(o) && o.kind !== K.SuperKeyword && !chain && !ts.isExpressionWithTypeArguments(o) && !ts.isStringLiteral(o) &&
+        !(p !== undefined && "name" in p && p.name === o) &&
         !ts.isPrivateIdentifier(o) && !(ts.isIdentifier(o) && (!/_\d+$/.test(o.text) || ts.isPropertyAccessExpression(p) && p.name === o || "name" in p && p.name === o || ts.isExpressionWithTypeArguments(p)));
       return plain && r.chance(0.15) ? f.createParenthesizedExpression(n as ts.Expression) : n;
     };

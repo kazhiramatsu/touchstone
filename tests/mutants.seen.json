@@ -243,6 +243,7 @@
  "a part of a pattern is stored when all of it is": "rules/tested_and_taken_apart.ts",
  "a part's type in an assignment is not known": "rules/asked_in_patterns.ts",
  "a path is a text however it is asked for": "rules/what_node_hands_over.ts",
+ "a path of the library's in parentheses is nobody's": "rules/library_paths_in_parentheses.ts",
  "a pattern called as RegExp always gives a new object": "rules/boxed_and_converted.ts",
  "a pattern can match all without giving its flags": "rules/pattern_methods.ts",
  "a pattern can replace all without giving its flags": "rules/pattern_methods.ts",
