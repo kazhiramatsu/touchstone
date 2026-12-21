@@ -398,6 +398,11 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("an iterator symbol never stands for its written name", L, 'for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);', ''),
+    ("an iterator symbol is lost in an object literal", L, 'i[0] === "setIndex" || i[0] === "defineIndex")) {', 'i[0] === "setIndex")) {'),
+    ("an iterator symbol under another name may replace an array method", L, 'i[0] === "setIndex" || i[0] === "defineIndex")) {', 'i[0] === "defineIndex")) {'),
+    ("an iterator symbol cannot be given to a function", B, '"Symbol.iterator": "other",', ''),
+    ("an async iterator symbol cannot be given to a function", B, '"Symbol.asyncIterator": "other",', ''),
     ("a number needs no argument for toString", B, 'toString: converted("str", 1)', 'toString: converted("str", 0)'),
     ("a number needs no argument for toFixed", B, 'toFixed: converted("str", 1)', 'toFixed: converted("str", 0)'),
     ("a number needs no argument for toPrecision", B, 'toPrecision: converted("str", 1)', 'toPrecision: converted("str", 0)'),

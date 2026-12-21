@@ -636,6 +636,7 @@ export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
+  "Symbol.iterator": "other", "Symbol.asyncIterator": "other",
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",

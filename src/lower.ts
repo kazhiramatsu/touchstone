@@ -247,6 +247,8 @@ class Lowering {
   private readonly libraryIds = new Map<string, number>();
   /** The library's classes that the program names anywhere. */
   private readonly libraryNames = new Set<string>();
+  /** Iterator symbols that the program can put under another name. */
+  private readonly iteratorNames = new Set<string>();
   /** Has a class a static `name`? */
   private staticName = false;
   /** Does the program throw anything itself? */
@@ -408,6 +410,10 @@ class Lowering {
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
+      if (ts.isPropertyAccessExpression(n) && !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n)) {
+        const k = this.named(n);
+        if (k === ITERATOR || k === ASYNC_ITERATOR) this.iteratorNames.add(k);
+      }
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
@@ -548,6 +554,15 @@ class Lowering {
     if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {
       const q = this.guarded(i[2], node);
       if (q !== i[2]) { if (i[0] === "new") this.choosing.add(this.fn); i = i.with(2, q) as unknown as Instr; }
+    }
+    // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
+    //  be the very key that an iterator method has, even through a function or Object.fromEntries)
+    if (this.iteratorNames.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex")) {
+      const at = i[0] === "index" ? 3 : 2, key = i[at], as = this.temp(node), symbol = this.temp(node);
+      this.emit(["copy", as, key], node);
+      this.emit(["assume", symbol, key, ["typeof", "symbol"], true], node);
+      for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
+      i = i.with(at, as) as unknown as Instr;
     }
     this.fns[this.fn]!.code.push(spelled(i));
     this.at[this.fn]!.push(node);
@@ -1791,7 +1806,7 @@ class Lowering {
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
-  /** What stands between the brackets. (A symbol is no value here, only the name that it is written as.) */
+  /** What stands between the brackets. A symbol written out has already given the name to read. */
   private index(e: ts.Expression): number {
     const k = this.named(e);
     if (k !== ITERATOR && k !== ASYNC_ITERATOR) return this.expr(e);
