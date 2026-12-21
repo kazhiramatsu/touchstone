@@ -683,6 +683,10 @@ MUTANTS = [
     ("what a getter of an instance's own gives is not asked for its field", L, '      this.emit(["copy", q, r], by);\n    }\n  }', '    }\n  }'),
     ("a function of Promise's as a value is called with the library's class for its this", L, '/Array\\.(from|of)$|^Promise\\./.test(path)', '/Array\\.(from|of)$/.test(path)'),
     ("Symbol has no iterator", T, 'new Set([...ownSymbols, "iterator"])', 'new Set([...ownSymbols])'),
+    ("a declaration that takes its value apart runs nothing", U, 'declarations.every((d) => ts.isIdentifier(d.name) && (!d.initializer', 'declarations.every((d) => (!d.initializer'),
+    ("`{ x }` reads nothing", U, 'ts.isShorthandPropertyAssignment(p) ? read(p.name) : ', ''),
+    ("a `this` that a signature declares is not asked for", U, '    if (checker.getResolvedSignature(c.parent as ts.CallLikeExpression)?.thisParameter || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;\n', ''),
+    ("what TypeScript keeps of an import is known by its module alone", U, 'left[0] && same(s, left[0])', 'left[0] && (s.moduleSpecifier as ts.StringLiteral | undefined)?.text === (left[0].moduleSpecifier as ts.StringLiteral).text'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

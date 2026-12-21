@@ -61,7 +61,7 @@ function quiet(e: ts.Expression, read: Read): boolean {
   if (ts.isLiteralExpression(e) || ts.isArrowFunction(e) || ts.isFunctionExpression(e) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword, K.ThisKeyword].includes(e.kind)) return true;
   if (ts.isPrefixUnaryExpression(e)) return (e.operator === K.MinusToken || e.operator === K.PlusToken) && ts.isNumericLiteral(e.operand);
   if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => ts.isOmittedExpression(x) || (!ts.isSpreadElement(x) && quiet(x, read)));
-  return ts.isObjectLiteralExpression(e) && e.properties.every((p) => !(p.name && ts.isComputedPropertyName(p.name)) && (ts.isPropertyAssignment(p) ? quiet(p.initializer, read) : !ts.isSpreadAssignment(p)));
+  return ts.isObjectLiteralExpression(e) && e.properties.every((p) => !(p.name && ts.isComputedPropertyName(p.name)) && (ts.isPropertyAssignment(p) ? quiet(p.initializer, read) : ts.isShorthandPropertyAssignment(p) ? read(p.name) : !ts.isSpreadAssignment(p)));
 }
 /** Does the class run code of the program's as it is made: in a static field or block? (A name that is read there is read
  *  by the program itself, unless `read` says otherwise.) */
@@ -85,7 +85,7 @@ function constant(e: ts.Expression, d: ts.EnumDeclaration): boolean {
 function inert(s: ts.Statement, read: Read): boolean {
   if (ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isFunctionDeclaration(s) || ts.isEmptyStatement(s) || modified(s, K.DeclareKeyword)) return true;
   if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));
-  if (ts.isVariableStatement(s)) return s.declarationList.declarations.every((d) => !d.initializer || quiet(d.initializer, read));
+  if (ts.isVariableStatement(s)) return !(s.declarationList.flags & ts.NodeFlags.Using) && s.declarationList.declarations.every((d) => ts.isIdentifier(d.name) && (!d.initializer || quiet(d.initializer, read)));
   if (ts.isExportAssignment(s)) return quiet(s.expression, read);
   if (ts.isModuleDeclaration(s)) return s.body !== undefined && ts.isModuleBlock(s.body) && s.body.statements.every((t) => inert(t, read));
   if (!ts.isClassDeclaration(s) || ts.getDecorators(s) || runsAsMade(s, read) || s.members.some((m) => (m.name && ts.isComputedPropertyName(m.name)) || (ts.canHaveDecorators(m) && ts.getDecorators(m)))) return false;
@@ -132,6 +132,20 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (!c || c.isTypeOnly) return c !== undefined;
     return (c.name !== undefined || (b !== undefined && ts.isNamedImports(b) && b.elements.length > 0)) && (!c.name || isType(c.name)) && (!b || (ts.isNamedImports(b) && b.elements.every((e) => e.isTypeOnly || isType(e.name))));
   };
+  /** Is `o`, of the translation, what is left of `s`: of its module, and with what it binds among what `s` binds as values?
+   *  (Without a clause, `import "./x"`, it is kept as it is, as is `export *`.) */
+  const same = (s: ts.ImportDeclaration | ts.ExportDeclaration, o: ts.ImportDeclaration | ts.ExportDeclaration): boolean => {
+    if (!s.moduleSpecifier || !ts.isStringLiteralLike(s.moduleSpecifier) || (o.moduleSpecifier as ts.StringLiteral).text !== s.moduleSpecifier.text || ts.isImportDeclaration(s) !== ts.isImportDeclaration(o)) return false;
+    const binds = (d: ts.ImportDeclaration | ts.ExportDeclaration): string[] | undefined => {
+      if (ts.isExportDeclaration(d)) return d.isTypeOnly ? [] : !d.exportClause ? undefined : ts.isNamespaceExport(d.exportClause) ? [`* as ${d.exportClause.name.text}`] : d.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text);
+      const c = d.importClause, b = c?.namedBindings;
+      if (!c) return undefined;
+      if (c.isTypeOnly) return [];
+      return [...(c.name ? [c.name.text] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name.text] : b.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text))];
+    };
+    const mine = binds(s), theirs = binds(o);
+    return mine === undefined || theirs === undefined ? mine === theirs : theirs.length > 0 && theirs.every((x) => mine.includes(x));
+  };
   /** The statements that TypeScript's translation keeps of those that name a module. It leaves out what takes only types,
    *  and an import of which nothing is used as a value, `import {}` too. */
   const keptOf = new Map<ts.SourceFile, Set<ts.Statement>>();
@@ -139,8 +153,9 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     const known = keptOf.get(f);
     if (known) return known;
     const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: TRANSLATION }).outputText, k = new Set<ts.Statement>();
-    const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.flatMap((s) => ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier) ? [s.moduleSpecifier.text] : []));
-    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteralLike(s.moduleSpecifier) && left[0] === s.moduleSpecifier.text) { k.add(s); left.shift(); }
+    const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.filter((s): s is ts.ImportDeclaration | ts.ExportDeclaration => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier !== undefined && ts.isStringLiteral(s.moduleSpecifier));
+    // (one that names the same module may have been left out before it: `import type { T } from "./b"`, `import { unused } from "./b"`)
+    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && left[0] && same(s, left[0])) { k.add(s); left.shift(); }
     keptOf.set(f, k);
     return k;
   };
@@ -271,6 +286,9 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     while (ts.isParenthesizedExpression(c.parent) || ts.isAsExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isSatisfiesExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
     if (!((ts.isCallExpression(c.parent) && c.parent.expression === c) || (ts.isTaggedTemplateExpression(c.parent) && c.parent.tag === c))) return false;
     if (!y || assigned.has(y)) return true;
+    // (a `this` that a signature of it declares is asked for, where it is not written in the function itself: its type is
+    //  written beside it, `const f: (this: A) => void = function () { }`, or an overload declares it)
+    if (checker.getResolvedSignature(c.parent as ts.CallLikeExpression)?.thisParameter || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;
     const d = y.declarations?.find((d) => ts.isFunctionDeclaration(d) ? d.body : ts.isClassDeclaration(d) || ts.isVariableDeclaration(d));
     const f = d && ts.isVariableDeclaration(d) ? d.initializer : d;
     // (a `this` parameter is asked for what it is given; a class's `extends`, its computed names and decorators run where
