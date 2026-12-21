@@ -398,6 +398,8 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("a match cannot take an array for concat", B, 'concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),', ''),
+    ("a match takes anything into the result of concat", B, '["lib", d, args.map((v) => flatten(o, v))]', '["outside", d]'),
     ("a clone keeps the prototype of the original", B, 'o.emit(["copy", to, where(o, object, plain)]);', 'o.emit(["copy", to, plain]);'),
     ("a clone has no contents", B, 'o.emit(["defineIndex", object, prim(o, "str"), copies]);', ''),
     ("a clone loses its arrays", B, 'o.emit(["copy", to, where(o, array, items)]);', ''),

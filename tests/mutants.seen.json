@@ -128,6 +128,8 @@
  "a map keeps no keys": "rules/accessors_that_node_reads.ts",
  "a map's entries have the value first": "rules/classes_of_the_library.ts",
  "a mask asks for any of its bits": "rules/flags.ts",
+ "a match cannot take an array for concat": "rules/concat_a_match.ts",
+ "a match takes anything into the result of concat": "refused/concat_a_match.ts",
  "a method gives what it likes where it says nothing": "rules/accessors_said_above.ts",
  "a method in an object is declared by nothing": "rules/asked_in_other_words.ts",
  "a method of a text or an array never gives undefined": "rules/arguments_by_the_signature.ts",

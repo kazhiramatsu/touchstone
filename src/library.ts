@@ -852,6 +852,9 @@ const folded: ArrayCall = (o, a, [f, first], d) => {
   o.emit(["copy", d, r]);
 };
 export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
+  // (an array from outside, for instance the result of a match, takes the elements of an array into the
+  //  result. They too must be plain before we can call the result something from outside)
+  concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),
   on: listens, once: listens, addListener: listens,
   postMessage: (o, _p, [message, ...options], d) => { if (message !== undefined) cloned(o, [message]); data(o, options); o.emit(["undef", d]); },
   map: visited((o, r, d) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); o.emit(["nums", d]); }),

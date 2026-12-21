@@ -93,6 +93,7 @@ for (const f of stringCalls.keys()) program(`a string's ${f}`, (m) => {
 });
 for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (m) => {
   if (/^(on|once|addListener)$/.test(f)) m.line(`const p: any = process.stdout; console.log(p.${f}("nothing", ${back}) === p);`);
+  else if (f === "concat") m.line(`const xs: any = /a/.exec("a"); console.log(xs.concat(["z"], 1), xs.concat(...[[2], [3]]));`);
   else if (f === "postMessage") return;                  // (a port comes from a thread alone)
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
 });
