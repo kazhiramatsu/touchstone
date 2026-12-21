@@ -490,6 +490,14 @@ MUTANTS = [
     ("string methods ignore a replaced `.exec` on a RegExp", B, '  o.emit(["own", ex, re, "exec"]);\n  o.emit(["own", ct, re, "constructor"]);\n  o.emit(["lib", o.temp(), [ex, ct]]);', '  o.emit(["own", ct, re, "constructor"]);\n  o.emit(["lib", o.temp(), [ct]]);'),
     ("`match` ignores a custom `[Symbol.match]`", B, '    useRegExp(o, what);\n    byItsSymbol(o, s, what, undefined, d);\n    regexpArgs(o, what, undefined);', '    useRegExp(o, what);\n    regexpArgs(o, what, undefined);'),
     ("a class below `RegExp` is allowed", L, '        if (lib === REGEXP) { this.refuse(t.expression, "a class below RegExp"); continue; }\n', ''),
+    # structuredClone
+    ("`structuredClone` ignores `options.transfer`", B, '  if (options !== undefined) iterate(o, read(o, options, "transfer"));\n', ''),
+    ("`structuredClone` keeps user class instances as they are", B, '  o.emit(["copy", out, where(o, plainObj, plainSrc)]);\n}', '  o.emit(["copy", out, plainSrc]);\n}'),
+    ("`structuredClone` does not run own getters", B, '  o.emit(["obj", ownV]);\n  o.emit(["assign", ownV, v, []]);\n  o.emit(["values", children, ownV]);', '  o.emit(["obj", ownV]);\n  o.emit(["values", children, ownV]);'),
+    ("`structuredClone` drops array elements", B, '  o.emit(["putElem", arrOut, where(o, child, myArr)]);\n  o.emit(["copy", out, where(o, arrOut, myArr)]);', '  o.emit(["copy", out, where(o, arrOut, myArr)]);'),
+    ("`structuredClone` drops Map values", B, '  cloneClass("Map", (c, is) => { o.emit(["set", c, KEYS, where(o, child, is)]); o.emit(["set", c, VALUES, where(o, child, is)]); });', '  cloneClass("Map", (c, is) => { o.emit(["set", c, KEYS, where(o, child, is)]); });'),
+    ("`structuredClone` drops Set values", B, '  cloneClass("Set", (c, is) => o.emit(["set", c, VALUES, where(o, child, is)]));', '  cloneClass("Set");'),
+    ("`structuredClone` drops Error `cause`", B, '      has(o, ce, "cause", where(o, child, isErr));\n      o.emit(["copy", out, where(o, ce, isErr)]);', '      o.emit(["copy", out, where(o, ce, isErr)]);'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

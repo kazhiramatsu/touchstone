@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ASYNC_ITERATOR, ITERATOR, type Instr, type PKind } from "./ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, type Instr, type PKind, type Test } from "./ir.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
@@ -420,6 +420,90 @@ const makeArray: LibraryCall = (o, args, d, _said, more) => {
   return true;
 };
 
+/** What `structuredClone` makes of `src`, with `child` for any cloned values inside it: primitives stay themselves, arrays,
+ *  Maps, Sets, Dates, RegExps, DataViews, Errors and TypedArrays keep their kinds (not subclasses), and instances of user
+ *  classes become plain objects without their prototypes. */
+function cloneOne(o: Out, src: number, child: number, out: number): void {
+  o.emit(["assume", out, src, ["typeof", "undefined"], true]);
+  for (const t of ["string", "number", "boolean", "bigint"]) o.emit(["assume", out, src, ["typeof", t], true]);
+  const ns = o.temp(), madeNums = o.temp(), ext = o.temp();
+  o.emit(["assume", ns, src, ["made", "numbers"], true]);
+  o.emit(["nums", madeNums]);
+  o.emit(["copy", out, where(o, madeNums, ns)]);
+  o.emit(["assume", ext, src, ["made", "outside"], true]);
+  o.emit(["copy", out, where(o, foreign(o), ext)]);
+  const nonOut = o.temp();
+  o.emit(["assume", nonOut, src, ["made", "outside"], false]);
+  // arrays
+  const myArr = o.temp(), arrOut = made(o);
+  o.emit(["assume", myArr, nonOut, ["arr"], true]);
+  o.emit(["putElem", arrOut, where(o, child, myArr)]);
+  o.emit(["copy", out, where(o, arrOut, myArr)]);
+  // built-in cloneable classes
+  const cloneClass = (name: string, fill?: (inst: number, matched: number) => void): void => {
+    if (!o.names(name)) return;
+    const is = o.temp(), c = o.temp();
+    o.emit(["assume", is, nonOut, ["inst", o.classOf(name)], true]);
+    o.emit(["new", c, o.classOf(name), []]);
+    fill?.(c, is);
+    o.emit(["copy", out, where(o, c, is)]);
+  };
+  cloneClass("Date");
+  cloneClass("Map", (c, is) => { o.emit(["set", c, KEYS, where(o, child, is)]); o.emit(["set", c, VALUES, where(o, child, is)]); });
+  cloneClass("Set", (c, is) => o.emit(["set", c, VALUES, where(o, child, is)]));
+  cloneClass(REGEXP);
+  cloneClass("DataView");
+  if (ERRORS.some((k) => o.names(k))) {
+    const isErr = o.temp();
+    o.emit(["assume", isErr, nonOut, ["inst", o.classOf("Error")], true]);
+    // (V8 chooses the cloned error's constructor by its `.name`, so any standard error subclass may come out)
+    for (const k of ERRORS) {
+      const ce = o.temp();
+      o.emit(["new", ce, o.classOf(k), [prim(o, "str")]]);
+      has(o, ce, "cause", where(o, child, isErr));
+      o.emit(["copy", out, where(o, ce, isErr)]);
+    }
+  }
+  // plain objects and instances of user classes both become plain objects (prototype stripped)
+  let plainSrc = o.temp();
+  o.emit(["assume", plainSrc, nonOut, ["typeof", "object"], true]);
+  const drop = (test: Test): void => { const next = o.temp(); o.emit(["assume", next, plainSrc, test, false]); plainSrc = next; };
+  drop(["arr"]);
+  drop(["made", "numbers"]);
+  { const next = o.temp(); o.emit(["assume", next, plainSrc, ["has", "toString"], true]); plainSrc = next; }
+  for (const k of ["Date", "Map", "Set", "Error", REGEXP, "DataView", "WeakMap", "WeakSet", PROMISE, "TextEncoder", "TextDecoder"])
+    if (o.names(k) || (k === "Error" && ERRORS.some((e) => o.names(e)))) drop(["inst", o.classOf(k)]);
+  const plainObj = o.temp();
+  o.emit(["obj", plainObj]);
+  o.emit(["setIndex", plainObj, prim(o, "str"), where(o, child, plainSrc)]);
+  o.emit(["copy", out, where(o, plainObj, plainSrc)]);
+}
+/** `structuredClone(v, options?)`: walks own properties (calling own getters), arrays, Maps, Sets, and Error causes,
+ *  iterates `options.transfer`, and produces the cloned graph. */
+const structuredCloned: LibraryCall = (o, [v, options], d) => {
+  if (options !== undefined) iterate(o, read(o, options, "transfer"));
+  if (v === undefined) { o.emit(["undef", d]); return true; }
+  const children = o.temp(), ownV = o.temp(), ownC = o.temp();
+  o.emit(["obj", ownV]);
+  o.emit(["assign", ownV, v, []]);
+  o.emit(["values", children, ownV]);
+  o.emit(["values", children, v]);
+  o.emit(["obj", ownC]);
+  o.emit(["assign", ownC, children, []]);
+  o.emit(["values", children, ownC]);
+  o.emit(["values", children, children]);
+  if (ERRORS.some((k) => o.names(k))) {
+    const err = o.temp();
+    o.emit(["assume", err, copied(o, v, children), ["inst", o.classOf("Error")], true]);
+    for (const k of ["name", "message", "stack"]) read(o, err, k);
+    o.emit(["copy", children, read(o, err, "cause")]);
+  }
+  const clonedChild = o.temp();
+  cloneOne(o, children, clonedChild, clonedChild);
+  cloneOne(o, v, clonedChild, d);
+  return true;
+};
+
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...Object.fromEntries(promiseCalls),
   ...math,
@@ -452,6 +536,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["undef", d]);
     return true;
   },
+  structuredClone: structuredCloned,
   "Object.keys": (o, args, d) => { o.emit(["copy", d, listOf(o, prim(o, "str"))]); return args.length > 0; },
   "Object.values": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },
   "Object.entries": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, pair(o, prim(o, "str"), owned(o, v)))]); return true; },

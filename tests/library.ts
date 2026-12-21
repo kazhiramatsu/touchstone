@@ -60,6 +60,7 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "ArrayBuffer.isView": [["new Uint8Array(2)"], ["new ArrayBuffer(4)"], ["K"], ["1"], []],
   RegExp: [['"a+"', '"gi"'], ["K", "K"], ["/a+/g"], ["/a+/g", '"i"'], ["undefined", '"g"'], []],
   "RegExp.escape": [['"a.b"'], ["K"], ["1"], []],
+  structuredClone: [["1"], ['"a"'], ["null"], ["undefined"], ["K"], ["[K, 1]"], ["{ a: K, get b(): any { console.log(1); return K; } }"], ["new Date(5)"], ["new Map([[K, K]])"], ["new Set([K])"], ["new TypeError(\"e\")"], ["new Uint8Array(2)"], ["new RegExp(\"a\", \"g\")"], ["{ a: 1 }", "{ get transfer(): any { console.log(\"t\"); return []; } }"], []],
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
