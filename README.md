@@ -160,7 +160,7 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is nearly every second one: 453 of the
+A program that uses something without a rule gets "cannot tell", and today that is two in five: 384 of the
 941 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
 collection, methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy`, a prototype

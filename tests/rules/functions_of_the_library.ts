@@ -11,5 +11,5 @@ const see = (x: any): void => { out += x instanceof A ? "a" : x instanceof B ? "
 // each argument that a spread hands over
 { const args: any[] = [[1], function (this: any): any { const x: A = this; see(x); return 1; }, b]; (Array.from as any)(...args); process.nextTick(...([(x: any, y: any): void => { const z: A = y; void z; }, a, b] as [any, any, any])); }
 // a primitive that is given properties comes back in a wrapper, and what comes from outside is asked by the name alone
-{ const w: any = Object.assign("ab" as any, { }), x: A = w; out += typeof x; const r: any = JSON.parse("[1, 2]").slice(1); out += new RegExp(r).source; }
+{ const w: any = Object.assign("ab" as any, { }), x: A = w; out += typeof x; const r: any = JSON.parse("[1, 2]").slice(1); out += new RegExp(r).source; setTimeout(() => { }, 0, r); }
 console.log("", out);

@@ -183,7 +183,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 485 answered, none wrongly (2,923 goals, 2,784 proved or never reached; 2,890,000 values seen); 453 "cannot tell". 16 of the 485 have open goals, and 13 of these 16 do put something else there when they run (the one that R1 added does not: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 941 programs | 557 answered, none wrongly (3,027 goals, 2,863 proved or never reached; 3,470,000 values seen); 384 "cannot tell". 19 of the 557 have open goals, and 16 of these 19 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
