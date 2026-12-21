@@ -1749,10 +1749,28 @@ class Lowering {
     }
     return out;
   }
+  /** A prototype is safe to look at here only where nobody can keep it. Even an indexed write of a number
+   *  through another name for it can change what every array or bigint has. */
+  private looksOnly(e: ts.Expression): boolean {
+    while (isAround(e.parent) && e.parent.expression === e) e = e.parent;
+    const p = e.parent;
+    if (ts.isTypeOfExpression(p) || ts.isVoidExpression(p)) return true;
+    if (ts.isBinaryExpression(p)) return p.operatorToken.kind === K.EqualsEqualsEqualsToken || p.operatorToken.kind === K.ExclamationEqualsEqualsToken ||
+      (p.operatorToken.kind === K.InstanceOfKeyword && p.left === e);
+    return ts.isCallExpression(p) && p.arguments[0] === e && ["Object.getOwnPropertyNames", "Object.keys", "Object.hasOwn", "Object.is", "Array.isArray", "ArrayBuffer.isView"].includes(this.libraryPath(p.expression) ?? "");
+  }
   private property(e: ts.PropertyAccessExpression): number {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     const lib = this.libraryPath(e), of = this.libraryPath(e.expression);
+    if ((lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
+      this.takeAll(e);
+      const f = this.temp(e), d = this.temp(e);
+      this.emit(["outside", f], e);
+      this.emit(["assume", d, f, ["made", "outside"], true], e);
+      return d;
+    }
+    if (lib === "BigInt.prototype.constructor") { this.takeAll(e); return this.libraryValue("BigInt", e)!; }
     // (what one of the library's classes has itself it has as any class does)
     if (lib !== undefined && !this.isValue(of) && !libraryClasses.has(of!) || this.isValue(lib)) {
       const v = this.libraryValue(lib!, e);

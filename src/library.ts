@@ -402,6 +402,8 @@ export const others = (o: Out, more: number | undefined): number | undefined => 
 /** The value, where there is something at the other place. */
 const where = (o: Out, q: number, a: number): number => { const t = o.temp(); o.emit(["assume", t, q, ["there", a], true]); return t; };
 
+/** Even names of non-enumerable properties are strings. Listing the names asks no getter for its value. */
+const namesOf: LibraryCall = (o, args, d) => { o.emit(["copy", d, listOf(o, prim(o, "str"))]); return args.length > 0; };
 const itsArgument: LibraryCall = (o, [v], d) => { o.emit(v === undefined ? ["undef", d] : ["copy", d, v]); return true; };
 /** A question that turns nothing into a primitive. */
 const isIt: LibraryCall = (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; };
@@ -506,7 +508,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["undef", d]);
     return true;
   },
-  "Object.keys": (o, args, d) => { o.emit(["copy", d, listOf(o, prim(o, "str"))]); return args.length > 0; },
+  "Object.keys": namesOf, "Object.getOwnPropertyNames": namesOf,
   "Object.values": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },
   "Object.entries": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, pair(o, prim(o, "str"), owned(o, v)))]); return true; },
   // (what is stored in a frozen object later throws: that it goes there all the same is more than happens)

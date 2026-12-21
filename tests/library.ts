@@ -46,6 +46,7 @@ const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace"];
 const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\./;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
+  "Object.getOwnPropertyNames": [["K"], ["[K]"], ["new Array(3)"], ["{ get x() { return K; } }"], ["'ab'"], ["undefined"]],
   "RegExp.escape": [['"a.b"'], ["K"]], "BigInt.asIntN": [["K", "K"], ["8", "K"], ["8", "10n"]], "BigInt.asUintN": [["K", "K"], ["8", "K"], ["8", "10n"]],
   structuredClone: [["K"], ["[K, { a: K }]"], ["{ get a() { return K; } }"], ["new Map([[K, K]])"], ["new Set([K])"], ["new Date(0)"], ["new Uint8Array(2)"], ["K", "ASKED(transfer: [])"], []],
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],

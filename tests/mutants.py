@@ -398,6 +398,11 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("non-enumerable names are never given", B, '"Object.getOwnPropertyNames": namesOf,', ''),
+    ("a bigint prototype cannot be looked at", L, 'lib === "BigInt.prototype" || lib === "Array.prototype"', 'lib === "Array.prototype"'),
+    ("an array prototype cannot be looked at", L, 'lib === "BigInt.prototype" || lib === "Array.prototype"', 'lib === "BigInt.prototype"'),
+    ("a bigint prototype has no constructor", L, 'if (lib === "BigInt.prototype.constructor")', 'if (false)'),
+    ("a prototype is harmless under another name", L, '&& this.looksOnly(e)) {', ') {'),
     ("an iterator symbol never stands for its written name", L, 'for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);', ''),
     ("an iterator symbol is lost in an object literal", L, 'i[0] === "setIndex" || i[0] === "defineIndex")) {', 'i[0] === "setIndex")) {'),
     ("an iterator symbol under another name may replace an array method", L, 'i[0] === "setIndex" || i[0] === "defineIndex")) {', 'i[0] === "defineIndex")) {'),
