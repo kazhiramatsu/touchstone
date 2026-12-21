@@ -61,11 +61,11 @@ may still stand.
 
 ```
 $ node src/cli.ts check --tested-casts --write=OUT.ts FILE
-FILE: 91055 goals, 88388 proved, 2245 never reached, if 422 are tested as the program runs
+FILE: 91055 goals, 88390 proved, 2243 never reached, if 422 are tested as the program runs
   ...
   written with 422 tests: OUT.ts
 $ node src/cli.ts check OUT.ts
-OUT.ts: 89730 goals, 87528 proved, 2202 never reached
+OUT.ts: 89735 goals, 87532 proved, 2203 never reached
 ```
 
 A large program has casts that nothing can show to hold. With this option touchstone answers another question: what holds

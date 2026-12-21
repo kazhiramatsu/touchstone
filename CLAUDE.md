@@ -95,6 +95,12 @@ messages are in English.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
   error was not compared. It reads nothing from the program's objects, under whatever name: that could run something.
+- **All that the kernel asks of a number is whether it is at least n**, and NaN is never: the side of `x < n` or `x <= n`
+  that comes out false holds NaN, which `x >= n` leaves out (`NAN`), and `x > n` is no `x >= n + 1` of a fraction. Saying
+  less where the program's numbers are whole ones costs nothing in tsc-ts.
+- **The library asks an object for its symbols where no name is written**: `replace` and `split` call what an object has
+  under `Symbol.replace` and `Symbol.split`, which `Symbol("x").constructor.replace` names. Where something is stored under a
+  name that nobody knows, those may be among it (`byItsSymbol`).
 - **Node is what the answers are held to, and V8 is not the specification.** Given a rejected promise inside a `yield*`, an
   async generator's `return` hands the reason to the iterator's `next` in V8 and to its `throw` in the specification; the
   rules have to have both. Written from the specification alone that was a wrong "proved": try the corners under Node.

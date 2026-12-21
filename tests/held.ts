@@ -78,7 +78,8 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const many = (x: Result): number => x.goals.filter((g) => g.verdict === "open").length;
   if (!w) return wrong;
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
-  if (many(w.result) > many(t) + w.without.length) wrong.push(`with its tests written down ${many(w.result)} goals are open, with its casts as tests ${many(t)}`);
+  // (where a cast is without one, what follows from it may be open as well, as it is without the option)
+  if (many(w.result) > (w.without.length ? many(r) : many(t))) wrong.push(`with its tests written down ${many(w.result)} goals are open, with its casts as tests ${many(t)}, without them ${many(r)}`);
   if (run?.written?.failed) return [...wrong, `with its tests written down it does not run: ${run.written.failed}`];
   for (const m of run?.written ? compare(w.result, run.written).slice(0, 5) : []) wrong.push(`with its tests written down ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   return wrong;

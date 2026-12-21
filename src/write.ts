@@ -57,12 +57,24 @@ const DECLARES = new Set([K.VariableDeclaration, K.Parameter, K.BindingElement, 
 export function withTests(r: Result): Written {
   const { file, lowered: l } = r, { classes } = l.program, decls = new Map([...l.classOf].map(([n, c]) => [c, n]));
   // how often each name is declared for a value, and that none here begins like those that are added
-  const declared = new Map<string, number>();
+  const declared = new Map<string, number>(), assigned = new Set<string>();
   let $ = "$";
+  // (the names that something is stored into, also in a pattern)
+  const into = (t: ts.Node): void => {
+    while (isAround(t)) t = t.expression;
+    if (ts.isIdentifier(t)) assigned.add(t.text);
+    else if (ts.isArrayLiteralExpression(t)) t.elements.forEach(into);
+    else if (ts.isObjectLiteralExpression(t)) for (const p of t.properties) into(ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : ts.isSpreadAssignment(p) ? p.expression : p);
+    else if (ts.isSpreadElement(t)) into(t.expression);
+    else if (ts.isBinaryExpression(t) && t.operatorToken.kind === K.EqualsToken) into(t.left);
+  };
   const look = (n: ts.Node): void => {
     if (ts.isIdentifier(n)) while (n.text.startsWith(`${$}is`)) $ += "$";
     const name = DECLARES.has(n.kind) ? (n as ts.NamedDeclaration).name : undefined;
     if (name && ts.isIdentifier(name)) declared.set(name.text, (declared.get(name.text) ?? 0) + 1);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= K.FirstAssignment && n.operatorToken.kind <= K.LastAssignment) into(n.left);
+    if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken)) into(n.operand);
+    if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) into(n.initializer);
     ts.forEachChild(n, look);
   };
   look(file);
@@ -77,6 +89,12 @@ export function withTests(r: Result): Written {
     if (inner && all.some((c) => declared.get(c.name) !== 1)) throw new NoPlace("something else has the name of its class");
     if (all.some((c) => !inside(block, c.block))) throw new NoPlace("its classes cannot be named in one place");
     if (!inside(place.node, block)) throw new NoPlace("its class cannot be named there");
+    // (`instanceof` asks the class that the name stands for there and then: an instance of a class that is made again, at
+    //  another call, is not one of it; a class in a case may not be made yet where another case is; and a name may be given
+    //  something else)
+    if (goal.some((c) => !classes[c]!.once)) throw new NoPlace("its class is made again where it stands");
+    if (all.some((c) => ts.isCaseBlock(c.block))) throw new NoPlace("its class stands in a case");
+    if (all.some((c) => assigned.has(c.name))) throw new NoPlace("the name of its class is assigned");
     let f = tests.get(key);
     if (f === undefined) {
       const names = all.map((c) => c.name);

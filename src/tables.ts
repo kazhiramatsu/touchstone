@@ -44,8 +44,9 @@ export const isIndex = (k: string): boolean => /^(0|[1-9][0-9]*)$/.test(k);
 
 /** What the library asks objects for under symbols of its own. Who has `Symbol` as a value has them by these names, and the
  *  library's functions are things from outside: a program that asks one of those for such a name, with the text written out
- *  somewhere, has no rule. (That none gets one of the symbols in another way is assumed: the kernel knows nothing of it.) */
-export const ownSymbols = new Set(["toPrimitive", "hasInstance", "isConcatSpreadable", "toStringTag", "unscopables", "asyncIterator", "asyncDispose"]);
+ *  somewhere, has no rule. (That none gets one of the symbols in another way is assumed: the kernel knows nothing of it. Those
+ *  that `replace` and `split` ask an object for can be had through the constructor of a symbol: see `byItsSymbol`.) */
+export const ownSymbols = new Set(["toPrimitive", "hasInstance", "isConcatSpreadable", "toStringTag", "unscopables", "asyncIterator", "asyncDispose", "species"]);
 
 export const leadsToPrototype = (k: string): boolean => k === "prototype" || k === "__proto__";
 /** May a primitive of the kind, made as the program runs, have this text? (That none is one of those two is assumed: see

@@ -90,8 +90,11 @@ takes it for the name of a property (`maySpell` in `Tables.lean`). Without that 
 change what another object has, and no program that has one could be answered; where either name is written out there is no
 rule for it. And no program gets at the symbols by which the library asks an object what it does but by writing their names:
 `Symbol("x").constructor[k]` with a `k` that was put together as it ran would be one. Written out, all but `Symbol.iterator`
-are refused, and so is `Symbol` as a value. A text like `"hasInstance"` is followed, and has no rule where something from
-outside is asked for it: a compiler for JavaScript has such texts, and means no harm.
+and `Symbol.asyncIterator` are refused, and so is `Symbol` as a value, but for those that are words of their own (`replace`,
+`split`, `match`, `matchAll`, `search`): `Symbol("x").constructor.replace` is that symbol. A function of the library that asks
+an object for one of those calls what the object has under a name that nobody knows (`byItsSymbol`), or has no rule for an
+object of the program. A text like `"hasInstance"` is followed, and has no rule where something from outside is asked for it:
+a compiler for JavaScript has such texts, and means no harm.
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
@@ -189,8 +192,8 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 517 programs, 275,000 values seen, none missing |
 | the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
-| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,245 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
-| the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 46 seconds. Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
+| the same with those tests written into it (`--write`), asked without an option | 89,735 goals, all proved or never reached, in 46 seconds. Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
@@ -344,6 +347,8 @@ A generator is iteration seen from the inside: what it yields is what its `next(
   `await` comes out as what a promise made there is settled with, and is a call of anybody: what was tested before it is
   read anew behind it. The functions given to `then` are called later and without a `this`; what is no function is passed
   over, and the value goes on.
+- **A class below `Promise` has no rule**: what the methods of one of its promises give is made by the constructor that the
+  promise has, and its `then` may be another's.
 - **Told apart** are a promise's `then`, `catch` and `finally` by the promise and by the instruction that calls them, where
   the methods of the other classes of the library's are by the object alone: what `then` gives depends on its function.
 - **Under Node** a promise that no `new` of the program makes is Node's, and is compared by its class; the functions that
@@ -508,7 +513,9 @@ something else than an A, null or undefined, and in which a call that gives a `T
   and nobody has claimed yet that it is an A. Asked without the option, the checker has to find every one of those tests in
   the text, follow it like any other and come to the same answer. `tests/run.ts` wants that of each program it has, and so
   holds the option to what it says. There is no test for a cast where a pattern or a loop stores something, and none for a
-  class that cannot be named there; then nothing is written, and the places are told.
+  class that cannot be named there, that each call makes again (`instanceof` would not let through an instance of another
+  call's), that stands in a case (another case may run first) or whose name is given something else; then nothing is
+  written, and the places are told.
 
 ## Others
 

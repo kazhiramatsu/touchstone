@@ -128,9 +128,18 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   for (const f of files) for (const s of f.statements) {
     const t = ts.isExportAssignment(s) && !s.isExportEquals ? checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default) : undefined;
     if (!t) continue;
-    // (`export default x` is another name for x, but where x changes: then it is the value of that time)
+    // (`export default x` is another name for x, but where x changes: then it is the value of that time. A `var` changes by
+    //  a declaration of it further down as well, and what is declared below the export is not there yet: that has no rule,
+    //  by a name that nothing declares. TypeScript gives the name the type of x, which the value of that time would not have)
     const of = ts.isIdentifier((s as ts.ExportAssignment).expression) ? checker.getSymbolAtLocation((s as ts.ExportAssignment).expression) : undefined, e = of && ended(of);
-    if (e && tops.has(e) && !assigned.has(e)) continue;
+    // (and counted by the name: TypeScript makes two symbols of a `var` that is exported once and declared again)
+    const once = (x: ts.Symbol): boolean => {
+      const d = x.declarations?.length === 1 ? x.declarations[0]! : undefined, g = d?.getSourceFile();
+      if (!d || !g || g.statements.flatMap((t) => declared(t)).filter((n) => n.text === x.name).length !== 1) return false;
+      return ts.isFunctionDeclaration(d) || ((g !== f || d.end <= s.pos) && (ts.isClassDeclaration(d) || ts.isVariableDeclaration(d)));
+    };
+    if (e && tops.has(e) && !assigned.has(e) && once(e)) continue;
+    if (e && tops.has(e) && !assigned.has(e)) { tops.set(t, { file: f, text: "default_of_what_is_not_there_yet_or_is_declared_again", ambient: false }); continue; }
     copies.set(t, s as ts.ExportAssignment);
     tops.set(t, { file: f, text: "default", ambient: false });
   }

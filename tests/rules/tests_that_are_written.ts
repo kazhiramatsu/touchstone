@@ -1,6 +1,7 @@
-// open: 12:13, 12:32, 12:55, 12:55, 12:56, 13:11, 13:20, 17:75, 17:79, 19:47, 19:51, 21:66, 22:69, 22:166, 24:60, 28:7, 28:14, 28:47, 28:56, 28:76, 28:83, 29:17, 30:48, 30:74, 30:76, 31:71, 31:72
-// tested: 12:13, 12:32, 12:55, 12:56, 13:20, 17:79, 19:51, 21:66, 22:69, 22:166, 25:75, 28:14, 28:56, 28:84, 28:97, 29:17, 30:48, 30:76, 31:72; open: 24:60; without: 21:66, 22:69, 22:166, 25:75
-// Where a test is written down for a cast (--write): its class may be a function's own, share its name or have none.
+// open: 13:13, 13:32, 13:55, 13:55, 13:56, 14:11, 14:20, 18:75, 18:79, 20:47, 20:51, 22:66, 23:69, 23:166, 25:60, 29:7, 29:14, 29:47, 29:56, 29:76, 29:83, 30:17, 31:48, 31:74, 31:76, 32:71, 32:72
+// tested: 13:13, 13:32, 13:55, 13:56, 14:20, 18:79, 20:51, 22:66, 23:69, 23:166, 26:75, 29:14, 29:56, 29:84, 29:97, 30:17, 31:48, 31:76, 32:72; open: 25:60; without: 13:13, 13:32, 13:55, 13:56, 14:20, 18:79, 22:66, 23:69, 23:166, 26:75
+// Where a test is written down for a cast (--write): its class may share its name or have none, or be a function's own, which
+// is made again at each call, and then an instance of another call's would not pass `instanceof`: none is written.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
 const held = new Map<string, any>([["a", new A()], ["b", new B()]]), log = (x: any): void => { console.log(x?.constructor.name); };
