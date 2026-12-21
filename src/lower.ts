@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -248,6 +248,8 @@ class Lowering {
   private readonly libraryIds = new Map<string, number>();
   /** The library's classes that the program names anywhere. */
   private readonly libraryNames = new Set<string>();
+  /** Iterator symbols that the program can put under another name. */
+  private readonly iteratorNames = new Set<string>();
   /** Has a class a static `name`? */
   private staticName = false;
   /** Does the program throw anything itself? */
@@ -418,6 +420,10 @@ class Lowering {
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
+      if (ts.isPropertyAccessExpression(n) && !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n)) {
+        const k = this.named(n);
+        if (k === ITERATOR || k === ASYNC_ITERATOR) this.iteratorNames.add(k);
+      }
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n)) {
         const s = this.checker.getSymbolAtLocation(n);
@@ -567,6 +573,15 @@ class Lowering {
     }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
+    // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
+    //  be the very key that an iterator method has, even through a function or Object.fromEntries)
+    if (this.iteratorNames.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex")) {
+      const at = i[0] === "index" ? 3 : 2, key = i[at], as = this.temp(node), symbol = this.temp(node);
+      this.emit(["copy", as, key], node);
+      this.emit(["assume", symbol, key, ["typeof", "symbol"], true], node);
+      for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
+      i = i.with(at, as) as unknown as Instr;
+    }
     this.fns[this.fn]!.code.push(spelled(i));
     this.at[this.fn]!.push(node);
   }
@@ -666,6 +681,15 @@ class Lowering {
     if (!ts.isPropertyAccessExpression(e)) return this.libraryName(e);
     const of = this.libraryPath(e.expression);
     return of && `${of}.${e.name.text}`;
+  }
+  /** A constant initialized with the library's object. Only a single declaration and the initializer
+   *  itself count. The type of a receiver tells us nothing about whose method is called. */
+  private libraryAlias(e: ts.Expression): string | undefined {
+    const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
+        !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
+    const k = this.libraryPath(bare(d.initializer));
+    return k === "Math" || k === "JSON" || k === "Atomics" || k === "Headers.prototype.get" ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -1627,6 +1651,14 @@ class Lowering {
     if (this.isUndefined(e)) return this.undef(e);
     const lib = this.libraryName(e);
     if (lib !== undefined && libraryClasses.has(lib)) return this.libraryClass(lib);
+    // (Array and RegExp may stand on the right of instanceof. Neither is a function of the program,
+    //  whose instances the rules would rule out.)
+    if (lib !== undefined && alsoCalled.has(lib)) {
+      const f = this.temp(e), d = this.temp(e);
+      this.emit(["outside", f], e);
+      this.emit(["assume", d, f, ["made", "outside"], true], e);
+      return d;
+    }
     // (who has `Symbol` has the symbols by which the library asks objects for what they do)
     if (lib !== undefined) return (lib === "Symbol" ? undefined : this.libraryValue(lib, e)) ?? this.refuse(e, `the library's ${lib} as a value`);
     const why = this.strange(e, s);
@@ -1759,12 +1791,30 @@ class Lowering {
     }
     return out;
   }
+  /** A prototype is safe to look at here only where nobody can keep it. Even an indexed write of a number
+   *  through another name for it can change what every array or bigint has. */
+  private looksOnly(e: ts.Expression): boolean {
+    while (isAround(e.parent) && e.parent.expression === e) e = e.parent;
+    const p = e.parent;
+    if (ts.isTypeOfExpression(p) || ts.isVoidExpression(p)) return true;
+    if (ts.isBinaryExpression(p)) return p.operatorToken.kind === K.EqualsEqualsEqualsToken || p.operatorToken.kind === K.ExclamationEqualsEqualsToken ||
+      (p.operatorToken.kind === K.InstanceOfKeyword && p.left === e);
+    return ts.isCallExpression(p) && p.arguments[0] === e && ["Object.getOwnPropertyNames", "Object.keys", "Object.hasOwn", "Object.is", "Array.isArray", "ArrayBuffer.isView"].includes(this.libraryPath(p.expression) ?? "");
+  }
   private property(e: ts.PropertyAccessExpression): number {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     const lib = this.libraryPath(e), of = this.libraryPath(e.expression);
+    if ((lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
+      this.takeAll(e);
+      const f = this.temp(e), d = this.temp(e);
+      this.emit(["outside", f], e);
+      this.emit(["assume", d, f, ["made", "outside"], true], e);
+      return d;
+    }
+    if (lib === "BigInt.prototype.constructor") { this.takeAll(e); return this.libraryValue("BigInt", e)!; }
     // (what one of the library's classes has itself it has as any class does)
-    if (lib !== undefined && !this.isValue(of) && !libraryClasses.has(of!) || this.isValue(lib)) {
+    if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !libraryClasses.has(of!) || this.isValue(lib)) {
       const v = this.libraryValue(lib!, e);
       if (v !== undefined) this.takeAll(e);
       return v ?? this.refuse(e, lib!);
@@ -1816,7 +1866,7 @@ class Lowering {
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
-  /** What stands between the brackets. (A symbol is no value here, only the name that it is written as.) */
+  /** What stands between the brackets. A symbol written out has already given the name to read. */
   private index(e: ts.Expression): number {
     const k = this.named(e);
     if (k !== ITERATOR && k !== ASYNC_ITERATOR) return this.expr(e);
@@ -1840,7 +1890,7 @@ class Lowering {
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
-    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? nodeCalls.get(lib);
+    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? borrowed.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
@@ -1872,11 +1922,25 @@ class Lowering {
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
       const d = this.temp(e);
+      const alias = this.libraryAlias(of.expression);
+      if (alias !== undefined && k !== undefined) {
+        const path = `${alias}.${k}`, method = libraryCalls.get(path) ?? borrowed.get(path);
+        if (method) {
+          const [each, rest] = this.oneByOne(args, e);
+          return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.refuse(e, `this use of ${alias}.${k}`);
+        }
+      }
+      // (a pattern made here has never been in the hands of the program)
+      const pattern = k === undefined ? undefined : patternCalls.get(k), base = bare(of.expression);
+      if (pattern && (ts.isRegularExpressionLiteral(base) || (ts.isNewExpression(base) && this.libraryPath(base.expression) === "RegExp"))) {
+        pattern(this.out(e), o, this.oneByOne(args, e)[0], d);
+        return d;
+      }
       // what is an array runs the array's method, a string its own, and something from outside what it may have; the rest
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
       // which has no rule for it)
       const written = (methods: ReadonlyMap<string, ArrayCall>): ArrayCall | undefined => (k !== undefined && (more === undefined || fixed.length >= (alike.get(k) ?? Infinity)) ? methods.get(k) : undefined);
-      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], written(outsideCalls)], [["typeof", "string"], written(stringCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
+      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], written(outsideCalls)], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
       for (const [test, method] of kinds) {
         // (something from outside may be an array and may be a string. If it is not asked here it is not asked as one of
         //  those either, but by the name)
@@ -1892,6 +1956,7 @@ class Lowering {
         this.emit(["assume", rest, o, test, false], e);
         o = rest;
       }
+      if (more === undefined && (k === "hasOwnProperty" || k === "propertyIsEnumerable")) o = keyQuestion(this.out(e), o, k, fixed, d);
       // (what a getter gives is read before it is called)
       if (k !== undefined && this.accessors.has(k)) { f = this.temp(of); this.emit(["get", f, o, k], of); }
       this.emit(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);
@@ -2086,6 +2151,19 @@ class Lowering {
     }
     return true;
   }
+  /** A pattern or a match may be from outside. Only plain things can be left there: what is read from
+   *  there already includes them all. Every other receiver gets its own store, including a setter. */
+  private put(o: number, k: string, v: number, t: ts.Expression): void {
+    if (k === "lastIndex" || k === "length") {
+      const outside = this.temp(t), other = this.temp(t), kept = this.temp(t);
+      this.emit(["assume", outside, o, ["made", "outside"], true], t);
+      this.emit(["assume", kept, v, ["there", outside], true], t);
+      this.emit(["lib", this.temp(t), [kept]], t);
+      this.emit(["assume", other, o, ["made", "outside"], false], t);
+      o = other;
+    }
+    this.emit(["set", o, k, v], t);
+  }
   /** `t = v`: the target's own parts are evaluated first, then the value. (Those of `x.n += 1`, `x.n++` and `x.n ??= v` have
    *  been, when the target was read.) `types`: those that the value may have, for a pattern. */
   private target(t: ts.Expression, value: () => number, types: readonly ts.Type[] = [], from = 0): number {
@@ -2113,12 +2191,12 @@ class Lowering {
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`), v = value();
-      this.emit(["set", o, name, this.stored(t, v)], t);
+      this.put(o, name, this.stored(t, v), t);
       return v;
     }
     if (ts.isElementAccessExpression(t)) {
       const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression), v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression);
-      this.emit(k !== undefined ? ["set", o, k, s] : ["setIndex", o, i, s], t);
+      if (k !== undefined) this.put(o, k, s, t); else this.emit(["setIndex", o, i, s], t);
       return v;
     }
     this.refuse(t, `an assignment to ${kind(t)}`);

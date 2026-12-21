@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ASYNC_ITERATOR, ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -110,11 +110,13 @@ function name(v) {
   }
   if (hasOf(made, v)) return getOf(made, v);
   if (isArray(v)) return ["arr", "?"];
-  if (isView(v)) return ["nums"];
-  const p = proto(v), ks = keys(v);
+  const p = proto(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
+  // (a DataView, or one of a class below it, is a view too: ask for its class first)
+  if (isView(v)) return ["nums"];
   if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
   if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];
+  const ks = keys(v);
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
 }
 export function $N(at, v) {
@@ -242,7 +244,11 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const inferred = (o: ts.Node): string | undefined => {
       const p = o.parent;
       if (through(p)) return inferred(p);
-      if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) return nameOf(p.name);
+      if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) {
+        // (a function takes the symbol's description in brackets, not the key by which the IR knows it)
+        const k = nameOf(p.name);
+        return k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : k;
+      }
       if ((ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) && p.initializer === o && ts.isIdentifier(p.name)) return p.name.text;
       if (ts.isShorthandPropertyAssignment(p) && p.objectAssignmentInitializer === o) return p.name.text;
       if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
@@ -404,6 +410,9 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
+        // (a cloned collection may be inside the result, or come from a call of structuredClone by another name:
+        //  then no expression names the new instance)
+        if (own === undefined && CLONED_CLASSES.includes(name) && !ts.isNewExpression(node)) return [["inst", name], ["inst", `${name} ${at}`]];
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];

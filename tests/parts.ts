@@ -27,7 +27,7 @@ if (one instanceof A) one.m(); if ("p" in one) one.m(); if (one.p === 1) one.m()
 for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
 function never(): any { return [one, two]; }
 const all = (...rest: any[]): any => { const { p, ...others } = { p: 1, ...one }, [first, ...more] = [...rest, 1]; return [p, others, first, more]; }; all(1, ...list); one.m(...list); void new P(...list); class Q extends P { constructor(...xs: any[]) { super(...(xs as [any])); } } void new Q(1);
-void new RegExp(\`\${two}\`); delete one.none; console.log(Number(two), "%j", 1); void new A(); void { [key]: one };
+void new RegExp(\`\${two}\`); void new ArrayBuffer(8); delete one.none; console.log(Number(two), "%j", 1); void new A(); void { [key]: one };
 two = two | one.p; one.p |= two;
 `;
 /** The places that an instruction reads, as ways to let it read another instead. (src/ir.ts has the same list, as `sources`.) */
@@ -175,8 +175,8 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   // (what TypeScript's declarations do not have is an `any`, and nobody would be asked for what comes of it)
   "the types of the library's functions"() {
     const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()", [ASYNC_GENERATOR]: "(async function* (): AsyncGenerator<number, number, number> { return 1; })()", [PROMISE]: "Promise.resolve(1)" };
-    // (TypeScript knows nothing of these three, which give primitives, nor of one that gives nothing)
-    const old = new Set(["getYear", "setYear", "toGMTString", "Error.captureStackTrace"]);
+    // (these four give primitives and the last gives nothing. TypeScript 5.9 has no declaration for them)
+    const old = new Set(["getYear", "setYear", "toGMTString", "RegExp.escape", "Error.captureStackTrace"]);
     const uses = [...[...arrayCalls.keys()].map((k) => `([] as number[])${of(k)}`), ...[...libraryClasses].flatMap(([name, c]) => c.methods.flatMap(([ks]) => ks.filter((k) => !old.has(k)).map((k) => `${things[name] ?? `(null! as ${name}${/Map/.test(name) ? "<any, any>" : /Set/.test(name) ? "<any>" : ""})`}${of(k)}`))), ...[...libraryCalls.keys()].filter((k) => !old.has(k)), ...libraryConstants.keys(), ...libraryNews.keys()];
     const { program, source } = load("typed.ts", uses.map((u) => `void (${u});`).join("\n"));
     return [...same("many", uses.length > 150, true), ...program.getSemanticDiagnostics(source).map((d) => `${uses[source.getLineAndCharacterOfPosition(d.start!).line]}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`)];

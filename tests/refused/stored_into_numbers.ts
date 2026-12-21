@@ -6,5 +6,5 @@ bytes[k] = new A();
 bytes.other = new A();
 bytes[undefined as any] = [1];
 bytes[k] = JSON.parse("{}");
-bytes.push(1);
+bytes.push = () => new A();
 const x: any = bytes[k]; console.log(x, bytes.other.a);

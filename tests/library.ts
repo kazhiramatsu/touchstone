@@ -9,7 +9,7 @@ import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
-import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
@@ -46,6 +46,10 @@ const WRITTEN = ["Object.create", "Symbol.for", "Error.captureStackTrace", "Obje
 const NAMED = /Array\.(from|of)$|^Symbol(\.for)?$|^Object\.create$|^Error\.capture|^Date$|Error$|^Promise\.|^Reflect\.[gs]et$/;
 const ITERABLES = [["[K]"], ["[K]", "F"], ["[K]", "G"], ["[K]", "G", "K"], ["[K, K]", "undefined"], ["new Set([K])"], ["new Map([[K, K]])", "F"], ['"ab"'], ["5"], ["{ length: K, 0: K }"], ["{ get length(): any { return K; }, get 0(): any { return K; } }", "G"], ["{ [Symbol.iterator]: () => [K].values() }"], ["new Int8Array(2)", "F"], ["K"]];
 const given: Record<string, string[][]> = {        // what they take only so, or ask for more than others
+  "Response.json": [["K"], ["{ toJSON() { return K; } }", "ASKED(status: 201)"]], "Response.redirect": [['"https://example.invalid/"', '302'], ["K", "K"]],
+  "Object.getOwnPropertyNames": [["K"], ["[K]"], ["new Array(3)"], ["{ get x() { return K; } }"], ["'ab'"], ["undefined"]],
+  "RegExp.escape": [['"a.b"'], ["K"]], "BigInt.asIntN": [["K", "K"], ["8", "K"], ["8", "10n"]], "BigInt.asUintN": [["K", "K"], ["8", "K"], ["8", "10n"]],
+  structuredClone: [["K"], ["[K, { a: K }]"], ["{ get a() { return K; } }"], ["new Map([[K, K]])"], ["new Set([K])"], ["new Date(0)"], ["new Uint8Array(2)"], ["K", "ASKED(transfer: [])"], []],
   "JSON.parse": [["K"], ['"[1]"'], [`'{ "a": [1, "b"] }'`, "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ['"[1]"', "() => 1"], ['"1"', "K"]], "Object.keys": [["K"], ['"ab"'], ["[K]"]],
   "JSON.stringify": [["1"], ['"a"', "undefined", "2"], ["undefined"], ["K"], ["[K, [K]]"], ["{ a: K, b: { c: K } }", "F"], ["{ toJSON(k: any): any { console.log(k, this === undefined); return K; } }"], ["{ a: { toJSON(): any { return { b: K }; } } }"], ["{ get a(): any { console.log(\"a\"); return K; } }"],
     ["[K]", "(function (this: any, k: any, v: any): any { console.log(typeof this, k); return v; })"], ["{ a: K }", "G"], ["{ a: K, id: 1 }", '["id", K]', "K"], ["new Map([[K, K]])"], ["new Date(0)"], ["new Int8Array(2)", "F"], ["() => K"]],
@@ -87,6 +91,10 @@ for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => 
 });
 const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`);
 for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
+  if (f === "toLocaleString") {
+    for (const as of [[], ["K"], ["K", "K"], ["K", "K", "K"]]) m.line(`const x = new class { toLocaleString(a: any, b: any): any { console.log(a, b); return ${m.object()}; } }(); console.log(([[x]] as any).toLocaleString(${m.args(as)}));`);
+    return;
+  }
   for (const as of [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["0", "K"], ["K", "K"], ["1", "1", "K"], ["0", "1", "K", "K"], [], ["undefined"], ["undefined", "K"], ["[K]"], ["[K]", "K"]]) {
     const xs = m.args(["K"]), args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
     m.line(`const xs: any[] = [${xs}, 2, , undefined]; const r: any = (xs as any)${call(f)}(${args.join(", ")}); console.log(typeof r, Array.isArray(r), r === xs, xs.length); for (const x of xs) void x; if (Array.isArray(r) || typeof r === "object" && r !== null && typeof r.next === "function") for (const x of r) void x;`);
@@ -95,16 +103,33 @@ for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "itera
 /** What has no translation yet, whose call is refused. */
 const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
 const uses = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
+for (const f of patternCalls.keys()) program(`a pattern's ${f}`, (m) => {
+  for (const a of ["K", "[K]", "2", "undefined"]) m.line(`console.log(/1/.${f}(${m.args([a])}));`);
+});
+for (const f of numericCalls.keys()) program(`a number's ${f}`, (m) => {
+  for (const a of ["K", "[K]", "2", "undefined"]) m.line(`console.log((12.5 as any).${f}(${m.args([a])}));`);
+});
 for (const f of stringCalls.keys()) program(`a string's ${f}`, (m) => {
-  for (const as of /^match/.test(f) ? [['"b"'], ["/b/g"], ["/(x)?b/g"], []] : [["K"], ["K", "K"], ['"b"', "K"], ["/(x)?b/g", "F"], ["/(?<n>b)/g", "G"], ['"b"', "F"], ["/b/g", '"$&c"'], [], ["undefined", "undefined"]]) m.line(`const r: any = ("abc" as any).${f}(${filled(m, as)}); console.log(typeof r); ${through("r")}`);
+  if (f === "localeCompare" || f.startsWith("toLocale")) {
+    for (const a of ["'en'", "['en']", "{ get length() { return 1; }, get 0() { return 'en'; } }"])
+      m.line(`console.log(("abc" as any).${f}(${f === "localeCompare" ? m.object() + ", " : ""}${a}, { get numeric() { return true; } }));`);
+    return;
+  }
+  for (const as of /^match/.test(f) ? [['"b"'], ["/b/g"], ["/(x)?b/g"], []] : [["K"], ["K", "K"], ['"b"', "K"], ["/(x)?b/g", "F"], ["/(?<n>b)/g", "G"], ['"b"', "F"], ["/b/g", '"$&c"'], [], ["undefined", "undefined"]]) m.line(`const r: any = ("abc" as any)${call(f)}(${filled(m, as)}); console.log(typeof r); ${through("r")}`);
 });
 for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (m) => {
   if (/^(on|once|addListener)$/.test(f)) m.line(`const p: any = process.stdout; console.log(p.${f}("nothing", ${back}) === p);`);
+  else if (["text", "json", "arrayBuffer", "bytes", "blob", "formData"].includes(f)) m.line(`const res = new Response("1", { headers: { "content-type": "application/x-www-form-urlencoded" } }); console.log(typeof await res.${f}());`);
+  else if (f === "clone") m.line('console.log(new Response("x").clone().status);');
+  else if (["get", "getSetCookie", "has", "set", "append", "delete"].includes(f)) m.line(`console.log((new Headers() as any).${f}("x", "y"));`);
+  else if (f === "getAll") m.line('console.log(new FormData().getAll("x"));');
+  else if (f === "stream" || f === "getReader" || f === "read") m.line('console.log((await new Blob(["x"]).stream().getReader().read()).value);');
+  else if (f === "concat") m.line(`const xs: any = /a/.exec("a"); console.log(xs.concat(["z"], 1), xs.concat(...[[2], [3]]));`);
   else if (f === "postMessage") return;                  // (a port comes from a thread alone)
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
 });
 for (const [name, { ctor, methods }] of libraryClasses) {
-  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (/^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
+  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "DataView" ? "new DataView(new ArrayBuffer(32))" : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
   // (a generator is made by a function of the program: one that is handed things and yields them, one that yields what is in
   //  an array and in another generator, and one that catches what it is thrown and yields that)
   const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
@@ -121,7 +146,11 @@ for (const [name, { ctor, methods }] of libraryClasses) {
       for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${waited} ${through("r")} ${through("c")}`);
     }
   });
-  if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
+  if (name === "DataView") program("new DataView", (m) => {
+    for (const as of [["new ArrayBuffer(32)", "K", "K"], ["new SharedArrayBuffer(32)", "K"], ["K"]]) for (const args of ways(m, as))
+      m.line(`const c = new DataView(${args}); console.log(c instanceof DataView, c.byteOffset, c.byteLength, c.buffer.byteLength);`);
+  });
+  else if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
   else if (name !== EACH && name !== HELPER && name !== GENERATOR && name !== ASYNC_GENERATOR) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
@@ -133,7 +162,18 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   });
 }
 for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
-else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(${c === "RegExp" ? '"a", "g"' : "8"}); console.log(typeof r);`); });
+else if (c === "File") program("new File", (m) => m.line('console.log(new File(["x"], "x", { get type() { return "text/plain"; } }).size);'));
+else if (c === "URLSearchParams") program("new URLSearchParams", (m) => m.line('console.log(new URLSearchParams({ get x() { return "x"; } }).get("x"));'));
+else if (c === "AbortController" || c === "FormData") program(`new ${c}`, (m) => m.line(`console.log(typeof new ${c}());`));
+else if (["Blob", "Headers", "Request", "Response"].includes(c)) program(`new ${c}`, (m) => {
+  const args = c === "Blob" ? ['["a", new Uint8Array(2)]', 'ASKED(type: "text/plain")'] : c === "Headers" ? ['ASKED(name: "text")'] : c === "Request" ? ['"https://example.invalid/"'] : ["new Uint8Array(3)"];
+  for (const a of ways(m, args)) m.line(`const r: any = new ${c}(${a}); console.log(typeof r, r.size, r.url, r.status);`);
+});
+else if (["String", "Number", "Boolean", "RegExp"].includes(c)) program(`new ${c}`, (m) => {
+  for (const as of [[], ["K"], ["K", "K"], ['"a"', '"g"'], ["/x/"]]) for (const args of ways(m, as))
+    m.line(`const r: any = new ${c}(${args}); console.log(typeof r, typeof r.valueOf(), r.constructor === ${c});`);
+});
+else program(`new ${c}`, (m) => { m.line(`const r: any = new ${c}(8); console.log(typeof r);`); });
 for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   m.line("Error.stackTraceLimit = 0; console.log(Error.stackTraceLimit);");        // (a stack says where the program stands)
   const reads = "console.log(typeof e.message, typeof e.name, typeof e.stack, String(e), e.toString(), e instanceof Error, `${e}`.length, typeof e.cause, Object.keys(e)); console.log(e, [e], { in: e }, JSON.stringify(e)); throw e;";
