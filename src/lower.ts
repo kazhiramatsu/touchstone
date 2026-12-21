@@ -287,6 +287,7 @@ class Lowering {
   /** Has one of them an index for its name? */
   private numbered: boolean | undefined;
   private borrowedArrays = false;
+  private readonly prototypeMethods = new Map<ts.PropertyAccessExpression, string>();
   /** Which of `process` and `process.argv` stand somewhere as values. */
   private readonly processBy = new Set<string>();
   /** The places of what the library has made once, by its name. */
@@ -422,6 +423,7 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
+      if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
       const text = this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
@@ -1663,6 +1665,10 @@ class Lowering {
   private identifier(e: ts.Identifier): number {
     const s = this.symbol(e);
     if (this.isUndefined(e)) return this.undef(e);
+    if (e.text === "arguments" && !s?.declarations?.length) {
+      const q = this.slicedArguments(e);
+      if (q !== undefined) return q;
+    }
     const lib = this.libraryName(e);
     if (lib !== undefined && libraryClasses.has(lib)) return this.libraryClass(lib);
     // (Array and RegExp may stand on the right of instanceof. Neither is a function of the program,
@@ -1677,6 +1683,27 @@ class Lowering {
     if (lib !== undefined) return (lib === "Symbol" ? undefined : this.libraryValue(lib, e)) ?? this.refuse(e, `the library's ${lib} as a value`);
     const why = this.strange(e, s);
     return s && !why ? this.read(this.variable(s), e) : this.refuse(e, `${e.text}, ${why}`);
+  }
+  /** Only where slice reads them, by index. An arrow sees the arguments of the
+   *  function around it. Even a function without a rest parameter can be given more. */
+  private slicedArguments(e: ts.Identifier): number | undefined {
+    const call = e.parent;
+    if (!ts.isCallExpression(call)) return undefined;
+    const c = bare(call.expression);
+    const method = this.libraryPath(c) === "Reflect.apply" && call.arguments[1] === e ? call.arguments[0]
+      : ts.isPropertyAccessExpression(c) && ["call", "apply", "bind"].includes(c.name.text) && call.arguments[0] === e ? c.expression : undefined;
+    if (!method || (this.methodPath(bare(method)) ?? this.libraryAlias(method)) !== "Array.prototype.slice") return undefined;
+    const f = ts.findAncestor(e, (p) => isFunction(p) && !ts.isArrowFunction(p)), id = f && this.fnOf.get(f);
+    if (id === undefined) return undefined;
+    const fn = this.fns[id]!;
+    if (fn.rest === null) this.writing(id, () => this.emit(["arr", fn.rest = this.temp(e)], e));
+    const d = this.temp(e), x = this.temp(e);
+    this.emit(["obj", d], e);
+    this.emit(["define", d, "length", this.prim("num", e)], e);
+    for (const q of fn.params) this.emit(["copy", x, q], e);
+    this.emit(["elem", x, fn.rest!], e);
+    this.emit(["defineIndex", d, this.prim("num", e), x], e);
+    return d;
   }
   /** Why the name cannot be read or assigned as a variable, a function or a class of the program's. */
   private strange(e: ts.Identifier, s: ts.Symbol | undefined): string | undefined {
@@ -1805,6 +1832,34 @@ class Lowering {
     }
     return out;
   }
+  /** A name for the prototype itself, only where every use takes a known method.
+   *  A single store through the name, or passing the prototype on, rules this out. */
+  private methodsOnly(d: ts.VariableDeclaration, e: ts.PropertyAccessExpression): void {
+    const lib = this.libraryPath(e), id = d.name;
+    if ((lib !== "Array.prototype" && lib !== "Object.prototype") || !ts.isIdentifier(id) ||
+        !ts.isVariableDeclarationList(d.parent) || !(d.parent.flags & ts.NodeFlags.Const) || ambient(d)) return;
+    const s = this.symbol(id);
+    if (s?.declarations?.length !== 1) return;
+    const uses = new Map<ts.PropertyAccessExpression, string>();
+    const escapes = (n: ts.Node): boolean => {
+      if (!ts.isIdentifier(n)) return !!ts.forEachChild(n, escapes);
+      if (n === id || n.text !== id.text) return false;
+      const p = n.parent;
+      if (ts.isExportSpecifier(p)) return true;
+      if (this.symbol(n) !== s) return false;
+      if (!ts.isPropertyAccessExpression(p) || p.expression !== n) return true;
+      const path = `${lib}.${p.name.text}`, at = p.parent;
+      if (!borrowed.has(path)) return true;
+      uses.set(p, path);
+      return !(ts.isTypeOfExpression(at) || (ts.isPropertyAccessExpression(at) && at.expression === p) ||
+        (ts.isVariableDeclaration(at) && at.initializer === p && ts.isIdentifier(at.name)) ||
+        (ts.isCallExpression(at) && at.arguments[0] === p && this.libraryPath(at.expression) === "Reflect.apply"));
+    };
+    if (!escapes(this.file) && uses.size) {
+      this.prototypeMethods.set(e, lib);
+      for (const [use, path] of uses) this.prototypeMethods.set(use, path);
+    }
+  }
   /** A prototype is safe to look at here only where nobody can keep it. Even an indexed write of a number
    *  through another name for it can change what every array or bigint has. */
   private looksOnly(e: ts.Expression): boolean {
@@ -1819,7 +1874,13 @@ class Lowering {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     const lib = this.libraryPath(e), of = this.libraryPath(e.expression);
-    if ((lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
+    const method = this.prototypeMethods.get(e);
+    if (method && borrowed.has(method)) {
+      this.receiver(e.expression, `.${e.name.text}`);
+      this.take(e.name, e.questionDotToken);
+      return this.libraryValue(method, e)!;
+    }
+    if (method || (lib === "BigInt.prototype" || lib === "Array.prototype") && this.looksOnly(e)) {
       this.takeAll(e);
       const f = this.temp(e), d = this.temp(e);
       this.emit(["outside", f], e);
@@ -1892,7 +1953,8 @@ class Lowering {
 
   /** A method by its written name, including the one under the iterator symbol. */
   private methodPath(e: ts.Expression): string | undefined {
-    if (!ts.isElementAccessExpression(e)) return this.libraryPath(e);
+    if (ts.isPropertyAccessExpression(e)) return this.prototypeMethods.get(e) ?? this.libraryPath(e);
+    if (!ts.isElementAccessExpression(e)) return this.libraryName(e);
     const k = this.named(e.argumentExpression), path = this.libraryPath(e.expression);
     return k !== undefined && path?.endsWith(".prototype") ? `${path}.${k}` : undefined;
   }

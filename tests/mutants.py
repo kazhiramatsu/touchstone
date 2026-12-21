@@ -654,6 +654,11 @@ MUTANTS = [
     ("a borrowed array method can run nothing at the next step", L, '...(this.borrowedArrays ? [] : [EACH])', 'EACH'),
     ("a borrowed array method has no join to call", B, 'borrow("Array", "toString", asksFor("join"));', ''),
     ("a borrowed array method has no toString to call", B, 'borrow("Object", "toLocaleString", asksFor("toString"));', ''),
+    ("a borrowed slice leaves out the named arguments", L, '    for (const q of fn.params) this.emit(["copy", x, q], e);', ''),
+    ("a borrowed slice leaves out the extra arguments", L, '    this.emit(["elem", x, fn.rest!], e);', ''),
+    ("a borrowed slice sees only its own arguments", L, 'const f = ts.findAncestor(e, (p) => isFunction(p) && !ts.isArrowFunction(p)), id = f && this.fnOf.get(f);', 'const f = ts.findAncestor(e, isFunction), id = f && this.fnOf.get(f);'),
+    ("a borrowed method cannot be read through a name for the prototype", L, 'this.methodsOnly(n, n.initializer);', 'void n;'),
+    ("a borrowed prototype can be used for a store", L, 'if (!escapes(this.file) && uses.size) {', 'if (!escapes(this.file) || uses.size) {'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
