@@ -398,6 +398,8 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("an array asks no element for its locale text", B, 'o.emit(["callm", r, other, "toLocaleString", args.slice(0, 2)]);', ''),
+    ("an array takes the result of toLocaleString for a text", B, 'o.emit(["coerce", r]);\n  o.emit(["prim", d, "str"]);', 'o.emit(["prim", d, "str"]);'),
     ("a web constructor for Request gives nothing", B, 'Request: webObject(false),', ''),
     ("a web constructor for Response gives nothing", B, 'Response: webObject(false),', ''),
     ("a web constructor for Headers gives nothing", B, 'Headers: webObject(true),', ''),
@@ -461,7 +463,7 @@ MUTANTS = [
     ("an array copied by `with` loses the replacement", B, 'start === 1 ? [args[1] ?? undef(o)]', 'start === 1 ? []'),
     ("an array copied by `toSpliced` has no new elements", B, ' : args.slice(2)) o.emit(["putElem", r, v]);', ' : []) o.emit(["putElem", r, v]);'),
     ("an array gives its text without asking its elements", B, 'const arrayText: ArrayCall = (o, a, _args, d) => { o.emit(["coerce", a]);', 'const arrayText: ArrayCall = (o, a, _args, d) => {'),
-    ("an array gives a copy for `valueOf`", B, 'valueOf: sameArray,', 'valueOf: arrayText,'),
+    ("an array gives a text for `valueOf`", B, 'valueOf: sameArray,', 'valueOf: arrayText,'),
     ("an array forgets the key for `hasOwnProperty`", B, 'hasOwnProperty: asksKey,', 'hasOwnProperty: saysYesOrNo,'),
     ("an array forgets the key for `propertyIsEnumerable`", B, 'propertyIsEnumerable: asksKey,', 'propertyIsEnumerable: saysYesOrNo,'),
     ("an array gives itself for `isPrototypeOf`", B, 'isPrototypeOf: saysYesOrNo,', 'isPrototypeOf: sameArray,'),

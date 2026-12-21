@@ -80,6 +80,10 @@ for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => 
 });
 const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`);
 for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
+  if (f === "toLocaleString") {
+    for (const as of [[], ["K"], ["K", "K"], ["K", "K", "K"]]) m.line(`const x = new class { toLocaleString(a: any, b: any): any { console.log(a, b); return ${m.object()}; } }(); console.log(([[x]] as any).toLocaleString(${m.args(as)}));`);
+    return;
+  }
   for (const as of [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["0", "K"], ["K", "K"], ["1", "1", "K"], ["0", "1", "K", "K"], [], ["undefined"], ["undefined", "K"], ["[K]"], ["[K]", "K"]]) {
     const xs = m.args(["K"]), args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
     m.line(`const xs: any[] = [${xs}, 2, , undefined]; const r: any = (xs as any)${call(f)}(${args.join(", ")}); console.log(typeof r, Array.isArray(r), r === xs, xs.length); for (const x of xs) void x; if (Array.isArray(r) || typeof r === "object" && r !== null && typeof r.next === "function") for (const x of r) void x;`);

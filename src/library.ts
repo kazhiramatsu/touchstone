@@ -713,6 +713,17 @@ const changed = (start: number): ArrayCall => (o, a, args, d) => {
   o.emit(["copy", d, r]);
 };
 const arrayText: ArrayCall = (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); };
+const localeText: ArrayCall = (o, a, args, d) => {
+  // (the same two arguments go all the way down into arrays. Each other element gives what goes into
+  //  the text by its own method, which can give something still to be turned into a text)
+  const x = element(o, a), arrays = o.temp(), other = o.temp(), r = o.temp();
+  o.emit(["assume", arrays, x, ["arr"], true]);
+  o.emit(["elem", x, arrays]);
+  o.emit(["assume", other, x, ["arr"], false]);
+  o.emit(["callm", r, other, "toLocaleString", args.slice(0, 2)]);
+  o.emit(["coerce", r]);
+  o.emit(["prim", d, "str"]);
+};
 const sameArray: ArrayCall = (o, a, _args, d) => o.emit(["copy", d, a]);
 const saysYesOrNo: ArrayCall = (o, _a, _args, d) => o.emit(["prim", d, "bool"]);
 const asksKey: ArrayCall = (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "bool"]); };
@@ -762,6 +773,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   toSorted: (o, a, args, d) => { asks(o, a, args); const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
   toReversed: (o, a, _args, d) => { const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
   toString: arrayText,
+  toLocaleString: localeText,
   valueOf: sameArray,
   hasOwnProperty: asksKey, propertyIsEnumerable: asksKey,
   isPrototypeOf: saysYesOrNo,
