@@ -398,6 +398,11 @@ MUTANTS = [
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
+    ("a literal never answers a question about its own keys", B, 'o.emit(["call", d, f, literal, args]);', ''),
+    ("a key on a literal never becomes a text", B, 'if (args[0] !== undefined) o.emit(["coerce", where(o, args[0], simple)]);', ''),
+    ("a function never has a property", B, 'o.emit(["assume", simple, receiver, ["made", "function"], true]);', ''),
+    ("a primitive besides a text or number has no properties", B, 'o.emit(["assume", simple, other, ["typeof", "function"], false]);', ''),
+    ("a typed array cannot be asked for its own keys", B, 'push: absent, pop: absent, concat: absent,\n  ...keyMethods,', 'push: absent, pop: absent, concat: absent,'),
     ("a constant has no methods of Math", B, ' Math: opaque,', ''),
     ("a constant has no methods of JSON", B, ' JSON: opaque,', ''),
     ("a constant has no methods of Atomics", B, ' Atomics: opaque,', ''),

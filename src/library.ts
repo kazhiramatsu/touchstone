@@ -782,6 +782,28 @@ const saysYesOrNo: ArrayCall = (o, _a, _args, d) => o.emit(["prim", d, "bool"]);
 const asksKey: ArrayCall = (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "bool"]); };
 
 const keyMethods = { hasOwnProperty: asksKey, propertyIsEnumerable: asksKey, };
+/** Only classes and their instances, and objects with a possible getter, still have to be asked by name.
+ *  A literal can have its own function as well: that one gets the key as it was given. */
+export function keyQuestion(o: Out, v: number, k: string, args: number[], d: number): number {
+  const receiver = o.temp(), other = o.temp(), simple = o.temp(), object = o.temp(), left = o.temp();
+  for (const t of ["object", "function"]) o.emit(["assume", receiver, v, ["typeof", t], true]);
+  o.emit(["assume", other, v, ["typeof", "object"], false]);
+  o.emit(["assume", simple, other, ["typeof", "function"], false]);
+  o.emit(["assume", simple, receiver, ["made", "function"], true]);
+  o.emit(["assume", object, receiver, ["made", "function"], false]);
+  if (o.accessors.has(k)) o.emit(["copy", left, object]);
+  else {
+    const literal = o.temp(), f = o.temp();
+    o.emit(["assume", literal, object, ["made", "literal"], true]);
+    o.emit(["assume", left, object, ["made", "literal"], false]);
+    o.emit(["own", f, literal, k]);
+    o.emit(["call", d, f, literal, args]);
+    o.emit(["copy", simple, literal]);
+  }
+  if (args[0] !== undefined) o.emit(["coerce", where(o, args[0], simple)]);
+  o.emit(["copy", d, where(o, prim(o, "bool"), simple)]);
+  return left;
+}
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
@@ -841,6 +863,7 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   // (none of these three is on a typed array, even a Buffer. A call through an array type throws:
   //  neither a callback nor an element of the program can get there)
   push: absent, pop: absent, concat: absent,
+  ...keyMethods,
   // (set takes its source by index, even where it has an iterator)
   set: (o, _a, [from, offset], d) => {
     coerce(o, [offset]);
