@@ -181,9 +181,11 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 ## Before a commit
 
 A minute on one's own machine: `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, and after a
-change to the kernel `npm run kernel`. After a change to the lowering, the library or the rules also `node tests/fixtures.ts
-~/dev/garnet/tests/conformance/exhaustive/*` ("wrong" and FAULT stay at 0), and the faults in `tests/mutants.py` that the
-change is about, by their names. The tests share their work among processes (`tests/share.ts`), and what a program has shown
+change to the kernel `npm run kernel`. After a change to the lowering, the library or the rules also `node tests/fixtures.ts`
+over garnet's programs ("wrong" and FAULT stay at 0), and the faults in `tests/mutants.py` that the change is about, by their
+names. The hosted run takes garnet's main, which may have programs that `~/dev/garnet`'s checkout, on another branch, has
+not: take them from there (`git -C ~/dev/garnet fetch origin main` and `git -C ~/dev/garnet archive origin/main
+tests/conformance/exhaustive | tar x -C DIR`), as 4ca5e97 was red on one of them. The tests share their work among processes (`tests/share.ts`), and what a program has shown
 under Node is kept as long as it would be recorded in the same way (`tests/kept.ts`).
 
 Everything else runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about a quarter of an hour), with a
