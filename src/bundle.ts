@@ -109,7 +109,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
 
   // ----- what the names stand for -----
 
-  const tops = new Map<ts.Symbol, { file: ts.SourceFile; text: string; ambient: boolean }>(), copies = new Map<ts.Symbol, ts.ExportAssignment>();
+  const tops = new Map<ts.Symbol, { file: ts.SourceFile; text: string; ambient: boolean }>(), copies = new Map<ts.Symbol, ts.ExportAssignment>(), unthere = new Set<ts.ExportAssignment>();
   /** The symbol as the rest of its module and the others know it. */
   const one = (s: ts.Symbol): ts.Symbol => checker.getExportSymbolOfSymbol(s);
   /** Is the variable assigned anywhere after its declaration? */
@@ -132,14 +132,20 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     //  a declaration of it further down as well, and what is declared below the export is not there yet: that has no rule,
     //  by a name that nothing declares. TypeScript gives the name the type of x, which the value of that time would not have)
     const of = ts.isIdentifier((s as ts.ExportAssignment).expression) ? checker.getSymbolAtLocation((s as ts.ExportAssignment).expression) : undefined, e = of && ended(of);
-    // (and counted by the name: TypeScript makes two symbols of a `var` that is exported once and declared again)
+    // (and counted by the name: TypeScript makes two symbols of a `var` that is exported once and declared again. A module
+    //  has run before the one that imports it, but not in a cycle: then it is the order of `files`. A function is there
+    //  before anything runs, and what is a type alone is no value of any time)
     const once = (x: ts.Symbol): boolean => {
+      if (!(x.flags & ts.SymbolFlags.Value)) return true;
       const d = x.declarations?.length === 1 ? x.declarations[0]! : undefined, g = d?.getSourceFile();
       if (!d || !g || g.statements.flatMap((t) => declared(t)).filter((n) => n.text === x.name).length !== 1) return false;
-      return ts.isFunctionDeclaration(d) || ((g !== f || d.end <= s.pos) && (ts.isClassDeclaration(d) || ts.isVariableDeclaration(d)));
+      const before = g === f ? d.end <= s.pos : files.indexOf(g) < files.indexOf(f);
+      return ts.isFunctionDeclaration(d) || (before && (ts.isClassDeclaration(d) || ts.isVariableDeclaration(d)));
     };
     if (e && tops.has(e) && !assigned.has(e) && once(e)) continue;
-    if (e && tops.has(e) && !assigned.has(e)) { tops.set(t, { file: f, text: "default_of_what_is_not_there_yet_or_is_declared_again", ambient: false }); continue; }
+    // (that has no rule: the name is used where the export stands, so that a program that names it as a type alone is
+    //  refused too)
+    if (e && tops.has(e) && !assigned.has(e)) { tops.set(t, { file: f, text: "default_of_what_is_not_there_yet_or_is_declared_again", ambient: false }); unthere.add(s as ts.ExportAssignment); continue; }
     copies.set(t, s as ts.ExportAssignment);
     tops.set(t, { file: f, text: "default", ambient: false });
   }
@@ -307,7 +313,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
       if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }
       if (ts.isExportAssignment(s) && !s.isExportEquals) {
         const t = checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default);
-        if (t && copies.get(t) === s) { patch(s.getStart(f), s.expression.getStart(f), `const ${named.get(t)} = `); visit(s.expression); } else patch(s.getStart(f), s.getEnd(), ";");
+        if (t && copies.get(t) === s) { patch(s.getStart(f), s.expression.getStart(f), `const ${named.get(t)} = `); visit(s.expression); } else patch(s.getStart(f), s.getEnd(), t && unthere.has(s) ? `void ${named.get(t)};` : ";");
         continue;
       }
       if (ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && local(s.name) && s.body && ts.isModuleBlock(s.body)) {
