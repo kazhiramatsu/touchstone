@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, awaited, awaitedEach, settle, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -1849,7 +1849,7 @@ class Lowering {
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
       // which has no rule for it)
       const written = (methods: ReadonlyMap<string, ArrayCall>): ArrayCall | undefined => (k !== undefined && (more === undefined || fixed.length >= (alike.get(k) ?? Infinity)) ? methods.get(k) : undefined);
-      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], written(outsideCalls)], [["typeof", "string"], written(stringCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
+      const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], written(outsideCalls)], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
       for (const [test, method] of kinds) {
         // (something from outside may be an array and may be a string. If it is not asked here it is not asked as one of
         //  those either, but by the name)

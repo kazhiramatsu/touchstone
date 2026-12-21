@@ -97,6 +97,9 @@ piece("the tables", () => {
     if (there.size === 0 || there.size !== copy.size || [...there].some((k) => !copy.has(k))) fail("tables", `${name}: the prover's copy is another list than the kernel's`);
     if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
   }
+  // (numberCalls relies on their absence, also where a Buffer can stand for an array of numbers)
+  for (const k of ["push", "pop", "concat"]) for (const c of [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float16Array, Float32Array, Float64Array, Buffer])
+    if (k in c.prototype) fail("tables", `${c.name} has ${k}`);
   for (const b of answer.bad) fail("tables", b);
   // a method that one of the library's classes here does not have would be one that nothing is said of, and one that Node's
   // does not have would be found in it (`"return" in xs.values()`)

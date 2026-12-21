@@ -728,6 +728,7 @@ const sameArray: ArrayCall = (o, a, _args, d) => o.emit(["copy", d, a]);
 const saysYesOrNo: ArrayCall = (o, _a, _args, d) => o.emit(["prim", d, "bool"]);
 const asksKey: ArrayCall = (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "bool"]); };
 
+const keyMethods = { hasOwnProperty: asksKey, propertyIsEnumerable: asksKey, };
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
@@ -775,14 +776,18 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   toString: arrayText,
   toLocaleString: localeText,
   valueOf: sameArray,
-  hasOwnProperty: asksKey, propertyIsEnumerable: asksKey,
+  ...keyMethods,
   isPrototypeOf: saysYesOrNo,
   join: (o, a, args, d) => { coerce(o, [a, args[0]]); o.emit(["prim", d, "str"]); },
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 
-/** Those of an array of numbers that may run code of the program. */
+const absent: ArrayCall = (o, _a, _args, d) => o.emit(["undef", d]);
+/** Those of an array of numbers that may run code of the program, and a few that it lacks. */
 export const numberCalls = new Map<string, ArrayCall>(Object.entries({
+  // (none of these three is on a typed array, even a Buffer. A call through an array type throws:
+  //  neither a callback nor an element of the program can get there)
+  push: absent, pop: absent, concat: absent,
   // (set takes its source by index, even where it has an iterator)
   set: (o, _a, [from, offset], d) => {
     coerce(o, [offset]);
@@ -841,7 +846,17 @@ const converted = (kind: PKind, count: number, missing = false): ArrayCall => (o
   all(o, args.slice(0, count), d, kind);
   if (missing) o.emit(["undef", d]);
 };
+/** The radix or precision need not be a number yet. */
+export const numericCalls = new Map<string, ArrayCall>(Object.entries({
+  toString: converted("str", 1), toFixed: converted("str", 1), toPrecision: converted("str", 1), toExponential: converted("str", 1),
+  ...keyMethods,
+}));
+/** A list of locales and options can have getters of their own. */
+const localeCase: ArrayCall = (o, _s, args, d) => { data(o, args.slice(0, 1)); o.emit(["prim", d, "str"]); };
 export const stringCalls = new Map<string, ArrayCall>(Object.entries({
+  ...keyMethods,
+  toLocaleLowerCase: localeCase, toLocaleUpperCase: localeCase,
+  localeCompare: (o, _s, args, d) => { coerce(o, [args[0]]); data(o, args.slice(1, 3)); o.emit(["prim", d, "num"]); },
   [ITERATOR]: (o, _s, _args, d) => through(o, prim(o, "str"), d),
   trimLeft: converted("str", 0), trimRight: converted("str", 0),
   concat: converted("str", Infinity), repeat: converted("str", 1), normalize: converted("str", 1),
