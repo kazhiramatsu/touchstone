@@ -16,9 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -77,25 +77,27 @@ const sourceOf = bound(Function.prototype.toString), includes = bound(String.pro
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, ownKeys = Reflect.ownKeys;
+const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, asyncIterator = Symbol.asyncIterator, ownKeys = Reflect.ownKeys;
 const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
-const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k);
+const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k === ${JSON.stringify(ASYNC_ITERATOR)} ? asyncIterator : k);
 function native(name, p) {
   setOf(protos, p, name);
   for (let o = p; o !== null && o !== Object.prototype; o = proto(o)) for (const k of ownKeys(o)) {
     const d = own(o, k), f = d.value;
-    if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k));
+    if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator || k === asyncIterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k === asyncIterator ? ${JSON.stringify(ASYNC_ITERATOR)} : k));
   }
 }
-for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
+for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
 for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const generatorProto = proto(proto((function* () { })()));
 native(${JSON.stringify(GENERATOR)}, generatorProto);
+const asyncGeneratorProto = proto(proto((async function* () { })()));
+native(${JSON.stringify(ASYNC_GENERATOR)}, asyncGeneratorProto);
 const standing = ${STANDING};
 for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
-const kept = [], known = new WeakSet(), whole = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
+const kept = [], known = new WeakSet(), whole = new WeakSet(), met = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
 function name(v) {
   if (v === undefined || v === null) return ["undef"];
@@ -112,18 +114,20 @@ function name(v) {
   const p = proto(v), ks = keys(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
   if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
+  if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
 }
 export function $N(at, v) {
-  // (nothing is read from the object: a class of the program's may have an accessor under any name)
+  // (nothing is read from the object: a class of the program's may have an accessor under any name. What a function of the
+  //  library gives may be what was there before, as \`Promise.resolve(p)\` gives p)
   const p = proto(v), c = p === null ? undefined : getOf(library, p);
-  if (c !== undefined && !hasOf(made, v)) { setOf(made, v, ["inst", c + " " + at]); keep(v); }
+  if (c !== undefined && !hasOf(made, v) && !knownTo(met, v)) { setOf(made, v, ["inst", c + " " + at]); keep(v); }
   know(whole, v);
   return v;
 }
 export function $S(q, v) {
   let d = name(v);
-  if (d[0] === "inst") keep(v);
+  if (d[0] === "inst") { keep(v); know(met, v); }
   if (d[0] === "const") {                    // (of a place that takes a thousand different numbers the kind is enough)
     const k = q + d[1], n = many[k] ?? 0;
     if (n > 1000) d = ["prim", d[1]]; else many[k] = n + 1;
@@ -244,7 +248,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
       return undefined;
     };
-    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
+    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : n.expression.getText() === "Symbol.asyncIterator" ? ASYNC_ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
     /** The methods among the members, by their names. (Of two members of one name the later is there, but for a signature,
      *  which is nowhere. A private one nobody else can name.) */
     const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
@@ -403,7 +407,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];
-        return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
+        return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
       case "outside": return OUTSIDE;

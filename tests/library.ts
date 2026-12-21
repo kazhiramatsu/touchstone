@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
-import { ITERATOR } from "../src/ir.ts";
-import { EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
+import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
+import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
@@ -76,7 +76,7 @@ for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => 
   for (const as of (given[f] ?? [["K"], ["1", "K"], ['"a"'], []]).slice(0, 4)) for (const args of ways(m, as)) m.line(`const f: any = ${f}, r: any = f(${args}); console.log(typeof r); ${through("r")}`);
   if (!/^(set|clear|queueMicrotask)/.test(f)) m.line(`const r: any = [${m.args(["K", "K"])}].map(${f} as any); console.log(r.length); for (const x of r) console.log(typeof x);`);
 });
-const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`);
+const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`);
 for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "iterator" : f}`, (m) => {
   for (const as of [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["0", "K"], ["K", "K"], ["1", "1", "K"], ["0", "1", "K", "K"], [], ["undefined"], ["undefined", "K"], ["[K]"], ["[K]", "K"]]) {
     const xs = m.args(["K"]), args = as.map((a) => (a === "F" ? back : a === "G" ? gives(m) : m.args([a])));
@@ -100,15 +100,21 @@ for (const [name, { ctor, methods }] of libraryClasses) {
   //  an array and in another generator, and one that catches what it is thrown and yields that)
   const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
     "try { yield K; } catch (e) { console.log(e); yield e; } return K;"];
-  const makers: ((m: Maker) => string)[] = name === GENERATOR ? generators.map((g) => (m: Maker) => `(function* (): Generator<any, any, any> { ${m.args([g])} })()`) : name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
-  for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k}`, (m) => {
+  // (and an async one waits for what it yields and returns, and goes through what `for await` and its `yield*` go through)
+  const waiting = ["const v = yield K; console.log(v); try { yield Promise.resolve(K); } finally { yield { then(ok: any): void { ok(K); } }; } return Promise.resolve(K);",
+    "yield* [K, Promise.resolve(K)]; const r = yield* (async function* () { yield K; return Promise.resolve(K); })(); yield r; yield* ((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ value: K, done: n++ > 1 }), return: async () => ({ value: K, done: true }) }) }))();",
+    "try { yield K; } catch (e) { console.log(e); yield e; } for await (const x of [K, Promise.resolve(K)]) yield x; return await K;"];
+  const makers: ((m: Maker) => string)[] = name === GENERATOR ? generators.map((g) => (m: Maker) => `(function* (): Generator<any, any, any> { ${m.args([g])} })()`) : name === ASYNC_GENERATOR ? waiting.map((g) => (m: Maker) => `(async function* (): AsyncGenerator<any, any, any> { ${m.args([g])} })()`) : name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
+  for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k === ASYNC_ITERATOR ? "async iterator" : k}`, (m) => {
     for (const as of k === "encodeInto" ? [['"ab"', "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
-      for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${through("r")} ${through("c")}`);
+      // (what an async generator gives is waited for, twice, and then it is gone through)
+      const waited = name === ASYNC_GENERATOR ? 'const v: any = await Promise.resolve(r).then((x: any) => x, (e: any) => e); console.log(typeof v, typeof v?.value); const w: any = await c.next(); console.log(typeof w.value); for await (const x of c) void x;' : "";
+      for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${waited} ${through("r")} ${through("c")}`);
     }
   });
   if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
-  else if (name !== EACH && name !== HELPER && name !== GENERATOR) program(`new ${name}`, (m) => {
+  else if (name !== EACH && name !== HELPER && name !== GENERATOR && name !== ASYNC_GENERATOR) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
     // (printed, such a thing is asked for its size and its elements)
     if (/^(Map|Set)$/.test(name)) for (const how of ["", '"%s", ', '"%o", ']) for (const own of ["size: any = K;", "[Symbol.iterator](): any { console.log(this.size); return [K].values(); }", "[Symbol.iterator](): any { return { next: () => ({ value: [K, K], done: true }), return: () => K }; }"])
@@ -129,6 +135,14 @@ for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   m.line(`try { (undefined as any).x; } catch (e: any) { console.log(e instanceof ${c}, e.constructor === ${c}, typeof e.message); if (e instanceof ${c}) { const x: K1 = e as any; void x; } }`);
 });
 
+// (`for await` goes through an object's own async iterator, or waits for what its iterator gives, one by one; where it is left
+//  early, what `return` gives is waited for)
+program("for await", (m) => {
+  for (const from of [...ITERABLES.map(([a]) => a!), "[Promise.resolve(K), { then(ok: any): void { ok(K); } }, ((p: any): any => (p.catch(() => 0), p))(Promise.reject(K))]", "(async function* () { yield K; yield Promise.resolve(K); return K; })()",
+    "((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: () => ({ value: K, done: n++ > 1 }), return: () => ({ then(ok: any): void { ok(K); } }) }) }))()", "((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ value: Promise.resolve(K), done: n++ > 1 }) }) }))()",
+    "((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: () => ({ then(ok: any): void { ok({ value: K, done: n++ > 1 }); } }) }), [Symbol.iterator]: () => [K].values() }))()", "{ [Symbol.asyncIterator]: K }", "{ [Symbol.asyncIterator]: null, [Symbol.iterator]: () => [K].values() }"])
+    for (const end of ["console.log(typeof x);", "{ console.log(typeof x); break; }", "throw x;"]) m.line(`for await (const x of ${m.args([from])} as any) ${end}`);
+});
 program("the constants", (m) => { for (const c of libraryConstants.keys()) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });
 
 // ----- Node's -----

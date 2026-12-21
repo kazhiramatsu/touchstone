@@ -6,10 +6,10 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, RESOLVE, SENT, VALUES, alike, awaited, settle, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, awaited, awaitedEach, settle, arrayCalls, numberCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -310,8 +310,9 @@ class Lowering {
   /** The functions that choose by a number what they make; who hands one of its own on to which; and which functions have a
    *  `new`. */
   private readonly choosing = new Set<number>();
-  /** In a generator function, the place of its object. */
+  /** In a generator function, the place of its object; and is it an async generator? */
   private generator: number | undefined;
+  private asyncGenerator = false;
   /** In an async function, its promise and the functions that settle it. */
   private waiting: { p: number; resolve: number; reject: number } | undefined;
   private readonly handsOn: [by: number, to: ts.Node][] = [];
@@ -1521,7 +1522,7 @@ class Lowering {
       case K.AwaitExpression: {
         // (at the top of a module it waits too. Meanwhile anything may happen: the promise that it makes says so as well, as a
         //  `new` does, but not because that is what happens)
-        if (this.waiting === undefined && this.fn !== 0) return this.refuse(e, "await outside of an async function");
+        if (!this.awaits()) return this.refuse(e, "await outside of an async function");
         push(this.deletes, this.fn, { node: e, name: undefined });
         return awaited(this.out(e, true), this.expr((e as ts.AwaitExpression).expression));
       }
@@ -1626,7 +1627,8 @@ class Lowering {
   /** The name of the property that an index writes out. */
   private named(e: ts.Expression): string | undefined {
     if (ts.isStringLiteralLike(e)) return e.text;
-    return ts.isPropertyAccessExpression(e) && e.name.text === "iterator" && this.libraryName(e.expression) === "Symbol" ? ITERATOR : undefined;
+    const symbol = ts.isPropertyAccessExpression(e) && this.libraryName(e.expression) === "Symbol" ? e.name.text : undefined;
+    return symbol === "iterator" ? ITERATOR : symbol === "asyncIterator" ? ASYNC_ITERATOR : undefined;
   }
 
   /** The object of a member access, at a place that its declared class is asked of. (`this` has been asked where the
@@ -1646,6 +1648,11 @@ class Lowering {
   /** What iterating over the expression gives. (That is a call of its `[Symbol.iterator]()`, and of the `next()` of what that
    *  gives.) */
   private each(e: ts.Expression, at: ts.Node): number { return this.iterated(this.receiver(e, "[Symbol.iterator]()"), [this.typeOf(e)], e, at); }
+  /** What `for await` over the expression gives, and an async generator's `yield*`. */
+  private eachAwaited(e: ts.Expression, at: ts.Node, through?: { sent: number }): number {
+    const types = [this.typeOf(e)], asked = ({ iterators, results }: { iterators: ts.Type[]; results: ts.Type[] }): Asked => (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") : this.relied(e, q, results, ".value"));
+    return awaitedEach(this.out(at), this.receiver(e, "[Symbol.asyncIterator]()"), { async: asked(this.iteration(types, true)), sync: asked(this.iteration(types)) }, through);
+  }
   private iterated(o: number, types: readonly ts.Type[], e: ts.Node, at: ts.Node, by = iterate): number {
     const { iterators, results } = this.iteration(types);
     return by(this.out(at), o, (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") : this.relied(e, q, results, ".value")));
@@ -1749,7 +1756,8 @@ class Lowering {
   }
   /** What stands between the brackets. (A symbol is no value here, only the name that it is written as.) */
   private index(e: ts.Expression): number {
-    if (this.named(e) !== ITERATOR) return this.expr(e);
+    const k = this.named(e);
+    if (k !== ITERATOR && k !== ASYNC_ITERATOR) return this.expr(e);
     this.takeAll(e);
     return this.prim("other", e);
   }
@@ -1848,28 +1856,43 @@ class Lowering {
     return ts.isBinaryExpression(e) && NO_STRING.has(e.operatorToken.kind) ? "" : undefined;
   }
 
-  /** What a function gives back: a generator's object keeps it, and an async function's promise is settled by it. */
+  /** May the code here wait? In an async function, and at the top of the module. */
+  private awaits(): boolean { return this.waiting !== undefined || this.asyncGenerator || this.fn === 0; }
+  /** What a function gives back: a generator's object keeps it (an async generator's what it waits for), and an async
+   *  function's promise is settled by it. */
   private returned(v: number, at: ts.Node): void {
-    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, v], at);
+    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, this.asyncGenerator ? awaited(this.out(at, true), v) : v], at);
     else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);
     else this.emit(["copy", this.fns[this.fn]!.ret, v], at);
   }
   /** `yield x` keeps x where the generator's object gives it, and comes out as what `next(v)` hands in. Meanwhile anything may
-   *  happen. `yield* xs` gives what xs gives, hands on what `next` hands in, and comes out as what xs has returned. */
+   *  happen. `yield* xs` gives what xs gives, hands on what `next` hands in, and comes out as what xs has returned. An async
+   *  generator waits for x first; its `yield*` goes through an async iterator, and what that gives is not waited for again,
+   *  unless it is what the generator returns with. */
   private yield(e: ts.YieldExpression): number {
     const g = this.generator, d = this.temp(e);
-    // (an async generator has no rule, and in front of the body is no generator yet)
-    if (g === undefined) return this.refuse(e, [ts.findAncestor(e.parent, isFunction)].some((f) => f !== undefined && modified(f, K.AsyncKeyword)) ? "an async generator" : "yield outside of a generator");
+    // (in front of the body is no generator yet)
+    if (g === undefined) return this.refuse(e, "yield outside of a generator");
     push(this.deletes, this.fn, { node: e, name: undefined });
     this.take(e.asteriskToken);
     if (!e.asteriskToken) {
-      this.emit(["set", g, VALUES, e.expression ? this.expr(e.expression) : this.undef(e)], e);
+      const v = e.expression ? this.expr(e.expression) : this.undef(e);
+      this.emit(["set", g, VALUES, this.asyncGenerator ? awaited(this.out(e, true), v) : v], e);
       this.emit(["get", d, g, SENT], e);
       this.emit(["undef", d], e);
       return d;
     }
     const sent = this.temp(e), of = e.expression!;
     this.emit(["get", sent, g, SENT], e);
+    if (this.asyncGenerator) {
+      this.emit(["get", sent, g, REJECTED], e);
+      const x = this.eachAwaited(of, e, { sent });
+      this.emit(["set", g, VALUES, x], e);
+      this.emit(["set", g, VALUES, awaited(this.out(e, true), x)], e);
+      this.emit(["copy", d, x], e);
+      this.emit(["undef", d], e);
+      return d;
+    }
     // (what an iterator has returned is what `yield*` gives; an array's and a string's give undefined)
     let returned = 0;
     const x = this.iterated(this.receiver(of, "[Symbol.iterator]()"), [this.typeOf(of)], of, e, (o, from, asked) => {
@@ -2113,7 +2136,10 @@ class Lowering {
     }));
   }
   /** Those of what iterating over the value gives. */
-  private eachTypes(types: readonly ts.Type[]): ts.Type[] { return this.apart(types).flatMap((t) => t.getNumberIndexType() ?? this.iteration([t]).values); }
+  private eachTypes(types: readonly ts.Type[], async = false): ts.Type[] {
+    const waited = (xs: ts.Type[]): ts.Type[] => (async ? xs.map((t) => this.checker.getAwaitedType(t) ?? t) : xs);
+    return this.apart(types).flatMap((t) => { const v = t.getNumberIndexType(); return v ? waited([v]) : [...(async ? this.iteration([t], true).values : []), ...waited(this.iteration([t]).values)]; });
+  }
   /** The types one by one, where a value may have one or another: for a type parameter what it is in any case. */
   private apart(types: readonly ts.Type[]): ts.Type[] { return types.flatMap((t) => (t.isUnion() ? this.apart(t.types) : [this.checker.getApparentType(t)])); }
   private memberTypes(types: readonly ts.Type[], is: (name: string) => boolean): ts.Type[] {
@@ -2121,9 +2147,10 @@ class Lowering {
   }
   /** What iterating over a value with one of the types goes through: the types of the iterators, of what their `next()` gives,
    *  and of the values in that. */
-  private iteration(types: readonly ts.Type[]): { iterators: ts.Type[]; results: ts.Type[]; values: ts.Type[] } {
+  /** What the program's types say of iterating over a value of one of them: of an async iterator, what is waited for. */
+  private iteration(types: readonly ts.Type[], async = false): { iterators: ts.Type[]; results: ts.Type[]; values: ts.Type[] } {
     const gives = (from: readonly ts.Type[], is: (name: string) => boolean): ts.Type[] => this.apart(this.memberTypes(from, is)).flatMap((t) => (t.flags & ts.TypeFlags.Any ? [t] : t.getCallSignatures().map((s) => s.getReturnType())));
-    const iterators = gives(types, (k) => k.startsWith("__@iterator")), results = gives(iterators, (k) => k === "next");
+    const iterators = gives(types, (k) => k.startsWith(async ? "__@asyncIterator" : "__@iterator")), results = gives(iterators, (k) => k === "next").map((t) => (async ? this.checker.getAwaitedType(t) ?? t : t));
     // (what stands with `done: true` is none of them)
     const going = this.apart(results).filter((t) => !this.memberTypes([t], (k) => k === "done").some((d) => this.checker.typeToString(d) === "true"));
     return { iterators, results, values: this.memberTypes(going, (k) => k === "value") };
@@ -2186,11 +2213,16 @@ class Lowering {
       if (!ts.isIdentifier(p.name)) this.bindName(p.name, q, p);
       else if (ts.isParameterPropertyDeclaration(p, n)) this.emit(["set", self, p.name.text, q], p);
     }
-    const generator = this.generator, waiting = this.waiting;
+    const generator = this.generator, waiting = this.waiting, asyncGenerator = this.asyncGenerator;
     this.generator = this.waiting = undefined;
+    this.asyncGenerator = false;
     if (modified(n, K.AsyncKeyword) && n.asteriskToken) {
+      // (as a generator's, and what its object gives is a promise)
       this.take(n.asteriskToken, ...(ts.getModifiers(n) ?? []));
-      this.emit(["norule", "an async generator"], n);
+      this.generator = this.temp(n);
+      this.asyncGenerator = true;
+      this.emit(["new", this.generator, this.libraryClass(ASYNC_GENERATOR), []], n);
+      this.emit(["copy", ret, this.generator], n);
     } else if (modified(n, K.AsyncKeyword)) {
       // (what the call gives is a promise, which what the body returns settles. The body runs until its first `await` at
       //  once, and the rest later, which here is in any case)
@@ -2214,6 +2246,7 @@ class Lowering {
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;
+    this.asyncGenerator = asyncGenerator;
     ({ fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making, above: this.above } = outer);
     return id;
   }
@@ -2510,11 +2543,13 @@ class Lowering {
       }
       case K.DoStatement: this.statement((s as ts.DoStatement).statement); this.expr((s as ts.DoStatement).expression); return;
       case K.ForInStatement: case K.ForOfStatement: {
-        const f = s as ts.ForOfStatement | ts.ForInStatement, names = ts.isForInStatement(f);
-        if (!names && f.awaitModifier) { this.refuse(s, "for await"); return; }
-        // (the names that an object has are texts: to go through them runs nothing)
+        const f = s as ts.ForOfStatement | ts.ForInStatement, names = ts.isForInStatement(f), waits = !names && f.awaitModifier !== undefined;
+        if (waits && !this.awaits()) { this.refuse(s, "for await outside of an async function"); return; }
+        // (the names that an object has are texts: to go through them runs nothing. `for await` waits before each round, and
+        //  at the end: meanwhile anything may happen)
         if (names) this.expr(f.expression);
-        const x = names ? this.prim("str", s) : this.each(f.expression, s), l = f.initializer;
+        if (waits) { this.take(f.awaitModifier); push(this.deletes, this.fn, { node: s, name: undefined }); }
+        const x = names ? this.prim("str", s) : waits ? this.eachAwaited(f.expression, s) : this.each(f.expression, s), l = f.initializer;
         if (ts.isVariableDeclarationList(l)) {
           if (l.flags & ts.NodeFlags.Using) { this.refuse(s, "using"); return; }
           const d = l.declarations[0];
@@ -2523,7 +2558,7 @@ class Lowering {
           this.take(l, d);
           this.bindName(d.name, x, l);
           if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
-        } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)]));
+        } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)], waits));
         this.statement(f.statement);
         return;
       }

@@ -9,7 +9,7 @@
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a test
 // of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is), born (what an instance has when
-// code first sees it), yields (generators) or awaits (promises and async functions). WHERE says in what each snippet is written, where that is not a function of its own: one of
+// code first sees it), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

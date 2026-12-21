@@ -3,9 +3,9 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
-import { ITERATOR, sources, target, type Args, type Instr } from "../src/ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, sources, target, type Args, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
-import { EACH, GENERATOR, PROMISE, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
 import { instrument } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
@@ -28,6 +28,7 @@ for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
 function never(): any { return [one, two]; }
 const all = (...rest: any[]): any => { const { p, ...others } = { p: 1, ...one }, [first, ...more] = [...rest, 1]; return [p, others, first, more]; }; all(1, ...list); one.m(...list); void new P(...list); class Q extends P { constructor(...xs: any[]) { super(...(xs as [any])); } } void new Q(1);
 void new RegExp(\`\${two}\`); delete one.none; console.log(Number(two), "%j", 1); void new A(); void { [key]: one };
+two = two | one.p; one.p |= two;
 `;
 /** The places that an instruction reads, as ways to let it read another instead. (src/ir.ts has the same list, as `sources`.) */
 type Read = (q: number) => Instr;
@@ -85,7 +86,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume typeof 0", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "values 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {
@@ -100,7 +101,7 @@ export const parts: Record<string, () => string[]> = {
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; void import.meta; f();", "1:24 DebuggerStatement", "1:42 MetaProperty"],
       ["debugger;", "1:1 DebuggerStatement"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
-      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(): any { } f();", "1:1 an async generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["async function f(): Promise<void> { for await (const x of [1]) void x; } f();", "1:37 for await"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
+      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(x = yield 1): any { } f();", "1:23 yield outside of a generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["function f(): void { for await (const x of [1]) void x; } f();", "1:22 for await outside of an async function"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       ["class A { get [A.name]() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
       ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
@@ -172,7 +173,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   },
   // (what TypeScript's declarations do not have is an `any`, and nobody would be asked for what comes of it)
   "the types of the library's functions"() {
-    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()", [PROMISE]: "Promise.resolve(1)" };
+    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()", [ASYNC_GENERATOR]: "(async function* (): AsyncGenerator<number, number, number> { return 1; })()", [PROMISE]: "Promise.resolve(1)" };
     // (TypeScript knows nothing of these three, which give primitives, nor of one that gives nothing)
     const old = new Set(["getYear", "setYear", "toGMTString", "Error.captureStackTrace"]);
     const uses = [...[...arrayCalls.keys()].map((k) => `([] as number[])${of(k)}`), ...[...libraryClasses].flatMap(([name, c]) => c.methods.flatMap(([ks]) => ks.filter((k) => !old.has(k)).map((k) => `${things[name] ?? `(null! as ${name}${/Map/.test(name) ? "<any, any>" : /Set/.test(name) ? "<any>" : ""})`}${of(k)}`))), ...[...libraryCalls.keys()].filter((k) => !old.has(k)), ...libraryConstants.keys(), ...libraryNews.keys()];

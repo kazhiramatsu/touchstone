@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ITERATOR, type Instr, type PKind } from "./ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, type Instr, type PKind } from "./ir.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
@@ -30,8 +30,8 @@ const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (c
 /** What is done with an iterator or with what its `next()` gives, where the program's types say what it is. */
 export type Asked = (q: number, what: "iterator" | "result") => number;
 /** A generator whose `yield*` goes through an iterator: it hands on what it is handed, to `next`, `return` and `throw`, and
- *  gives on what they give. */
-export interface Through { generator: number; sent: number }
+ *  gives on what they give. (An async generator gives on what they give, and not as it is: it has no `generator` here.) */
+export interface Through { generator?: number; sent: number }
 /** What the iterator gives one by one. */
 function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through): number {
   const r = o.temp();
@@ -39,7 +39,7 @@ function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through): 
   if (through === undefined) o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
   else {
     for (const m of ["return", "throw"]) o.emit(["callm", r, it, m, [through.sent]]);
-    o.emit(["set", through.generator, PASSED, r]);
+    if (through.generator !== undefined) o.emit(["set", through.generator, PASSED, r]);
   }
   const s = asked(r, "result");
   read(o, s, "done");                                     // (which a getter may give)
@@ -58,6 +58,30 @@ export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?:
 export function iterate(o: Out, e: number, asked?: Asked, through?: Through): number {
   const x = byIterator(o, e, asked, through);
   o.emit(["elem", x, e]);
+  return x;
+}
+
+/** What `for await` goes through, and an async generator's `yield*`: of an object's own async iterator each result is
+ *  waited for, and its value is what it is; of what has none, its iterator's values are waited for, one by one. What comes
+ *  from outside gives what comes from outside, as by its iterator. */
+export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Asked }, through?: Through): number {
+  const x = o.temp(), object = o.temp(), other = o.temp(), own = o.temp(), mine = o.temp(), it = o.temp(), r = o.temp();
+  for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
+  o.emit(["assume", other, object, ["arr"], false]);
+  o.emit(["assume", own, other, ["made", "numbers"], false]);
+  o.emit(["assume", mine, own, ["made", "outside"], false]);
+  o.emit(["callm", it, mine, ASYNC_ITERATOR, []]);
+  const its = asked.async(it, "iterator");
+  o.emit(["callm", r, its, "next", through === undefined ? [] : [through.sent]]);
+  // (where it is left before its end, what `return` gives is waited for as well)
+  if (through === undefined) { const done = o.temp(); o.emit(["callm", done, its, "return", []]); awaited(o, done); }
+  else for (const m of ["return", "throw"]) o.emit(["callm", r, its, m, [through.sent]]);
+  const s = asked.async(awaited(o, r), "result");
+  read(o, s, "done");                                     // (which a getter may give)
+  o.emit(["copy", x, read(o, s, "value")]);
+  const y = byIterator(o, e, asked.sync, through && { sent: through.sent });
+  o.emit(["elem", y, e]);
+  o.emit(["copy", x, awaited(o, y)]);
   return x;
 }
 
@@ -674,6 +698,11 @@ export const EACH = "(iterator)", HELPER = "(iterator helper)";
 /** The class of what a generator function gives: what is yielded and returned it keeps under VALUES, what `next(v)` hands in
  *  under SENT, and under PASSED what the iterators that `yield*` goes through give, which it gives on as they are. */
 export const GENERATOR = "(generator)", SENT = "\ue001sent", PASSED = "\ue001passed";
+/** The class of what an async generator function gives: as a generator's, but what its `next`, `return` and `throw` give is a
+ *  promise of it, and what is yielded or returned is waited for first. Under REJECTED it keeps what a promise that `return`
+ *  was given may be rejected with: V8 hands that on to the `next` of an iterator that `yield*` goes through (the
+ *  specification to its `throw`). */
+export const ASYNC_GENERATOR = "(async generator)", REJECTED = "\ue001rejected";
 
 const gives = (k: PKind): LibraryFunction => [0, (o, _self, _args, d) => o.emit(["prim", d, k])];
 const nothing: LibraryFunction = [0, (o, _self, _args, d) => o.emit(["undef", d])];
@@ -699,6 +728,13 @@ const resumed = (o: Out, self: number, d: number): void => {
   o.emit(["copy", d, made]);
   const passed = read(o, self, PASSED);
   for (const t of ["object", "function"]) o.emit(["assume", d, passed, ["typeof", t], true]);
+};
+/** What an async generator's `next` gives: a promise of what it yields or returns. */
+const promisedStep = (o: Out, self: number, d: number): void => {
+  const r = promised(o), made = o.temp();
+  next[1](o, self, [], made);
+  settle(o, r, made);
+  o.emit(["copy", d, r.p]);
 };
 const norule = (what: string): LibraryFunction => [0, (o) => o.emit(["norule", what])];
 const sized: LibraryClass["getters"] = [["size", gives("num")]];
@@ -799,5 +835,24 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); resumed(o, self, d); }]],
     [["return"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d); }]],
     [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); resumed(o, self, d); }]],
+  ] }],
+  // (`return(v)` waits for v first, and then hands it on where the generator stands, to a `yield*` too; its prototype's
+  //  `[Symbol.asyncIterator]()` gives itself)
+  [ASYNC_GENERATOR, { methods: [
+    [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); promisedStep(o, self, d); }]],
+    [["return"], [1, (o, self, [v], d) => {
+      const w = awaited(o, v!), object = o.temp(), thenable = o.temp(), why = o.temp(), told = o.temp();
+      o.emit(["set", self, SENT, w]);
+      o.emit(["set", self, VALUES, w]);
+      // (only a thenable is rejected, with whatever may be thrown)
+      for (const t of ["object", "function"]) o.emit(["assume", object, v!, ["typeof", t], true]);
+      o.emit(["assume", thenable, object, ["has", "then"], true]);
+      o.emit(["catch", why]);
+      o.emit(["assume", told, why, ["there", thenable], true]);
+      o.emit(["set", self, REJECTED, told]);
+      promisedStep(o, self, d);
+    }]],
+    [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); promisedStep(o, self, d); }]],
+    [[ASYNC_ITERATOR], itself],
   ] }],
 ]);

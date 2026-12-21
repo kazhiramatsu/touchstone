@@ -179,15 +179,15 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 451 answered, none wrongly (2,660 goals, 2,522 proved or never reached; 2,674,000 values seen); 487 "cannot tell". 15 of the 451 have open goals, and 13 of these 15 do put something else there when they run |
+| garnet's conformance fixtures, 941 programs | 465 answered, none wrongly (2,700 goals, 2,562 proved or never reached; 2,800,000 values seen); 473 "cannot tell". 15 of the 465 have open goals, and 13 of these 15 do put something else there when they run |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), and 1,800 with 17,000 for promises (`awaits`) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
-| the functions of the library and of Node and the methods of their classes, an object at every position | 497 programs, 247,000 values seen, none missing |
+| the functions of the library and of Node and the methods of their classes, an object at every position | 517 programs, 275,000 values seen, none missing |
 | the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,245 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 46 seconds. Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
@@ -210,8 +210,8 @@ checker followed tests better and fifty lines said what they had only meant.
    is used with.
 3. **The language**, in the order of what tsc-ts uses. Done (2026-12-20): iteration, `Map` and `Set`, patterns; all that a
    class can have; rest and spread; arrays of numbers, errors, `Object`'s functions, names made at run time, what programs
-   for the command line use of Node, several modules; generators, promises and async functions (2026-12-21). To come:
-   `for await` and async generators, methods with computed names, `Proxy`. What to mind:
+   for the command line use of Node, several modules; generators, promises and async functions, async generators and
+   `for await` (2026-12-21). To come: methods with computed names, `Proxy`. What to mind:
    - A Proxy of an A passes `instanceof A` and has none of an A's layout. It is a value of its own sort, which every
      such test lets through and no class type accepts: the most dangerous thing to take for an instance in garnet.
 4. **A large program**: tags as ranges and bits (`flags & F`), what a tag's test rules out, type guards by their bodies,
@@ -324,7 +324,7 @@ A generator is iteration seen from the inside: what it yields is what its `next(
 - **`yield*` is a loop that hands on what its generator is handed**, to the iterator's `next`, `return` and `throw`, and
   passes on the results of these as they are: they are the generator's own results, and may have more than `value` and
   `done`. It comes out as what the iterator returns, which for an array or a text is undefined.
-- **Not yet**: async generators, `for await`, and a `yield` in a parameter's default value (where there is no generator).
+- **Not yet**: a `yield` in a parameter's default value (where there is no generator).
 - **Asked of it**: a grammar of random snippets of its own (`yields`: what a generator yields and is handed, and a property
   that is tested on one side of a `yield` or of a `next()` and read on the other), nine faults in `tests/mutants.py`,
   and TypeScript's and garnet's test programs that have generators (250 and 90), which Node runs as the certificate says.
@@ -348,10 +348,28 @@ A generator is iteration seen from the inside: what it yields is what its `next(
   the methods of the other classes of the library's are by the object alone: what `then` gives depends on its function.
 - **Under Node** a promise that no `new` of the program makes is Node's, and is compared by its class; the functions that
   settle one are Node's too, and are compared as something from outside.
-- **Not yet**: `for await` and async generators.
 - **Asked of it**: a grammar of its own (`awaits`: what is waited for, settled, rejected and caught, and a property that is
   tested on one side of an `await` or of a call of an async function and read on the other), fourteen faults in
   `tests/mutants.py`, and the test programs of TypeScript and of garnet that have promises (623 and 113).
+
+## Async generators and `for await`
+
+- **An async generator is a generator whose results are promises.** Its object is of a class of the library's
+  (`(async generator)`): its `next`, `return` and `throw` give a promise of what a generator's give, and what it yields or
+  returns is waited for first. `[Symbol.asyncIterator]` is a name as `[Symbol.iterator]` is, which no text can spell; the
+  kernel takes it for a private name, so that whether something has it stays open.
+- **`for await` waits before each round and at its end**, so what was tested before the loop is read anew in its body, as
+  behind an `await`. Of an object's own async iterator each result is waited for, and its value is what it is; an object
+  without one goes through its iterator, and each value is waited for. What comes from outside is not asked for an async
+  iterator (the tables say nothing of what that gives): it gives what comes from outside, as by its iterator.
+- **An async generator's `yield*`** goes through such an iterator, hands on what it is handed, and yields what that gives
+  without waiting for it again; what it returns with is waited for. What `return(v)` is handed is waited for before it goes
+  anywhere (the specification's AsyncGeneratorUnwrapYieldResumption). Where v is rejected, the specification hands the
+  reason to the iterator's `throw` and V8 to its `next`: both are handed whatever may be thrown, where a thenable was given
+  to `return`. Written from the specification alone, that was a wrong "proved", which a random snippet found.
+- **Asked of it**: a grammar of its own (`streams`: what an async generator yields and is handed, what `for await` and
+  `yield*` go through, and a property that is tested on one side of a `yield`, an `await` or a round and read on the
+  other), sixteen faults in `tests/mutants.py`, and the test programs of TypeScript and of garnet that have them (73 and 35).
 
 ## What a class has
 

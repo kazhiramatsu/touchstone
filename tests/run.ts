@@ -25,9 +25,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
-import { ITERATOR } from "../src/ir.ts";
+import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
 import { standing } from "../src/node.ts";
-import { EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { forget } from "./kept.ts";
@@ -80,7 +80,7 @@ function refusals(met: ReadonlySet<string>): void {
 piece("the tables", () => {
   const lean = readFileSync(here("../kernel/Touchstone/Tables.lean"), "utf8");
   const listed = (name: string): Set<string> => new Set([...(new RegExp(`def ${name} : List Key :=\\s*([^\\]]*)\\]`).exec(lean)?.[1] ?? "").matchAll(/"[^"]+"/g)].map((m) => JSON.parse(m[0]) as string));
-  const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...(Object.hasOwn(o, Symbol.iterator) ? [ITERATOR] : [])]);
+  const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...(Object.hasOwn(o, Symbol.iterator) ? [ITERATOR] : []), ...(Object.hasOwn(o, Symbol.asyncIterator) ? [ASYNC_ITERATOR] : [])]);
   const object = listed("objectMembers");
   const of: [string, Set<string>, string[]][] = [
     ["objectMembers", tables.objectMembers, own(Object.prototype)],
@@ -104,7 +104,7 @@ piece("the tables", () => {
   const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...methods(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
     // (an error's name and message are its own here)
-    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
     for (const protos of things) {
       const node = own(...protos, ...(error ? [Error.prototype] : [])), missing = node.filter((k) => ![...here, "constructor", ...(error ? ["name", "message"] : [])].includes(k)), more = here.filter((k) => !node.includes(k));
       if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
@@ -149,6 +149,8 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
     [["info", "joined/lines_that_end/other.ts:3:46", "in", "joined/lines_that_end/entry.ts"], 0, /variable `y`, which has to be A\n[^]*  B, by/], [["info", "joined/lines_that_end/other.ts:9:1", "in", "joined/lines_that_end/entry.ts"], 2, /no such place/],
     [["info", "joined/names_that_meet/first.ts:1:1", "in", "joined/lines_that_end/entry.ts"], 2, /no module of/], [["info", "joined/lines_that_end/entry.ts:6:7"], 0, /entry.ts:6:7  `new B\(\)`\n  B, by/],
     [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/], [["check", "commands/much_to_tell_apart.ts"], 1, /the variable `x` has to be A/, { NODE_OPTIONS: "--max-old-space-size=600" }],
+    // (what a generator was handed, and what its `yield*` passed on as it was, is said so)
+    [["check", "commands/told_of_generators.ts"], 1, /handed to the generator 5:37[^]*it can be what a generator function gives[^]*it can be B\n +made 10:74, returned 10:58, passed on by `yield\*` 11:14\n/],
     [["check", "--write=out.ts", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=out.ts", closed, open], 2, /Exit status/],
     [["check"], 2, /Exit status/], [["check", "--nonsense", closed], 2, /Exit status/], [["nonsense", closed], 2, /Exit status/],
   ];

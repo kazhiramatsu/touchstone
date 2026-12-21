@@ -160,12 +160,12 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is every second one: 487 of the 941 in
-the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are async generators and
-`for await`, `import()`, a module's namespace as a value, classes that extend something else than a class of the text, an
-error, a `Date` or a collection, methods and accessors with names that are made at run time, namespaces, tagged templates,
-`Proxy` and `Reflect`, `Object.defineProperty` and whatever else looks behind an object, regular expressions as more than
-things from outside, and of Node all but what programs for its command line use most (`src/node.ts`).
+A program that uses something without a rule gets "cannot tell", and today that is every second one: 473 of the 941 in
+the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
+namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a collection,
+methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy` and `Reflect`,
+`Object.defineProperty` and whatever else looks behind an object, regular expressions as more than things from outside,
+and of Node all but what programs for its command line use most (`src/node.ts`).
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines

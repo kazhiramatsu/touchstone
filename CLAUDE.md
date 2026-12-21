@@ -95,6 +95,12 @@ messages are in English.
 - **The recorder can make the lowering's mistake**, and then the comparison agrees. A program that prints something else
   with its values recorded fails the tests (`changed`), and so does one that ends early (`ended`): what comes after the
   error was not compared. It reads nothing from the program's objects, under whatever name: that could run something.
+- **Node is what the answers are held to, and V8 is not the specification.** Given a rejected promise inside a `yield*`, an
+  async generator's `return` hands the reason to the iterator's `next` in V8 and to its `throw` in the specification; the
+  rules have to have both. Written from the specification alone that was a wrong "proved": try the corners under Node.
+- **What a function of the library gives may have been there before**: `Promise.resolve(p)` gives p. The recorder named it
+  as made where it came back, and its earlier holders then saw a promise that the certificate does not have there; it
+  names now only what it has not seen.
 - **Two texts that become one** in Lean (lone surrogates): everything that goes to the kernel goes through `spell`.
 - **Taking code out is a change too.** What no test misses may still keep something from breaking: of what was cut in
   one go four things did (an assignment to a name without a declaration, `super` recorded as a value, what is read in

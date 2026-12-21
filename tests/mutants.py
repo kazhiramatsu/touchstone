@@ -32,11 +32,24 @@ MUTANTS = [
     ("a yield changes nothing", L, "    push(this.deletes, this.fn, { node: e, name: undefined });\n    this.take(e.asteriskToken);", "    this.take(e.asteriskToken);"),
     ("resuming a generator changes nothing", L, "...(kept.length ? [helper, generator].flatMap(", "...(kept.length ? [helper].flatMap("),
     ("what a generator's `return(v)` is handed is not given later", B, 'o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d);', 'o.emit(["set", self, SENT, v!]); resumed(o, self, d);'),
-    ("what the iterator of a `yield*` gives is not passed on as it is", B, '    o.emit(["set", through.generator, PASSED, r]);\n', ""),
-    ("what a generator's `throw` is handed does not reach the iterator of a `yield*`", B, 'o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]);', 'o.emit(["throw", e!]);'),
+    ("what the iterator of a `yield*` gives is not passed on as it is", B, '    if (through.generator !== undefined) o.emit(["set", through.generator, PASSED, r]);\n', ""),
+    ("what a generator's `throw` is handed does not reach the iterator of a `yield*`", B, 'o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); resumed(o, self, d);', 'o.emit(["throw", e!]); resumed(o, self, d);'),
     ("a yield gives nothing of what `next` is handed", L, '      this.emit(["get", d, g, SENT], e);\n', ""),
-    ("what a generator returns is the result of its call", L, '    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, v], at);', '    if (this.generator !== undefined) this.emit(["copy", this.fns[this.fn]!.ret, v], at);'),
+    ("what a generator returns is the result of its call", L, '    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, this.asyncGenerator ? awaited(this.out(at, true), v) : v], at);', '    if (this.generator !== undefined) this.emit(["copy", this.fns[this.fn]!.ret, v], at);'),
     ("a `yield*` yields nothing of what it goes through", L, '    this.emit(["set", g, VALUES, x], e);\n    this.emit(["copy", d, returned], e);', '    this.emit(["copy", d, returned], e);'),
+    ("what an async generator yields is not waited for", L, 'this.emit(["set", g, VALUES, this.asyncGenerator ? awaited(this.out(e, true), v) : v], e);', 'this.emit(["set", g, VALUES, v], e);'),
+    ("what an async generator returns is not waited for", L, 'VALUES, this.asyncGenerator ? awaited(this.out(at, true), v) : v], at);', 'VALUES, v], at);'),
+    ("what an async generator's `return(v)` hands on is v as it is", B, 'o.emit(["set", self, SENT, w]);', 'o.emit(["set", self, SENT, v!]);'),
+    ("what an async generator's `throw` is handed does not reach the iterator of a `yield*`", B, 'o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); promisedStep(o, self, d);', 'o.emit(["throw", e!]); promisedStep(o, self, d);'),
+    ("what the promise that `return` is given may be rejected with reaches no `yield*`", L, '      this.emit(["get", sent, g, REJECTED], e);\n', ""),
+    ("what an async generator's `yield*` gives is only what is waited for again", L, '      this.emit(["set", g, VALUES, x], e);\n      this.emit(["set", g, VALUES, awaited', '      this.emit(["set", g, VALUES, awaited'),
+    ("what an async generator's `next` gives is a promise of nothing", B, '  next[1](o, self, [], made);\n  settle(o, r, made);', '  next[1](o, self, [], made);'),
+    ("what `for await` gets of an iterator is not waited for", B, '  o.emit(["copy", x, awaited(o, y)]);', '  o.emit(["copy", x, y]);'),
+    ("what an async iterator's `next` gives is not waited for", B, '  const s = asked.async(awaited(o, r), "result");', '  const s = asked.async(r, "result");'),
+    ("`for await` goes through no iterator", B, '  const y = byIterator(o, e, asked.sync, through && { sent: through.sent });\n  o.emit(["elem", y, e]);\n  o.emit(["copy", x, awaited(o, y)]);\n', ''),
+    ("`for await` asks only what comes from outside for its async iterator", B, '  o.emit(["assume", mine, own, ["made", "outside"], false]);', '  o.emit(["assume", mine, own, ["made", "outside"], true]);'),
+    ("what an async iterator's `return` gives at the end of `for await` is not waited for", B, '{ const done = o.temp(); o.emit(["callm", done, its, "return", []]); awaited(o, done); }', 'o.emit(["callm", o.temp(), its, "return", []]);'),
+    ("an object of an async generator is taken for another under Node", O, '  if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];\n', ""),
     ("an object of a generator is taken for another under Node", O, '  if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];\n', ""),
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, ts.isForOfStatement(whole) ? whole.expression.end : whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
@@ -167,7 +180,7 @@ MUTANTS = [
     ("nobody asks for what a pattern takes apart", L, "const o = ts.isParameter(p.parent) ||", "const o = true || ts.isParameter(p.parent) ||"),
     ("what is iterated is not asked for its class", L, 'this.iterated(this.receiver(e, "[Symbol.iterator]()"),', "this.iterated(this.expr(e),"),
     ("a part's type in an assignment is not known", L, "to(q, [...this.partTypes(types, array, typeof key === \"string\" ? key : this.typeOf(key), from), ", "to(q, ["),
-    ("what iterating over a type gives is not known", L, "(t) => t.getNumberIndexType() ?? this.iteration([t]).values)", "(t) => t.getNumberIndexType() ?? [])"),
+    ("what iterating over a type gives is not known", L, "...waited(this.iteration([t]).values)]", "...waited([])]"),
     ("`catch (e) { var [e] = x; }` assigns the function's e", L, ": namesIn(d.name).map((n) => n.text);", ": ts.isIdentifier(d.name) ? [d.name.text] : [];"),
     ("a name that a pattern declares again is a new one", L, "if (s && key(s) !== e) {", "if (false) {"),
     ("a text may be one of the names that are used here", L, 'if (ts.isStringLiteralLike(n) && n.text.includes("\\ue001"))', "if (false)"),
@@ -205,7 +218,8 @@ MUTANTS = [
     ("what stands in for nothing has no type", L, "...(initial ? [this.typeOf(initial)] : [])], 0);", "], 0);"),
     ("of two tuples the first says what a part is", L, "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types)", "return types.flatMap((t) => (t.isUnion() ? this.apart(t.types.slice(0, 1))"),
     ("an array has no part under a number's name", L, "(/^\\d+$/.test(name) ? t.getNumberIndexType() : undefined) ??", ""),
-    ("nobody asks for an iterator", L, '(q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") :', '(q, what) => (what === "iterator" ? q :'),
+    ("nobody asks for an iterator", L, 'return by(this.out(at), o, (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") :', 'return by(this.out(at), o, (q, what) => (what === "iterator" ? q :'),
+    ("nobody asks for an async iterator", L, 'Asked => (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") :', 'Asked => (q, what) => (what === "iterator" ? q :'),
     ("nobody asks for what an iterator gives", L, ': this.relied(e, q, results, ".value")));', ": q));"),
     # accessors, what a class has itself, private names, `super`
     ("a setter is lost", L, "half === 2 ? f : null, half === 3 ? f : null]", "half === 2 ? f : null, null]"),
@@ -220,10 +234,12 @@ MUTANTS = [
     ("`super.m()` runs the method of the object's own class", L, '["getSuper", d, this.self, up.parent, k]', '["get", d, this.self, k]'),
     ("`super.m()` has no `this`", L, 'this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);', 'this.emit(["call", d, this.superMember(of, k), this.undef(e), ...args], e);'),
     ("a private name is the same in every class", L, "`\\ue001${id}${n.text}`", "`\\ue001${n.text}`"),
-    ('a class is not asked for its iterator', B, 'for (const t of ["object", "function"]) o.emit(["assume", object, e', 'for (const t of ["object"]) o.emit(["assume", object, e'),
+    ('a class is not asked for its iterator', B, 'it = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'it = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
+    ('a class is not asked for its async iterator', B, 'r = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'r = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
     ('one map is as good as another', P, 'collection && this.way.sites > 0 ? COLLECTIONS :', 'collection && this.way.sites > 0 ? 1 :'),
     # what a third reader found in these
-    ("nobody asks whether an iterator has ended", B, '  read(o, s, "done");', "  //"),
+    ("nobody asks whether an iterator has ended", B, '  const s = asked(r, "result");\n  read(o, s, "done");', '  const s = asked(r, "result");\n  //'),
+    ("nobody asks whether an async iterator has ended", B, '  const s = asked.async(awaited(o, r), "result");\n  read(o, s, "done");', '  const s = asked.async(awaited(o, r), "result");\n  //'),
     ("Node asks nothing of an error that nobody catches", B, "  for (const k of UNCAUGHT) if (o.accessors.has(k))", "  for (const k of UNCAUGHT) if (false as boolean)"),
     ("an error's message stays what it is", B, '  o.emit(["set", own, "message", prim(o, "str")]);\n', ''),
     ('Node asks nothing of an object that it prints', B, 'asked = PRINTED.filter((k) => o.accessors.has(k)),', 'asked: string[] = [],'),
@@ -423,7 +439,7 @@ def seen_by(work, name):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):

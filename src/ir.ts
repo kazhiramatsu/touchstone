@@ -132,6 +132,9 @@ export interface Cert {
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
 export const ITERATOR = "\ue001iterator";
+/** And `[Symbol.asyncIterator]`, which the kernel takes for a private name: who asks whether something has it is told that it
+ *  may not, of every class. */
+export const ASYNC_ITERATOR = "\ue001asyncIterator";
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows. (No property has this
  *  name either.) */
 export const NUMBERED = "\ue001#";
