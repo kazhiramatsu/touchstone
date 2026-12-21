@@ -95,10 +95,17 @@ export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_
  *  its name, which may be the program's. */
 export function show(o: Out, vs: number[]): void {
   const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k)), errors = ERRORS.some((k) => o.names(k));
-  if (!(kinds.length || o.named || asked.length || errors) || !vs.length) return;
+  const view = o.names("DataView") ? ["byteLength", "byteOffset", "buffer"].filter((k) => o.accessors.has(k)) : [];
+  if (!(kinds.length || o.named || asked.length || errors || view.length) || !vs.length) return;
   const all = copied(o, ...vs);
   o.emit(["values", all, all]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
+  // (Node shows these three too, even where a class below DataView gives them by getters)
+  if (view.length) {
+    const v = o.temp();
+    o.emit(["assume", v, all, ["inst", o.classOf("DataView")], true]);
+    for (const k of view) o.emit(["copy", all, read(o, v, k)]);
+  }
   if (errors) {
     const e = o.temp();
     o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
@@ -427,8 +434,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   Boolean: isIt,
   parseInt: toNumber, parseFloat: toNumber, isNaN: toBoolean, isFinite: toBoolean,
   "Number.parseInt": toNumber, "Number.parseFloat": toNumber,
-  // (these four look at the value's kind and turn nothing into a primitive)
-  "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt,
+  // (these look at the value's kind and turn nothing into a primitive)
+  "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt, "ArrayBuffer.isView": isIt,
   "RegExp.escape": toString,
   "String.fromCharCode": toString, "String.fromCodePoint": toString,
   "Date.now": clock, "performance.now": clock,
@@ -884,6 +891,14 @@ const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define",
  *  the error is: so they are asked for at any time from here on. */
 function headed(o: Out, e: number): void { for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }
 
+/** A view reads a number or a bigint and writes by conversion. The byte order is a truth test alone. */
+const numbersOfView = ["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float16", "Float32", "Float64"];
+const bigintsOfView = ["BigInt64", "BigUint64"];
+const viewMethods = (names: string[], kind: PKind): LibraryClass["methods"] => names.flatMap((k): LibraryClass["methods"] => [
+  [["get" + k], [1, (o, _self, args, d) => all(o, args, d, kind)]],
+  [["set" + k], [2, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]],
+]);
+
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
   ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"],
@@ -912,6 +927,10 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["toLocaleString", "toLocaleDateString", "toLocaleTimeString"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
     [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["undef", d]); }]],
   ] }],
+  // (only a buffer can stand behind a view: it comes from outside, and the offset and length become numbers)
+  ["DataView", { outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],
+    getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
+    methods: [...viewMethods(numbersOfView, "num"), ...viewMethods(bigintsOfView, "other")] }],
   ["TextEncoder", { getters: [["encoding", gives("str")]], methods: [
     [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
     [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],

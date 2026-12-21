@@ -110,9 +110,10 @@ function name(v) {
   }
   if (hasOf(made, v)) return getOf(made, v);
   if (isArray(v)) return ["arr", "?"];
-  if (isView(v)) return ["nums"];
   const p = proto(v), ks = keys(v);
   if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
+  // (a DataView, or one of a class below it, is a view too: ask for its class first)
+  if (isView(v)) return ["nums"];
   if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
   if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
