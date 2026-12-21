@@ -9,7 +9,7 @@ import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
-import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, outsideCalls, stringCalls } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
@@ -93,6 +93,9 @@ for (const f of arrayCalls.keys()) program(`an array's ${f === ITERATOR ? "itera
 /** What has no translation yet, whose call is refused. */
 const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
 const uses = [["F"], ["F", "K"], ["G"], ["G", "K"], ["K"], ["K", "K"], []];
+for (const f of patternCalls.keys()) program(`a pattern's ${f}`, (m) => {
+  for (const a of ["K", "[K]", "2", "undefined"]) m.line(`console.log(/1/.${f}(${m.args([a])}));`);
+});
 for (const f of numericCalls.keys()) program(`a number's ${f}`, (m) => {
   for (const a of ["K", "[K]", "2", "undefined"]) m.line(`console.log((12.5 as any).${f}(${m.args([a])}));`);
 });

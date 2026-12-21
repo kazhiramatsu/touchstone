@@ -812,7 +812,21 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
 } satisfies Record<string, ArrayCall>));
 
 /** The methods of a string that do more than give a primitive for plain arguments. */
-const matches: ArrayCall = (o, _s, args, d) => o.emit(["lib", d, args]);
+/** A fresh pattern has the library's exec and test. Its lastIndex starts at zero. */
+export const patternCalls = new Map<string, ArrayCall>([
+  ["test", (o, _re, [text], d) => { coerce(o, [text]); o.emit(["prim", d, "bool"]); }],
+  ["exec", (o, _re, [text], d) => { coerce(o, [text]); o.emit(["outside", d]); }],
+]);
+/** The program's method may give anything. Without one the result of a match or a search comes from outside.
+ *  Where the pattern must be global its flags too may be given by a getter. */
+const matches = (global: boolean): ArrayCall => (o, s, [what], d) => {
+  if (what !== undefined) {
+    byItsSymbol(o, s, what, undefined, d);
+    if (global) o.emit(["coerce", read(o, what, "flags")]);
+    o.emit(["coerce", what]);
+  }
+  o.emit(["outside", d]);
+};
 /** What an object that is given to `replace`, `replaceAll` or `split` gives by the method that it has under a symbol of the
  *  library's, called with the text and the other argument. (`Symbol("x").constructor.replace` is that symbol, and is
  *  something from outside here: what is stored under it is stored under a name that nobody knows.) */
@@ -870,7 +884,11 @@ export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   includes: converted("bool", 2), startsWith: converted("bool", 2), endsWith: converted("bool", 2),
   // (a group that is not there is undefined among the parts)
   split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
-  match: matches, matchAll: matches, replace: replaces, replaceAll: replaces,
+  match: matches(false), matchAll: matches(true), search: matches(false), replace: replaces,
+  replaceAll: (o, s, args, d) => {
+    if (args[0] !== undefined) o.emit(["coerce", read(o, args[0], "flags")]);
+    replaces(o, s, args, d);
+  },
 } satisfies Record<string, ArrayCall>));
 
 /** What something from outside is asked for and given more than plain things: a listener, a message, a callback. It may be an

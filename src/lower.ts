@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, byIterator, iterate, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -1878,6 +1878,12 @@ class Lowering {
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
       const d = this.temp(e);
+      // (a pattern made here has never been in the hands of the program)
+      const pattern = k === undefined ? undefined : patternCalls.get(k), base = bare(of.expression);
+      if (pattern && (ts.isRegularExpressionLiteral(base) || (ts.isNewExpression(base) && this.libraryPath(base.expression) === "RegExp"))) {
+        pattern(this.out(e), o, this.oneByOne(args, e)[0], d);
+        return d;
+      }
       // what is an array runs the array's method, a string its own, and something from outside what it may have; the rest
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
       // which has no rule for it)
@@ -2079,6 +2085,19 @@ class Lowering {
     }
     return true;
   }
+  /** A pattern or a match may be from outside. Only plain things can be left there: what is read from
+   *  there already includes them all. Every other receiver gets its own store, including a setter. */
+  private put(o: number, k: string, v: number, t: ts.Expression): void {
+    if (k === "lastIndex" || k === "length") {
+      const outside = this.temp(t), other = this.temp(t), kept = this.temp(t);
+      this.emit(["assume", outside, o, ["made", "outside"], true], t);
+      this.emit(["assume", kept, v, ["there", outside], true], t);
+      this.emit(["lib", this.temp(t), [kept]], t);
+      this.emit(["assume", other, o, ["made", "outside"], false], t);
+      o = other;
+    }
+    this.emit(["set", o, k, v], t);
+  }
   /** `t = v`: the target's own parts are evaluated first, then the value. (Those of `x.n += 1`, `x.n++` and `x.n ??= v` have
    *  been, when the target was read.) `types`: those that the value may have, for a pattern. */
   private target(t: ts.Expression, value: () => number, types: readonly ts.Type[] = [], from = 0): number {
@@ -2106,12 +2125,12 @@ class Lowering {
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`), v = value();
-      this.emit(["set", o, name, this.stored(t, v)], t);
+      this.put(o, name, this.stored(t, v), t);
       return v;
     }
     if (ts.isElementAccessExpression(t)) {
       const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression), v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression);
-      this.emit(k !== undefined ? ["set", o, k, s] : ["setIndex", o, i, s], t);
+      if (k !== undefined) this.put(o, k, s, t); else this.emit(["setIndex", o, i, s], t);
       return v;
     }
     this.refuse(t, `an assignment to ${kind(t)}`);
