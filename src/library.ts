@@ -37,11 +37,15 @@ export type Asked = (q: number, what: "iterator" | "result") => number;
  *  gives on what they give. (An async generator gives on what they give, and not as it is: it has no `generator` here.) */
 export interface Through { generator?: number; sent: number }
 /** What the iterator gives one by one. */
-function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through): number {
+function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through, waited?: true): number {
   const r = o.temp();
   o.emit(["callm", r, it, "next", through === undefined ? [] : [through.sent]]);
-  if (through === undefined) o.emit(["callm", o.temp(), it, "return", []]);          // (where it is left before its end)
-  else {
+  if (through === undefined) {                                                         // (where it is left before its end)
+    const done = o.temp();
+    o.emit(["callm", done, it, "return", []]);
+    // (`for await` wraps an iterator that is not async: the wrapper reads what `return` gives, and waits for its value)
+    if (waited) { const s = asked(done, "result"); read(o, s, "done"); awaited(o, read(o, s, "value")); }
+  } else {
     for (const m of ["return", "throw"]) o.emit(["callm", r, it, m, [through.sent]]);
     if (through.generator !== undefined) o.emit(["set", through.generator, PASSED, r]);
   }
@@ -50,13 +54,13 @@ function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through): 
   return read(o, s, "value");
 }
 /** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
-export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?: Through): number {
+export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?: Through, waited?: true): number {
   const object = o.temp(), other = o.temp(), own = o.temp(), it = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
   o.emit(["assume", other, object, ["arr"], false]);
   o.emit(["assume", own, other, ["made", "numbers"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
-  return steps(o, asked(it, "iterator"), asked, through);
+  return steps(o, asked(it, "iterator"), asked, through, waited);
 }
 /** Whatever `for..of` gives one by one: an array, a string and what comes from outside are the library's affair. */
 export function iterate(o: Out, e: number, asked?: Asked, through?: Through): number {
@@ -83,7 +87,7 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
   const s = asked.async(awaited(o, r), "result");
   read(o, s, "done");                                     // (which a getter may give)
   o.emit(["copy", x, read(o, s, "value")]);
-  const y = byIterator(o, e, asked.sync, through && { sent: through.sent });
+  const y = byIterator(o, e, asked.sync, through && { sent: through.sent }, true);
   o.emit(["elem", y, e]);
   o.emit(["copy", x, awaited(o, y)]);
   return x;
@@ -92,21 +96,23 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
 /** What Node asks an object that it prints for (it might be a URL), and besides that one that nobody catches. An accessor can
  *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
 export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
+/** What Node shows of an object of these classes besides what it has itself. */
+const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
  *  its name, which may be the program's. */
 export function show(o: Out, vs: number[]): void {
   const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k)), errors = ERRORS.some((k) => o.names(k));
-  const view = o.names("DataView") ? ["byteLength", "byteOffset", "buffer"].filter((k) => o.accessors.has(k)) : [];
-  if (!(kinds.length || o.named || asked.length || errors || view.length) || !vs.length) return;
+  const views = SHOWN.flatMap(([c, ks]): [string, string[]][] => (o.names(c) && ks.some((k) => o.accessors.has(k)) ? [[c, ks.filter((k) => o.accessors.has(k))]] : []));
+  if (!(kinds.length || o.named || asked.length || errors || views.length) || !vs.length) return;
   const all = copied(o, ...vs);
   o.emit(["values", all, all]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
-  // (Node shows these three too, even where a class below DataView gives them by getters)
-  if (view.length) {
+  // (Node shows these too, even where a class below gives them by getters)
+  for (const [c, ks] of views) {
     const v = o.temp();
-    o.emit(["assume", v, all, ["inst", o.classOf("DataView")], true]);
-    for (const k of view) o.emit(["copy", all, read(o, v, k)]);
+    o.emit(["assume", v, all, ["inst", o.classOf(c)], true]);
+    for (const k of ks) o.emit(["copy", all, read(o, v, k)]);
   }
   if (errors) {
     const e = o.temp();
@@ -489,6 +495,11 @@ const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
  *  Neither the pairs nor the objects that gave the texts are kept. */
 const headers: LibraryCall = (o, [from], d) => {
   if (from !== undefined) {
+    // (Node reads what a function of the program's has, its prototype among them, and turns that into texts)
+    const f = o.temp(), mine = o.temp();
+    o.emit(["assume", f, from, ["typeof", "function"], true]);
+    o.emit(["assume", mine, f, ["made", "outside"], false]);
+    refusedWhere(o, mine, "a function given to Headers, which reads what it has");
     o.emit(["coerce", owned(o, from)]);
     o.emit(["coerce", iterate(o, iterate(o, from))]);
   }
@@ -610,8 +621,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
   "Reflect.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
   "Object.getOwnPropertyNames": (o, [v], d) => { if (v !== undefined) prototyped(o, v); o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; },
-  "Object.getOwnPropertySymbols": (o, _args, d) => { o.emit(["copy", d, listOf(o, prim(o, "other"))]); return true; },
-  "Reflect.ownKeys": (o, [v], d) => { if (v !== undefined) prototyped(o, v); const k = prim(o, "str"); o.emit(["prim", k, "other"]); o.emit(["copy", d, listOf(o, k)]); return true; },
+  "Object.getOwnPropertySymbols": (o, [v], d) => { if (v !== undefined) librarySymbols(o, v); o.emit(["copy", d, listOf(o, prim(o, "other"))]); return true; },
+  "Reflect.ownKeys": (o, [v], d) => { if (v !== undefined) { prototyped(o, v); librarySymbols(o, v); } const k = prim(o, "str"); o.emit(["prim", k, "other"]); o.emit(["copy", d, listOf(o, k)]); return true; },
   "Reflect.has": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
   // (with a receiver of its own a getter would get another `this`)
   "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {
@@ -751,6 +762,14 @@ function refusedWhere(o: Out, x: number, why: string): void {
 }
 /** Where the names that a function has itself are made: `prototype` is one of them, and that no program makes this text and
  *  takes it for the name of a property is assumed (`maySpell`). (Those that can be counted leave it out: `Object.keys`.) */
+/** A function, a class of the library's and something from outside may have symbols of the library's as their own
+ *  (`Symbol.species`), which a program has no rule for: those of the program it writes out. */
+const librarySymbols = (o: Out, v: number): void => {
+  const f = o.temp();
+  o.emit(["assume", f, v, ["typeof", "function"], true]);
+  o.emit(["assume", f, v, ["made", "outside"], true]);
+  refusedWhere(o, f, "the symbols of a function or of something from outside, the library's among them");
+};
 const prototyped = (o: Out, v: number): void => { const f = o.temp(); o.emit(["assume", f, v, ["typeof", "function"], true]); refusedWhere(o, f, "the names of a function, `prototype` among them"); };
 /** What `Object.defineProperty(to, key, desc)` reads of the descriptor, by [[Get]] as the library does, so that its getters
  *  run, and what the object gets of it: a value of its own under the name, or an accessor of a function of the program's.
@@ -790,7 +809,17 @@ function descriptor(o: Out, v: number, key: number | undefined, k: string | unde
   o.emit(k !== undefined ? ["get", value, v, k] : ["index", value, v, key ?? prim(o, "str")]);
   o.emit(["define", d, "value", value]);
   for (const a of ["writable", "enumerable", "configurable"]) o.emit(["define", d, a, prim(o, "bool")]);
-  for (const [a, get] of [["get", true], ["set", false]] as const) { const f = o.temp(); o.emit(["accessor", f, v, k ?? null, get]); o.emit(["undef", f]); o.emit(["define", d, a, f]); }
+  // (an accessor that the library has put on its own object, of a process or an error, is a function of its own)
+  const theirs = o.temp();
+  o.emit(["assume", theirs, v, ["made", "outside"], true]);
+  o.emit(["copy", theirs, o.theirs(v)]);
+  for (const [a, get] of [["get", true], ["set", false]] as const) {
+    const f = o.temp();
+    o.emit(["accessor", f, v, k ?? null, get]);
+    o.emit(["undef", f]);
+    o.emit(["copy", f, where(o, foreign(o), theirs)]);
+    o.emit(["define", d, a, f]);
+  }
   return d;
 }
 const undef = (o: Out): number => { const x = o.temp(); o.emit(["undef", x]); return x; };
@@ -1000,6 +1029,8 @@ function byItsSymbol(o: Out, s: number, what: number, other: number | undefined,
   // (a symbol of the library's is no name of a class's member: it is stored under a name that nobody knows, which any name
   //  reads, also one that nobody has)
   o.emit(["get", m, mine, BY_A_SYMBOL]);
+  // (and one that a test has said is a symbol is stored as any symbol is, under a number)
+  o.emit(["index", m, mine, prim(o, "other")]);
   o.emit(["call", r, m, mine, [s, other ?? undef(o)]]);
   o.emit(["copy", d, r]);
 }
@@ -1091,7 +1122,8 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
   map: visited((o, r, d) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); o.emit(["nums", d]); }),
   filter: chosen, forEach: found, some: found, every: found, find: found, findLast: found, findIndex: found, findLastIndex: found,
   reduce: folded, reduceRight: folded,
-  sort: (o, a, [f], d) => { const r = o.temp(); if (f !== undefined) { o.emit(["call", r, f, undef(o), [foreign(o), foreign(o)]]); o.emit(["coerce", r]); } o.emit(["copy", d, a]); },
+  // (that of URLSearchParams gives undefined)
+  sort: (o, a, [f], d) => { const r = o.temp(); if (f !== undefined) { o.emit(["call", r, f, undef(o), [foreign(o), foreign(o)]]); o.emit(["coerce", r]); } o.emit(["copy", d, a]); o.emit(["undef", d]); },
 } satisfies Record<string, ArrayCall>));
 
 // ----- the classes -----
@@ -1192,7 +1224,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       has(o, self, "cause", read(o, object, "cause"));
       headed(o, self);
     }],
-    methods: [[["toString"], gives("str")]] }],
+    methods: [[["toString"], [0, (o, self, _args, d) => { headed(o, self); o.emit(["prim", d, "str"]); }]]] }],
   ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, methods: [] }]),
   ["Map", { outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],

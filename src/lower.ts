@@ -205,6 +205,8 @@ const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression
 const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
 /** What stands in parentheses: the same value, and the same reference (`(a.b)()` calls b with a). */
 const inParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
+/** Is it what a call calls, through parentheses and assertions? */
+const isCallee = (e: ts.Expression): boolean => { while (isAround(e.parent) && e.parent.expression === e) e = e.parent; return ts.isCallExpression(e.parent) && e.parent.expression === e; };
 
 /** The kind of node, for people. (Some kinds have a second name, `LastStatement`, and the number gives that one back.) */
 const kind = (n: ts.Node): string => Object.keys(K).find((k) => K[k as keyof typeof K] === n.kind)!;
@@ -404,7 +406,7 @@ class Lowering {
 
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */
   private prepare(): void {
-    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [];
+    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [];
     const assign = (target: ts.Node): void => {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
@@ -425,6 +427,8 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
+      // (a function of the library's that is named but not called where it stands)
+      if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
       const text = this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
@@ -465,12 +469,24 @@ class Lowering {
     }
     // (what the library gives an accessor of its own, under a name that is written out: one that is worked out has no rule)
     for (const n of calls) {
-      const lib = this.libraryPath(n.expression), k = n.arguments[1] && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? this.keyOf(n.arguments[1]) : undefined;
+      const lib = this.libraryPath(bare(n.expression)), k = n.arguments[1] && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? this.keyOf(n.arguments[1]) : undefined;
       if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && k !== undefined) { this.accessors.add(k); this.looseAccessors.add(k); }
+      // (a class may be given a name of its own, which printing one of its instances reads)
+      if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && (k ?? "name") === "name" || lib === "Object.defineProperties") this.staticName = true;
       if (lib === "Reflect.deleteProperty") this.deleted.add(k ?? "any");
-      // (the symbols that the library lists are an object's own, and among them may be one that the program writes out)
-      if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") { this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }
+      this.symbolsListed(lib);
     }
+    // (one of these as a value may be called with anything, from anywhere)
+    for (const e of values) {
+      const lib = this.libraryPath(e);
+      if (lib === "Reflect.deleteProperty") this.deleted.add("any");
+      if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") this.staticName = true;
+      this.symbolsListed(lib);
+    }
+  }
+  /** The symbols that the library lists are an object's own, and among them may be one that the program writes out. */
+  private symbolsListed(lib: string | undefined): void {
+    if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") { this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }
   }
   /** The class of the program that the expression names: by its own name, by that of a variable that begins with it, or by
    *  writing it there. (The rules ask for a value of that class there, and have none for another.) */
@@ -699,13 +715,14 @@ class Lowering {
     return of && `${of}.${e.name.text}`;
   }
   /** A constant initialized with the library's object. Only a single declaration and the initializer
-   *  itself count. The type of a receiver tells us nothing about whose method is called. */
+   *  itself count. The type of a receiver tells us nothing about whose method is called. (`Promise` is a class, whose functions
+   *  make what their `this` is: called through the constant, that is the library's class itself.) */
   private libraryAlias(e: ts.Expression): string | undefined {
     const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.methodPath(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" || (k !== undefined && borrowed.has(k)) ? k : undefined;
+    return k === "Math" || k === "JSON" || k === "Atomics" || k === "Promise" || (k !== undefined && borrowed.has(k)) ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -728,7 +745,8 @@ class Lowering {
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
     const entry = borrowed.get(path);
     if (entry && path.startsWith("Array.prototype.")) this.borrowedArrays = true;
-    const call = /Array\.(from|of)$/.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
+    // (these make what their `this` is: as values they may be called with a class of the program's for it)
+    const call = /Array\.(from|of)$|^Promise\./.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
     if (!entry && !call) return undefined;
     return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
       const [args, more] = this.oneByOne([[], fn.rest!], this.file);
@@ -2729,6 +2747,13 @@ class Lowering {
     const q = this.place(name, "field", by, goal);
     this.emit(["undef", q], by);
     this.emit(k !== undefined ? ["own", q, o, k] : ["index", q, o, this.prim("other", by)], by);
+    // (what a getter of the instance's own gives there, one that the library has given it under the name)
+    if (k === undefined ? this.looseAccessors.size > 0 : this.looseAccessors.has(k)) {
+      const g = this.temp(by), r = this.temp(by);
+      this.emit(["accessor", g, o, k ?? null, true], by);
+      this.emit(["call", r, g, o, []], by);
+      this.emit(["copy", q, r], by);
+    }
   }
   /** Asks for what the class's fields hold: those that it writes, those that an interface of its name declares or inherits,
    *  and a base class's where they have another type here (`class Names extends Box<Name>`). What the base class has been

@@ -47,6 +47,9 @@ export const isIndex = (k: string): boolean => /^(0|[1-9][0-9]*)$/.test(k);
  *  somewhere, has no rule. (That none gets one of the symbols in another way is assumed: the kernel knows nothing of it. Those
  *  that `replace` and `split` ask an object for can be had through the constructor of a symbol: see `byItsSymbol`.) */
 export const ownSymbols = new Set(["toPrimitive", "hasInstance", "isConcatSpreadable", "toStringTag", "unscopables", "asyncIterator", "asyncDispose", "species"]);
+/** And the names under which something from outside has one of them: `Symbol` reached through a symbol's `constructor` has
+ *  `iterator` too, which a program may write as a name of its own. */
+export const symbolNames = new Set([...ownSymbols, "iterator"]);
 
 export const leadsToPrototype = (k: string): boolean => k === "prototype" || k === "__proto__";
 /** May a primitive of the kind, made as the program runs, have this text? (That none is one of those two is assumed: see

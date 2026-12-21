@@ -1,4 +1,4 @@
-// no rule: 5:9, 5:25, 6:23, 9:16, 13:20, 13:27, 15:46, 15:69, 18:21
+// no rule: 5:9, 5:25, 6:23, 9:16, 13:20, 13:27, 15:13, 15:46, 15:69, 18:21
 // The library asks an object for what it does under symbols of its own, and who has `Symbol` as a value has them all.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

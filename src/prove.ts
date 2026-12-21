@@ -9,7 +9,7 @@
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { NUMBERED, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
+import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -609,6 +609,8 @@ class Prover {
   private bound(c: number, f: number, to: Holder): void { if (this.laid.add(-1 - f, to.id)) this.lay(this.evalsOf(c), to, (e) => this.val(["fn", f, e])); }
   private readInto(d: number, v: number, k: string, from?: Holder): void {
     const to = this.to(d);
+    // (`Reflect.get(Symbol, "species")`: a symbol of the library's has no rule, however it is read)
+    if (symbolNames.has(k) && this.vals[v]![0] === "outside") this.gap(`the library's symbol ${k}`);
     if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`);
     for (const g of this.accessors("getters", v, k)) this.enterFn(g, v, from, [[]], d);
   }
@@ -894,7 +896,7 @@ class Prover {
           case "key": {
             const ks = keysOf(a);
             this.put(d, this.flat[0]!);
-            if (ks) for (const k of ks) { if (ownSymbols.has(k) && this.vals[v]![0] === "outside") this.gap(`the library's symbol ${k}`); this.readInto(i[1], v, k, this.to(i[2])); } else this.readAny(i[1], v, a[0] === "prim" ? a[1] : "str", this.to(i[2]));
+            if (ks) for (const k of ks) this.readInto(i[1], v, k, this.to(i[2])); else this.readAny(i[1], v, a[0] === "prim" ? a[1] : "str", this.to(i[2]));
             this.asks(x, this.to(i[3]));
             break;
           }
