@@ -50,6 +50,50 @@ function declared(s: ts.Statement): ts.Identifier[] {
   const n = (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s) || ts.isModuleDeclaration(s) || ts.isImportEqualsDeclaration(s)) && !isGlobal(s) ? s.name : undefined;
   return n && ts.isIdentifier(n) ? [n] : [];
 }
+const isAround = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
+  ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
+/** May the name be read there? */
+type Read = (n: ts.Identifier) => boolean;
+/** Does nothing run where the expression is evaluated, that anyone could see? */
+function quiet(e: ts.Expression, read: Read): boolean {
+  while (isAround(e)) e = e.expression;
+  if (ts.isIdentifier(e)) return read(e);
+  if (ts.isLiteralExpression(e) || ts.isArrowFunction(e) || ts.isFunctionExpression(e) || [K.TrueKeyword, K.FalseKeyword, K.NullKeyword, K.ThisKeyword].includes(e.kind)) return true;
+  if (ts.isPrefixUnaryExpression(e)) return (e.operator === K.MinusToken || e.operator === K.PlusToken) && ts.isNumericLiteral(e.operand);
+  if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => ts.isOmittedExpression(x) || (!ts.isSpreadElement(x) && quiet(x, read)));
+  return ts.isObjectLiteralExpression(e) && e.properties.every((p) => !(p.name && ts.isComputedPropertyName(p.name)) && (ts.isPropertyAssignment(p) ? quiet(p.initializer, read) : !ts.isSpreadAssignment(p)));
+}
+/** Does the class run code of the program's as it is made: in a static field or block? (A name that is read there is read
+ *  by the program itself, unless `read` says otherwise.) */
+export const runsAsMade = (d: ts.ClassLikeDeclaration, read: Read = () => true): boolean => d.members.some((m) => ts.isClassStaticBlockDeclaration(m) ||
+  (ts.isPropertyDeclaration(m) && m.initializer !== undefined && modified(m, K.StaticKeyword) !== undefined && !quiet(m.initializer, read)));
+const OPERATORS = new Set([K.PlusToken, K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken, K.AsteriskAsteriskToken, K.BarToken, K.AmpersandToken, K.CaretToken,
+  K.LessThanLessThanToken, K.GreaterThanGreaterThanToken, K.GreaterThanGreaterThanGreaterThanToken]);
+/** Is the value of an enum's member made of what is written and of the enum's own members alone? */
+function constant(e: ts.Expression, d: ts.EnumDeclaration): boolean {
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  const own = (n: ts.Identifier): boolean => d.members.some((m) => ts.isIdentifier(m.name) && m.name.text === n.text);
+  if (ts.isNumericLiteral(e) || ts.isStringLiteralLike(e)) return true;
+  if (ts.isPrefixUnaryExpression(e)) return (e.operator === K.MinusToken || e.operator === K.PlusToken || e.operator === K.TildeToken) && constant(e.operand, d);
+  if (ts.isBinaryExpression(e)) return OPERATORS.has(e.operatorToken.kind) && constant(e.left, d) && constant(e.right, d);
+  if (ts.isPropertyAccessExpression(e)) return ts.isIdentifier(e.expression) && e.expression.text === d.name.text && own(e.name as ts.Identifier);
+  return ts.isIdentifier(e) && own(e);
+}
+/** Does nothing run as the statement does, that anyone could see? (Declarations and types; an enum of what is written; a
+ *  class, but for what it runs as it is made: a computed name, a decorator, what it extends, unless that is a class above it
+ *  in its module. A name is read where `read` says that it is there.) */
+function inert(s: ts.Statement, read: Read): boolean {
+  if (ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isFunctionDeclaration(s) || ts.isEmptyStatement(s) || modified(s, K.DeclareKeyword)) return true;
+  if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));
+  if (ts.isVariableStatement(s)) return s.declarationList.declarations.every((d) => !d.initializer || quiet(d.initializer, read));
+  if (ts.isExportAssignment(s)) return quiet(s.expression, read);
+  if (ts.isModuleDeclaration(s)) return s.body !== undefined && ts.isModuleBlock(s.body) && s.body.statements.every((t) => inert(t, read));
+  if (!ts.isClassDeclaration(s) || ts.getDecorators(s) || runsAsMade(s, read) || s.members.some((m) => (m.name && ts.isComputedPropertyName(m.name)) || (ts.canHaveDecorators(m) && ts.getDecorators(m)))) return false;
+  const up = s.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
+  return !up || (ts.isIdentifier(up) && s.getSourceFile().statements.some((t) => t.end <= s.pos && ts.isClassDeclaration(t) && t.name?.text === up.text));
+}
+/** The options of TypeScript's own translation, by which a module is run: each by itself (src/modules.mjs has them too). */
+const TRANSLATION: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React };
 /** Is the identifier a name that stands for something by its scope? (`x` in `x.y` and in `{ x }`, not `y`, nor a label.) */
 function refers(n: ts.Identifier): boolean {
   const p = n.parent;
@@ -88,11 +132,44 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (!c || c.isTypeOnly) return c !== undefined;
     return (c.name !== undefined || (b !== undefined && ts.isNamedImports(b) && b.elements.length > 0)) && (!c.name || isType(c.name)) && (!b || (ts.isNamedImports(b) && b.elements.every((e) => e.isTypeOnly || isType(e.name))));
   };
-  const files: ts.SourceFile[] = [], met = new Set<ts.SourceFile>();
+  /** The statements that TypeScript's translation keeps of those that name a module. It leaves out what takes only types,
+   *  and an import of which nothing is used as a value, `import {}` too. */
+  const keptOf = new Map<ts.SourceFile, Set<ts.Statement>>();
+  const kept = (f: ts.SourceFile): Set<ts.Statement> => {
+    const known = keptOf.get(f);
+    if (known) return known;
+    const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: TRANSLATION }).outputText, k = new Set<ts.Statement>();
+    const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.flatMap((s) => ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier) ? [s.moduleSpecifier.text] : []));
+    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteralLike(s.moduleSpecifier) && left[0] === s.moduleSpecifier.text) { k.add(s); left.shift(); }
+    keptOf.set(f, k);
+    return k;
+  };
+  /** What a statement of a module that runs first can read: what its module has declared above it, a function of it, and
+   *  undefined. (Another module's name may not be there yet.) */
+  const above = (s: ts.Statement): Read => (n) => {
+    const d = checker.getSymbolAtLocation(n)?.valueDeclaration;
+    return n.text === "undefined" || (d !== undefined && d.getSourceFile() === s.getSourceFile() && (ts.isFunctionDeclaration(d) || d.end <= s.pos));
+  };
+  /** Node's own translation leaves out `import type` and `export type` alone. */
+  const nodeRuns = (s: ts.ImportDeclaration | ts.ExportDeclaration): boolean => !(ts.isImportDeclaration(s) ? s.importClause?.isTypeOnly : s.isTypeOnly);
+  /** Does nothing run as the module and those that it would run first do? (`seen`: those that are not to be asked.) */
+  const quietly = (m: ts.SourceFile, seen: Set<ts.SourceFile>): boolean => {
+    if (seen.has(m)) return true;
+    seen.add(m);
+    return m.statements.every((s) => inert(s, above(s)) && (!(ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) || !nodeRuns(s) || !local(s.moduleSpecifier) || quietly(local(s.moduleSpecifier)!, seen)));
+  };
+  // (where Node runs a module that TypeScript's translation does not run there, either may be what runs the program: that has
+  //  no rule, but where nothing runs in it that anyone could see)
+  const files: ts.SourceFile[] = [], met = new Set<ts.SourceFile>(), otherwise = new Set<ts.Statement>();
   const enter = (f: ts.SourceFile): void => {
     if (met.has(f)) return;
     met.add(f);
-    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && !onlyTypes(s)) { const m = local(s.moduleSpecifier); if (m) enter(m); }
+    for (const s of f.statements) {
+      const m = (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && local(s.moduleSpecifier);
+      if (!m) continue;
+      if (kept(f).has(s)) enter(m);
+      else if (nodeRuns(s as ts.ImportDeclaration | ts.ExportDeclaration) && !quietly(m, new Set(met))) otherwise.add(s);
+    }
     files.push(f);
   };
   enter(entry);
@@ -196,8 +273,15 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (!y || assigned.has(y)) return true;
     const d = y.declarations?.find((d) => ts.isFunctionDeclaration(d) ? d.body : ts.isClassDeclaration(d) || ts.isVariableDeclaration(d));
     const f = d && ts.isVariableDeclaration(d) ? d.initializer : d;
-    const look = (n: ts.Node): boolean => n.kind === K.ThisKeyword || (!(ts.isFunctionLike(n) && !ts.isArrowFunction(n)) && !ts.isClassLike(n) && (ts.forEachChild(n, look) ?? false));
-    return !f || !(ts.isClassDeclaration(f) || ts.isArrowFunction(f) || (ts.isFunctionLike(f) && !(ts.forEachChild(f, (c) => look(c)) ?? false)));
+    // (a `this` parameter is asked for what it is given; a class's `extends`, its computed names and decorators run where
+    //  it is made, as do a method's computed name in an object, with the `this` of that place)
+    const outer = (n: ts.Node): ts.Node[] => [...(ts.canHaveDecorators(n) ? ts.getDecorators(n) ?? [] : []), ...((n as ts.NamedDeclaration).name && ts.isComputedPropertyName((n as ts.NamedDeclaration).name!) ? [(n as ts.NamedDeclaration).name!] : [])];
+    const look = (n: ts.Node): boolean => n.kind === K.ThisKeyword
+      || (ts.isClassLike(n) ? [...(n.heritageClauses ?? []), ...outer(n), ...n.members.flatMap(outer)].some(look)
+        : ts.isFunctionLike(n) && !ts.isArrowFunction(n) ? outer(n).some(look)
+        : ts.forEachChild(n, look) ?? false);
+    const asked = (f: ts.SignatureDeclaration): boolean => f.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this") || (ts.forEachChild(f, look) ?? false);
+    return !f || !(ts.isClassDeclaration(f) || ts.isArrowFunction(f) || (ts.isFunctionLike(f) && !asked(f)));
   };
   /** What stands for `ns.x` where it is replaced, if another name can. */
   const partly = (n: ts.Node): [end: ts.Node, x: ts.Symbol] | [] => {
@@ -244,6 +328,8 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   // (what a namespace gives is another name for it as well)
   const named = new Map<ts.Symbol, string>(), names = new Map<string, string>(), outer = new Map<string, string>();
   const fresh = (text: string): string => { let n = 1, t = `${text}$${n}`; while (texts.has(t) || taken.has(t)) t = `${text}$${++n}`; taken.add(t); return t; };
+  /** A name that nothing declares, by which the lowering says that what stands there has no rule. */
+  const nobodys = new Map<string, string>(), noRule = (text: string): string => nobodys.get(text) ?? nobodys.set(text, texts.has(text) || taken.has(text) ? fresh(text) : (taken.add(text), text)).get(text)!;
   for (const [s, { text, ambient }] of tops) if (ambient) { taken.add(text); named.set(s, text); }       // (that is the name it has where it runs)
   for (const f of [entry, ...files.filter((f) => f !== entry)]) for (const [s, { file, text }] of tops) {
     if (file !== f || named.has(s)) continue;
@@ -308,9 +394,12 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     for (const s of f.statements) {
       // (two modules can tell of the same global)
       if (modified(s, K.DeclareKeyword) && declared(s).length) { const text = s.getText(f).replace(/^export\s+/, "").replace(/\s+/g, " "); if (told.has(text)) { patch(s.getStart(f), s.getEnd(), ";"); continue; } told.add(text); }
-      // (a `;` is left: the line above may have ended here without one)
+      // (a `;` is left: the line above may have ended here without one. What has no rule is said by a name that nothing declares)
+      if (otherwise.has(s)) { patch(s.getStart(f), s.getEnd(), `void ${noRule("what_node_runs_here_and_typescript_does_not")};`); continue; }
       if (ts.isImportDeclaration(s)) { if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), ";"); continue; }
       if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }
+      // (of a module that only types are taken from nothing runs: the text has its declarations for their types)
+      if (still.has(f) && !inert(s, above(s))) patch(s.getStart(f), s.getStart(f), `void ${noRule("what_does_not_run_as_only_types_are_taken_from_its_module")}; `);
       if (ts.isExportAssignment(s) && !s.isExportEquals) {
         const t = checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.Default);
         if (t && copies.get(t) === s) { patch(s.getStart(f), s.expression.getStart(f), `const ${named.get(t)} = `); visit(s.expression); } else patch(s.getStart(f), s.getEnd(), t && unthere.has(s) ? `void ${named.get(t)};` : ";");

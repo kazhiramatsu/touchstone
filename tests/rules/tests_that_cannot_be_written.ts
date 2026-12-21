@@ -1,7 +1,8 @@
-// open: 15:2, 25:9, 25:13, 26:22, 36:13, 36:17, 37:30, 52:14, 52:30, 60:17, 65:34, 67:119
-// tested: 15:2, 25:13, 36:17, 60:17, 65:34, 67:119; without: 15:2, 25:13, 36:17, 60:17, 65:34, 67:119
+// open: 16:2, 26:9, 26:13, 27:22, 37:13, 37:17, 38:30, 53:14, 53:30, 61:17, 66:34, 68:119, 77:3, 77:14, 79:46, 79:47, 81:13, 89:3
+// tested: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3; without: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3
 // Where no test can be written down for a cast (--write): what is stored through it, a class that each call makes
-// again or that stands in a case, a class whose name is given something else, and one whose name another class has.
+// again or that stands in a case, a class whose name is given something else, one whose name another class has, one that
+// runs code as it is made, and the target of a pattern with a default.
 {
 class A1 { a = 1; }
 class B1 { a = 2; b = 3; }
@@ -66,3 +67,25 @@ switch (k) { case 1: console.log(held as Late); break; case 2: class Late { late
 }
 { class Dup { d = 1; } class NotDup { n = 1; } const held: any = [1][0] === 2 ? new NotDup() : undefined; console.log(held as Dup, new Dup()); }
 { class Dup { d = 2; } console.log(new Dup()); }
+{
+// (as a class is made, its name is not there yet: `C5` while its static field asks for an Inner5, and `D6` while its static
+// field calls what asks for one)
+class B5 { b = 2; }
+function pick5(x: unknown, flag: boolean): unknown { return flag ? x : new B5(); }
+const C5 = class Inner5 {
+  a = 1;
+  static v = pick5(new Inner5(), true) as Inner5;
+};
+function check6(x: unknown): number { return (x as D6).d; }
+class D6 { d = 1; static v = check6([1][0] === 2 ? new B5() : new D6()); }
+console.log(C5.v.a, D6.v);
+}
+{
+// (in a pattern `=` gives a default: what is stored is the element)
+class A7 { a = 1; }
+class B7 { b = 2; }
+const box7: { v: A7 | B7 } = { v: new A7() };
+const xs7: (A7 | B7)[] = [new B7()];
+[(box7.v as A7) = new A7()] = xs7;
+console.log(box7.v instanceof A7);
+}

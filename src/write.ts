@@ -11,6 +11,7 @@
 import ts from "typescript";
 import type { Result } from "./check.ts";
 import type { Lowered, Place } from "./lower.ts";
+import { runsAsMade } from "./bundle.ts";
 
 /** The text with its tests, how many they are, and the casts where none can be put: so long as there are any, the text is no
  *  program of which the answer holds. */
@@ -29,8 +30,8 @@ function tested(n: ts.Expression, l: Lowered): ts.Expression {
   while (isAround(e.parent)) e = e.parent;
   while (isAround(c)) c = c.expression;
   const p = e.parent;
-  // (`(x.y as A) = v` is asked for v)
-  if (ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind === K.EqualsToken) return p.right;
+  // (`(x.y as A) = v` is asked for v; in a pattern that is assigned to, v is a default, and what is stored is the element)
+  if (ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind === K.EqualsToken) { if (inPattern(p)) throw new NoPlace("it is a pattern's target, with a default"); return p.right; }
   const stored = (ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) || ts.isPostfixUnaryExpression(p) ||
     (ts.isPrefixUnaryExpression(p) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken));
   if (stored || ts.isDeleteExpression(p) || !l.valueOf.has(n)) throw new NoPlace("something is stored there");
@@ -38,6 +39,21 @@ function tested(n: ts.Expression, l: Lowered): ts.Expression {
   if (of === n && ts.isOptionalChain(n) && ts.isOptionalChain(n.parent) && n.parent.expression === n) throw new NoPlace("a chain goes on behind it");
   return of;
 }
+
+/** Is it the left of `=`, or a target in a pattern there or in `for..of`? */
+function written(n: ts.Node): boolean {
+  const p = n.parent;
+  return (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === K.EqualsToken) || ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === n) || inPattern(n);
+}
+/** Does it stand in a pattern that is assigned to? */
+function inPattern(n: ts.Node): boolean {
+  const p = n.parent;
+  if (ts.isArrayLiteralExpression(p) || ts.isSpreadElement(p) || isAround(p)) return written(p);
+  return ((ts.isPropertyAssignment(p) && p.initializer === n) || ts.isShorthandPropertyAssignment(p) || ts.isSpreadAssignment(p)) && written(p.parent);
+}
+/** Does the class run code of the program's as it is made? Then an instance of it may be asked for while its name is not
+ *  there yet, the name of a declaration as well: that stands for the class once the class is made. */
+const runs = (d: ts.Node | undefined): boolean => d !== undefined && ts.isClassLike(d) && runsAsMade(d);
 
 /** Where the class can be named, and how: the statement that declares it stands in a block. */
 interface Named { name: string; by: ts.Node; block: ts.Node }
@@ -83,6 +99,8 @@ export function withTests(r: Result): Written {
   const without: Written["without"] = [];
   let many = 0;
   const one = (place: Place): void => {
+    // (the classes are asked for in the order of their numbers, which is that of the statements that make them: where an
+    //  instance of one is asked for, those before it have been made)
     const of = tested(place.node as ts.Expression, l), goal = place.goal!.filter((c) => !below(c, place.goal!)), all = goal.map((c) => named(decls.get(c))), key = goal.join(" ");
     // (the function stands where all of them can be named, and has to be seen from here)
     const inner = all.filter((c) => c.block !== file).sort((a, b) => (a.block.end - a.block.pos) - (b.block.end - b.block.pos))[0], block = inner?.block ?? file;
@@ -93,6 +111,7 @@ export function withTests(r: Result): Written {
     //  another call, is not one of it; a class in a case may not be made yet where another case is; and a name may be given
     //  something else)
     if (goal.some((c) => !classes[c]!.once)) throw new NoPlace("its class is made again where it stands");
+    if (goal.some((c) => runs(decls.get(c)))) throw new NoPlace("its class runs code as it is made, before its name stands for it");
     if (all.some((c) => ts.isCaseBlock(c.block))) throw new NoPlace("its class stands in a case");
     if (all.some((c) => assigned.has(c.name))) throw new NoPlace("the name of its class is assigned");
     let f = tests.get(key);

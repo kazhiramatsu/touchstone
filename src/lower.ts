@@ -549,6 +549,8 @@ class Lowering {
       const q = this.guarded(i[2], node);
       if (q !== i[2]) { if (i[0] === "new") this.choosing.add(this.fn); i = i.with(2, q) as unknown as Instr; }
     }
+    // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
+    if (i[0] === "throw") this.throws = true;
     this.fns[this.fn]!.code.push(spelled(i));
     this.at[this.fn]!.push(node);
   }
@@ -741,6 +743,18 @@ class Lowering {
     for (let q: number | undefined = c; q !== undefined && !met.includes(q); q = this.extended.get(q)) met.push(q);
     return met;
   }
+  /** The class and all those above it, the library's too, which `super` reaches: the library's class above the program's
+   *  last one is named where it extends it. */
+  private lineFrom(c: number): number[] {
+    const met = this.upFrom(c);
+    for (let q: number | null | undefined = met[met.length - 1]!; ;) {
+      const d: ts.ClassLikeDeclaration | undefined = this.decls[q], up: ts.Expression | undefined = d?.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
+      const lib: string | undefined = up && this.libraryName(up);
+      q = d ? (lib !== undefined && libraryClasses.has(lib) ? (this.libraryClass(lib), this.libraryIds.get(lib)) : undefined) : this.classes[q]!.parent;
+      if (q === undefined || q === null || met.includes(q)) return met;
+      met.push(q);
+    }
+  }
 
   /** The signatures by which the type of the place where a function stands declares it: `const f: (this: A) => B = ...`.
    *  There are several where the type has overloads, or lets in one function or another. */
@@ -923,7 +937,7 @@ class Lowering {
         if (typeof l !== "number" || typeof r !== "number") return undefined;
         switch (e.operatorToken.kind) { case K.BarToken: return l | r; case K.AmpersandToken: return l & r; case K.LessThanLessThanToken: return l << r; case K.PlusToken: return l + r; case K.MinusToken: return l - r; default: return undefined; }
       }
-      if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && !ts.isOptionalChain(e)) { const of = this.symbol(e.expression); return of && of.flags & ts.SymbolFlags.Enum ? this.enumValues(of)?.get(e.name.text) : undefined; }
+      if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && !ts.isOptionalChain(e)) { const of = this.symbol(e.expression); return of && of.flags & ts.SymbolFlags.Enum && !this.namedOtherwise(e.expression, of) ? this.enumValues(of)?.get(e.name.text) : undefined; }
       const s = ts.isIdentifier(e) && deep < 8 ? this.symbol(e) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
       return d && ts.isVariableDeclaration(d) && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && d.initializer ? this.constantOf(d.initializer, deep + 1) : undefined;
     });
@@ -1692,6 +1706,7 @@ class Lowering {
     const k = ts.isPropertyAccessExpression(e) ? e.name.text : ts.isStringLiteralLike(e.argumentExpression) ? e.argumentExpression.text : undefined;
     const v = of && of.flags & ts.SymbolFlags.Enum && k !== undefined ? this.enumValues(of)?.get(k) : undefined;
     if (v === undefined) return undefined;
+    if (this.namedOtherwise(e.expression as ts.Identifier, of!)) { this.takeAll(e); return this.refuse(e.expression, `${(e.expression as ts.Identifier).text}, which is not the same variable in everything that makes JavaScript of TypeScript`); }
     this.takeAll(e);
     const d = this.constant(typeof v === "number" ? "num" : "str", String(v), e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before its statement has run the enum is undefined)
@@ -1737,7 +1752,7 @@ class Lowering {
       return v ?? this.refuse(e, lib!);
     }
     // (where the module is)
-    if (ts.isMetaProperty(e.expression) && /^(url|filename|dirname)$/.test(e.name.text)) { this.takeAll(e); return this.prim("str", e); }
+    if (ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && /^(url|filename|dirname)$/.test(e.name.text)) { this.takeAll(e); return this.prim("str", e); }
     const k = this.nameOf(e.name);
     if (k === undefined) return this.refuse(e, "a private name that no class here has");
     this.take(e.name, e.questionDotToken);
@@ -1757,7 +1772,7 @@ class Lowering {
     else if (up && !up.fixed && up.parent !== null) {
       this.emit(["getSuper", d, this.self, up.parent, k], e);
       // (each of the library's errors has these two for its instances, beside its methods)
-      if ((k === "name" || k === "message") && this.upFrom(up.parent).some((c) => c === this.libraryIds.get("Error"))) this.emit(["prim", d, "str"], e);
+      if ((k === "name" || k === "message") && this.lineFrom(up.parent).some((c) => c === this.libraryIds.get("Error"))) this.emit(["prim", d, "str"], e);
     } else return this.refuse(e, "super's property");
     return d;
   }
@@ -1765,7 +1780,7 @@ class Lowering {
   private superOfLibrary(e: ts.CallExpression, k: string): number | undefined {
     const up = this.above;
     if (!up || up.fixed) return undefined;
-    if (up.parent !== null && this.upFrom(up.parent).some((c) => (this.decls[c] ? this.decls[c].members.some((m) => m.name && !modified(m, K.StaticKeyword) && this.nameOf(m.name) === k) : this.classes[c]!.members.some(([name]) => name === k)))) return undefined;
+    if (up.parent !== null && this.lineFrom(up.parent).some((c) => (this.decls[c] ? this.decls[c].members.some((m) => m.name && !modified(m, K.StaticKeyword) && this.nameOf(m.name) === k) : this.classes[c]!.members.some(([name]) => name === k)))) return undefined;
     return k === "toString" ? this.prim("str", e) : k === "valueOf" ? this.self : undefined;
   }
   private element(e: ts.ElementAccessExpression): number {
@@ -1942,11 +1957,11 @@ class Lowering {
     const d = this.temp(e);
     if (e.operator !== K.TildeToken) this.emit(["op", d, [s], false], e);
     else {
-      // (`~x` is `x ^ -1`, and of a bigint a bigint)
+      // (`~x` is `x ^ -1`, and a bigint of what is one as a number: a bigint, or an object whose `valueOf` gives one)
       const big = this.temp(e);
       this.emit(["bitwise", d, s, this.constant("num", "-1", e), "xor"], e);
-      this.emit(["assume", big, s, ["typeof", "bigint"], true], e);
-      this.emit(["assume", d, this.prim("other", e), ["there", big], true], e);
+      this.emit(["op", big, [s], false], e);
+      this.emit(["assume", d, big, ["typeof", "bigint"], true], e);
     }
     if (steps(e)) this.target(e.operand, () => d);
     return d;
@@ -2604,7 +2619,6 @@ class Lowering {
       }
       case K.ThrowStatement: {
         this.emit(["throw", this.expr((s as ts.ThrowStatement).expression)], s);
-        this.throws = true;
         return;
       }
       case K.TryStatement: {

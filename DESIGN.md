@@ -153,8 +153,9 @@ calls apart found nothing wrong in it, and five more kinds of places that nobody
 - The way from `x.constructor` to `Object.defineProperty`, `xs["0"]()`, and a method called `constructor`, which no
   class below sees: these were holes in the rules. The proof holds whatever the rules say.
 - Another program than the one that was read: Node blanks types out, and the line above them goes on below them; its own
-  translation of an enum or a parameter property takes some inner names for outer ones; TypeScript forgets the `let` of
-  an enum in some constructors; what a `declare global` declares is Node's and not the program's.
+  translation of an enum or a parameter property takes some inner names for outer ones, in the case of a `switch` an
+  enum's too; TypeScript forgets the `let` of an enum in some constructors; what a `declare global` declares is Node's and
+  not the program's; Node runs a module where an import of it takes only types, and TypeScript's translation does not.
 - What the library and Node do beside what they are for: the first line of a stack is made when the stack is first read, from
   the name that the error has then, a timer keeps what its function is to be given, a listener of `uncaughtException` gets
   what the program has thrown, and the options of an error may be a class.
@@ -451,8 +452,12 @@ reads one text.
   number behind them. Nothing is printed anew, for the types and casts are what is asked, and what Node makes of the
   lines is compared. Where a name may mean another thing than in its module, an inner one, an enum's member or a global, it
   is another name as well.
-- **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this`, and
-  `import()`. A module of which only types are used does not run, and stands in front.
+- **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this` (by a
+  `this` parameter too, and in what a class in it runs as it is made), and `import()`. A module of which only types are
+  used does not run, and stands in front: what in it would do something that anyone could see has no rule. The modules
+  run in the order of TypeScript's translation, which leaves out an import of which nothing is used as a value; Node's
+  keeps it (`import { type T }`, `import {}`) and runs the module there. Where that module has not run yet and does
+  something, which order is the program depends on who translates it, and that has no rule.
 
 ## What tests say
 

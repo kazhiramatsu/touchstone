@@ -39,7 +39,9 @@ messages are in English.
   what only the type checker would report (a method written twice) the lowering has to see itself.
 - **An enum is an object that its statement fills in**, not a list of constants (`enumValues`).
 - **The text is not yet the program.** TypeScript, Node without the types and Node's own translation can make three
-  programs of one text (`src/translations.ts`, `namedOtherwise`). `--observe` says when they do not do the same.
+  programs of one text (`src/translations.ts`, `namedOtherwise`). `--observe` says when they do not do the same. Of
+  several modules they make another order too: TypeScript's translation leaves out an import of which nothing is used as
+  a value, `import {}` among them, and Node runs the module there (`kept` and `otherwise` in `src/bundle.ts`).
 - **Code runs without a call**: every conversion to a primitive is a line of `tests/rules/conversions.ts`, with an
   object of its own. A shared object would hide the one that is forgotten. Whatever iterates goes through `iterate`
   (`src/library.ts`), which calls what the program has for it. Since a read can run an accessor every read counts that the
@@ -84,8 +86,17 @@ messages are in English.
   program can have written is asked with `own`.
 - **What survives the mutation run is a test that nobody wrote**, until it is shown to change nothing. Of the survivors of
   52298f3..802be6c a reader found thirty that make a wrong "proved" (`tests/rules/changed_out_of_sight.ts` and three more),
-  and of those of 47f2793..ff24d4e thirty more (`tests/rules/settled_in_odd_ways.ts` and four more), and on the way a wrong
-  "proved" of the checker itself.
+  of those of 47f2793..ff24d4e thirty more (`tests/rules/settled_in_odd_ways.ts` and four more), of those of
+  ff24d4e..bcfd711 forty (`tests/rules/iterated_by_their_types.ts` and nine more), and on the way three wrong answers of
+  the checker itself.
+- **A fault that a program shows can hide in a file of several.** To the checker a getter of one block runs wherever
+  another block reads by a key that a variable holds, and the goal that the fault would prove is open for that. Each test
+  that is made of such a program is run against its fault before it goes in; and a refusal in code that nothing calls is
+  no gap, so a test of one calls it.
+- **A class's name is not there while the class is made.** Its static fields and blocks run before the name of a
+  declaration stands for it, and before a `const` that is given the class expression has it: a test that names the class,
+  in a function that they call, throws where the cast would not (`runs` in `src/write.ts`). `tests/held.ts` asks that the
+  program with its tests written down ends as the one with its casts as tests does.
 - **A test that something is no instance of a class lets nothing through where the class is never made**: what holds the
   class is empty, and the test asks it. `x.k |= y` left out the instances of the classes with an accessor `k` so, and lost
   the store of every object where such a class stood in a function that never ran. Leave out only what is made at the top of
