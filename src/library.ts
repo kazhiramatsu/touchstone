@@ -403,6 +403,20 @@ export const forgets: LibraryCall = (o, args, d) => { o.emit(["lib", o.temp(), a
 /** What is behind the time is given to the function, and the timer keeps it, where the program can find it. */
 const timer: LibraryCall = (o, [f, ms, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); if (ms !== undefined) o.emit(["coerce", ms]); o.emit(["lib", d, args]); return true; };
 
+/** Array.of keeps even a single number. Array and new Array take it for a length instead. A spread may give more
+ *  than one argument, in which case a number too may be an element. */
+const arrayOf: LibraryCall = (o, args, d, _said, more) => {
+  o.emit(["arr", d]);
+  args.forEach((v, i) => o.emit(v === more ? ["putElem", d, v] : ["define", d, String(i), v]));
+  return true;
+};
+const array: LibraryCall = (o, args, d, said, more) => {
+  if (args.length !== 1) return arrayOf(o, args, d, said, more);
+  const one = o.temp();
+  o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);
+  return arrayOf(o, [one], d, said);
+};
+
 export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ...Object.fromEntries(promiseCalls),
   ...math,
@@ -486,7 +500,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["copy", d, listOf(o, y)]);
     return true;
   },
-  "Array.of": (o, args, d) => { const r = made(o); for (const a of args) o.emit(["putElem", r, a]); o.emit(["copy", d, r]); return true; },
+  "Array.of": arrayOf,
   BigInt: (o, args, d) => all(o, args, d, "other"),
   // (Node asks objects for what they have under some of its own symbols, which are `Symbol.for("nodejs...")`: the text has to
   //  stand there)
@@ -512,8 +526,13 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   ])),
 } satisfies Record<string, LibraryCall>));
 
-/** `new X(...)` of the library's, where the result holds nothing the program made. */
+/** Constructors that can be called without `new` too. Only by name: as a function in the IR, Array would say
+ *  that no array is an instance of it. */
+export const alsoCalled = new Map<string, LibraryCall>([["Array", array]]);
+
+/** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
+  ...Object.fromEntries(alsoCalled),
   ...Object.fromEntries(["RegExp", "ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
@@ -532,7 +551,7 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
 } satisfies Record<string, Constant>));
 
 /** The array's methods that take any number of arguments, and from which on they are alike. */
-export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2]]);
+export const alike = new Map([["push", 0], ["unshift", 0], ["concat", 0], ["splice", 2], ["toSpliced", 2]]);
 
 /** The array's methods, `a` the array. */
 export type ArrayCall = (o: Out, a: number, args: number[], d: number) => void;
@@ -585,6 +604,26 @@ const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.em
 /** What goes through the values one by one goes to `d`. */
 const through = (o: Out, values: number, d: number, by = EACH): void => { o.emit(["new", d, o.classOf(by), []]); o.emit(["set", d, VALUES, values]); };
 
+/** One level of flat, flatMap or concat. Only arrays give their elements. */
+function flatten(o: Out, v: number): number {
+  const xs = o.temp(), one = o.temp();
+  o.emit(["assume", xs, v, ["arr"], true]);
+  o.emit(["assume", one, v, ["arr"], false]);
+  o.emit(["elem", one, xs]);
+  return one;
+}
+/** Both methods keep elements of the old array and put the new ones into the copy alone. */
+const changed = (start: number): ArrayCall => (o, a, args, d) => {
+  coerce(o, args.slice(0, start));
+  const r = listOf(o, element(o, a));
+  for (const v of start === 1 ? [args[1] ?? undef(o)] : args.slice(2)) o.emit(["putElem", r, v]);
+  o.emit(["copy", d, r]);
+};
+const arrayText: ArrayCall = (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); };
+const sameArray: ArrayCall = (o, a, _args, d) => o.emit(["copy", d, a]);
+const saysYesOrNo: ArrayCall = (o, _a, _args, d) => o.emit(["prim", d, "bool"]);
+const asksKey: ArrayCall = (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "bool"]); };
+
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
@@ -601,15 +640,21 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   concat: (o, a, args, d) => {
     const r = made(o);
     o.emit(["spread", r, a, 0, 0]);
-    for (const v of args) {                    // an array gives its elements, anything else itself
-      const xs = o.temp(), one = o.temp();
-      o.emit(["assume", xs, v, ["arr"], true]);
-      o.emit(["putElem", r, element(o, xs)]);
-      o.emit(["assume", one, v, ["arr"], false]);
-      o.emit(["putElem", r, one]);
-    }
+    for (const v of args) o.emit(["putElem", r, flatten(o, v)]);
     o.emit(["copy", d, r]);
   },
+  flatMap: (o, a, args, d) => {
+    const x = callback(o, a, args, element(o, a));
+    o.emit(["copy", d, listOf(o, flatten(o, x))]);
+  },
+  flat: (o, a, [depth], d) => {
+    const x = element(o, a);
+    // (where a depth is given, it may be zero, or enough to reach every array in the array)
+    if (depth !== undefined) { o.emit(["coerce", depth]); o.emit(["copy", x, flatten(o, x)]); }
+    o.emit(["copy", d, listOf(o, depth === undefined ? flatten(o, x) : x)]);
+  },
+  with: changed(1), toSpliced: changed(2),
+  copyWithin: moving((o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); }),
   splice: (o, a, args, d) => {
     coerce(o, args.slice(0, 2));
     moves(o, a);
@@ -623,12 +668,27 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   sort: (o, a, args, d) => { asks(o, a, args); moves(o, a); o.emit(["copy", d, a]); },
   toSorted: (o, a, args, d) => { asks(o, a, args); const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
   toReversed: (o, a, _args, d) => { const r = made(o); o.emit(["putElem", r, element(o, a)]); o.emit(["copy", d, r]); },
+  toString: arrayText,
+  valueOf: sameArray,
+  hasOwnProperty: asksKey, propertyIsEnumerable: asksKey,
+  isPrototypeOf: saysYesOrNo,
   join: (o, a, args, d) => { coerce(o, [a, args[0]]); o.emit(["prim", d, "str"]); },
   indexOf: seeks("num"), lastIndexOf: seeks("num"), includes: seeks("bool"),
 } satisfies Record<string, ArrayCall>));
 
-/** Those of an array of numbers that call what they are given: with a number, its index and the array. */
+/** Those of an array of numbers that may run code of the program. */
 export const numberCalls = new Map<string, ArrayCall>(Object.entries({
+  // (set takes its source by index, even where it has an iterator)
+  set: (o, _a, [from, offset], d) => {
+    coerce(o, [offset]);
+    if (from !== undefined) {
+      const x = o.temp();
+      o.emit(["coerce", read(o, from, "length")]);
+      o.emit(["index", x, from, prim(o, "num")]);
+      o.emit(["coerce", x]);
+    }
+    o.emit(["undef", d]);
+  },
   map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); o.emit(["nums", d]); },
   filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
