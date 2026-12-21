@@ -693,7 +693,7 @@ class Lowering {
     const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
-    const k = this.libraryPath(bare(d.initializer));
+    const k = this.methodPath(bare(d.initializer));
     return k === "Math" || k === "JSON" || k === "Atomics" || (k !== undefined && borrowed.has(k)) ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. */
@@ -1863,6 +1863,8 @@ class Lowering {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     this.take(e.questionDotToken);
+    const path = this.methodPath(e);
+    if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.libraryValue(path, e)!; }
     const k = this.named(e.argumentExpression);
     if (e.expression.kind === K.SuperKeyword && k !== undefined) { this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
@@ -1882,10 +1884,16 @@ class Lowering {
     return this.prim("other", e);
   }
 
+  /** A method by its written name, including the one under the iterator symbol. */
+  private methodPath(e: ts.Expression): string | undefined {
+    if (!ts.isElementAccessExpression(e)) return this.libraryPath(e);
+    const k = this.named(e.argumentExpression), path = this.libraryPath(e.expression);
+    return k !== undefined && path?.endsWith(".prototype") ? `${path}.${k}` : undefined;
+  }
   /** Only a known method or a constant that holds it. Another object may have its own
    *  `call`, or a function that chooses a constructor by its receiver. */
   private borrowedMethod(e: ts.Expression): boolean {
-    const path = this.libraryPath(bare(e)) ?? this.libraryAlias(e);
+    const path = this.methodPath(bare(e)) ?? this.libraryAlias(e);
     return path !== undefined && borrowed.has(path);
   }
   /** Hand over the receiver separately. A bound function keeps both the receiver and the

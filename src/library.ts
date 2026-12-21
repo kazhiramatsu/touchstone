@@ -1318,8 +1318,41 @@ for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
   coerce(o, args.slice(0, 3));
   o.emit(["copy", d, a]);
 });
-for (const name of ["TextEncoder", "TextDecoder"]) {
+// (the operations on collections ask for their internal slots, even on a subclass that
+//  replaces a method. In particular a store on a collection from outside still has no rule.
+//  A promise can choose another constructor or call another `then`, so is left out)
+for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "TextEncoder", "TextDecoder"]) {
   for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
-    for (const k of keys) borrow(name, k, (o, a, args, d) => body(o, a, args.slice(0, count), d), `${name}.${keys[0]}`);
+    for (const k of keys) borrow(name, k, (o, a, args, d) => {
+      const self = o.temp();
+      // (toJSON asks whatever it is given for its own toISOString)
+      if (name === "Date" && k === "toJSON") o.emit(["copy", self, a]);
+      else o.emit(["assume", self, a, ["inst", o.classOf(name)], true]);
+      body(o, self, args.slice(0, count), d);
+    // (Date groups different methods with the same rule. Only the two names for UTC are aliases.)
+    }, `${name}.${name !== "Date" ? keys[0] : k === "toGMTString" ? "toUTCString" : k}`);
   }
+}
+// (the two properties are asked of the receiver, even one that is no error)
+for (const name of ERRORS) borrow(name, "toString", (o, a, _args, d) => { headed(o, a); o.emit(["prim", d, "str"]); }, "Error.toString");
+
+// (only the unboxing methods require a string. The others ask for a text, but a method
+//  found under a symbol gets the original receiver, even when it is an object)
+for (const [k, method] of stringCalls) {
+  if (Object.hasOwn(keyMethods, k)) continue;
+  borrow("String", k, (o, a, args, d) => { o.emit(["coerce", a]); method(o, a, args, d); });
+}
+for (const k of ["toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd", "toWellFormed", "isWellFormed"]) {
+  borrow("String", k, (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, k === "isWellFormed" ? "bool" : "str"]); });
+}
+for (const [k, method] of numericCalls) if (!Object.hasOwn(keyMethods, k)) borrow("Number", k, method);
+for (const [name, kind] of [["String", "str"], ["Boolean", "bool"], ["Number", "num"], ["BigInt", "other"], ["Symbol", "other"]] as const) {
+  borrow(name, "valueOf", (o, _a, _args, d) => o.emit(["prim", d, kind]));
+  if (name !== "Number") borrow(name, "toString", converted("str", name === "BigInt" ? 1 : 0));
+}
+
+// (a typed array's sort, map and set run code too. A method borrowed from a view
+//  still works on a different view. The three methods marked absent are no functions)
+for (const name of NUMBERS) {
+  for (const [k, method] of numberCalls) if (method !== absent && !Object.hasOwn(keyMethods, k)) borrow(name, k, method);
 }
