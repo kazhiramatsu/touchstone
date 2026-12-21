@@ -145,6 +145,9 @@ messages are in English.
   run everything below before it goes out.
 - **A test that fails anyway sees every fault.** `tests/mutants.py` runs the tests without one first.
 - **Changing an expectation is a claim.** Before `node tests/run.ts --write`, read every line that changes.
+- **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
+  the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
+  ten minutes), not only those of the change.
 
 ## A second reader
 

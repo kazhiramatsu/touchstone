@@ -91,7 +91,7 @@ MUTANTS = [
     ("what can only be stored is not there", "  (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&", "  true &&"),
     ('data from outside has no properties', ' && (u.sort != .outside || sub foreignVals (c.elemsOf t))', ''),
     ("anything may be given what another thing has", "decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)", "(c.seen p x s).all (assignOk p c x n t · but)"),
-    ("what a thing has itself is not asked for", "  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d))", "  | .values _ _ => true"),
+    ("what a thing has itself is not asked for", "  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d)", "  | .values _ _ => true"),
     # names that nobody knows, and the library's own
     ("a name that nobody knows is nobody's", '    (namesOf p c a).all (fun k => !maySpell w k || getOk p c x n a k d) && (c.seen p x d).contains .undef &&', '    (c.seen p x d).contains .undef &&'),
     ('a name that nobody knows is none of those that nobody knew', '    (lookedUp p a).all fun b => sub (c.elemsOf b) (c.seen p x d) && sub (c.numberedOf b) (c.seen p x d)', '    (lookedUp p a).all fun b => sub (c.numberedOf b) (c.seen p x d)'),
