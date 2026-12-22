@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 123 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 162 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -398,8 +398,9 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   names these are the tests ask Node itself (`tests/run.ts`), for the next version may have others.
 - **An object may lack what its class has.** A private method comes to an instance when the classes above have made it, so
   `#m in this` can be false in their constructors, and it is for what another evaluation of the class has made.
-- `super.k` is what the class above has for its instances (`getSuper`), with the same `this`. In what is static it is a
-  read of the class above, and where an accessor has the name it is refused, since its `this` would be the wrong class.
+- `super.k` is what the prototype of the class above has (`getSuper`), and `super.k()` a call of that (`callSuper`), with
+  `this` as it is. In what is static it is a read of the class above, and where an accessor has the name it is refused,
+  since its `this` would be the wrong class.
 
 ## Rest and spread
 
@@ -638,6 +639,16 @@ as a `C`, which it is not: where one stands in such a place the goal is open. Of
 (cannot tell 372 to 368), all four with such a prototype where a class is asked for; tsc-ts answers as it did, in the same
 memory and within 2% of the time (the prover looks only at the prototypes that have been given something, and a step that
 waits for one waits with those that wait for an accessor).
+
+What R2 left out as it was first published, and what each of the three was: a question whose answer had been the same as long
+as nothing but a class statement gave a prototype anything, and no prototype was a value. `super.m()` had rules of its own, for
+what the classes above declare, and did not find what the program had put on their prototypes. The lowering took
+`super.toString()` for the library's where no class above writes one. And what may change a property between a test of it and
+the next read (`effect` and `unsteady` in `src/lower.ts`) asked whether an instance of the class with the accessor is there,
+when the class's prototype runs the accessor too (`C.prototype.k`) and is no instance of it. Each was a wrong "proved". `super.k`
+is now a read of the prototype of the class above, and `super.k()` an `invoke` on it that has a `this` of its own: four rules
+where there were eight, and what a prototype comes to have in a later slice `super` has as well. tsc-ts answers as it did,
+for 4% more instructions and the same memory, half of it for asking who runs an accessor (1,276 places there).
 
 What the library reads of its own classes and instances without asking (found by a review of 524fc29). A program has no rule
 for defining or storing anything on one of the library's classes (`Error.prepareStackTrace`, which V8 calls; `Promise.resolve`,

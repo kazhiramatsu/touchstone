@@ -44,7 +44,9 @@ export type Instr =
   | ["preset", number, string, number]
   | ["getter", number, string, number]
   | ["setter", number, string, number]
+  /** `super.k` below the class `i[3]`, with `this` at `i[2]`: what the prototype of that class has; and the call of it */
   | ["getSuper", number, number, number, string]
+  | ["callSuper", number, number, number, string, ...Args]
   | ["index", number, number, number]
   | ["setIndex", number, number, number]
   | ["defineIndex", number, number, number]
@@ -161,7 +163,7 @@ export function target(i: Instr): number | undefined {
   switch (i[0]) {
     case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
   }
 }
@@ -187,6 +189,7 @@ export function sources(i: Instr): number[] {
     case "coerce": case "throw": case "delete": return [i[1]];
     case "call": return [i[2], i[3], ...given(i[4], i[5])];
     case "callm": return [i[2], ...given(i[4], i[5])];
+    case "callSuper": return [i[2], ...given(i[5], i[6])];
     case "new": return [i[2], ...given(i[3], i[4])];
     case "super": return [i[1], ...given(i[3], i[4])];
   }

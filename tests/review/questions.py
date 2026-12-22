@@ -36,6 +36,8 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["copy", to, from]   ["get", to, object, name]   ["set", object, name, from]   ["index", to, object, index]
   ["call", result, function, this, args]   ["callm", result, object, methodName, args]   ["new", result, class, args]
   ["super", this, class, args]          the constructor of the class runs on an object that is there
+  ["getSuper", to, this, class, name]   ["callSuper", result, this, class, methodName, args]   `super.k` and `super.k(...)`: what
+                                        the prototype of the class has, with `this` as it is
   ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
   ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
   ["define", object, name, from]        the object gets a property of its own, whatever its class has under the name
@@ -79,7 +81,7 @@ P['03_calls'] = dict(area='function and method calls', code=ts(part('call', 'rec
   notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `["super", this, class, args]` runs the constructor that makes an instance of the class, its own or the nearest above, with that `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
 P['04_parameters_and_variables'] = dict(area='functions, their parameters and the declaration of variables', code=ts(part('lowerFunction', 'declarations', 'caught', 'bindName', 'variable', 'bind', 'unseen')),
   notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
-P['05_classes'] = dict(area='classes', code=ts(part('classLike', 'superMember', 'superOfLibrary', 'privateName', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const lib = this.libraryPath(c), known")]),
+P['05_classes'] = dict(area='classes', code=ts(part('classLike', 'superMember', 'privateName', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const lib = this.libraryPath(c), known")]),
   notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then C\'s constructor with the arguments, or where it has none the nearest one above; `super(...)` does the latter for the parent class. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
 P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'property', 'element')),
   notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')

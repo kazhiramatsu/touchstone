@@ -147,7 +147,7 @@ inductive Instr where
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)
-  /-- `super.k` in a method of a class that extends `c`, with `this` at `o` -/
+  /-- `super.k` in a method of a class that extends `c`, with `this` at `o`: what the prototype of `c` has under the name -/
   | getSuper (d o : PlaceId) (c : ClassId) (k : Key)
   /-- `o[i]` -/
   | index (d o i : PlaceId)
@@ -170,6 +170,8 @@ inductive Instr where
   | coerce (s : PlaceId)
   | call (d f self : PlaceId) (args : Args)
   | callm (d o : PlaceId) (k : Key) (args : Args)
+  /-- `super.k(...)` there: the method that the prototype of `c` has is called with `this` for its own -/
+  | callSuper (d o : PlaceId) (c : ClassId) (k : Key) (args : Args)
   | new (d f : PlaceId) (args : Args)
   /-- `super(...)` in the constructor of a class that extends `c`, with `this` at `o` -/
   | super (o : PlaceId) (c : ClassId) (args : Args)

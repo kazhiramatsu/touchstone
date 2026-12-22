@@ -19,7 +19,7 @@ const OPEN = `class A { a: string = "a"; }\nclass B { }\nconst good: A = new A()
 const REFUSED = `const any: any = { };\ndebugger;\n`;
 /** Every instruction that reads something, and one function that never runs. */
 const ALL = `class P { p: any = 1; constructor(x?: any) { this.p = x; } m(x?: any): any { return x; } }
-class A extends P { constructor() { super(1); } n(): any { return super.m; } }
+class A extends P { constructor() { super(1); } n(): any { return [super.m, super.m(1)]; } }
 const held: any = { get h(): any { return 1; }, set h(v: any) { } }; held.h = held.h; void new A().n();
 const one: any = new P(2), list: any[] = [one, ...[2]], key: any = "p";
 const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]); one[key] = two; one.m(two); (one.m as any)(two); list.push(two); void one.p.toString(); void Object.keys(one);
@@ -58,6 +58,7 @@ function reads(i: Instr): Read[] {
     case "throw": return [(q) => ["throw", q]];
     case "call": { const [op, d, f, self, ...as] = i; return [(q) => [op, d, q, self, ...as], (q) => [op, d, f, q, ...as], ...given(as, (as) => [op, d, f, self, ...as])]; }
     case "callm": { const [op, d, o, k, ...as] = i; return [(q) => [op, d, q, k, ...as], ...given(as, (as) => [op, d, o, k, ...as])]; }
+    case "callSuper": { const [op, d, o, c, k, ...as] = i; return [(q) => [op, d, q, c, k, ...as], ...given(as, (as) => [op, d, o, c, k, ...as])]; }
     case "new": { const [op, d, f, ...as] = i; return [(q) => [op, d, q, ...as], ...given(as, (as) => [op, d, f, ...as])]; }
     case "super": { const [op, o, c, ...as] = i; return [(q) => [op, q, c, ...as], ...given(as, (as) => [op, o, c, ...as])]; }
     case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule": return [];
@@ -89,7 +90,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "update 0", "update 1", "values 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "callSuper 0", "callSuper 1", "callm 0", "callm 1", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "putElem 0", "putElem 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {

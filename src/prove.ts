@@ -9,7 +9,7 @@
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { NUMBERED, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, leadsToPrototype, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
+import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
 
 /** How a value came to where it is kept: by which instruction, and from where. */
 export interface Origin { f: number; n: number; from: Holder | undefined }
@@ -463,16 +463,23 @@ class Prover {
   private above(v: number): number[] { const a = this.vals[v]!; return a[0] === "cls" ? this.t.chain(a[1]).slice(1).map((c) => this.val(["cls", c])) : []; }
   /** The functions that an accessor of the object's own has. */
   private own(of: "getters" | "setters", v: number, k: string): Holder { return this.named(this[of], v, k, undefined); }
+  /** The same to read them there. Few instances and prototypes have been given any: a holder for each name that is asked of
+   *  every other one would be much of the memory, and the first of a thing wakes all that wait. So the step waits as well. */
+  private ownOf(of: "getters" | "setters", v: number, k: string): Holder[] {
+    const a = this.vals[v]![0];
+    if ((a !== "inst" && a !== "proto") || this[of].has(v)) return [this.own(of, v, k)];
+    this.lacking.add(this.now);
+    return [];
+  }
   /** Those that reading the property calls, or storing it. */
   private accessors(of: "getters" | "setters", v: number, k: string): number[] {
     const a = this.vals[v]!;
-    // (an instance has what its class has, and what it has been given itself. Few have been given any: a holder for each name
-    //  that is read of every other one would be much of the memory)
+    // (an instance has what its class has, and what it has been given itself)
     if (a[0] === "inst" || a[0] === "proto") {
       const m = of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k), theirs = m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : [];
       // (and what the prototypes above have been given)
       const all = [...theirs];
-      for (const b of [v, ...this.protos(v)]) if (!this[of].has(b)) this.lacking.add(this.now); else all.push(...this.look(this.own(of, b, k)));
+      for (const b of [v, ...this.protos(v)]) for (const h of this.ownOf(of, b, k)) all.push(...this.look(h));
       return all;
     }
     return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
@@ -642,12 +649,13 @@ class Prover {
   }
   /** The function `f` of the class comes there, as each evaluation of the class has made it. */
   private bound(c: number, f: number, to: Holder): void { if (this.laid.add(-1 - f, to.id)) this.lay(this.evalsOf(c), to, (e) => this.val(["fn", f, e])); }
-  private readInto(d: number, v: number, k: string, from?: Holder): void {
+  /** The property `k` of `v` comes to the place `d`. A getter runs with `self` for `this`: `v`, but for `super.k`. */
+  private readInto(d: number, v: number, k: string, from?: Holder, self = v): void {
     const to = this.to(d);
     // (`Reflect.get(Symbol, "species")`: a symbol of the library's has no rule, however it is read)
     if (symbolNames.has(k) && this.vals[v]![0] === "outside") this.gap(`the library's symbol ${k}`);
     if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`);
-    for (const g of this.accessors("getters", v, k)) this.enterFn(g, v, from, [[]], d);
+    for (const g of this.accessors("getters", v, k)) this.enterFn(g, self, from, [[]], d);
   }
   private storeInto(v: number, k: string, s: number, from?: Holder): void {
     for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
@@ -759,20 +767,21 @@ class Prover {
     const h = this.t.ctor(c);
     if (h) for (const e of this.look(this.evalsOf(h[0]))) this.enter(n, h[1], e, v, from, args, undefined);
   }
-  private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder): void {
+  /** The method `k` that `v` has is called with `self` for `this`: with `v`, but for `super.k()`. */
+  private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder, self = v): void {
     const a = this.vals[v]!;
     for (const h of [...this.held(v, k), ...this.inherited(v, k)]) for (const w of this.look(h)) {
       const b = this.vals[w]!;
-      if (b[0] === "fn") this.enter(n, b[1], b[2], v, from, args, d); else if (this.t.callsLibrary(b)) this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
+      if (b[0] === "fn") this.enter(n, b[1], b[2], self, from, args, d); else if (this.t.callsLibrary(b)) this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
     }
     if (this.accessors("getters", v, k).length) this.gap(`calling what the accessor .${k} of ${this.name(v)} gives`);
     const m = a[0] === "inst" || a[0] === "proto" ? this.t.method(a[1], k) : undefined;
-    if (m) for (const e of this.look(this.evalsOf(m[0]))) this.enter(n, m[1], e, v, from, args, d);
+    if (m) for (const e of this.look(this.evalsOf(m[0]))) this.enter(n, m[1], e, self, from, args, d);
     const gives = (vs: number[]): void => { if (d !== undefined) for (const w of vs) this.put(this.to(d), w); };
     switch (this.t.invoke(a, k)) {
       case "throws": return;
       case "prim": { const { kinds, undef } = givenKinds(k); this.plainArgs(args, `given to the library's .${k}()`); gives([...(undef ? [this.flat[0]!] : []), ...kinds.map((w) => this.val(["prim", w]))]); return; }
-      case "self": if (d !== undefined) this.put(this.to(d), v, from); return;
+      case "self": if (d !== undefined) this.put(this.to(d), self, from); return;
       case "nums": this.plainArgs(args, `given to .${k}() of an array of numbers`); gives([this.val(["nums"])]); return;
       case "plain": this.plainArgs(args, `given to .${k}() of something from outside`); gives(this.outside); return;
       case "unknown": this.gap(`calling .${k}() of ${this.name(v)}`);
@@ -901,7 +910,7 @@ class Prover {
       // (of every name, which it looks at again when the object gets another)
       case "accessor": for (const v of this.fresh(this.to(i[2]))) {
         const of = i[4] ? "getters" : "setters";
-        for (const h of i[3] === null ? this.all(this[of], v).map(([, h]) => h) : [this.own(of, v, i[3])]) this.flow(h, this.to(i[1]));
+        for (const h of i[3] === null ? this.all(this[of], v).map(([, h]) => h) : this.ownOf(of, v, i[3])) this.flow(h, this.to(i[1]));
         const a = this.vals[v]!;
         if (a[0] === "proto") for (const k of i[3] === null ? this.t.members(a[1]) : [i[3]]) {
           const m = i[4] ? this.t.getter(a[1], k) : this.t.setter(a[1], k);
@@ -918,15 +927,7 @@ class Prover {
         if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
         this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, (f) => (this.vals[f]![0] === "fn" ? f : -1));
       } return;
-      case "getSuper": {
-        const d = this.to(i[1]), o = this.to(i[2]), m = this.t.method(i[3], i[4]), g = this.t.getter(i[3], i[4]);
-        if (leadsToPrototype(i[4])) { this.gap(`super.${i[4]}`); return; }
-        if (m) this.bound(m[0], m[1], d);
-        for (const w of this.t.member(i[3], i[4]) || !objectMembers.has(i[4]) ? this.flat.slice(0, 1) : this.outside) this.put(d, w);
-        if (i[4] === "constructor") this.put(d, this.val(["cls", i[3]]));
-        if (g) { const es = this.look(this.evalsOf(g[0])); for (const v of this.fresh(o)) for (const e of es) this.enter(n, g[1], e, v, o, [[]], i[1]); }
-        return;
-      }
+      case "getSuper": { const o = this.to(i[2]), b = this.val(["proto", i[3]]); for (const v of this.fresh(o)) this.readInto(i[1], b, i[4], o, v); return; }
       case "index": this.cross(this.to(i[2]), this.to(i[3]), (v, x) => {
         const a = this.vals[x]!, d = this.to(i[1]);
         switch (this.t.index(this.vals[v]!, a)) {
@@ -1014,6 +1015,7 @@ class Prover {
         return;
       }
       case "callm": { const o = this.to(i[2]); for (const v of this.fresh(o)) this.invoke(v, n, i[3], [i[4], i[5]], i[1], o); return; }
+      case "callSuper": { const o = this.to(i[2]), b = this.val(["proto", i[3]]); for (const v of this.fresh(o)) this.invoke(b, n, i[4], [i[5], i[6]], i[1], o, v); return; }
       case "new": for (const g of this.fresh(this.to(i[2]))) {
         const a = this.vals[g]!;
         if (a[0] === "fn" || a[0] === "outside") this.gap(`new of ${this.name(g)}`);

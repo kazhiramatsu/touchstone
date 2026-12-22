@@ -1,5 +1,6 @@
 // One property, a test that lets it through, one thing that may change it, and reads of it all around. (Written by a reader who
-// looked for a way past `settle` in src/lower.ts.)
+// looked for a way past `settle` in src/lower.ts. The object is the prototype of its class now and then, which runs the accessors
+// of that for itself.)
 export const HEAD = `let fuel = 0;
 const see = (_id: number, _v: any): void => { };
 let c = 7, now: any;
@@ -9,13 +10,13 @@ class B extends P { t: any = "b"; kind: number = 2; flags: number = 2; }
 class Q { e: any; f: any; constructor(e: any, f: any) { this.e = e; this.f = f; } }
 `;
 export class Maker {
-  constructor(r) { this.r = r; this.id = 0; this.has = { acc: r.chance(0.5), conv: r.chance(0.4), iter: r.chance(0.4), cls: r.chance(0.5), err: r.chance(0.3), lazy: r.chance(0.3), late: r.chance(0.3), env: r.chance(0.5), tag: r.chance(0.2) }; }
+  constructor(r) { this.r = r; this.id = 0; this.has = { acc: r.chance(0.5), conv: r.chance(0.4), iter: r.chance(0.4), cls: r.chance(0.5), err: r.chance(0.3), lazy: r.chance(0.3), late: r.chance(0.3), env: r.chance(0.5), tag: r.chance(0.2), own: r.chance(0.2) }; }
   bit() { return `((c = (c * 5 + 3) % 1024) & ${1 << this.r.below(4) + 2}) === 0`; }
   good() { this.ks.push("A"); return `new K${this.i}_${this.ks.length - 1}()`; }
   bad() { this.ks.push("B"); return `new K${this.i}_${this.ks.length - 1}()`; }
   see(e = this.p) { const id = this.id++; this.ids.add(id); return `see(${id}, ${e})`; }
   snippet(i) {
-    const r = this.r, { acc, conv, iter, cls, err, lazy, late, env, tag } = this.has;
+    const r = this.r, { acc, conv, iter, cls, err, lazy, late, env, tag, own } = this.has;
     this.i = i; this.ks = []; this.ids = new Set(); this.n = 0; this.labels = []; this.loop = 0;
     const p = this.p = r.pick(["s.e", "s.e", "s.p.e", "s.xs[0]", "s.xs[1]", "s[\"e\"]", "s.p.p.e", "s[0]", "s[7]", ...(acc ? ["s.turn.e", "s.turn", "s[3]", "s[\"turn\"].e"] : [])]), at = (s) => p.replace(/^s/, s), st = (s = "s") => `${at(s)} = ${this.bad()}`;
     this.st = st; this.hold = tag ? `if (now) { const s = now; ${st()}; }` : "";
@@ -46,7 +47,7 @@ function some${i}(s: any, k: number): any { if (k > 0) return loud${i}(s); retur
       ...(cls ? [() => `new W${i}(s)`, () => `new (class { x = (${st()}, 1); })()`, () => `class { static x = (${st()}, 1); }`.replace(/^.*$/, (x) => `(${x})`), () => `(class { static { ${st()}; } })`, () => `(class { [(${st()}, "m")] = 1; })`, () => `(class extends W${i} { constructor() { super(s); } }, new W${i}(s))`] : []),
     ];
     this.quiets = [() => `(s.n = 1)`, () => `s.n++`, () => `c++`, () => `quiet${i}(s)`, () => `isA${i}(s.f)`, () => `Array.isArray(s.xs)`, () => `[...[1, 2]]`, () => `({ ...{ a: 1 } })`, () => `(({ n: c } = { n: 1 }), 0)`.replace("(({ n: c } = { n: 1 }), 0)", "typeof s.e"), () => `(s.n ? 1 : 2)`, () => `!s.n`, ...(acc ? [() => `s.calm`, () => `s.both`] : [])];
-    const start = `${tag ? "now = undefined; " : ""}const s: any = new S${i}(), t: any = s, bads: any = [${this.bad()}, undefined], bago: any = { a: ${this.bad()} }, key: any = "lo" + "ud"; let q0: any; s.n = n; ${tag ? `if (n === 2) { ${at("s")} = new G${i}(); now = s; }` : ""} ${err ? `const err: any = new F${i}(undefined); if (n !== 1) err.s = s;` : ""} ${lazy ? `const lz = (): any => [1].values().map(() => { ${st()}; return 1; }), lz2: any = new Set([1]).values().map(() => { ${st()}; return 1; }), lz3: any = new Map([[1, 2]]).values(), lz4: any = new Set([3]).values().filter(() => { ${st()}; return true; }); lz3.next = (): any => { ${st()}; return { done: true }; };` : ""} ${late ? `const o2: any = {}, o3: any = {}, o4: any = {}, tsn: any = "to" + "String", von: any = "value" + "Of"; for (o2[tsn] of [(): any => { ${st()}; return "o"; }]) { } ([o3[von]] = [(): any => { ${st()}; return 1; }]); ({ a: o4[von] } = { a: (): any => { ${st()}; return 1; } });` : ""} const swap = (): any => { ${st()}; return 1; };
+    const start = `${tag ? "now = undefined; " : ""}const s: any = ${own ? `S${i}.prototype` : `new S${i}()`}, t: any = s, bads: any = [${this.bad()}, undefined], bago: any = { a: ${this.bad()} }, key: any = "lo" + "ud"; let q0: any; ${own ? `s.e = ${this.good()}; s.p = { e: ${this.good()}, p: { e: ${this.good()} } }; s.xs = [${this.good()}, ${this.good()}]; s[0] = ${this.good()}; s[7] = ${this.good()}; ${acc ? `s.g1 = { e: ${this.good()} }; s.g2 = { e: ${this.bad()} }; s.h1 = ${this.good()}; s.h2 = ${this.bad()};` : ""}` : ""} s.n = n; ${tag ? `if (n === 2) { ${at("s")} = new G${i}(); now = s; }` : ""} ${err ? `const err: any = new F${i}(undefined); if (n !== 1) err.s = s;` : ""} ${lazy ? `const lz = (): any => [1].values().map(() => { ${st()}; return 1; }), lz2: any = new Set([1]).values().map(() => { ${st()}; return 1; }), lz3: any = new Map([[1, 2]]).values(), lz4: any = new Set([3]).values().filter(() => { ${st()}; return true; }); lz3.next = (): any => { ${st()}; return { done: true }; };` : ""} ${late ? `const o2: any = {}, o3: any = {}, o4: any = {}, tsn: any = "to" + "String", von: any = "value" + "Of"; for (o2[tsn] of [(): any => { ${st()}; return "o"; }]) { } ([o3[von]] = [(): any => { ${st()}; return 1; }]); ({ a: o4[von] } = { a: (): any => { ${st()}; return 1; } });` : ""} const swap = (): any => { ${st()}; return 1; };
  ${acc ? `const lit: any = { get loud(): any { ${st()}; return 1; }, set put(_v: any) { ${st()}; } };` : `const lit: any = {};`} ${conv ? `const u8: any = new Uint8Array(2), o: any = { valueOf(): any { ${st()}; return 1; }, toString(): any { ${st()}; return "1"; } };` : ""} ${iter ? `const it: any = { [Symbol.iterator](): any { let i = 0; return { next(): any { ${st()}; return { done: i++ > 1, value: i }; } }; } };` : ""}`;
     return { text: `${head}\n${"@"}`.replace("@", "") + this.finish(i, start), call: `for (let q = 0; q < 4; q++) { fuel = 30; try { s${i}(q); } catch { } }`, ids: this.ids };
   }

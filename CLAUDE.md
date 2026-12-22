@@ -102,6 +102,12 @@ messages are in English.
 - **A prototype has its class's members as its own**, where an instance has them from its class: what asks for an object's
   own properties (`own`, `values`, a descriptor's `get` and `set`) gives a prototype its class's methods and accessors, or
   what a descriptor of `C.prototype` gives is lost.
+- **What the classes declare is not what a prototype has.** `super` had rules of its own for the first, and the lowering a
+  shortcut that asked the text, so what a program stores on a prototype was found by `x.m()` and not by `super.m()`. What
+  looks something up goes through the rules that everybody's lookup goes through.
+- **A new sort of value is asked every question that the old ones are.** What runs the accessors of a class was "what is an
+  instance of it", until the class's prototype was a value, which runs them too and is no instance (`runsAccessor`). Whoever
+  adds a sort goes through every `["inst", ...]` and `["made", ...]` of the lowering and the library.
 - **What a delete takes from a prototype lets the class above answer.** The kernel takes the method of the class that
   declares it; after `delete Sub.prototype.m` it is `Base`'s. `delete` is told to the kernel, which has no rule for it there.
 - **The library's classes are written here with their members, not with all that their prototypes hold**

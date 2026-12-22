@@ -197,8 +197,9 @@ inductive Fact where
   | coerced (v : Value)
   /-- the activation has evaluated the class statement, and so has made the class's functions -/
   | evaluated (c : ClassId) (a : Act)
-  /-- activation `a` calls the method `k` of `o`, with what stands at its places `args`; the result goes to its `d` -/
-  | invoke (a : Act) (n : Option Nat) (o : Value) (k : Key) (args : Args) (d : Option PlaceId)
+  /-- activation `a` calls the method `k` that `o` has, with `self` for `this` (`o` itself, but for `super.k()`) and what
+  stands at its places `args`; the result goes to its `d` -/
+  | invoke (a : Act) (n : Option Nat) (o self : Value) (k : Key) (args : Args) (d : Option PlaceId)
   /-- it calls the function `f` made in `env`, with `self` for `this` -/
   | call (a : Act) (n : Option Nat) (f : FnId) (env : Act) (self : Value) (args : Args) (d : Option PlaceId)
   /-- something the rules do not cover happens: nothing can be said of the program -/
@@ -403,20 +404,13 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → v.sort.bag = true → May p (field v k w)
   | presetUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.preset o k s) → May p (p.holds a o v) →
       v.sort.bag = false → May p unknown
-  -- `super.k`: what the class above has for its instances
-  | superMethod {a n d o c k q g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
-      p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
-  | superCalls {a n d o c k v q g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
-      May p (p.holds a o v) → p.getter c k = some (q, g) → May p (evaluated q e) →
-      May p (call a (some n) g e v ⟨[], none⟩ (some d))
-  | superMade {a n d o c i} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c "constructor") →
-      May p (p.holds a d (.cls c i))
-  | superNone {a n d o c k} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a d .undef)
-  /-- what every object has from the library -/
-  | superPlain {a n d o c k v} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → p.member c k = none →
-      objectMembers.contains k = true → v.foreign = true → May p (p.holds a d v)
-  | superUnknown {a n d o c k} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → leadsToPrototype k = true →
-      May p unknown
+  -- `super.k`: what the prototype of the class above has, read and called with `this` as it is
+  | superGives {a n d o c i k v w} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a o v) →
+      May p (read (.proto c i) k w) → May p (p.holds a d w)
+  | superCalls {a n d o c i k v g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
+      May p (p.holds a o v) → May p (getter (.proto c i) k g e) → May p (call a (some n) g e v ⟨[], none⟩ (some d))
+  | superUnknown {a n d o c k v} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a o v) →
+      readOf p (.proto c) k = .unknown → May p unknown
   -- elements, and properties by a computed key
   | index {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .elem → x.spells k = true → May p (field v k w) →
@@ -554,44 +548,46 @@ inductive May (p : Program) : Fact → Prop where
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
   | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → May p (field v k w) → May p (coerced w)
   | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k = "toString" ∨ k = "valueOf" →
-      May p (invoke .main none v k ⟨[], none⟩ none)
+      May p (invoke .main none v v k ⟨[], none⟩ none)
   -- calls
   | callm {a n d o k args v} : May p (runs a) → p.instr a.fn n = some (.callm d o k args) → May p (p.holds a o v) →
-      May p (invoke a (some n) v k args (some d))
-  | invokeOwn {a n o k args d g e} : May p (invoke a n o k args d) → May p (field o k (.fn g e)) →
-      May p (call a n g e o args d)
-  | invokeOwnOutside {a n o k args d w} : May p (invoke a n o k args d) → May p (field o k w) →
+      May p (invoke a (some n) v v k args (some d))
+  | callSuper {a n d o c i k args v} : May p (runs a) → p.instr a.fn n = some (.callSuper d o c k args) →
+      May p (p.holds a o v) → May p (invoke a (some n) (.proto c i) v k args (some d))
+  | invokeOwn {a n o s k args d g e} : May p (invoke a n o s k args d) → May p (field o k (.fn g e)) →
+      May p (call a n g e s args d)
+  | invokeOwnOutside {a n o s k args d w} : May p (invoke a n o s k args d) → May p (field o k w) →
       callsLibrary p w.sort = true → May p unknown
   /-- a getter gives the method (the lowering reads a property with such a name before it calls it) -/
-  | invokeGetter {a n o k args d g e} : May p (invoke a n o k args d) → May p (getter o k g e) → May p unknown
-  | invokeAbove {a n c i c' j k args d g e} : May p (invoke a n (.cls c i) k args d) → c' ∈ p.chain c →
-      May p (field (.cls c' j) k (.fn g e)) → May p (call a n g e (.cls c i) args d)
-  | invokeAboveOutside {a n c i c' j k args d w} : May p (invoke a n (.cls c i) k args d) → c' ∈ p.chain c →
+  | invokeGetter {a n o s k args d g e} : May p (invoke a n o s k args d) → May p (getter o k g e) → May p unknown
+  | invokeAbove {a n c i c' j s k args d g e} : May p (invoke a n (.cls c i) s k args d) → c' ∈ p.chain c →
+      May p (field (.cls c' j) k (.fn g e)) → May p (call a n g e s args d)
+  | invokeAboveOutside {a n c i c' j s k args d w} : May p (invoke a n (.cls c i) s k args d) → c' ∈ p.chain c →
       May p (field (.cls c' j) k w) → callsLibrary p w.sort = true → May p unknown
-  | invokeInherited {a n o c c' j k args d g e} : May p (invoke a n o k args d) → o.chainOf = some c → c' ∈ p.chain c →
-      May p (field (.proto c' j) k (.fn g e)) → May p (call a n g e o args d)
-  | invokeInheritedOutside {a n o c c' j k args d w} : May p (invoke a n o k args d) → o.chainOf = some c →
+  | invokeInherited {a n o c c' j s k args d g e} : May p (invoke a n o s k args d) → o.chainOf = some c → c' ∈ p.chain c →
+      May p (field (.proto c' j) k (.fn g e)) → May p (call a n g e s args d)
+  | invokeInheritedOutside {a n o c c' j s k args d w} : May p (invoke a n o s k args d) → o.chainOf = some c →
       c' ∈ p.chain c → May p (field (.proto c' j) k w) → callsLibrary p w.sort = true → May p unknown
-  | invokeMethod {a n c i b m j k args d q g e} : May p (invoke a n (.inst c i b m j) k args d) →
-      p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.inst c i b m j) args d)
-  | invokeMethodProto {a n c i k args d q g e} : May p (invoke a n (.proto c i) k args d) →
-      p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e (.proto c i) args d)
-  | invokePrim {a n o k args d w} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .prim →
+  | invokeMethod {a n c i b m j s k args d q g e} : May p (invoke a n (.inst c i b m j) s k args d) →
+      p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e s args d)
+  | invokeMethodProto {a n c i s k args d q g e} : May p (invoke a n (.proto c i) s k args d) →
+      p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e s args d)
+  | invokePrim {a n o s k args d w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .prim →
       w.givenBy k = true → May p (p.holds a d w)
-  | invokeSelf {a n o k args d} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .self →
-      May p (p.holds a d o)
-  | invokeNums {a n o k args d i} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .nums →
+  | invokeSelf {a n o s k args d} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .self →
+      May p (p.holds a d s)
+  | invokeNums {a n o s k args d i} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
       May p (p.holds a d (.nums i))
-  | invokePlain {a n o k args d w} : May p (invoke a n o k args (some d)) → invokeOf p o.sort k = .plain →
+  | invokePlain {a n o s k args d w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .plain →
       w.foreign = true → May p (p.holds a d w)
   /-- the library is handed something the program made -/
-  | invokeEscape {a n o k args d x w} : May p (invoke a n o k args d) →
+  | invokeEscape {a n o s k args d x w} : May p (invoke a n o s k args d) →
       invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → x ∈ args.fixed → May p (p.holds a x w) →
       w.plain = false → May p unknown
-  | invokeEscapeMore {a n o k args d m u k' w} : May p (invoke a n o k args d) →
+  | invokeEscapeMore {a n o s k args d m u k' w} : May p (invoke a n o s k args d) →
       invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → args.more = some m → May p (p.holds a m u) →
       May p (field u k' w) → w.plain = false → May p unknown
-  | invokeUnknown {a n o k args d} : May p (invoke a n o k args d) → invokeOf p o.sort k = .unknown → May p unknown
+  | invokeUnknown {a n o s k args d} : May p (invoke a n o s k args d) → invokeOf p o.sort k = .unknown → May p unknown
   | call {a n d g self args h e v} : May p (runs a) → p.instr a.fn n = some (.call d g self args) →
       May p (p.holds a g (.fn h e)) → May p (p.holds a self v) → May p (call a (some n) h e v args (some d))
   /-- a function of the library, but which one? `Function` is one of them -/

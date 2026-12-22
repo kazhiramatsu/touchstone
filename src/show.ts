@@ -47,6 +47,7 @@ export function show(l: Lowered): string {
       case "coerce": return `to primitive ${p(i[1])}`;
       case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4], i[5])}) this ${p(i[3])}`;
       case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4], i[5])})`;
+      case "callSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]}(${ps(i[5], i[6])}) this ${p(i[2])}`;
       case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3], i[4])})`;
       case "super": return `super ${classes[i[2]]!.name}(${ps(i[3], i[4])}) this ${p(i[1])}`;
       case "throw": return `throw ${p(i[1])}`;

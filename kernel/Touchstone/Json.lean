@@ -110,6 +110,7 @@ def instr (j : Json) : M Instr := do
   | [.str "coerce", s] => pure (.coerce (← nat s))
   | .str "call" :: d :: f :: self :: as => pure (.call (← nat d) (← nat f) (← nat self) (← args as))
   | .str "callm" :: d :: o :: .str k :: as => pure (.callm (← nat d) (← nat o) k (← args as))
+  | .str "callSuper" :: d :: o :: c :: .str k :: as => pure (.callSuper (← nat d) (← nat o) (← nat c) k (← args as))
   | .str "new" :: d :: f :: as => pure (.new (← nat d) (← nat f) (← args as))
   | .str "super" :: o :: c :: as => pure (.super (← nat o) (← nat c) (← args as))
   | [.str "throw", s] => pure (.throw (← nat s))
@@ -288,6 +289,7 @@ def ofInstr : Instr → Json
   | .coerce s => row "coerce" [ofNat s]
   | .call d f self as => row "call" (ofNat d :: ofNat f :: ofNat self :: ofArgs as)
   | .callm d o k as => row "callm" (ofNat d :: ofNat o :: .str k :: ofArgs as)
+  | .callSuper d o c k as => row "callSuper" (ofNat d :: ofNat o :: ofNat c :: .str k :: ofArgs as)
   | .new d f as => row "new" (ofNat d :: ofNat f :: ofArgs as)
   | .super o c as => row "super" (ofNat o :: ofNat c :: ofArgs as)
   | .throw s => row "throw" [ofNat s]

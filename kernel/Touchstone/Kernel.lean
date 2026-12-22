@@ -482,6 +482,10 @@ def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) 
 def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x a k d && callsOk p c x (some n) (gettersOf p c a k) a ⟨[], none⟩ (some d)
 
+/-- It reads `super.k` below the class `q`: what the class's prototype has, whose getter runs with `a` for `this`. -/
+def superOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
+  readOk p c x (.proto q) k d && callsOk p c x (some n) (gettersOf p c (.proto q) k) a ⟨[], none⟩ (some d)
+
 /-- May it get a property of its own under a name that nobody knows? Not a prototype, nor one of the library's classes,
 which the library reads under some names itself. -/
 def definesAny (p : Program) (a : AVal) : Bool :=
@@ -522,16 +526,16 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .nums => sub (c.seen p x s) flatVals
     | _ => false
 
-/-- The call of the method `k` of `a`. -/
-def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a : AVal) (k : Key) (args : Args)
+/-- The call of the method `k` of `a`, with `b` for `this`. -/
+def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k : Key) (args : Args)
     (d : Option PlaceId) : Bool :=
   (heldOf p c a k ++ inherited p c a k).all (fun g => !callsLibrary p g.sort) &&
-  callsOk p c x n (heldOf p c a k ++ inherited p c a k) a args d &&
-  callsOk p c x n (methodVals p c a k) a args d && (gettersOf p c a k).isEmpty &&
+  callsOk p c x n (heldOf p c a k ++ inherited p c a k) b args d &&
+  callsOk p c x n (methodVals p c a k) b args d && (gettersOf p c a k).isEmpty &&
   match invokeOf p a.sort k with
   | .throws => true
   | .prim => plainArgs p c x args && gives p c x (givenVals k) d
-  | .self => gives p c x [a] d
+  | .self => gives p c x [b] d
   | .nums => plainArgs p c x args && gives p c x [.nums] d
   | .plain => plainArgs p c x args && gives p c x foreignVals d
   | .unknown => false
@@ -639,11 +643,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
   | .setter o k s => (c.seen p x o).all fun a =>
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
-  | .getSuper d o q k => !leadsToPrototype k && sub (madeBy c (p.method q k)) (c.seen p x d) &&
-      (c.seen p x d).contains .undef &&
-      ((p.member q k).isSome || !objectMembers.contains k || sub foreignVals (c.seen p x d)) &&
-      (k ≠ "constructor" || (c.seen p x d).contains (.cls q)) &&
-      (c.seen p x o).all fun a => callsOk p c x (some n) (madeBy c (p.getter q k)) a ⟨[], none⟩ (some d)
+  | .getSuper d o q k => (c.seen p x o).all fun a => superOk p c x n q a k d
   | .index d o i => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem => (c.seen p x d).contains .undef &&
@@ -707,7 +707,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       match f with
       | .fn h e => (c.seen p x self).all fun a => callOk p c x (some n) h e a args (some d)
       | _ => true
-  | .callm d o k args => (c.seen p x o).all fun a => invokeOk p c x (some n) a k args (some d)
+  | .callm d o k args => (c.seen p x o).all fun a => invokeOk p c x (some n) a a k args (some d)
+  | .callSuper d o q k args => (c.seen p x o).all fun a => invokeOk p c x (some n) (.proto q) a k args (some d)
   | .new d g args => (c.seen p x g).all fun
       | .cls q =>
           let a := .inst q (c.siteAt x n)
@@ -728,7 +729,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
     (a.sort != .arr || everyElem c a (coercible c)) &&
-    (!a.sort.bag || (invokeOk p c 0 none a "toString" ⟨[], none⟩ none && invokeOk p c 0 none a "valueOf" ⟨[], none⟩ none))
+    (!a.sort.bag || (invokeOk p c 0 none a a "toString" ⟨[], none⟩ none && invokeOk p c 0 none a a "valueOf" ⟨[], none⟩ none))
 
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=
   (List.range code.size).all fun n =>

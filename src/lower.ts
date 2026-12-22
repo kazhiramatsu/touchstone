@@ -123,6 +123,7 @@ function spelled(i: Instr): Instr {
     case "define": case "preset": case "getter": case "setter": return [i[0], i[1], spell(i[2]), i[3]];
     case "getSuper": return ["getSuper", i[1], i[2], i[3], spell(i[4])];
     case "callm": { const [op, d, o, k, ...args] = i; return [op, d, o, spell(k), ...args]; }
+    case "callSuper": { const [op, d, o, c, k, ...args] = i; return [op, d, o, c, spell(k), ...args]; }
     case "assign": return ["assign", i[1], i[2], i[3].map(spell)];
     case "assume": { const t = i[3]; return t[0] === "has" ? ["assume", i[1], i[2], ["has", spell(t[1])], i[4]] : t[0] === "tag" ? ["assume", i[1], i[2], ["tag", spell(t[1]), t[2]], i[4]] : t[0] === "number" ? ["assume", i[1], i[2], ["number", spell(t[1]), ...(t.slice(2) as unknown as Numeric)], i[4]] : i; }
     case "norule": return ["norule", spell(i[1])];
@@ -954,7 +955,16 @@ class Lowering {
   private unsteady(o: number, name: string, e: ts.Node): number[] {
     const part = (test: Test): number => { const q = this.temp(e); this.emit(["assume", q, o, test, true], e); return q; };
     const classes = this.classAccessors.get(name);
-    return [part(["made", "outside"]), ...(isIndexed(name) ? [part(["made", "numbers"])] : []), ...(classes ? [part(["inst", this.placeOfAny(classes.map((c) => this.classOf.get(c)!), e)])] : [])];
+    return [part(["made", "outside"]), ...(isIndexed(name) ? [part(["made", "numbers"])] : []), ...(classes ? [this.runsAccessor(o, name, classes.map((c) => this.classOf.get(c)!), true, e)] : [])];
+  }
+  /** Of what stands at the place, what runs a getter, or a setter, that one of the classes has under the name: the instances
+   *  of those. A class's prototype has it too, and runs it for itself: where one is among them, all that stands there. */
+  private runsAccessor(o: number, name: string, classes: readonly number[], get: boolean, e: ts.Node): number {
+    const q = this.temp(e), own = this.temp(e);
+    this.emit(["assume", q, o, ["inst", this.placeOfAny(classes, e)], true], e);
+    this.emit(["accessor", own, o, name, get], e);
+    this.emit(["assume", q, o, ["there", own], true], e);
+    return q;
   }
   /** Reads a property of which a test has said something, and as it is where that may be another since. */
   private emitNarrowed({ q, by }: { q: number; by: Refined }, d: number, o: number, name: string, e: ts.Expression, raw: (to: number, of: number) => Instr): void {
@@ -1347,9 +1357,10 @@ class Lowering {
     };
     const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.emit(["own", g = this.temp(node), q, k], node)); return g!; }; };
     const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
-    /** What reading the name of something, or storing it, runs where that is an instance of a class with an accessor there. */
+    /** What reading the name of something, or storing it, runs where that is an instance of a class with an accessor there, or
+     *  the prototype of one. */
     const accessor = (o: number, k: string, which: (m: ts.ClassElement) => boolean): Partial<Effect> => this.looseAccessors.has(k) ? { any: true } :
-      !this.classAccessors.has(k) ? {} : { may: { of: (ids) => guard(o, [["inst", this.placeOfAny(ids, node)], true]),
+      !this.classAccessors.has(k) ? {} : { may: { of: (ids) => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => { g = this.runsAccessor(o, k, ids, which === ts.isGetAccessor, node); }); return g!; }; },
         classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).map((m) => ({ id: this.classOf.get(c)!, calls: this.fnOf.get(m) }))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
@@ -1945,13 +1956,6 @@ class Lowering {
     } else return this.refuse(e, "super's property");
     return d;
   }
-  /** What a method that every object has from the library does when `super` names it, and no class above has one. */
-  private superOfLibrary(e: ts.CallExpression, k: string): number | undefined {
-    const up = this.above;
-    if (!up || up.fixed) return undefined;
-    if (up.parent !== null && this.lineFrom(up.parent).some((c) => (this.decls[c] ? this.decls[c].members.some((m) => m.name && !modified(m, K.StaticKeyword) && this.nameOf(m.name) === k) : this.classes[c]!.members.some(([name]) => name === k)))) return undefined;
-    return k === "toString" ? this.prim("str", e) : k === "valueOf" ? this.self : undefined;
-  }
   private element(e: ts.ElementAccessExpression): number {
     const c = this.enumMember(e);
     if (c !== undefined) return c;
@@ -2068,10 +2072,13 @@ class Lowering {
         if (k === undefined) return this.refuse(e, "super's property by a computed name");
         this.takeAll(by);
         this.take(of.expression);
-        const args = this.given(e), own = this.superOfLibrary(e, k);
-        if (own !== undefined) return own;
+        const up = this.above, args = this.given(e);
+        // (with no class above these are the library's, and no program can put another there)
+        if (up?.parent === null && !up.fixed && (k === "toString" || k === "valueOf")) return k === "toString" ? this.prim("str", e) : this.self;
         const d = this.temp(e);
-        this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
+        // (what a getter gives is read before it is called)
+        if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);
+        else this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
         if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
         return d;
       }
