@@ -691,6 +691,7 @@
  "what ends behind what begins there": "rules/tests_behind_their_class.ts",
  "what falls into a clause comes only from the test": "rules/control.ts",
  "what has a `bind` of its own gives a bound function too": "rules/methods_with_a_this_of_their_own.ts",
+ "what inherits from an error is asked for no text where it is shown": "rules/shown_as_an_error.ts",
  "what is assigned behind a name's declaration changes nothing": "rules/asked_by_functions.ts",
  "what is assigned in a loop behind a test changes nothing": "rules/asked_by_functions.ts",
  "what is called in parentheses gets no `this`": "rules/there_from_the_beginning.ts",

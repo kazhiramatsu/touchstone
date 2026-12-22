@@ -121,9 +121,13 @@ export function show(o: Out, vs: number[]): void {
   if (errors) {
     const e = o.temp();
     o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
-    // (its name and its message have been asked for their texts since it was made, and here how long they are. Where the stack
-    //  is no text it is shown as well)
-    for (const k of ["name", "message"]) o.emit(["coerce", read(o, read(o, e, k), "length")]);
+    // (its name and its message are asked how long they are, and for their texts. An error has been asked for those since it was
+    //  made, but what only inherits from one has not. Where the stack is no text it is shown as well)
+    for (const k of ["name", "message"]) {
+      const text = read(o, e, k);
+      if (o.relinks) o.emit(["coerce", text]);
+      o.emit(["coerce", read(o, text, "length")]);
+    }
     for (const k of ["stack", ...OF_AN_ERROR]) o.emit(["copy", all, read(o, e, k)]);
   }
   if (o.named) {
