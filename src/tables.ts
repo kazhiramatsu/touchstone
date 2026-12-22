@@ -102,7 +102,7 @@ export class Tables {
       case "const": case "prim": return leadsToPrototype(k) ? "unknown" : a[1] === "str" && k === "length" ? "size" : primMembers[a[1]].has(k) || objectMembers.has(k) || (a[1] === "str" && namesElement(k)) ? "plain" : "absent";
       case "inst": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k) ? "born" : "own";
       // (a prototype has what its class has for the instances, and has no field of theirs)
-      case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : leadsToPrototype(k) ? "unknown" : objectMembers.has(k) ? "library" : "own";
+      case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "arr": return namesElement(k) ? "own" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
       // (that of one of the library's, or of a class below one, has what the library has put there)
@@ -111,6 +111,8 @@ export class Tables {
       case "fn": case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
     }
   }
+  /** Does it look there for what it has not itself? */
+  inherits(a: AVal, k: string): boolean { const what = this.read(a, k); return what === "own" || what === "made" || what === "library"; }
   store(a: AVal, k: string): "field" | "accessor" | "length" | "flat" | "throws" | "unknown" {
     switch (a[0]) {
       case "inst": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
@@ -120,10 +122,18 @@ export class Tables {
       case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
       case "fn": case "outside": return "unknown";
-      // (what is stored there every instance would have: no rule follows it yet)
       // (what is stored there every instance of the class finds, and every one of a class below it)
       case "proto": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
     }
+  }
+  /** What comes of making the one the prototype of the other: from then on it finds what that has, or it has done so before (or
+   *  the call throws, or does nothing). */
+  relink(o: AVal, s: AVal): "links" | "nothing" | "unknown" {
+    const none = (a: AVal): boolean => a[0] === "const" || a[0] === "prim";
+    if (o[0] === "undef" || none(o) || none(s) || (o[0] === "obj" && s[0] === "undef")) return "nothing";
+    if (o[0] !== "obj" && o[0] !== "inst" && o[0] !== "proto") return "unknown";
+    if (s[0] === "proto") return s[1] === (o[0] === "inst" ? o[1] : o[0] === "proto" ? this.p.classes[o[1]]!.parent : null) ? "nothing" : "links";
+    return s[0] === "undef" || s[0] === "obj" || s[0] === "inst" ? "links" : "unknown";
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : this.accessors(a, k); }
@@ -271,6 +281,8 @@ export function keysOf(i: AVal): string[] | undefined {
   return i[0] === "const" ? [i[2]] : undefined;
 }
 export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "proto" || a[0] === "obj" || a[0] === "cls";
+/** May `super` be read there, and called, for another thing? */
+export const upper = (a: AVal): boolean => bag(a) || a[0] === "undef";
 export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" ? true : !truth);
 export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
   const sure = (is: string): boolean => (t === is) === truth, either = (...may: string[]): boolean => !truth || may.includes(t);

@@ -8,7 +8,6 @@ import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ASYNC_ITERATOR, ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
-import { Tables } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
@@ -54,7 +53,8 @@ export interface Stray { value: AVal; name: string; route: Step[] }
 export interface GoalResult {
   id: number;
   place: Place;
-  /** "unreached": the function never runs, so nothing stands there. "tested": something else can stand there, and throws. */
+  /** "unreached": the function never runs, so nothing stands there. "tested": something else can stand there, and throws (at a
+   *  cast that is a test). */
   verdict: "proved" | "open" | "unreached" | "tested";
   strays: Stray[];
   /** The open goal that the same value has to pass on its way here, if there is one. */
@@ -141,20 +141,26 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   }
   const fault = lint(lowered, proof.runs);
   if (fault) return { ...base, status: "cannot tell", goals: [], gaps: [], fault };
-  const tables = new Tables(p), wrong = new Map<Place, { id: number; all: Held[]; values: Set<string> }>();
+  const wrong = new Map<Place, { id: number; all: Held[]; values: Set<string> }>();
   let unlike: string | undefined;
   const results = goals.map(({ id, goal }, j): GoalResult => {
-    const here = proof.at(id), all = here.filter(({ value: v }) => v[0] !== "undef" && !(v[0] === "inst" && goal[1].some((c) => tables.isSub(v[1], c))));
+    const here = proof.at(id), none = here.filter(({ value: v }) => v[0] !== "undef" && proof.isOne(v, goal[1]) !== true);
+    // (a cast that is a test throws what `instanceof` finds none of the classes in: a class's prototype has that of the class
+    //  above, and the program may have made it the prototype of anything)
+    const past = lowered.tested && isTest(places[id]!) ? none.filter((s) => proof.seems(s.value, goal[1])) : none, all = past.length ? past : none;
     if (verdict.proved[j] !== (all.length === 0)) unlike ??= position(places[id]!.node);
     if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : "proved", strays: [], after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
     const told: Stray[] = [];
-    for (const { value, id: v, origin } of all) { const name = describe(value, lowered, proof); if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) }); }
+    for (const { value, id: v, origin } of all) {
+      const else_ = proof.isOne(value, goal[1]), name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
+      if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
+    }
     // (a value from outside may be a primitive too: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join();
     const outside = told.find((s) => s.value[0] === "outside");
-    return { id, place: places[id]!, verdict: lowered.tested && (places[id]!.kind === "claim" || places[id]!.kind === "given") ? "tested" : "open", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
+    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
@@ -165,6 +171,9 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   }
   return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : "proved", goals: results, gaps: [], fault: undefined };
 }
+
+/** Is it the place of a cast, or of what a call gives for a T, where a program may test it? */
+export const isTest = (p: Place): boolean => p.kind === "claim" || p.kind === "given";
 
 /** The nearest goal before on the value's way that does not let it through either. */
 function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {

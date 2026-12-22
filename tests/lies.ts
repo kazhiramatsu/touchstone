@@ -59,9 +59,9 @@ function asked(c: ts.TypeChecker, t: ts.Type, depth = 0): Asked | undefined {
 const RECORDER = `
 import { writeFileSync } from "node:fs";
 const protos = new Map(), lies = new Map(), file = process.argv[2], proto = Object.getPrototypeOf;
-const fields = new Map(), fixed = new Map(), made = new Set();
-export function $K(n, c, fs, own) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); fields.set(c.prototype, fs); fixed.set(c, own); }
-export function $I(o) { if (made.size < 20000) made.add(o); }
+const fields = new Map(), fixed = new Map(), made = new Map();
+export function $K(n, c, fs, own) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); fields.set(n, fs); fixed.set(c, own); }
+export function $I(n, o) { if (made.has(o)) made.get(o).push(n); else if (made.size < 20000) made.set(o, [n]); }
 function say(v) {
   if (typeof v === "function") return "a function";
   if (typeof v !== "object") return typeof v;
@@ -84,8 +84,9 @@ export function $L(id, classes, prims, v) {
   return v;
 }
 process.on("exit", () => {
-  // what every instance has in its fields at the end, by the type that each of its classes gives them
-  for (const v of made) for (let o = proto(v); o !== null; o = proto(o)) for (const [k, id, classes, prims] of fields.get(o) ?? []) if (Object.hasOwn(v, k)) $L(id, classes, prims, v[k]);
+  // what every instance has in its fields at the end, by the type that each of its classes gives them: of those it was made of,
+  // for by now it may inherit from another
+  for (const [v, ns] of made) for (const n of ns) for (const [k, id, classes, prims] of fields.get(n) ?? []) if (Object.hasOwn(v, k)) $L(id, classes, prims, v[k]);
   for (const [c, own] of fixed) for (const [k, id, classes, prims] of own) if (Object.hasOwn(c, k)) $L(id, classes, prims, c[k]);
   writeFileSync(file, JSON.stringify([...lies]));
 });
@@ -281,11 +282,10 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     };
     const classes = (ss: readonly ts.Statement[]): ts.Statement[] => ss.map((s) => ts.visitNode(s, visit) as ts.Statement);
     /** The class, which says from within what its instances and itself should have in their fields, before anything else in
-     *  it runs. Every instance tells of itself, in a field that only its class sees. */
+     *  it runs. Every instance tells each of its classes of itself, in a field that only that class sees. */
     const telling = (o: ts.ClassLikeDeclaration, m: ts.ClassLikeDeclaration): ts.Node => {
       const of = typeOf(o).getSymbol(), holds = (x: ts.Node): x is ts.PropertyDeclaration => ts.isPropertyDeclaration(x) || ts.isPropertySignature(x) || ts.isParameter(x);
-      // (one for what the class says of it, and one for each declaration by itself. An instance of a class is one of each
-      //  class above it, by its prototypes)
+      // (one for what the class says of it, and one for each declaration by itself. The classes above ask for themselves)
       const looks = (t: ts.Type, own: (d: ts.Declaration) => boolean): ts.Expression => f.createArrayLiteralExpression(c.getPropertiesOfType(t).flatMap((p) => {
         const d = p.valueDeclaration ?? p.declarations?.[0];
         if (d && !own(d)) return [];
@@ -294,7 +294,7 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
       }));
       const isStatic = (d: ts.Declaration): boolean => (ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Static) !== 0;
       const say = !of ? [] : [f.createClassStaticBlockDeclaration(f.createBlock([f.createExpressionStatement(run("$K", num(id(o)), f.createThis(), looks(c.getDeclaredTypeOfSymbol(of), () => true), looks(c.getTypeOfSymbolAtLocation(of, o), (d) => d.parent === o && isStatic(d))))]))];
-      const members = [...say, f.createPropertyDeclaration(undefined, f.createPrivateIdentifier("#touchstone"), undefined, undefined, run("$I", f.createThis())), ...m.members];
+      const members = [...say, f.createPropertyDeclaration(undefined, f.createPrivateIdentifier("#touchstone"), undefined, undefined, run("$I", num(id(o)), f.createThis())), ...m.members];
       return ts.isClassDeclaration(m) ? f.updateClassDeclaration(m, m.modifiers, m.name, m.typeParameters, m.heritageClauses, members) : f.updateClassExpression(m as ts.ClassExpression, m.modifiers, m.name, m.typeParameters, m.heritageClauses, members);
     };
     const visit = (o: ts.Node): ts.Node => {

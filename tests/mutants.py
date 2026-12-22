@@ -112,7 +112,7 @@ MUTANTS = [
     ("a verdict is taken for the goal before it", C, "    if (verdict.proved[j]) return", "    if (verdict.proved[j + 1] ?? true) return"),
     ("the kernel is asked for other classes than the report tells", C, "[{ id, goal: [id, q.goal] }]", "[{ id, goal: [id, q.goal.map((c) => Math.max(0, c - 1))] }]"),
     ("a certificate that is refused is accepted", C, "  if (!verdict.accepted || proof.gaps.length > 0) {", "  if (proof.gaps.length > 0) {"),
-    ("what can stand at an open goal is not said", C, "all = here.filter(({ value: v }) => v[0] !== \"undef\"", "all = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
+    ("what can stand at an open goal is not said", C, "none = here.filter(({ value: v }) => v[0] !== \"undef\"", "none = here.filter(({ value: v }) => false && v[0] !== \"undef\""),
     ("a program that stops the checker has an open goal", M, "${why}`);\n    return 3;\n", "${why}`);\n    return 1;\n"),
     ("`info` does not say that the program is refused", M, "  if (refused) console.log(", "  if (false) console.log("),
     ("a type that has to be worked out asks for nothing", L, "if (t.flags & ts.TypeFlags.Instantiable) return worked();", "if (t.flags & ts.TypeFlags.TypeParameter) return worked();"),
@@ -241,12 +241,12 @@ MUTANTS = [
     ("what is stored in a class below is asked in the one above", L, "const there = field && !modified(field, K.StaticKeyword) && ", "const there = field && "),
     ("a static method has an instance for its `this`", L, "(fixed ? undefined : [cls])", "[cls]"),
     ("nothing runs what is static", L, 'this.emit(["call", this.temp(n), t, d, []], n); }', "}"),
-    ("`super.m()` runs the method of the object's own class", L, 'if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);', 'if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callm", d, this.self, k, ...args], e);'),
-    ("`super.m` is the method of the object's own class", L, '["getSuper", d, this.self, up.parent, k]', '["get", d, this.self, k]'),
-    ("`super.m()` has no `this`", L, 'if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);', 'if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.undef(e), up.parent, k, ...args], e);'),
+    ("`super.m()` runs the method of the object's own class", L, "this.emit([\"callSuper\", d, this.self, up, k, ...args], e);", "this.emit([\"callm\", d, this.self, k, ...args], e);"),
+    ("`super.m` is the method of the object's own class", L, "[\"getSuper\", d, this.self, up, k]", "[\"get\", d, this.self, k]"),
+    ("`super.m()` has no `this`", L, "this.emit([\"callSuper\", d, this.self, up, k, ...args], e);", "this.emit([\"callSuper\", d, this.undef(e), up, k, ...args], e);"),
     ("what a getter behind `super` gives is called with no `this`", L, 'this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);', 'this.emit(["call", d, this.superMember(of, k), this.undef(e), ...args], e);'),
-    ("what a getter behind `super` gives is called without being read", L, 'if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);', 'if (up && !up.fixed && up.parent !== null) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);'),
-    ("`super.toString()` is the library's whatever stands above", L, 'if (up?.parent === null && !up.fixed && (k === "toString"', 'if (up && !up.fixed && (k === "toString"'),
+    ("what a getter behind `super` gives is called without being read", L, "if (above === undefined || above.fixed || this.accessors.has(k)) this.emit(", "if (above === undefined || above.fixed) this.emit("),
+    ("`super.toString()` is the library's whatever stands above", L, "this.emit([\"callSuper\", d, this.self, up, k, ...args], e);", "if (k === \"toString\") this.emit([\"prim\", d, \"str\"], e); else this.emit([\"callSuper\", d, this.self, up, k, ...args], e);"),
     ("a private name is the same in every class", L, "`\\ue001${id}${n.text}`", "`\\ue001${n.text}`"),
     ('a class is not asked for its iterator', B, 'it = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'it = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
     ('a class is not asked for its async iterator', B, 'r = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'r = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
@@ -265,7 +265,7 @@ MUTANTS = [
     ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
     ("what an object is given by an accessor of its type is asked for nothing", L, "field || (d && ts.isAccessor(d)) || this.goalOf(of)", "field || this.goalOf(of)"),
     ("what a type adds to a class itself is asked for nothing", L, "this.goalOf(of) || this.isOfClass(of) ?", "this.goalOf(of) ?"),
-    ('a property of a name that nobody knows is undefined', P, 'if (w === "str") this.flow(this.anything(v), to);', 'if (w === "str") this.put(to, this.flat[0]!);'),
+    ("a property of a name that nobody knows is undefined", P, "if (w === \"str\") for (const b of all) this.flow(this.anything(b), to);", "if (w === \"str\") this.put(to, this.flat[0]!);"),
     ('what is stored under a name that nobody knows is nowhere', P, '    this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));\n', ''),
     ('an object as a name is asked for nothing', P, 'this.asks(x, this.to(i[3]));', ''),
     ('what is deleted by an object is not asked for its name', L, 'else this.coerce(this.index(o.argumentExpression), o);', 'else this.index(o.argumentExpression);'),
@@ -277,7 +277,7 @@ MUTANTS = [
     ('`Object.assign` makes properties where there is a setter', B, 'if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
     ('`Object.assign` gives a primitive back as it is', B, '    o.emit(["copy", d, wrapper]);\n', '    o.emit(["copy", d, alone]);\n'),
     ('`Object.values` runs no accessor', B, 'o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },\n  "Object.entries"', '{ const x = o.temp(); o.emit(["values", x, v]); o.emit(["copy", d, listOf(o, x)]); } return true; },\n  "Object.entries"'),
-    ('an object with any prototype is an object without one', B, 'return args.length === 1 && said[0] === null; },', 'return true; },'),
+    ("an object with any prototype is an object without one", B, "o.relink(d, said[0] === null ? undefined : from ?? undef(o));", "o.relink(d);"),
     ("a symbol of Node's is a symbol like any other", B, '&& Boolean(said) && !said!.startsWith("nodejs."),', '&& Boolean(said),'),
     ('what `JSON.parse` is given to call is not called', B, '    if (by !== undefined) {\n      // (it is given each value', '    if (by === undefined) {\n      // (it is given each value'),
     ('what a timer is given is not handed on', B, 'if (f !== undefined) later(o, f, args, others(o, more)); if (ms', 'if (f !== undefined) later(o, f, []); if (ms'),
@@ -314,7 +314,7 @@ MUTANTS = [
     ("the name of a field is a text already", L, "        this.coerce(i, m.name);\n", ""),
     ("`super` in the name of a field is the field's", L, "        this.above = above;\n        const i = this.expr(m.name.expression)", "        const i = this.expr(m.name.expression)"),
     ("a field with a computed name is stored", L, '["defineIndex", self, i, v]', '["setIndex", self, i, v]'),
-    ("an error above has no name", L, 'if ((k === "name" || k === "message") && this.lineFrom', 'if (k === "message" && this.lineFrom'),
+    ("an error above has no name", L, "if ((k === \"name\" || k === \"message\") && above.parent !== null", "if (k === \"message\" && above.parent !== null"),
     ("`Symbol` is a function like any other", L, 'return (lib === "Symbol" ? undefined : this.libraryValue(lib, e))', "return this.libraryValue(lib, e)"),
     ("a symbol of the library's is a name like any other", L, "ownSymbols.has(n.text) && !ts.isPartOfTypeNode(n)", "ownSymbols.has(n.text) && false && !ts.isPartOfTypeNode(n)"),
     ("a text that names one of them is one like any other", P, 'if (symbolNames.has(k) && this.vals[v]![0] === "outside") this.gap(', 'if (false) this.gap('),
@@ -398,7 +398,7 @@ MUTANTS = [
     # casts that are tests
     ("a cast that is a test lets its classes' likes through", L, "private passed(q: number, goal: number[], e: ts.Node): number {\n", "private passed(q: number, goal: number[], e: ts.Node): number {\n    goal = goal.slice(0, 0);\n"),
     ("what a generic function gives is no test", L, "const d = this.call(c), goal = this.tested ?", "const d = this.call(c), goal = false ?"),
-    ("a cast that may throw is proved", C, '"tested" : "open"', '"proved" : "open"'),
+    ("a cast that may throw is proved", C, "verdict: past.length ? \"open\" : \"tested\"", "verdict: past.length ? \"open\" : \"proved\""),
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
@@ -463,7 +463,7 @@ MUTANTS = [
     ("a pattern may keep anything as its last index", L, 'this.emit(["lib", this.temp(t), [kept]], t);', ''),
     ("a pattern cannot have its last index set", L, 'k === "lastIndex" || k === "length"', 'k === "length"'),
     ("a match cannot have its length set", L, 'k === "lastIndex" || k === "length"', 'k === "lastIndex"'),
-    ("a last index on a plain object goes to the library too", L, 'o = other;\n    }\n    this.emit(["set", o, k, v], t);', 'return;\n    }\n    this.emit(["set", o, k, v], t);'),
+    ("a last index on a plain object goes to the library too", L, "o = other;\n    }\n    if (k === \"__proto__\") this.inherit(o, v, t); else", "return;\n    }\n    if (k === \"__proto__\") this.inherit(o, v, t); else"),
     ("a bigint prototype cannot be looked at", L, 'lib === "BigInt.prototype" || lib === "Array.prototype"', 'lib === "Array.prototype"'),
     ("an array prototype cannot be looked at", L, 'lib === "BigInt.prototype" || lib === "Array.prototype"', 'lib === "BigInt.prototype"'),
     ("a bigint prototype has no constructor", L, 'if (lib === "BigInt.prototype.constructor")', 'if (false)'),
@@ -588,7 +588,7 @@ MUTANTS = [
     ("an accessor from outside is called", B, '    refusedWhere(o, other, "an accessor that is no function of the program\'s");\n', ''),
     ("an accessor under a name that is worked out is none", B, '    if (k === undefined) { refusedWhere(o, mine, "an accessor under a name that is worked out"); continue; }', '    if (k === undefined) continue;'),
     ("an accessor of an object of the library's has a rule", B, '    refusedWhere(o, theirs, "an accessor of an object of the library\'s");', ''),
-    ("an instance of the library's is the program's", L, '      for (const c of this.libraryIds.values()) this.emit(["assume", d, v, ["inst", this.classPlace(c, node)], true], node);\n', ''),
+    ("an instance of the library's is the program's", L, "      for (const c of this.libraryIds.values()) this.emit([\"assume\", d, thing, [\"inst\", this.classPlace(c, node)], true], node);\n", ""),
     ("a descriptor of every name has what the object has itself", B, '["index", value, v, key ?? prim(o, "str")]', 'key !== undefined ? ["index", value, v, key] : ["copy", value, owned(o, v)]'),
     ("a descriptor has no accessors", B, '    o.emit(["accessor", f, v, k ?? null, get]);\n', ''),
     ("what is no object gets a property all the same", B, 'set = read(o, desc, "set"), at = objectsOf(o, to);', 'set = read(o, desc, "set"), at = to;'),
@@ -605,7 +605,7 @@ MUTANTS = [
     ("a program that names no class of the web's asks something from outside for their methods", L, ' && !this.webNamed ? undefined : written(outsideCalls)', ' && false ? undefined : written(outsideCalls)'),
     ("no class of the web's is ever named", L, '      if (ts.isIdentifier(n) && WEB.has(n.text) && this.libraryName(n)) this.webNamed = true;\n', ''),
     # R2a: a class's prototype as a value
-    ("`__proto__` is read as a property", L, '    if (k === "__proto__") this.emit(["protoOf", d, o], e);\n    else if (known)', '    if (known)'),
+    ("`__proto__` is read as a property", L, "    if (k === \"__proto__\") this.inherited(d, o, e);\n    else if (known) this.emitNarrowed(known, d, o, k,", "    if (known) this.emitNarrowed(known, d, o, k,"),
     ("a delete is told to nobody", L, '        this.emit(["delete", this.receiver(o.expression, "delete")], e);', '        this.receiver(o.expression, "delete");'),
     ("Object.getPrototypeOf gives something from outside", B, '  "Object.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },', '  "Object.getPrototypeOf": (o, _args, d) => { o.emit(["outside", d]); return true; },'),
     ("a class's prototype cannot be read", T, 'k === "prototype" ? (this.belowLibrary(a[1]) ? "unknown" : "proto")', 'k === "prototype" ? "unknown"'),
@@ -621,7 +621,7 @@ MUTANTS = [
     ("`~` of an object is no bigint", L, '      this.emit(["op", big, [s], false], e);\n', '      this.emit(["assume", big, s, ["typeof", "bigint"], true], e);\n'),
     ("`new.target.url` is where the module is", L, "ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && ", "ts.isMetaProperty(e.expression) && "),
     ("an enum that Node takes for another is read", L, "    if (this.namedOtherwise(e.expression as ts.Identifier, of!)) { this.takeAll(e);", "    if (false) { this.takeAll(e);"),
-    ("`super` does not reach the library's classes above the program's", L, 'this.lineFrom(up.parent).some((c) => c === this.libraryIds.get("Error"))', 'this.upFrom(up.parent).some((c) => c === this.libraryIds.get("Error"))'),
+    ("`super` does not reach the library's classes above the program's", L, "this.lineFrom(above.parent).some((c) => c === this.libraryIds.get(\"Error\"))", "this.upFrom(above.parent).some((c) => c === this.libraryIds.get(\"Error\"))"),
     ("a module that only types are taken from runs", U, '      if (still.has(f) && !inert(s, above(s))) patch(', '      if (false) patch('),
     ("a module that runs first reads what another one declares", U, 'return n.text === "undefined" || (d !== undefined && d.getSourceFile() === s.getSourceFile() && (ts.isFunctionDeclaration(d) || d.end <= s.pos));', 'return true;'),
     ("what Node runs and TypeScript does not is left to TypeScript", U, '      if (otherwise.has(s)) { patch(', '      if (false) { patch('),
@@ -748,6 +748,51 @@ MUTANTS = [
     ("the first arrival is told of all", P, "for (const since = Math.max(from, of[a + SINCE]!); end > since; end--)", "for (const since = from; end > since; end--)"),
     ("a call with no caller is one of the first instruction's", P, "k = [x, n === null ? 0 : n + 1, f, e, whole];", "k = [x, n ?? 0, f, e, whole];"),
     ("the kernel is not sent what is left over", K, "i < part.length; i += SOME", "i + SOME <= part.length; i += SOME"),
+    # objects that are given another prototype
+    ("a cast that a changed prototype passes is taken for a test", C, "? none.filter((s) => proof.seems(s.value, goal[1])) : none", "? [] : none"),
+    ("it is not said of an instance that it inherits from something else", C, "typeof else_ === \"object\" ? `", "typeof else_ === \"string\" ? `"),
+    ("an instance that has been given another prototype is still one", P, "return up >= 0 && (of === undefined || this.cameBy(this.arrived(this.links.get(of)!)[0]!));", "return up >= 0;"),
+    ("a prototype that is given to a class above the one asked for makes no instance of it", P, "relinked(v, chain.slice(0, up));", "relinked(v, chain);"),
+    ("nothing is found that inherits by another prototype what a test asks for", P, "relinked(v, v[0] === \"inst\" || v[0] === \"proto\" ? this.t.chain(v[1]) : []) !== undefined || classes", "classes"),
+    ("no test is written for a cast that something else may pass", W, "verdict === \"tested\" || (verdict === \"open\" && isTest(place))", "verdict === \"tested\""),
+    ("what a literal names as its prototype is a property", L, "if (ts.isPropertyAssignment(p) && isPrototype(p.name)) this.relink(", "if (false) this.relink("),
+    ("a computed `__proto__` in a literal names a prototype", L, "boolean => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === \"__proto__\";", "boolean => { const m = ts.isComputedPropertyName(n) ? n.expression : n; return (ts.isIdentifier(m) || ts.isStringLiteralLike(m)) && m.text === \"__proto__\"; };"),
+    ("`x.__proto__ = y` stores a property", L, "if (k === \"__proto__\") this.inherit(o, v, t); else this.emit([\"set\", o, k, v], t);", "this.emit([\"set\", o, k, v], t);"),
+    ("what is without a prototype takes one by `__proto__`", L, "    this.emit([\"set\", bare, BARE, none], n);\n", ""),
+    ("only the object itself is asked for a prototype before `x.__proto__ = y`", L, "    this.emit([\"assume\", all, up, [\"made\", \"outside\"], false], t);\n", ""),
+    ("a class's prototype that has none is not asked before `x.__proto__ = y`", L, "    this.emit([\"assume\", bare, over, [\"typeof\", \"undefined\"], true], t);\n", ""),
+    ("a chain that ends in nothing has something under `__proto__`", L, "    this.emit([\"protoOf\", d, o], e);\n    if (this.relinks) this.emit([\"undef\", d], e);\n", "    this.emit([\"protoOf\", d, o], e);\n"),
+    ("`x[\"__proto__\"]` is read as a property", L, "    if (k === \"__proto__\") this.inherited(d, o, e);\n    else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name,", "    if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name,"),
+    ("what was tested under `__proto__` stands there when it has another", L, "name === undefined || name === \"__proto__\" || this.looseAccessors", "name === undefined || this.looseAccessors"),
+    ("`new.target` is undefined in a constructor", L, "if (this.making === undefined) return this.undef(e);\n        const d", "if (this) return this.undef(e);\n        const d"),
+    ("`Reflect.construct` hands no arguments on", L, "[\"new\", d, made!, [], applied(this.out(e, true), args!)]", "[\"new\", d, made!, []]"),
+    ("`Reflect.construct` leaves out whose instance it makes", L, "if (e.arguments.length !== 2 || e.arguments.some(ts.isSpreadElement)) return this.refuse(e, `this use of ${lib}`);", "if (e.arguments.length < 2 || e.arguments.some(ts.isSpreadElement)) return this.refuse(e, `this use of ${lib}`);"),
+    ("`Reflect.construct` takes what is spread for one list", L, "if (e.arguments.length !== 2 || e.arguments.some(ts.isSpreadElement)) return", "if (e.arguments.length !== 2) return"),
+    ("the methods of an object have no `super`", L, "this.functionOf(p, undefined, d)], p);", "this.functionOf(p)], p);"),
+    ("`super` in an object finds nothing that all objects have", L, "this.emit(objectMembers.has(k) ? [\"get\", d, theirs, k] : [\"undef\", d], e);", "this.emit([\"undef\", d], e);"),
+    ("`super` in an object finds something under every name", L, "if (theirs !== undefined) this.emit(objectMembers.has(k) ? [\"get\", d, theirs, k] : [\"undef\", d], e);", "if (theirs !== undefined && objectMembers.has(k)) this.emit([\"get\", d, theirs, k], e);"),
+    ("`super.valueOf()` in an object gives nothing", L, "k === \"valueOf\" ? [\"copy\", d, this.self]", "k === \"valueOf\" ? [\"undef\", d]"),
+    ("`import.meta` is what a constructor was called for", L, "if (m.keywordToken !== K.NewKeyword) return this.refuse(e, kind(e));", "if (false) return 0;"),
+    ("what `Object.create` defines is lost", B, "    if (all !== undefined) defined(o, d, prim(o, \"str\"), undefined, owned(o, all));\n    return true;\n  },\n  // (of a primitive", "    return true;\n  },\n  // (of a primitive"),
+    ("`Object.setPrototypeOf` changes nothing", B, "{ o.relink(v ?? undef(o), by ?? undef(o)); o.emit([\"copy\", d, v ?? undef(o)]);", "{ o.emit([\"copy\", d, v ?? undef(o)]);"),
+    ("`Object.setPrototypeOf` gives nothing back", B, "{ o.relink(v ?? undef(o), by ?? undef(o)); o.emit([\"copy\", d, v ?? undef(o)]);", "{ o.relink(v ?? undef(o), by ?? undef(o)); o.emit([\"undef\", d]);"),
+    ("`Reflect.setPrototypeOf` changes nothing", B, "{ o.relink(v ?? undef(o), by ?? undef(o)); o.emit([\"prim\", d, \"bool\"]);", "{ o.emit([\"prim\", d, \"bool\"]);"),
+    ("the library finds nothing that an object inherits", B, "  if (o.relinks) o.emit([\"index\", all, all, prim(o, \"str\")]);\n", ""),
+    ("a promise that has been given another prototype is waited for as before", B, "  if (!o.relinks) return;\n", "  return;\n"),
+    ("a clone of what inherits from an error is an error", B, "  o.emit([\"assume\", things, all, [\"made\", \"literal\"], false]);\n", "  o.emit([\"copy\", things, all]);\n"),
+    ("a clone of an object is nothing", B, "    o.emit([\"copy\", to, where(o, object, literal)]);\n", ""),
+    ("an object is asked for its own keys whatever it inherits", B, "if (o.accessors.has(k) || o.relinks) o.emit([\"copy\", left, object]);", "if (o.accessors.has(k)) o.emit([\"copy\", left, object]);"),
+    ("a worker's options are read without what they inherit", N, "    if (options !== undefined && o.relinks) data(o, [options]);      // (which may inherit some of them)\n    else if", "    if"),
+    ("the prover does not look in what the program has made a prototype", P, "? this.look(this.findsOf(v)) : []; }", "? [] : []; }"),
+    ("the prover does not see that a test finds something by another prototype", P, "this.t.mayInst(this.vals[v]!, this.vals[e]!, truth) || this.found(v).length", "this.t.mayInst(this.vals[v]!, this.vals[e]!, truth)"),
+    ("the kernel is not told what has been made a prototype", P, "links: [...this.links].filter(([, h]) => full(h))", "links: [...this.links].filter(([, h]) => false && full(h))"),
+    ("nothing is found above for a name that all objects have", T, "return what === \"own\" || what === \"made\" || what === \"library\"; }", "return what === \"own\"; }"),
+    ("a class's prototype changes nothing for an object that is given it", T, "? \"nothing\" : \"links\";\n", "? \"nothing\" : \"nothing\";\n"),
+    ("`super` has no rule where nothing stands above", T, "boolean => bag(a) || a[0] === \"undef\";", "boolean => bag(a);"),
+    ("an object is what it has been made to inherit from", O, "{ const d = [\"inst\", getOf(protos, p)]; setOf(made, v, d); return d; }", "return [\"inst\", getOf(protos, p)];"),
+    ("a test under Node looks at the nearest prototype only", O, "null; p !== null; p = proto(p)) {", "null; p !== null; p = null) {"),
+    ("a test under Node may not let a value through that is not asked for", O, " && g.verdict !== \"tested\" && g.verdict !== \"open\") out.push", " && g.verdict !== \"tested\") out.push"),
+    ("what a constructor has been given is seen after `super(...)`", O, "if (derived && s === made) rest.push(f.createExpressionStatement(itself(c)));", "if (derived && s === made) rest.push(...entry);"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -760,7 +805,7 @@ env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touc
 HINTS = HERE / "tests/mutants.seen.json"
 hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
 sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K)}
-todo, unseen = queue.Queue(), []
+todo, unseen, anyway = queue.Queue(), [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
         sys.exit(f"{path} no longer has the text this mutant changes: {name} ({sources[path].count(text)})")
@@ -768,25 +813,33 @@ for n, (name, path, text, fault) in enumerate(MUTANTS):
         todo.put((name, path, text, fault))
 
 
+def answer(work, *command):
+    return subprocess.run([*NODE, *command], cwd=work, env=env, capture_output=True, text=True, timeout=600)
+
+
+def fails(work, *command):
+    run = answer(work, *command)
+    return run.returncode not in (0, 1) or any(w in run.stdout for w in ("WRONG", "SILENT", "stopped")) if command[0] == "tests/fuzz.ts" else run.returncode != 0
+
+
 def seen_by(work, name):
-    def answer(*command):
-        return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=600)
+    """What sees the fault, and the command by which random ones have seen it."""
     if not random_only:
-        run = answer(*NODE, "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
+        run = answer(work, "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
         if run.returncode:
             first = re.search(r"^first: (.*)$", run.stdout, re.M)
             if first:
                 hints[name] = first[1]
-            return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
-        if answer(*NODE, "tests/forms.ts", "plain").returncode:
-            return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called"):
-        if answer(*NODE, "tests/snippets/run.mjs", grammar, "8").returncode:
-            return f"random snippets ({grammar})"
+            return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects", None
+        if fails(work, "tests/forms.ts", "plain"):
+            return "the places of tests/forms.ts", None
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked"):
+        if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "8"))):
+            return f"random snippets ({grammar})", command
     for first in range(1, 201, 100):
-        run = answer(*NODE, "tests/fuzz.ts", "100", str(first))
-        if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
-            return f"random programs {first}-{first + 99}"
+        if fails(work, *(command := ("tests/fuzz.ts", "100", str(first)))):
+            return f"random programs {first}-{first + 99}", command
+    return None, None
 
 
 def work_off(work):
@@ -797,10 +850,16 @@ def work_off(work):
             return
         (work / path).write_text(sources[path].replace(text, fault))
         try:
-            by = seen_by(work, name)
+            by, command = seen_by(work, name)
         except subprocess.TimeoutExpired:
-            by = "a checker that does not stop"
+            by, command = "a checker that does not stop", None
         (work / path).write_text(sources[path])
+        # (what fails without a fault too has seen nothing)
+        if command and command not in anyway:
+            anyway[command] = fails(work, *command)
+        if command and anyway[command]:
+            print(f"{' '.join(command)} fails without a fault too", flush=True)
+            by = None
         if not by:
             unseen.append(name)
         print(f"{'seen by ' + by if by else 'UNSEEN':40} {name}", flush=True)

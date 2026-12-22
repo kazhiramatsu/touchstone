@@ -42,6 +42,10 @@ def bag : VSort → Bool
   | .inst _ | .proto _ | .obj | .cls _ => true
   | _ => false
 
+/-- May `super` be read there, and called, for another thing? What such an object has the rules know, and null has nothing.
+(What the library does with a `this` that the program has made nobody says.) -/
+def upper (s : VSort) : Bool := s = .undef || s.bag
+
 /-- May arithmetic on it give a bigint? (An object's `valueOf` may give one.) -/
 def mayBig : VSort → Bool
   | .undef | .prim .num | .prim .str | .prim .bool | .nums => false
@@ -199,11 +203,12 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if objectMembers.contains k then .library
     else if (p.bornNames c).contains k then .born
     else .own
-  -- (a prototype has what its class has for the instances, and has no field of theirs)
+  -- (a prototype has what its class has for the instances, and has no field of theirs. What can be made another's prototype,
+  -- this and an instance and an object, gives an answer under every name but `__proto__`, which nobody asks another for)
   | .proto c =>
     if (p.member c k).isSome then .own
     else if k = "constructor" then .made
-    else if leadsToPrototype k then .unknown
+    else if k = "__proto__" then .unknown
     else if objectMembers.contains k then .library
     else .own
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
@@ -276,6 +281,30 @@ def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   | .obj | .inst _ | .proto _ => k ≠ "__proto__"
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | _ => false
+
+/-- What `Object.setPrototypeOf(o, s)` comes to, by the sorts of both. -/
+inductive Relink where
+  /-- from then on the one finds in the other what it has not itself -/
+  | links
+  /-- it has been its prototype all the time, or neither is an object, and the call throws or does nothing -/
+  | nothing
+  | unknown
+  deriving DecidableEq, Repr
+
+/-- (The prototypes that the evaluations of one class statement make are not told apart, here and in what an instance's
+`constructor` gives. An object may have been made without a prototype. And what has properties by the program alone may be one:
+an array and a function have the library's as well.) -/
+def relinkOf (p : Program) (o s : VSort) : Relink :=
+  match o, s with
+  | .undef, _ | .prim _, _ | _, .prim _ => .nothing
+  | .inst c, .proto q => if q = c then .nothing else .links
+  | .proto c, .proto q => if p.parent c = some q then .nothing else .links
+  | .obj, .proto _ => .links
+  | .obj, .undef => .nothing
+  | .inst _, .undef | .inst _, .obj | .inst _, .inst _ => .links
+  | .proto _, .undef | .proto _, .obj | .proto _, .inst _ => .links
+  | .obj, .obj | .obj, .inst _ => .links
+  | _, _ => .unknown
 
 /-- `o[i]`, by the sorts of both. -/
 inductive Index where

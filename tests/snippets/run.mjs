@@ -9,7 +9,7 @@
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a test
 // of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is), born (what an instance has when
-// code first sees it), called (functions called with a `this` that is given to them), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says in what each snippet is written, where that is not a function of its own: one of
+// code first sees it), called (functions called with a `this` that is given to them), linked (prototypes that change), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says in what each snippet is written, where that is not a function of its own: one of
 // `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -90,15 +90,16 @@ function run(snippets) {
   walk(source);
   // what it is given when the program runs
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
-  const saw = new Map();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : mine(v) ? `proto ${v.constructor.name}` : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
+  // (of an object whose prototype changes its class says what it is as it makes it, and an own `$` that it is none's)
+  const saw = new Map(), known = new WeakMap();
+  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : known.get(v) ?? (grammar === "linked" && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
   // (a class's prototype is no instance of the class above it, whose prototype it has. The library's are its own)
   function mine(v) { return Object.hasOwn(v, "constructor") && typeof v.constructor === "function" && v.constructor.prototype === v && /^class\b/.test(Function.prototype.toString.call(v.constructor)); }
   const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^[^#].*Error$/.test(k) || k === "Error") k = "outside"; s.add(k); };
-  const body = js.replace(/const see = [^\n]*\n/, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
+  const body = js.replace(/const (see|known) = [^\n]*\n/g, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;
   // (what waits runs when the rest has: then everything has been seen)
-  try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record }, { timeout: snippets.length > 1 ? 10000 : 300, microtaskMode: "afterEvaluate" }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
+  try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record, known: (v, name) => known.set(v, name) }, { timeout: snippets.length > 1 ? 10000 : 300, microtaskMode: "afterEvaluate" }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
   const out = [];
   let seen = 0;
   // (what comes from outside may be whatever the library makes of nothing of the program's)

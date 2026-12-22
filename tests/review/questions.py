@@ -36,8 +36,10 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["copy", to, from]   ["get", to, object, name]   ["set", object, name, from]   ["index", to, object, index]
   ["call", result, function, this, args]   ["callm", result, object, methodName, args]   ["new", result, class, args]
   ["super", this, class, args]          the constructor of the class runs on an object that is there
-  ["getSuper", to, this, class, name]   ["callSuper", result, this, class, methodName, args]   `super.k` and `super.k(...)`: what
-                                        the prototype of the class has, with `this` as it is
+  ["getSuper", to, this, object, name]   ["callSuper", result, this, object, methodName, args]   `super.k` and `super.k(...)`: what
+                                        the object has, read and called for `this`
+  ["home", to, class]                   the prototype of the class: what it inherits from `super` names in the class's methods
+  ["target", to, this]                  `new.target`, in a constructor
   ["assume", to, from, test, outcome]   a copy that lets through only what passed the test
   ["coerce", x]                         x becomes a primitive, which may run its toString or valueOf
   ["define", object, name, from]        the object gets a property of its own, whatever its class has under the name
@@ -47,6 +49,7 @@ COMMON = '''I maintain a static analysis for TypeScript. For every expression of
   ["assign", object, from, names]       `{ ...from }`, but for these names
   ["values", to, object]                all that the object has itself
   ["protoOf", to, object]               what the object inherits from: Object.getPrototypeOf, `__proto__`
+  ["relink", object, other]             from here on the object inherits from the other, or from nothing where that is null
   ["delete", object]                    `delete object.k`: the object's own property goes
   ["elem", to, iterable]   ["putElem", array, from]   ["undef", to]   ["prim", to, kind]   ["fn", to, function]
   ["norule", why]                       no translation: the analysis gives no answer for the program
@@ -81,7 +84,7 @@ P['03_calls'] = dict(area='function and method calls', code=ts(part('call', 'rec
   notes='`take(node)` marks a node as translated; whatever is not taken is refused at the end. `["super", this, class, args]` runs the constructor that makes an instance of the class, its own or the nearest above, with that `this`. A missing argument is undefined. `arrayCalls` holds the array methods, each written out in the same instructions.', question=Q)
 P['04_parameters_and_variables'] = dict(area='functions, their parameters and the declaration of variables', code=ts(part('lowerFunction', 'declarations', 'caught', 'bindName', 'variable', 'bind', 'unseen')),
   notes='A variable has one place for all it ever holds. `checker` is TypeScript\'s type checker, used here to find the declaration that a name refers to.', question=Q)
-P['05_classes'] = dict(area='classes', code=ts(part('classLike', 'superMember', 'privateName', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const lib = this.libraryPath(c), known")]),
+P['05_classes'] = dict(area='classes', code=ts(part('classLike', 'overHome', 'superMember', 'privateName', 'fields') + '\n    // in call(), for `super(...)`:\n' + low[low.index("    if (c.kind === K.SuperKeyword) {"):low.index("    const lib = this.libraryPath(c), known")]),
   notes='The rule for `new C(...)`: it makes an instance of C, runs the function of field initializers of C and of each of its ancestors with that `this`, then C\'s constructor with the arguments, or where it has none the nearest one above; `super(...)` does the latter for the parent class. Reading a property of an instance gives every value ever stored under the name, the nearest method of the name in the chain of classes, and undefined. Accessors, static members, private names and class expressions have no translation.', question=Q)
 P['06_operators'] = dict(area='operators and assignments', code=ts(part('unary', 'binary', 'target', 'property', 'element')),
   notes='`["op", d, operands, plus]` gives a number, a bigint where an operand may give one, and for `+` a string where an operand may give one.', question=Q + ' Think also of the value that each expression itself has.')
@@ -173,7 +176,7 @@ P['29_descriptors'] = dict(area='what `Object.defineProperty` and its kin give a
   question=Q + ' Think of the order in which the library reads a descriptor and of what runs then, of an object that has the property already, of what a store into it does afterwards, of the `this` of an accessor, and of what the names of an object can be.')
 P['30_prototypes'] = dict(area='a class\'s prototype as a value: what reads it, what it has, and what it inherits from',
   code=lean(between(rules, '/-- What `Object.getPrototypeOf` gives of the value', '/-- What can come to be in a run. -/')) + '\n\n' +
-    lean(between(kernel, '/-- A class\'s prototype. -/', '/-- What reading a property can give; `none` where there is no rule. -/')),
+    lean(between(kernel, '/-- A class\'s prototype. -/', '/-- What reading a property can give, where the program has changed no prototype')),
   notes='`proto c i` is the prototype of the instances of the i-th evaluation of class c (`.proto c` to the certificate). Reading `prototype` of a class gives it, unless the class is one of the library\'s or below one (`belowLibrary`, no rule); `protoOf` gives what a value inherits from (`Object.getPrototypeOf`, `__proto__`). A prototype reads like an instance of its class that has none of its fields: the class\'s methods, its getters run with the prototype for `this`, `constructor` is the class. A store, a definition and a delete on a prototype have no rule (`delete` is told to the kernel for that). `own`, `values` and a descriptor\'s `get` and `set` give a prototype its class\'s methods and accessors, which are its own.',
   question=Q + ' Think of a class below another, of a class whose evaluation is not the first, of a method or an accessor that is the class\'s and one that is a class\'s above, of `constructor` and of a method of that name, of a prototype at a place of its class\'s type, of `instanceof` both ways, of what a descriptor and a spread of a prototype give, and of the library\'s classes and those below them.')
 P['32_stored_on_prototypes'] = dict(area='what a program stores on a prototype, or defines there, and what instances find of it',
@@ -182,6 +185,11 @@ P['32_stored_on_prototypes'] = dict(area='what a program stores on a prototype, 
     lean(between(tables, '/-- Does a read of the name find what the prototypes above have been given', '/-- Storing a property by its name. -/')),
   notes='A store or a definition on `.proto c` keeps the value as the prototype\'s own property (`storeOf`, `definesOn`, `accessorOn`). An instance and a prototype find what the prototypes of their class\'s chain hold where `inheritsAt` says that a read looks further (not under a field that an instance is born with), and their getters and setters, a call of a method, `in`, and a read under a name that nobody knows (`lookedUp`) look there too. A store under a name that is worked out and a delete on a prototype have no rule.',
   question=Q + ' Think of a class below and one above, of a field that the instance is born with and one that it gets later, of a method put in place of the class\'s and a getter defined over it, of `constructor`, of `in` and `for..in`, of a setter on the prototype that a store on an instance reaches, and of a prototype that is read before it is given anything.')
+P['33_given_prototypes'] = dict(area='what a program makes the prototype of an object, and what is found there',
+  code=lean(between(tables, '/-- What `Object.setPrototypeOf(o, s)` comes to', '/-- `o[i]`, by the sorts of both. -/')) + '\n\n' + lean(between(rules, '  -- prototypes that the program changes', '  | readOwn')) + '\n\n' +
+    ts(part('relink', 'inherit', 'object', 'put', 'inherited', 'overHome', 'superMember')) + '\n\n' + ts(between(library, '  "Object.create": (o, [from, all], d, said)', '  "Error.isError"')),
+  notes='`relinked o q`: the program has made q, or null, the prototype of o, at some time; what the object had before counts as well, for nobody follows when. `finds o q`: o may look there for what it has not itself, for it is o\'s, or that of a prototype above o. An instance whose prototype has been changed is an instance of no class any more, and so is one where something on the way to the class\'s prototype was; `instanceof` and `in` may say anything of it. An array, a function and a class have no rule, neither as the one nor as the other. What is made without a prototype gets a property of its own by `o.__proto__ = v`, which has no rule.',
+  question=Q + ' Think of an object that is given a prototype twice, or whose prototype is given one; of a getter, a setter and a method that is found so, and of its `this`; of `super` in a method of an object literal and of a class; of what the library reads of an object by a name (`then`, `toJSON`, `Symbol.iterator`, an option); of a test between which and the use of what it tested a prototype changes; and of `new.target` where a class below is made.')
 P['31_borrowed'] = dict(area='a method of the library called with a receiver of the program',
   code=ts(part('methodsOnly', 'methodPath', 'libraryAlias', 'borrowedMethod', 'libraryFunction', 'withReceiver', 'slicedArguments', 'oneByOne', 'call')) + '\n\n' + ts(library[library.index('/** What `apply` hands over.'):]),
   notes='The method gets the receiver at `fn.self` and all arguments at `fn.rest`. For an array method a temporary array holds what was read by index. What moves is put back by index.',

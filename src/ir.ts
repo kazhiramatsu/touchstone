@@ -37,6 +37,12 @@ export type Instr =
   | ["accessor", number, number, string | null, boolean]
   /** what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` */
   | ["protoOf", number, number]
+  /** `Object.setPrototypeOf(o, s)`, `Object.create(s)`, `{ __proto__: s }`: what stands at `i[2]` is made the prototype of `i[1]` */
+  | ["relink", number, number]
+  /** the prototype of the class `i[2]`, in whose methods `super` stands */
+  | ["home", number, number]
+  /** `new.target`, with `this` at `i[2]` */
+  | ["target", number, number]
   /** `delete o.k`: the object's own property goes */
   | ["delete", number]
   | ["define", number, string, number]
@@ -44,7 +50,7 @@ export type Instr =
   | ["preset", number, string, number]
   | ["getter", number, string, number]
   | ["setter", number, string, number]
-  /** `super.k` below the class `i[3]`, with `this` at `i[2]`: what the prototype of that class has; and the call of it */
+  /** `super.k`, with `this` at `i[2]`: what the thing at `i[3]` has, from which the home of the method inherits; and the call */
   | ["getSuper", number, number, number, string]
   | ["callSuper", number, number, number, string, ...Args]
   | ["index", number, number, number]
@@ -138,6 +144,8 @@ export interface Cert {
   /** The accessors that an object or a class has itself. */
   getters: [number, string, set: number][];
   setters: [number, string, set: number][];
+  /** What the program has made the prototype of a thing, and all that is found from there. */
+  links: [number, set: number][];
   /** Two sets as well. */
   thrown: number;
   coerced: number;
@@ -161,9 +169,9 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule":
+    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
+    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
   }
 }
@@ -172,7 +180,7 @@ export function target(i: Instr): number | undefined {
 export function sources(i: Instr): number[] {
   const given = (...[fixed, more]: Args): number[] => (more === undefined ? fixed : [...fixed, more]);
   switch (i[0]) {
-    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule":
+    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule": case "home":
       return [];
     case "op": case "lib": return i[2];
     case "bitwise": return [i[2], i[3]];
@@ -180,16 +188,17 @@ export function sources(i: Instr): number[] {
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
     case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
-    case "get": case "own": case "accessor": case "protoOf": case "getSuper": return [i[2]];
+    case "get": case "own": case "accessor": case "protoOf": case "target": return [i[2]];
+    case "getSuper": return [i[2], i[3]];
     case "set": case "define": case "preset": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
     case "setIndex": case "defineIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
-    case "putElem": case "spread": case "assign": return [i[1], i[2]];
+    case "putElem": case "spread": case "assign": case "relink": return [i[1], i[2]];
     case "coerce": case "throw": case "delete": return [i[1]];
     case "call": return [i[2], i[3], ...given(i[4], i[5])];
     case "callm": return [i[2], ...given(i[4], i[5])];
-    case "callSuper": return [i[2], ...given(i[5], i[6])];
+    case "callSuper": return [i[2], i[3], ...given(i[5], i[6])];
     case "new": return [i[2], ...given(i[3], i[4])];
     case "super": return [i[1], ...given(i[3], i[4])];
   }

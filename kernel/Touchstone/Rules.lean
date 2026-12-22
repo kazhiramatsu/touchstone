@@ -165,11 +165,13 @@ def Value.chainOf : Value → Option ClassId
   | .proto c _ => some c
   | _ => none
 
-/-- What `Object.getPrototypeOf` gives of the value, and `__proto__` reads: an instance's class's prototype, the prototype or
-the class above, or one of the library's. (An object may have been made with none, and something from outside may have a
-property of that name itself, as `JSON.parse` makes one; of undefined and null it throws.) -/
+/-- What `Object.getPrototypeOf` gives of the value, and `__proto__` reads, where the program has not made another one its
+prototype: an instance's class's prototype, the prototype or the class above, or one of the library's. (An object may have been
+made with none, and something from outside may have a property of that name itself, as `JSON.parse` makes one; of undefined and
+null it throws.) -/
 def Program.protoGives (p : Program) : Value → Value → Prop
-  | .inst c i _ _ _, w => w = .proto c i
+  -- (its own class's, or that of another evaluation: see `relinkOf`)
+  | .inst c _ _ _ _, w => ∃ i, w = .proto c i
   | .proto c _, w => (∃ q j, p.parent c = some q ∧ w = .proto q j) ∨ (p.parent c = none ∧ w.sort = .outside)
   | .cls c _, w => (∃ q j, p.parent c = some q ∧ w = .cls q j) ∨ (p.parent c = none ∧ w.sort = .outside)
   | .undef, _ => False
@@ -190,6 +192,10 @@ inductive Fact where
   /-- reading the object's property calls that function, and storing it calls that function -/
   | getter (o : Value) (k : Key) (g : FnId) (env : Act)
   | setter (o : Value) (k : Key) (g : FnId) (env : Act)
+  /-- the program has made `q`, or null, the prototype of `o` -/
+  | relinked (o q : Value)
+  /-- so it has of `o` or of a prototype above that: what `o` has not itself it may find in `q`, or not at all -/
+  | finds (o q : Value)
   /-- reading the property `k` of `o` gives `v` -/
   | read (o : Value) (k : Key) (v : Value)
   | thrown (v : Value)
@@ -197,8 +203,8 @@ inductive Fact where
   | coerced (v : Value)
   /-- the activation has evaluated the class statement, and so has made the class's functions -/
   | evaluated (c : ClassId) (a : Act)
-  /-- activation `a` calls the method `k` that `o` has, with `self` for `this` (`o` itself, but for `super.k()`) and what
-  stands at its places `args`; the result goes to its `d` -/
+  /-- activation `a` calls the method `k` that `o` has, with `self` for `this` (`o` itself, but for `super.k()` and a method that
+  `o` is asked for by what finds it there) and what stands at its places `args`; the result goes to its `d` -/
   | invoke (a : Act) (n : Option Nat) (o self : Value) (k : Key) (args : Args) (d : Option PlaceId)
   /-- it calls the function `f` made in `env`, with `self` for `this` -/
   | call (a : Act) (n : Option Nat) (f : FnId) (env : Act) (self : Value) (args : Args) (d : Option PlaceId)
@@ -281,19 +287,38 @@ inductive May (p : Program) : Fact → Prop where
   | assumeHasInherited {a n d s k v c c' j w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
       May p (p.holds a s v) → v.chainOf = some c → c' ∈ p.chain c → May p (field (.proto c' j) k w) →
       May p (p.holds a d v)
+  /-- what `instanceof` and `in` say where the program has changed what is above the thing nobody follows -/
+  | assumeInstFound {a n d s q b v e w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.inst q) b) →
+      May p (p.holds a s v) → May p (p.holds a q e) → May p (finds v w) → May p (p.holds a d v)
+  | assumeHasFound {a n d s k b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
+      May p (p.holds a s v) → May p (finds v w) → May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
       mayArr v.sort b = true → May p (p.holds a d v)
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
       May p (p.holds a s v) → mayTypeof v.sort t b = true → May p (p.holds a d v)
   | assumeMade {a n d s m b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.made m) b) →
       May p (p.holds a s v) → isMade v.sort m = b → May p (p.holds a d v)
+  -- prototypes that the program changes
+  | relink {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.relink o s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → relinkOf p v.sort w.sort = .links → May p (relinked v w)
+  | relinkUnknown {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.relink o s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → relinkOf p v.sort w.sort = .unknown → May p unknown
+  | findsOwn {o q} : May p (relinked o q) → May p (finds o q)
+  | findsAbove {o c c' j q} : o.chainOf = some c → c' ∈ p.chain c → May p (relinked (.proto c' j) q) → May p (finds o q)
   -- properties by name
+  /-- (where there is nothing above `q`, that is what reading it gives) -/
+  | readFound {o q k v} : May p (finds o q) → inheritsAt p o.sort k = true → May p (read q k v) → May p (read o k v)
+  /-- (and the thing no longer finds what it did, its class's `constructor` for one) -/
+  | readLost {o q k} : May p (finds o q) → inheritsAt p o.sort k = true → May p (read o k .undef)
+  | getterFound {o q k g e} : May p (finds o q) → May p (getter q k g e) → May p (getter o k g e)
+  | setterFound {o q k g e} : May p (finds o q) → May p (setter q k g e) → May p (setter o k g e)
   | readOwn {o k v} : May p (field o k v) → May p (read o k v)
   | readMethod {c i b m j k q g e} : p.method c k = some (q, g) → May p (evaluated q e) →
       May p (read (.inst c i b m j) k (.fn g e))
   | readAbsent {o k} : readOf p o.sort k = .own → May p (read o k .undef)
   | readLibrary {o k v} : readOf p o.sort k = .library → v.sort = .outside ∨ v = .undef → May p (read o k v)
-  | readMade {c i b m j k} : readOf p (.inst c) k = .made → May p (read (.inst c i b m j) k (.cls c i))
+  /-- (or another evaluation's: see `relinkOf`) -/
+  | readMade {c i b m j i' k} : readOf p (.inst c) k = .made → May p (read (.inst c i b m j) k (.cls c i'))
   /-- a prototype has the class's methods, and its `constructor` is the class -/
   | readMethodProto {c i k q g e} : p.method c k = some (q, g) → May p (evaluated q e) →
       May p (read (.proto c i) k (.fn g e))
@@ -345,6 +370,9 @@ inductive May (p : Program) : Fact → Prop where
   /-- the object has a property of its own there, and the accessor of its class is not asked -/
   | setOwn {a n o k s v u w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
+  /-- nor is it where the program has made something else the prototype, which may have none -/
+  | setFound {a n o k s v q w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
   | setCalls {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setLength {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
@@ -378,6 +406,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (field v k w) → May p (p.holds a d w)
   | protoOf {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
       p.protoGives v w → May p (p.holds a d w)
+  | protoOfFound {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
+      May p (relinked v w) → May p (p.holds a d w)
   /-- the prototype of one of the library's classes, or of a class below one, has what the library has put there -/
   | protoOfLibrary {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) →
       May p (p.holds a o (.inst c i b m j)) → p.belowLibrary c = true → May p unknown
@@ -404,13 +434,21 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → v.sort.bag = true → May p (field v k w)
   | presetUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.preset o k s) → May p (p.holds a o v) →
       v.sort.bag = false → May p unknown
-  -- `super.k`: what the prototype of the class above has, read and called with `this` as it is
-  | superGives {a n d o c i k v w} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a o v) →
-      May p (read (.proto c i) k w) → May p (p.holds a d w)
-  | superCalls {a n d o c i k v g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) →
-      May p (p.holds a o v) → May p (getter (.proto c i) k g e) → May p (call a (some n) g e v ⟨[], none⟩ (some d))
-  | superUnknown {a n d o c k v} : May p (runs a) → p.instr a.fn n = some (.getSuper d o c k) → May p (p.holds a o v) →
-      readOf p (.proto c) k = .unknown → May p unknown
+  /-- the prototype of the class, or of another evaluation of its statement, whose methods have the same text -/
+  | home {a n d c i} : May p (runs a) → p.instr a.fn n = some (.home d c) → May p (p.holds a d (.proto c i))
+  /-- (in a constructor `this` is nothing else) -/
+  | target {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.target d o) →
+      May p (p.holds a o (.inst c i b m j)) → May p (p.holds a d (.cls c i))
+  -- `super.k`: what is read in one thing for another
+  | superGives {a n d o u k v b w} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) → May p (p.holds a o v) →
+      May p (p.holds a u b) → May p (read b k w) → May p (p.holds a d w)
+  | superCalls {a n d o u k v b g e} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) →
+      May p (p.holds a o v) → May p (p.holds a u b) → May p (getter b k g e) →
+      May p (call a (some n) g e v ⟨[], none⟩ (some d))
+  | superUnknown {a n d o u k v b} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) → May p (p.holds a o v) →
+      May p (p.holds a u b) → readOf p b.sort k = .unknown → May p unknown
+  | superOther {a n d o u k b} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) → May p (p.holds a u b) →
+      b.sort.upper = false → May p unknown
   -- elements, and properties by a computed key
   | index {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .elem → x.spells k = true → May p (field v k w) →
@@ -447,6 +485,9 @@ inductive May (p : Program) : Fact → Prop where
   | setIndexOwn {a n o i s v x k u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
+  | setIndexFound {a n o i s v x k q w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
+      x.spells k = true → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
   | setIndexCalls {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
@@ -552,8 +593,10 @@ inductive May (p : Program) : Fact → Prop where
   -- calls
   | callm {a n d o k args v} : May p (runs a) → p.instr a.fn n = some (.callm d o k args) → May p (p.holds a o v) →
       May p (invoke a (some n) v v k args (some d))
-  | callSuper {a n d o c i k args v} : May p (runs a) → p.instr a.fn n = some (.callSuper d o c k args) →
-      May p (p.holds a o v) → May p (invoke a (some n) (.proto c i) v k args (some d))
+  | callSuper {a n d o u k args v b} : May p (runs a) → p.instr a.fn n = some (.callSuper d o u k args) →
+      May p (p.holds a o v) → May p (p.holds a u b) → May p (invoke a (some n) b v k args (some d))
+  | callSuperOther {a n d o u k args b} : May p (runs a) → p.instr a.fn n = some (.callSuper d o u k args) →
+      May p (p.holds a u b) → b.sort.upper = false → May p unknown
   | invokeOwn {a n o s k args d g e} : May p (invoke a n o s k args d) → May p (field o k (.fn g e)) →
       May p (call a n g e s args d)
   | invokeOwnOutside {a n o s k args d w} : May p (invoke a n o s k args d) → May p (field o k w) →
@@ -568,6 +611,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (field (.proto c' j) k (.fn g e)) → May p (call a n g e s args d)
   | invokeInheritedOutside {a n o c c' j s k args d w} : May p (invoke a n o s k args d) → o.chainOf = some c →
       c' ∈ p.chain c → May p (field (.proto c' j) k w) → callsLibrary p w.sort = true → May p unknown
+  | invokeFound {a n o q s k args d} : May p (invoke a n o s k args d) → May p (finds o q) → May p (invoke a n q s k args d)
   | invokeMethod {a n c i b m j s k args d q g e} : May p (invoke a n (.inst c i b m j) s k args d) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (call a n g e s args d)
   | invokeMethodProto {a n c i s k args d q g e} : May p (invoke a n (.proto c i) s k args d) →
@@ -643,10 +687,11 @@ inductive May (p : Program) : Fact → Prop where
 
 /-- What a declared type asks of a value: an instance of one of the classes, or undefined or null (which the class
 question leaves out). A class in a function is a new one at every call, with one layout and one text; which of them made
-the instance is not asked, as TypeScript's types do not ask it: `instanceof` may still say no. -/
-def Value.isInstance (p : Program) (cs : List ClassId) : Value → Bool
-  | .undef => true
-  | .inst c _ _ _ _ => cs.any (p.isSub c)
-  | _ => false
+the instance is not asked, as TypeScript's types do not ask it: `instanceof` may still say no. But the program has not made
+something else the prototype of the instance, nor of one on the way from there to the class's: that would be none. (And what
+another way than the class's constructor has made is none, whatever its prototype is.) -/
+def Program.isInstance (p : Program) (cs : List ClassId) (v : Value) : Prop :=
+  v = .undef ∨ ∃ c i a n j, v = .inst c i a n j ∧ (∀ w, ¬ May p (relinked v w)) ∧
+    ∃ q ∈ cs, q ∈ p.chain c ∧ ∀ r ∈ (p.chain c).takeWhile (· != q), ∀ i w, ¬ May p (relinked (.proto r i) w)
 
 end Touchstone

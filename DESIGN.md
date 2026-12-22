@@ -183,16 +183,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 984 programs | 632 answered, none wrongly (3,849 goals, 3,573 proved or never reached; 3,683,000 values seen); 352 "cannot tell". 33 of the 632 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 984 programs | 654 answered, none wrongly (4,283 goals, 3,867 proved or never reached; 3,963,000 values seen); 330 "cannot tell". 45 of the 654 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), and 2,600 with 41,000 for functions called with a `this` that is given to them (`called`) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), and 5,500 with 31,000 for objects given another prototype (`linked`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
-| values that their types do not have: 34 ways to write the type, 176 kinds of places | 6,761, all reported |
-| the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
-| the functions of the library and of Node and the methods of their classes, an object at every position | 517 programs, 275,000 values seen, none missing |
-| the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
+| values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
+| the tables, every sort of value and every name | 195,000 questions to Node, nothing left out |
+| the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing |
+| the kernel | 813 lines, its rules, tables and the form of programs 1,498, the proof 3,500 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
@@ -699,6 +699,52 @@ for there the kernel gives the object's own or something from outside; and funct
 `this` is (`Array.from.call(C, xs)`). Of the 984 programs 31 more are answered (cannot tell 383 to 352), none wrongly.
 The recorder had no name for a private method that is read and not called there, which looked like a fault of the checker
 (`tests/rules/private_methods_as_values.ts`). tsc-ts keeps its answer: of its 779,000 instructions 317 are new.
+
+**R3, as built** (2026-12-22): prototypes that change. `Object.setPrototypeOf` and `Reflect.setPrototypeOf`, `Object.create`
+with an object and with descriptors, `{ __proto__: p }`, `o.__proto__ = p`, `Reflect.construct(C, args)`, `new.target`, and
+`super` in the methods of an object literal have rules. What had to be decided:
+
+- **What is made a prototype once is one from the beginning and for good.** `relink o p` says that the program has made p the
+  prototype of o at some time, and o finds from then on whatever p has, and what p finds itself (`finds`), beside what its class
+  gives it. A rule that knew when would need an order of instructions, which this kernel has nowhere. The certificate has for
+  each thing the set of all that it may find something in (`links`), and the kernel sees that the set is closed; what reads,
+  calls, stores or asks by a name asks those as it asks the thing itself.
+- **No goal takes an instance that inherits from something else now**: neither one that has been given another prototype
+  itself, nor one of whose classes, up to the one asked for, has a prototype that was given one. Its methods may be another
+  class's. The report says so (`Low, which inherits from something else since 7:1`).
+- **`instanceof` and `in` may come out either way for everything that was given a prototype.** To know that no `A.prototype`
+  stands anywhere above it the certificate would need the whole chain, and no program has asked for it yet.
+- **To the kernel undefined and null are one value, and here they are two**: `o.__proto__ = null` leaves an object without a
+  prototype, `o.__proto__ = undefined` does nothing. What is left without one still finds in the model what it found before,
+  which is more than it does. But the accessor `__proto__` is itself something that an object inherits, from the prototype of
+  all objects: a chain that ends before that has nothing under the name, so a read gives undefined, and a store makes a
+  property that is called `__proto__`. That has no rule (`maySpell`); the lowering marks what may be without a prototype
+  (`BARE`), and only where such a thing may stand is the store refused.
+- **`super.k` is a read of what the method's home inherits from** (`home`, `protoOf`), in a class as in an object literal, so
+  what a program puts there `super` finds. Where the class has none above it, that is what all objects inherit from.
+- **`new.target` is the class of `this`** (`target`), as `Reflect.construct` with a class of its own as third argument is refused.
+- **A test finds more than a class type means.** `Sub.prototype instanceof Base` holds, and so does it of an object made with
+  `Object.create(Base.prototype)`, but neither is a `Base`. So a cast to which one of these may come is no longer one of those
+  that a test makes good (`--tested-casts`): it is open, and what passes is told. Since R2 made prototypes values the
+  first of these had been counted as tested, which was wrong.
+- **What the library reads of an object it finds above it too**: the options of a function, the fields of a descriptor, what
+  `JSON.stringify` and `console.log` call.
+
+Without a rule are an array, a function, a class and what comes from outside, as the thing that is given a prototype and as
+the prototype; a promise that was given another one, where it is waited for; and an accessor that is defined on an instance
+whose prototype has changed, where the program names a class of the library's. The commonest use in real programs,
+`Object.setPrototypeOf(this, MyError.prototype)` in the constructor of an error, needs the prototypes of classes below the
+library's and is still refused for that.
+
+The recorder had to learn three things. An object is what it was when it was made, whatever it inherits from by the time that
+somebody looks (`tests/lies.ts` had to learn the same of the classes whose fields it asks an object for). The test that it
+puts in for a cast has to be `instanceof`, and had been a question for the model's name of the value. And what a derived
+class's constructor was given has to be written down before the arguments of `super(...)` are worked out, for one of them may
+assign the parameter; a random program found that, and it had nothing to do with prototypes.
+
+Asked of it: a grammar of random snippets (`linked`), in which each object says in its constructor which class it is of,
+44 faults in the checker and 27 in the kernel. Of the 984 programs 22 more are answered (cannot tell 352 to 330), none
+wrongly, and tsc-ts keeps its answer.
 
 ## Others
 

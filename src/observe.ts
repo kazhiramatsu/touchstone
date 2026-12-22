@@ -68,7 +68,7 @@ const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys
  *  literals and library calls make, and instances of the library's classes; `$O` looks at the object of such a call first:
  *  what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
  *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. `$T(at, classes, value)` is the test that a
- *  cast stands for: it throws where the value is of none of the classes. */
+ *  cast stands for: it throws where `instanceof` finds none of the classes. */
 export const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
@@ -114,7 +114,8 @@ function name(v) {
   if (hasOf(library, v)) return ["outside"];
   if (hasOf(protos, v)) return ["proto", getOf(protos, v)];
   const p = proto(v);
-  if (p !== null && hasOf(protos, p)) return ["inst", getOf(protos, p)];
+  // (and that it stays, whatever the program makes its prototype later)
+  if (p !== null && hasOf(protos, p)) { const d = ["inst", getOf(protos, p)]; setOf(made, v, d); return d; }
   // (a DataView, or one of a class below it, is a view too: ask for its class first)
   if (isView(v)) return ["nums"];
   if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
@@ -169,9 +170,11 @@ export function $M(kind, at, v, ms) {
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
 let threw;
 export function $T(at, cs, v) {
-  const d = name(v), c = d[0] === "inst" ? d[1].split(" ")[0] : undefined;
-  if (d[0] === "undef") return v;
-  for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;
+  if (v === undefined || v === null) return v;
+  for (let p = typeof v === "object" || typeof v === "function" ? proto(v) : null; p !== null; p = proto(p)) {
+    const c = getOf(protos, p)?.split(" ")[0];
+    for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;
+  }
   threw ??= at;
   throw new TypeError("what is said to stand here does not");
 }
@@ -277,28 +280,28 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return k === undefined || later ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m), f.createStringLiteral(kind(m))])];
     }));
     /** At the start of a function: what it was given. */
-    const given = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.flatMap((p) => {
+    const given = (o: ts.FunctionLikeDeclaration): ts.Expression[] => o.parameters.flatMap((p) => {
       if (!ts.isIdentifier(p.name) || p.name.text === "this") return [];
       const v = f.createIdentifier(p.name.text);
-      return [f.createExpressionStatement(run("$S", spot("parameter", p), p.dotDotDotToken ? run("$M", f.createStringLiteral("arr"), at(p), v) : v))];
+      return [run("$S", spot("parameter", p), p.dotDotDotToken ? run("$M", f.createStringLiteral("arr"), at(p), v) : v)];
     });
     const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), f.createThis());
-    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [f.createExpressionStatement(itself(o))]), ...given(o)];
+    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [itself(o)]), ...given(o)].map((e) => f.createExpressionStatement(e));
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
      *  `block`: the statements that share its scope (the clauses of a `switch` are one block). What was given goes to the
-     *  start, or after a derived constructor's `super(...)`: there is no `this` before it, and TypeScript stores the
-     *  parameter properties there only when nothing stands in front. (A `super(...)` inside of something else records the
-     *  `this` itself, and TypeScript does not allow it where there is something to store.) */
+     *  start, or into a derived constructor's `super(...)`, and `this` after that: there is none before it, and TypeScript
+     *  stores the parameter properties there only when nothing stands in front. (A `super(...)` inside of something else
+     *  records the `this` itself, and TypeScript does not allow it where there is something to store.) */
     const statements = (ss: readonly ts.Statement[], block = ss, entry: ts.Statement[] = []): ts.Statement[] => {
       const first: ts.Statement[] = [], rest: ts.Statement[] = [];
       const c = ss[0]?.parent.parent, derived = c && ts.isConstructorDeclaration(c) && c.parent.heritageClauses?.some((h) => h.token === K.ExtendsKeyword);
       const made = derived ? ss.find((s) => ts.isExpressionStatement(s) && isSuper(s.expression)) : undefined;
-      if (!derived) rest.push(...entry); else if (!made) rest.push(...given(c));
+      if (!derived) rest.push(...entry); else if (!made) rest.push(...given(c).map((e) => f.createExpressionStatement(e)));
       for (const s of block) if (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s)) first.push(f.createExpressionStatement(run("$F", at(s), f.createIdentifier(s.name.text))));
       for (const s of ss) {
         const v = ts.visitNode(s, visit) as ts.Statement;
         rest.push(v);
-        if (s === made) rest.push(...entry);
+        if (derived && s === made) rest.push(f.createExpressionStatement(itself(c)));
       }
       return [...first, ...rest];
     };
@@ -336,11 +339,16 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const maker = ts.isCallExpression(o) && isSuper(o) ? ts.findAncestor(o, ts.isConstructorDeclaration) : undefined;
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
+      if (maker) {                                   // (`super(...(what was given, []), a, b)`: a and b may assign a parameter)
+        const { expression, typeArguments, arguments: args } = e as ts.CallExpression, all = given(maker);
+        return all.length ? f.createCallExpression(expression, typeArguments, [f.createSpreadElement(f.createParenthesizedExpression(f.createCommaListExpression([...all, f.createArrayLiteralExpression()]))), ...args]) : e;
+      }
       if (!wraps(o)) { if (valueOf.has(o) && tests.has(o)) blind ??= where(o); return e; }
       const hidden = ts.isPropertyAccessExpression(o) && ts.isPrivateIdentifier(o.name) ? privateMethod(o.name) : undefined;
       if (hidden) e = run("$F", at(hidden), e);
       if (ts.isNewExpression(o)) e = run("$N", at(o), e);
-      if (makers.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
+      const kind = makers.get(o);
+      if (kind) e = run("$M", f.createStringLiteral(kind), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
       const test = valueOf.has(o) ? tests.get(o) : undefined;
       if (test) e = run("$T", at(o), f.createArrayLiteralExpression(test.map((c) => f.createStringLiteral(c))), e);
       if (valueOf.has(o)) e = run("$S", spot("value", o), e);
@@ -425,7 +433,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       case "inst": case "obj": case "arr": {
         const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
-        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : ts.isObjectLiteralExpression(node) ? [["obj", at]] : [["outside"]];
+        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
         // (a cloned collection may be inside the result, or come from a call of structuredClone by another name:
@@ -486,8 +494,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
     }
   };
   if (seen.blind !== undefined) return [];
-  // (a test that has thrown has to be one of those that the answer asks for)
-  if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given") && g.verdict !== "tested") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
+  // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
+  if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     if (q !== undefined && among(spelled(v), r.proof.at(q).flatMap((h) => sight(h.value)))) continue;

@@ -257,7 +257,11 @@ export class Maker {
     const field = (k: string): string => `(${this.expr("inst", d)} as any)${r.chance(0.15) ? "?" : ""}.${k}`;
     const method = (k: string): string => `(${this.expr("inst", d)} as any)${this.member(k)}(${this.args(d)})`;
     switch (shape) {
-      case "inst": switch (r.below(14)) {
+      case "inst": switch (r.below(15)) {
+        // (what is given a prototype here, and what it is given, is made there and then: anything else might be an array or a
+        //  function, for which there is no rule)
+        case 14: { const c = (): string => r.pick(this.classes); return r.pick([() => `Object.create(new ${c()}())`, () => `Object.setPrototypeOf(new ${c()}(), new ${c()}())`, () => `({ __proto__: new ${c()}(${this.args(d)}), kind: "b", ${this.literalMethod(d)} })`, () => `Object.create(${c()}.prototype, { next: { value: ${this.expr("inst", 0)}, writable: true } })`,
+          () => `Reflect.construct(${c()}, [${this.args(d)}])`, () => `Object.setPrototypeOf({ kind: "a" }, ${r.chance(0.2) ? `Object.setPrototypeOf(${c()}.prototype, new ${c()}())` : `${c()}.prototype`})`])(); }
         case 13: return r.pick([() => `({ ...${this.expr("inst", d)}, next: ${this.expr("inst", 0)} })`, () => `({ kind: "a", ...(${this.expr(r.pick(["inst", "inst", "arr"]), d)} as any) })`, () => `((...xs: any[]): any => xs[${r.below(3)}])(${this.args(d)})`])();
         case 11: return `(${r.pick(this.classes)} as any).${r.pick(["shared", "make?.()", `make?.(${this.expr("inst", d)})`])}`;
         case 12: return r.chance(0.5) ? `new (${r.pick(this.classes)} as any).make(${this.expr("inst", 0)})`.replace(/^new (.*)$/, "$1") : `({ get next(): any { tick(); return ${this.expr("inst", 0).replace(/\bthis\b/g, "undefined")}; }, set other(x: any) { tick(); this.kind = x; }, kind: "a" })`;

@@ -100,6 +100,15 @@ for (const [a, make] of VALUES) {
       const ok = store === "field" ? w === kept : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);
     }
+    // what is looked for in another prototype, once it has been given one (what has no rule in it nobody reads)
+    if (read !== "unknown" && t.relink(a, ["obj", 0]) === "links") {
+      const p = make() as any, was = Object.getPrototypeOf(p), mark = {};
+      Object.setPrototypeOf(p, { [key]: mark });
+      const w = tried(() => p[key]);
+      Object.setPrototypeOf(p, was);
+      asked++;
+      if (w === mark && !t.inherits(a, k)) say(`reading .${k} of ${of} that inherits from an object`, "nobody looks there", "it is found there");
+    }
     const here = tried(() => key in (make() as object));
     if (here !== THREW && !t.mayHave(a, k, here as boolean) && !(here === true && Object.hasOwn(make() as object, key))) say(`"${k}" in ${of}`, "the other answer", here);
   }
@@ -117,6 +126,15 @@ for (const [a, make] of VALUES) {
     asked++;
     if (a[0] === "cls" || a[0] === "proto") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
     if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : how !== "flat" && w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
+    // what makes the one the prototype of the other: where that is nothing, it inherits from what it has inherited from before
+    // (an object may be left with nothing, as some are made)
+    const child = make() as any, was = tried(() => Object.getPrototypeOf(child)), set = tried(() => Object.setPrototypeOf(child, index() as any));
+    asked++;
+    if (set !== THREW && was !== THREW) {
+      const is = Object.getPrototypeOf(child);
+      if (t.relink(a, b) === "nothing" && is !== was && !(a[0] === "obj" && is === null)) say(`making ${text(index())} the prototype of ${of}`, "nothing", "it has another one");
+      if (is !== was) Object.setPrototypeOf(child, was as object);
+    }
     // tests
     const e = index(), inst = tried(() => (make() as any) instanceof (e as any));
     if (inst !== THREW && !t.mayInst(a, b, inst as boolean)) say(`${of} instanceof ${text(e)}`, "the other answer", inst);

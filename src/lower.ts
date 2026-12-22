@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { namesElement, ownSymbols } from "./tables.ts";
+import { namesElement, objectMembers, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
@@ -40,7 +40,7 @@ export interface Lowered {
   fnOf: Map<ts.Node, number>;
   classOf: Map<ts.Node, number>;
   /** The literals and the library calls that make an object or an array. */
-  makers: Set<ts.Node>;
+  makers: ReadonlyMap<ts.Node, "obj" | "arr">;
   /** The functions of the library's classes, which no text of the program is. */
   library: Set<number>;
   /** The functions and the classes whose types leave open what they hold. */
@@ -70,10 +70,10 @@ const both = (l: Facts, r: Facts): Facts => {
   return out;
 };
 
-/** A function whose test is asked where it is called: what its parameters have been given, and where that is written; how deep
- *  in others, and how many statements may still be looked at. */
 /** A property of a variable that a test has asked for something, as a variable of its own: `x.k`, `this.a.b`. */
 interface PathOf { base: number; names: readonly string[] }
+/** A function whose test is asked where it is called: what its parameters have been given, and where that is written; how deep
+ *  in others, and how many statements may still be looked at. */
 interface Asking { at: number; given: ReadonlyMap<ts.Declaration, { e: ts.Expression; where: Asking | undefined }>; depth: number; left: { steps: number } }
 
 /** What a test let through of a variable: `copy` holds it, for reads that end before the position `until`. For a property: it
@@ -89,10 +89,13 @@ type Guard = () => number;
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`). */
 interface Effect { node: ts.Node; any: boolean; names: readonly string[]; guards: readonly Guard[]; calls: readonly number[]; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] } }
 interface Summary { any: boolean; names: string[]; guards: Guard[] }
+/** An object that has been made without a prototype, or left with none, has something under this name. (Only where the program
+ *  stores to `__proto__`.) */
+const BARE = "\ue001bare";
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
-/** The methods of `Map` and `Set` that call nothing. */
-/** Those of them that change the size of a `Map` or a `Set`. */
+/** The methods of `Map` and `Set` that change the size. */
 const SIZED = new Set(["set", "add", "delete", "clear"]);
+/** Those that call nothing, with an iterator's. */
 const KEEPING = new Set(["get", "set", "has", "add", "delete", "clear", "keys", "values", "entries", ITERATOR, "next", "return"]);
 
 /** One part of a pattern: which property it takes (by its name, an index or an expression), or that it takes the rest from
@@ -158,11 +161,13 @@ const beforePattern = (n: ts.Node): boolean => {
 function push<K, V>(m: Map<K, V[]>, k: K, v: V): void { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); }
 
 const modified = (n: ts.Node, by: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === by) === true;
-/** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
 /** Is the field only declared? Then nothing is written for it when the program runs, not even the value in `abstract x = 1`. */
 const isOnlySaid = (m: ts.PropertyDeclaration): boolean => modified(m, K.DeclareKeyword) || modified(m, K.AbstractKeyword);
+/** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
 const ambient = (d: ts.Node): boolean => ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;
 
+/** Is it the name by which a literal gives its object a prototype? (`["__proto__"]: x` is a property like any other.) */
+const isPrototype = (n: ts.PropertyName): boolean => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "__proto__";
 /** Is the text the name of a property where it stands: `x["a"]`, `{ "a": 1 }`, `{ ["a"]: 1 }`, `const { "a": y } = x`? */
 const isName = (n: ts.StringLiteralLike): boolean => {
   const p = n.parent;
@@ -260,7 +265,7 @@ class Lowering {
   private readonly classOf = new Map<ts.Node, number>();
   /** The classes' declarations, by their numbers. */
   private decls: ts.ClassLikeDeclaration[] = [];
-  private readonly makers = new Set<ts.Node>();
+  private readonly makers = new Map<ts.Node, "obj" | "arr">();
   private readonly tested: boolean;
   /** For tests of a class that are not written in the program: where its values stand, and where each statement has put one. */
   private readonly classPlaces = new Map<number, number>();
@@ -279,6 +284,9 @@ class Lowering {
   private staticName = false;
   /** Does the program throw anything itself? */
   private throws = false;
+  /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
+  private relinks = false;
+  private storesProto = false;
   private asking: Asking | undefined;
   private readonly bornOf = new Map<ts.ClassLikeDeclaration, { names: ReadonlySet<string>; whole: boolean }>();
   /** The names of the properties that the program deletes somewhere; `any` where it works one out. */
@@ -328,8 +336,9 @@ class Lowering {
   private self = 0;
   /** The class whose constructor it is. */
   private making: number | undefined;
-  /** What `super` names: the class above, with the place of its value, and whether that itself is meant (in what is static). */
-  private above: { parent: number | null; value: number | null; fixed: boolean } | undefined;
+  /** What `super` names: the class above, with the place of its value, and whether that itself is meant (in what is static). If
+   *  not, it is what the class's prototype inherits from, or the object of the literal that the method stands in (`home`). */
+  private above: { parent: number | null; value: number | null; fixed: boolean; home: ["class" | "object", number] } | undefined;
   /** The refined copies in force, innermost last, and how many of them were where the block began. */
   private refined: Refined[] = [];
   /** The properties that tests have asked, by the function, the variable and the name; what each stands for; and from where
@@ -397,7 +406,10 @@ class Lowering {
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
     //  outside are the library's too)
     for (const { fn, node, v, d } of this.theirs) this.writing(fn, () => {
-      for (const c of this.libraryIds.values()) this.emit(["assume", d, v, ["inst", this.classPlace(c, node)], true], node);
+      let thing = v;
+      // (what is made as an object is none, whatever it inherits from)
+      if (this.relinks) this.emit(["assume", thing = this.temp(node), v, ["made", "literal"], false], node);
+      for (const c of this.libraryIds.values()) this.emit(["assume", d, thing, ["inst", this.classPlace(c, node)], true], node);
       for (const m of ["numbers", "outside"] as const) this.emit(["assume", d, v, ["made", m], true], node);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home) }, places: this.places, at: this.at, valueOf: this.valueOf,
@@ -432,7 +444,8 @@ class Lowering {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
         if (s) push(this.assigned, key(s), target);
-      } else if (isAround(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) assign(target.expression);
+      } else if (ts.isPropertyAccessExpression(target) ? target.name.text === "__proto__" : ts.isElementAccessExpression(target) && this.named(target.argumentExpression) === "__proto__") this.relinks = this.storesProto = true;
+      else if (isAround(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) assign(target.expression);
       else if (ts.isArrayLiteralExpression(target)) target.elements.forEach(assign);
       else if (ts.isObjectLiteralExpression(target)) target.properties.forEach(assign);
       else if (ts.isPropertyAssignment(target)) assign(target.initializer);
@@ -449,6 +462,7 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
+      if (ts.isPropertyAssignment(n) ? isPrototype(n.name) : ts.isPropertyAccessExpression(n) && this.relinking(n)) this.relinks = true;
       // (a function of the library's that is named but not called where it stands)
       if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
@@ -505,6 +519,11 @@ class Lowering {
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") this.staticName = true;
       this.symbolsListed(lib);
     }
+  }
+  /** Is it a function of the library's that makes something the prototype of an object? (`Object.create(null)` gives one none.) */
+  private relinking(e: ts.PropertyAccessExpression): boolean {
+    if (e.name.text === "setPrototypeOf") return this.libraryPath(e) !== undefined;
+    return e.name.text === "create" && this.libraryPath(e) === "Object.create" && !(ts.isCallExpression(e.parent) && e.parent.arguments[0]?.kind === K.NullKeyword);
   }
   /** The symbols that the library lists are an object's own, and among them may be one that the program writes out. */
   private symbolsListed(lib: string | undefined): void {
@@ -624,6 +643,7 @@ class Lowering {
     }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
+    if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
     // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
     //  be the very key that an iterator method has, even through a function or Object.fromEntries)
     if (this.iteratorNames.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex")) {
@@ -640,14 +660,40 @@ class Lowering {
   private undef(n: ts.Node): number { const d = this.temp(n); this.emit(["undef", d], n); return d; }
   private constant(k: PKind, text: string, n: ts.Node): number { const d = this.temp(n); this.emit(["const", d, k, text], n); return d; }
   private coerce(q: number, n: ts.Node): void { this.emit(["coerce", q], n); }
+  /** What stands at `s` becomes the prototype of what stands at `o`: without it, and where that is null, it has none. */
+  private relink(o: number, s: number | undefined, n: ts.Node): void {
+    if (s !== undefined) this.emit(["relink", o, s], n);
+    if (!this.storesProto) return;
+    // (of an instance and of a class's prototype `protoOf` says so)
+    const none = this.temp(n), literal = this.temp(n), bare = this.temp(n);
+    this.emit(s === undefined ? ["undef", none] : ["assume", none, s, ["typeof", "undefined"], true], n);
+    this.emit(["assume", literal, o, ["made", "literal"], true], n);
+    this.emit(["assume", bare, literal, ["there", none], true], n);
+    this.emit(["set", bare, BARE, none], n);
+  }
+  /** `o.__proto__ = v`. (Where nothing above the object is that of all objects, which has the setter, it gets a property of its
+   *  own by the name. That has no rule. What may be undefined may be null here.) */
+  private inherit(o: number, v: number, t: ts.Node): void {
+    this.relink(o, v, t);
+    const all = this.temp(t), up = this.temp(t), classes = this.temp(t), over = this.temp(t), bare = this.temp(t), own = this.temp(t);
+    this.emit(["copy", all, o], t);
+    this.emit(["protoOf", up, all], t);
+    this.emit(["assume", all, up, ["made", "outside"], false], t);
+    this.emit(["own", bare, all, BARE], t);
+    this.emit(["assume", classes, all, ["made", "literal"], false], t);
+    this.emit(["protoOf", over, classes], t);
+    this.emit(["assume", bare, over, ["typeof", "undefined"], true], t);
+    this.emit(["assume", own, o, ["there", bare], true], t);
+    this.emit(["set", own, "__proto__", v], t);
+  }
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors,
-      promises: () => this.promises(),
+      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret)), emit: (i) => {
-      if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.add(n);
+      if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.set(n, "arr");
       this.emit(i, n);
     } };
   }
@@ -960,7 +1006,7 @@ class Lowering {
   private partOf(e: ts.Expression): { object: ts.Expression; name: string } | undefined {
     if (ts.isOptionalChain(e)) return undefined;
     const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : ts.isElementAccessExpression(e) ? (ts.isNumericLiteral(e.argumentExpression) ? String(Number(e.argumentExpression.text)) : this.named(e.argumentExpression)) : undefined;
-    return name === undefined || this.looseAccessors.has(name) || this.libraryPath(e) !== undefined ? undefined : { object: (e as ts.PropertyAccessExpression).expression, name };
+    return name === undefined || name === "__proto__" || this.looseAccessors.has(name) || this.libraryPath(e) !== undefined ? undefined : { object: (e as ts.PropertyAccessExpression).expression, name };
   }
   /** The place for the property in this function. (Each test reads it there anew.) */
   private path(b: number, name: string, e: ts.Expression): number {
@@ -1387,7 +1433,7 @@ class Lowering {
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
     const numbered = this.numbered ??= [...this.accessors].some(isIndexed);
     switch (i[0]) {
-      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "elem": case "values":
+      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": case "elem": case "values":
       // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
       //  delete takes away the narrowing asks of `deletes`)
       case "getter": case "setter": case "throw": case "catch": case "norule": case "delete": return undefined;
@@ -1644,7 +1690,7 @@ class Lowering {
       case K.ObjectLiteralExpression: return this.object(e as ts.ObjectLiteralExpression);
       case K.ArrayLiteralExpression: {
         const d = this.temp(e);
-        this.makers.add(e);
+        this.makers.set(e, "arr");
         this.emit(["arr", d], e);
         this.fill(d, (e as ts.ArrayLiteralExpression).elements);
         return d;
@@ -1675,6 +1721,16 @@ class Lowering {
         const f = this.expr(c.expression);
         const d = this.temp(e);
         this.emit(["new", d, f, ...this.given(c)], e);
+        return d;
+      }
+      case K.MetaProperty: {
+        // (an arrow function has that of the function around it. A function that is no constructor is never called by `new` here)
+        const m = e as ts.MetaProperty;
+        if (m.keywordToken !== K.NewKeyword) return this.refuse(e, kind(e));
+        this.take(m.name);
+        if (this.making === undefined) return this.undef(e);
+        const d = this.temp(e);
+        this.emit(["target", d, this.self], e);
         return d;
       }
       case K.YieldExpression: return this.yield(e as ts.YieldExpression);
@@ -1772,7 +1828,7 @@ class Lowering {
 
   private object(e: ts.ObjectLiteralExpression): number {
     const d = this.temp(e);
-    this.makers.add(e);
+    this.makers.set(e, "obj");
     this.emit(["obj", d], e);
     for (const p of e.properties) {
       this.take(p);
@@ -1785,18 +1841,20 @@ class Lowering {
         continue;
       }
       if (key === undefined) { this.refuse(p, `${kind(p)} in an object literal`); continue; }
-      if (ts.isPropertyAssignment(p)) this.emit(["define", d, key, this.expr(p.initializer)], p);
+      // (written so it is no property: the object inherits from what stands there, if that is one or null)
+      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) this.relink(d, this.expr(p.initializer), p);
+      else if (ts.isPropertyAssignment(p)) this.emit(["define", d, key, this.expr(p.initializer)], p);
       else if (ts.isShorthandPropertyAssignment(p)) {
         const q = this.identifier(p.name);
         this.emit(["define", d, key, q], p);
-      } else this.emit([ts.isMethodDeclaration(p) ? "define" : ts.isGetAccessor(p) ? "getter" : "setter", d, key, this.functionOf(p)], p);
+      } else this.emit([ts.isMethodDeclaration(p) ? "define" : ts.isGetAccessor(p) ? "getter" : "setter", d, key, this.functionOf(p, undefined, d)], p);
     }
     return d;
   }
-  /** The place of the function that a method or an accessor is, of an object or (`fixed`) of a class itself. */
-  private functionOf(p: ts.MethodDeclaration | ts.AccessorDeclaration, fixed?: number): number {
+  /** The place of the function that a method or an accessor is, of an object (`home`) or (`fixed`) of a class itself. */
+  private functionOf(p: ts.MethodDeclaration | ts.AccessorDeclaration, fixed?: number, home?: number): number {
     const t = this.temp(p);
-    this.emit(["fn", t, this.lowerFunction(p, fixed, true)], p);
+    this.emit(["fn", t, this.lowerFunction(p, fixed, true, home)], p);
     return t;
   }
   /** The name a property is declared under, where it is written out. */
@@ -1961,21 +2019,41 @@ class Lowering {
     const o = this.receiver(e.expression, `.${e.name.text}`);
     this.parts.set(e, { object: o });
     const d = this.temp(e), known = this.narrowed(e);
-    // (what the object inherits from, which no program gives a property of that name: see `maySpell`)
-    if (k === "__proto__") this.emit(["protoOf", d, o], e);
+    if (k === "__proto__") this.inherited(d, o, e);
     else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
-  /** `super.k`: what the class above has for its instances, or in what is static what it has itself. */
+  /** `o.__proto__`: what the object inherits from, since no program gives it a property of that name (see `maySpell`). It is all
+   *  objects' prototype that has the accessor: what has been given another may not inherit from that, and then has nothing there. */
+  private inherited(d: number, o: number, e: ts.Node): void {
+    this.emit(["protoOf", d, o], e);
+    if (this.relinks) this.emit(["undef", d], e);
+  }
+  /** What `super` finds in: what the home of the method inherits from. Where that is no class with one above it this is the
+   *  prototype of all objects (`theirs`), or what the program has put there. */
+  private overHome({ parent, home: [of, home] }: NonNullable<Lowering["above"]>, e: ts.Node): { up: number; theirs: number | undefined } {
+    const all = this.temp(e);
+    let h = home;
+    if (of === "class") this.emit(["home", h = this.temp(e), home], e);
+    this.emit(["protoOf", all, h], e);
+    if (parent !== null) return { up: all, theirs: undefined };
+    const theirs = this.temp(e), up = this.temp(e);
+    this.emit(["assume", theirs, all, ["made", "outside"], true], e);
+    this.emit(["assume", up, all, ["made", "outside"], false], e);
+    return { up, theirs };
+  }
+  /** `super.k`: what is found there, for `this`; or in what is static what the class above has itself. */
   private superMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, k: string): number {
-    const up = this.above, d = this.temp(e);
+    const above = this.above, d = this.temp(e);
     this.take(e.expression);
-    if (up?.fixed && up.value !== null && !this.accessors.has(k)) this.emit(["get", d, up.value, k], e);      // (a getter would run for the class below)
-    else if (up && !up.fixed && up.parent !== null) {
-      this.emit(["getSuper", d, this.self, up.parent, k], e);
+    if (above?.fixed && above.value !== null && !this.accessors.has(k)) this.emit(["get", d, above.value, k], e);      // (a getter would run for the class below)
+    else if (above && !above.fixed) {
+      const { up, theirs } = this.overHome(above, e);
+      this.emit(["getSuper", d, this.self, up, k], e);
+      if (theirs !== undefined) this.emit(objectMembers.has(k) ? ["get", d, theirs, k] : ["undef", d], e);
       // (each of the library's errors has these two for its instances, beside its methods)
-      if ((k === "name" || k === "message") && this.lineFrom(up.parent).some((c) => c === this.libraryIds.get("Error"))) this.emit(["prim", d, "str"], e);
+      if ((k === "name" || k === "message") && above.parent !== null && this.lineFrom(above.parent).some((c) => c === this.libraryIds.get("Error"))) this.emit(["prim", d, "str"], e);
     } else return this.refuse(e, "super's property");
     return d;
   }
@@ -1992,7 +2070,8 @@ class Lowering {
     const known = this.narrowed(e);
     this.parts.set(e, { object: o, index: i });
     const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, of, k] : ["index", to, of, i]);
-    if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw); else this.emit(raw(d, k === undefined ? o : this.methodsOf(o, k, d, e)), e);
+    if (k === "__proto__") this.inherited(d, o, e);
+    else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw); else this.emit(raw(d, k === undefined ? o : this.methodsOf(o, k, d, e)), e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
@@ -2106,7 +2185,16 @@ class Lowering {
       const [args, more] = this.oneByOne(this.given(e), e), keys = this.keysOf(e);
       // (what Reflect deletes may be undefined afterwards, as it is for `delete`)
       if (lib === "Reflect.deleteProperty") push(this.deletes, this.fn, { node: e, name: more === undefined ? keys[1] : undefined });
+      if (lib === "Object.create") this.makers.set(e, "obj");
       return known(this.out(e), args, d, this.saidOf(e), more, keys) ? d : this.refuse(e, `this use of ${lib}`);
+    }
+    // (with a third argument it would be another class's instance than the one whose constructor makes it)
+    if (lib === "Reflect.construct") {
+      if (e.arguments.length !== 2 || e.arguments.some(ts.isSpreadElement)) return this.refuse(e, `this use of ${lib}`);
+      this.takeAll(c);
+      const d = this.temp(e), [[made, args]] = this.given(e);
+      this.out(e).emit(["new", d, made!, [], applied(this.out(e, true), args!)]);
+      return d;
     }
     if (lib === "Reflect.apply" && e.arguments[0]) {
       this.takeAll(c);
@@ -2130,13 +2218,15 @@ class Lowering {
         if (k === undefined) return this.refuse(e, "super's property by a computed name");
         this.takeAll(by);
         this.take(of.expression);
-        const up = this.above, args = this.given(e);
-        // (with no class above these are the library's, and no program can put another there)
-        if (up?.parent === null && !up.fixed && (k === "toString" || k === "valueOf")) return k === "toString" ? this.prim("str", e) : this.self;
-        const d = this.temp(e);
+        const above = this.above, args = this.given(e), d = this.temp(e);
         // (what a getter gives is read before it is called)
-        if (up && !up.fixed && up.parent !== null && !this.accessors.has(k)) this.emit(["callSuper", d, this.self, up.parent, k, ...args], e);
-        else this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
+        if (above === undefined || above.fixed || this.accessors.has(k)) this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
+        else {
+          const { up, theirs } = this.overHome(above, e);
+          this.emit(["callSuper", d, this.self, up, k, ...args], e);
+          // (what no object has from the library would throw)
+          if (theirs !== undefined && objectMembers.has(k)) this.emit(k === "toString" ? ["prim", d, "str"] : k === "valueOf" ? ["copy", d, this.self] : ["callSuper", d, this.self, theirs, k, ...args], e);
+        }
         if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
         return d;
       }
@@ -2401,7 +2491,7 @@ class Lowering {
       this.emit(["assume", other, o, ["made", "outside"], false], t);
       o = other;
     }
-    this.emit(["set", o, k, v], t);
+    if (k === "__proto__") this.inherit(o, v, t); else this.emit(["set", o, k, v], t);
   }
   /** `t = v`: the target's own parts are evaluated first, then the value. (Those of `x.n += 1`, `x.n++` and `x.n ??= v` have
    *  been, when the target was read.) `types`: those that the value may have, for a pattern. */
@@ -2571,7 +2661,7 @@ class Lowering {
   }
 
   /** The function's number; its code is written where nothing else of the current function is. */
-  private lowerFunction(n: ts.FunctionLikeDeclaration, cls?: number, fixed = false): number {
+  private lowerFunction(n: ts.FunctionLikeDeclaration, cls?: number, fixed = false, home?: number): number {
     const id = this.fns.length, arrow = ts.isArrowFunction(n);
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this"), as = this.declaredAs(n);
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
@@ -2586,7 +2676,7 @@ class Lowering {
     this.fnOf.set(n, id);
     const outer = { fn: this.fn, self: this.self, refined: this.refined, known: this.known, making: this.making, above: this.above };
     this.fn = id;
-    if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = undefined; }
+    if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = home === undefined ? undefined : { parent: null, value: null, fixed: false, home: ["object", home] }; }
     this.refined = this.constants();
     this.takeModifiers(n);
     if (arrow) this.take(n.equalsGreaterThanToken);
@@ -2743,7 +2833,7 @@ class Lowering {
       this.self = this.fns[f]!.self;
       this.refined = this.constants();
       this.making = undefined;
-      this.above = { parent: cls.parent, value: sup, fixed };
+      this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
       write(this.self);
       ({ fn: this.fn, self: this.self, refined: this.refined, making: this.making, above: this.above } = outer);
     };
@@ -2758,7 +2848,7 @@ class Lowering {
       if (ts.isSemicolonClassElement(m)) continue;
       if (ts.isIndexSignatureDeclaration(m) || (ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }
       if (ts.isClassStaticBlockDeclaration(m)) { this.take(m.body); inClass(() => this.block(m.body.statements)); continue; }
-      this.above = { parent: cls.parent, value: sup, fixed };
+      this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
       if (ts.isConstructorDeclaration(m)) {
         if (!m.body) { this.takeAll(m); continue; }
         if (cls.ctor !== null) { this.refuse(m, "a constructor written twice"); continue; }
@@ -2777,7 +2867,7 @@ class Lowering {
         this.above = above;
         const i = this.expr(m.name.expression), value = m.initializer, goal = this.goalOf(this.typeOf(m));
         this.coerce(i, m.name);
-        this.above = { parent: cls.parent, value: sup, fixed };
+        this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
         // (a name that TypeScript knows is there to be asked for, and any other is as good as unknown)
         const known = (this.checker.getTypeAtLocation(m.name.expression).flags & (ts.TypeFlags.StringOrNumberLiteral | ts.TypeFlags.UniqueESSymbol)) !== 0;
         (fixed ? inClass : inInit)((self) => {

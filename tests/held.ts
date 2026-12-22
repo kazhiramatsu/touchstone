@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkSource, load, position, type GoalResult, type Result } from "../src/check.ts";
+import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { withTests as write, type Written } from "../src/write.ts";
@@ -34,7 +34,7 @@ const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load
 export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording; writtenText?: string }
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested);
-  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some(isTest) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }) };
+  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }) };
 }
 /** The answer for the program with its tests written down, and the casts that are without one. */
 function written(t: Result): { result: Result; without: Written["without"]; text: string } | undefined {
@@ -42,7 +42,6 @@ function written(t: Result): { result: Result; without: Written["without"]; text
   const { text, without } = write(t), { program, source } = load("written.ts", text);
   return { result: checkSource(program, source), without, text };
 }
-const isTest = (g: GoalResult): boolean => g.place.kind === "claim" || g.place.kind === "given";
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
 const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");
 const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(RECORDER).update(h.text).update((h.modules ?? []).join("\n"))).digest("hex").slice(0, 32)}.json`);
@@ -67,19 +66,21 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
-  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g)) || (isTest(g) && g.verdict === "open") || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g) && !open.has(key(g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
+  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place)) || (isTest(g.place) && g.verdict === "open" && then === undefined) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place) && !open.has(key(g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
   const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
   if (seen?.failed) return [...wrong, `with its casts as tests it does not run: ${seen.failed}`];
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
-  // what is written down says by itself what the option has said of it
-  const many = (x: Result): number => x.goals.filter((g) => g.verdict === "open").length;
+  // what is written down says by itself what the option has said of it: nothing is open there that was not (the test itself is
+  // left out of the name of what is cast)
+  const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${g.place.kind} ${g.place.name.replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
   if (!w) return wrong;
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)
-  if (many(w.result) > (w.without.length ? many(r) : many(t))) wrong.push(`with its tests written down ${many(w.result)} goals are open, with its casts as tests ${many(t)}, without them ${many(r)}`);
+  const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
+  if (more.length) wrong.push(`with its tests written down ${more.join(", ")} is open, and was not`);
   // (what was kept of a run is of the text that was written then: where it is written otherwise now, that runs, or is taken from
   //  the runs that are kept by their texts)
   const ran = run?.written && (run.writtenText === w.text ? run.written : record(w.result, undefined, keeper));

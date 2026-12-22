@@ -31,11 +31,14 @@ export function show(l: Lowered): string {
       case "own": return `${p(i[1])} = own ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
       case "accessor": return `${p(i[1])} = ${i[4] ? "getter" : "setter"} of ${p(i[2])}.${i[3] ?? "*"}`;
       case "protoOf": return `${p(i[1])} = the prototype of ${p(i[2])}`;
+      case "relink": return `the prototype of ${p(i[1])} := ${p(i[2])}`;
+      case "home": return `${p(i[1])} = the prototype of the class ${classes[i[2]]!.name}`;
+      case "target": return `${p(i[1])} = the class of ${p(i[2])}`;
       case "delete": return `delete of ${p(i[1])}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
       case "preset": return `${p(i[1])}.${i[2]} := ${p(i[3])} (the library's)`;
       case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
-      case "getSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]} this ${p(i[2])}`;
+      case "getSuper": return `${p(i[1])} = ${p(i[3])}.${i[4]} this ${p(i[2])}`;
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
       case "defineIndex": return `${p(i[1])}[${p(i[2])}] := ${p(i[3])}`;
@@ -47,7 +50,7 @@ export function show(l: Lowered): string {
       case "coerce": return `to primitive ${p(i[1])}`;
       case "call": return `${p(i[1])} = ${p(i[2])}(${ps(i[4], i[5])}) this ${p(i[3])}`;
       case "callm": return `${p(i[1])} = ${p(i[2])}.${i[3]}(${ps(i[4], i[5])})`;
-      case "callSuper": return `${p(i[1])} = super ${classes[i[3]]!.name}.${i[4]}(${ps(i[5], i[6])}) this ${p(i[2])}`;
+      case "callSuper": return `${p(i[1])} = ${p(i[3])}.${i[4]}(${ps(i[5], i[6])}) this ${p(i[2])}`;
       case "new": return `${p(i[1])} = new ${p(i[2])}(${ps(i[3], i[4])})`;
       case "super": return `super ${classes[i[2]]!.name}(${ps(i[3], i[4])}) this ${p(i[1])}`;
       case "throw": return `throw ${p(i[1])}`;

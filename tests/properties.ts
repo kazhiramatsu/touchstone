@@ -60,7 +60,7 @@ function values(text: string, room = Infinity): Answer | undefined {
   const fns = new Map<number, ts.Node>(), own = new Set(l.classOf.values());
   for (const [n, f] of l.fnOf) fns.set(f, n);
   const ofClass = (c: number): string => (own.has(c) ? String(c) : l.program.classes[c]!.name);
-  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" ? `inst ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
+  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
   return { seen, nodes, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
@@ -100,7 +100,7 @@ function rewritten(text: string, r: Random): string {
       if (ts.isTypeNode(o) && !ts.isExpressionWithTypeArguments(o)) return o;
       let n = ts.visitEachChild(o, visit, ctx);
       const p = o.parent, chain = ts.isOptionalChain(o) && (p as { expression?: ts.Node }).expression === o;
-      if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(o) && !ts.isOptionalChain(o) && ts.isIdentifier(o.name) && !/^(console|Array)$/.test(o.expression.getText()) && r.chance(0.3)) n = f.createElementAccessExpression(n.expression, f.createStringLiteral(o.name.text));
+      if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(o) && !ts.isOptionalChain(o) && ts.isIdentifier(o.name) && !/^(console|Array|Object|Reflect)$/.test(o.expression.getText()) && r.chance(0.3)) n = f.createElementAccessExpression(n.expression, f.createStringLiteral(o.name.text));
       if (ts.isBinaryExpression(n) && (n.operatorToken.kind === K.EqualsEqualsEqualsToken || n.operatorToken.kind === K.ExclamationEqualsEqualsToken) && ts.isStringLiteral(n.right) && r.chance(0.5)) n = f.createBinaryExpression(n.right, n.operatorToken, n.left);
       const isTest = (ts.isIfStatement(p ?? root) || ts.isWhileStatement(p ?? root)) && (p as ts.IfStatement).expression === o;
       if (isTest && r.chance(0.4)) return f.createPrefixUnaryExpression(K.ExclamationToken, f.createPrefixUnaryExpression(K.ExclamationToken, f.createParenthesizedExpression(n as ts.Expression)));
@@ -160,7 +160,9 @@ function ir(r: Random): { program: Program; places: number } {
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
       ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
-      ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["getSuper", q(), q(), r.below(classes), k()], (): Instr => ["callSuper", q(), q(), r.below(classes), k(), ...given()]] : []),
+      ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["home", q(), r.below(classes)], (): Instr => ["home", q(), r.below(classes)]] : []),
+      () => ["getSuper", q(), q(), q(), k()], () => ["callSuper", q(), q(), q(), k(), ...given()], () => ["relink", q(), q()], () => ["relink", q(), q()], () => ["protoOf", q(), q()], () => ["target", q(), q()],
+      () => ["accessor", q(), q(), r.chance(0.3) ? null : k(), r.chance(0.5)], () => ["delete", q()],
       () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["update", q(), q(), k(), q(), r.pick(["or", "and", "xor"])],
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
       () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
@@ -184,6 +186,7 @@ function* without(c: Cert): Generator<[string, Cert]> {
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
   for (const list of ["getters", "setters"] as const) for (const [n, [o, k, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} of the ${list} .${k} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, k, t]) }))];
+  for (const [n, [o, s]] of c.links.entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} as the prototype of ${is(o)}`, less(s, i, (t) => ({ links: c.links.with(n, [o, t]) }))];
   for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
   for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
@@ -206,9 +209,8 @@ function ofTheIr(seed: number): void {
   if (answers) kernel.coarse++;
   if (!v.accepted) return;
   kernel.accepted++;
-  const below = (c: number, of: number): boolean => { for (let q: number | null = c; q !== null; q = program.classes[q]!.parent) if (q === of) return true; return false; };
   for (const [j, [q, cs]] of goals.entries()) {
-    const right = proof.at(q).every(({ value: x }) => { return x[0] === "undef" || (x[0] === "inst" && cs.some((c) => below(x[1], c))); });
+    const right = proof.at(q).every(({ value: x }) => { return x[0] === "undef" || proof.isOne(x, cs) === true; });
     if (v.proved[j] !== right) fail(`seed ${seed}: the goal ${JSON.stringify(goals[j])} is ${v.proved[j] ? "proved" : "open"} with ${proof.at(q).map((h) => h.value.join(" ")).join(", ")}`, text());
   }
   const all = [...without(proof.cert)], tries = Math.min(all.length, 12);

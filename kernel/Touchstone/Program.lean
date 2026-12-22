@@ -141,14 +141,21 @@ inductive Instr where
   | accessor (d o : PlaceId) (k : Option Key) (get : Bool)
   /-- what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` -/
   | protoOf (d o : PlaceId)
+  /-- `Object.setPrototypeOf(o, s)`, `Object.create(s)`, `{ __proto__: s }`: what the object has not itself it finds in what
+  stands at `s` -/
+  | relink (o s : PlaceId)
+  /-- the prototype of the class: where `super` stands in one of its methods, it begins at what this inherits from -/
+  | home (d : PlaceId) (c : ClassId)
+  /-- `new.target` in a constructor, with `this` at `o`: the class that is being made an instance of -/
+  | target (d o : PlaceId)
   /-- `delete o.k`: the object's own property goes. (What a read gives may be undefined anyway; that of a prototype would be
   what those above it have) -/
   | delete (o : PlaceId)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)
-  /-- `super.k` in a method of a class that extends `c`, with `this` at `o`: what the prototype of `c` has under the name -/
-  | getSuper (d o : PlaceId) (c : ClassId) (k : Key)
+  /-- `super.k`: what the thing at `u` has under the name, read for the one at `o`, which is `this` for its getter -/
+  | getSuper (d o u : PlaceId) (k : Key)
   /-- `o[i]` -/
   | index (d o i : PlaceId)
   | setIndex (o i s : PlaceId)
@@ -170,8 +177,8 @@ inductive Instr where
   | coerce (s : PlaceId)
   | call (d f self : PlaceId) (args : Args)
   | callm (d o : PlaceId) (k : Key) (args : Args)
-  /-- `super.k(...)` there: the method that the prototype of `c` has is called with `this` for its own -/
-  | callSuper (d o : PlaceId) (c : ClassId) (k : Key) (args : Args)
+  /-- `super.k(...)`: the method that the thing at `u` has is called with the one at `o` for `this` -/
+  | callSuper (d o u : PlaceId) (k : Key) (args : Args)
   | new (d f : PlaceId) (args : Args)
   /-- `super(...)` in the constructor of a class that extends `c`, with `this` at `o` -/
   | super (o : PlaceId) (c : ClassId) (args : Args)

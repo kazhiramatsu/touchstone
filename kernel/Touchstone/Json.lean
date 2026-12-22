@@ -116,12 +116,15 @@ def instr (j : Json) : M Instr := do
   | [.str "own", d, o, .str k] => pure (.own (← nat d) (← nat o) k)
   | [.str "accessor", d, o, k, b] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?))
   | [.str "protoOf", d, o] => pure (.protoOf (← nat d) (← nat o))
+  | [.str "relink", o, s] => pure (.relink (← nat o) (← nat s))
+  | [.str "home", d, c] => pure (.home (← nat d) (← nat c))
+  | [.str "target", d, o] => pure (.target (← nat d) (← nat o))
   | [.str "delete", o] => pure (.delete (← nat o))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
   | [.str "preset", o, .str k, s] => pure (.preset (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
-  | [.str "getSuper", d, o, c, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat c) k)
+  | [.str "getSuper", d, o, u, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat u) k)
   | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i))
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s))
   | [.str "defineIndex", o, i, s] => pure (.defineIndex (← nat o) (← nat i) (← nat s))
@@ -133,7 +136,7 @@ def instr (j : Json) : M Instr := do
   | [.str "coerce", s] => pure (.coerce (← nat s))
   | .str "call" :: d :: f :: self :: as => pure (.call (← nat d) (← nat f) (← nat self) (← args as))
   | .str "callm" :: d :: o :: .str k :: as => pure (.callm (← nat d) (← nat o) k (← args as))
-  | .str "callSuper" :: d :: o :: c :: .str k :: as => pure (.callSuper (← nat d) (← nat o) (← nat c) k (← args as))
+  | .str "callSuper" :: d :: o :: u :: .str k :: as => pure (.callSuper (← nat d) (← nat o) (← nat u) k (← args as))
   | .str "new" :: d :: f :: as => pure (.new (← nat d) (← nat f) (← args as))
   | .str "super" :: o :: c :: as => pure (.super (← nat o) (← nat c) (← args as))
   | [.str "throw", s] => pure (.throw (← nat s))
@@ -216,19 +219,21 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let place ← rows "place" (fun m r => match r with
     | [x, q, s] => some do pure (m.insert (← nat x, ← nat q) (← set s))
     | _ => none) {}
-  let fields ← named "field"
-  let elems ← rows "elems" (fun m r => match r with
+  let of (name : String) : IO (Std.HashMap AVal (List AVal)) := rows name (fun m r => match r with
     | [a, s] => some do pure (m.insert (← val a) (← set s))
     | _ => none) {}
+  let fields ← named "field"
+  let elems ← of "elems"
   let getters ← named "getters"
   let setters ← named "setters"
+  let links ← of "links"
   let one (name : String) : IO (List AVal) := do part h name; IO.ofExcept (set (← line h))
   let thrown ← one "thrown"
   let coerced ← one "coerced"
   let evals ← rows "evals" (fun m r => match r with
     | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
     | _ => none) {}
-  pure { ctxs, enter, site, place, fields, elems, getters, setters, thrown, coerced, evals }
+  pure { ctxs, enter, site, place, fields, elems, getters, setters, links, thrown, coerced, evals }
 
 -- the program as it was understood
 
@@ -281,12 +286,15 @@ def ofInstr : Instr → Json
   | .own d o k => row "own" [ofNat d, ofNat o, .str k]
   | .accessor d o k b => row "accessor" [ofNat d, ofNat o, (match k with | some k => .str k | none => .null), .bool b]
   | .protoOf d o => row "protoOf" [ofNat d, ofNat o]
+  | .relink o s => row "relink" [ofNat o, ofNat s]
+  | .home d c => row "home" [ofNat d, ofNat c]
+  | .target d o => row "target" [ofNat d, ofNat o]
   | .delete o => row "delete" [ofNat o]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .preset o k s => row "preset" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
   | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
-  | .getSuper d o c k => row "getSuper" [ofNat d, ofNat o, ofNat c, .str k]
+  | .getSuper d o u k => row "getSuper" [ofNat d, ofNat o, ofNat u, .str k]
   | .index d o i => row "index" [ofNat d, ofNat o, ofNat i]
   | .setIndex o i s => row "setIndex" [ofNat o, ofNat i, ofNat s]
   | .defineIndex o i s => row "defineIndex" [ofNat o, ofNat i, ofNat s]
@@ -298,7 +306,7 @@ def ofInstr : Instr → Json
   | .coerce s => row "coerce" [ofNat s]
   | .call d f self as => row "call" (ofNat d :: ofNat f :: ofNat self :: ofArgs as)
   | .callm d o k as => row "callm" (ofNat d :: ofNat o :: .str k :: ofArgs as)
-  | .callSuper d o c k as => row "callSuper" (ofNat d :: ofNat o :: ofNat c :: .str k :: ofArgs as)
+  | .callSuper d o u k as => row "callSuper" (ofNat d :: ofNat o :: ofNat u :: .str k :: ofArgs as)
   | .new d f as => row "new" (ofNat d :: ofNat f :: ofArgs as)
   | .super o c as => row "super" (ofNat o :: ofNat c :: ofArgs as)
   | .throw s => row "throw" [ofNat s]

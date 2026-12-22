@@ -94,7 +94,8 @@ export const nodeNews = new Map<string, LibraryCall>([
   ["URL", asks("outside")],
   // (the data of a thread are cloned, and the rest of its options is read)
   ["node:worker_threads.Worker", (o, [file, options, ...rest], d) => {
-    if (options !== undefined) {
+    if (options !== undefined && o.relinks) data(o, [options]);      // (which may inherit some of them)
+    else if (options !== undefined) {
       const literal = o.temp(), other = o.temp(), but = o.temp(), given = o.temp();
       o.emit(["assume", literal, options, ["made", "literal"], true]);
       o.emit(["assume", other, options, ["made", "literal"], false]);

@@ -26,7 +26,7 @@ def refusals (p : Program) (c : Cert) : List (Nat × Nat) :=
 def answer (p : Program) (c : Cert) (goals : List (PlaceId × List ClassId)) : Json :=
   if check p c then
     -- (`proved p c`, gone through once for all of the goals)
-    let proved := provedIn p (everywhere c)
+    let proved := provedIn p c (everywhere c)
     .mkObj [("accepted", .bool true), ("proved", .arr (goals.map fun (q, cs) => .bool (proved q cs)).toArray)]
   else
     .mkObj [("accepted", .bool false),

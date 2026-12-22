@@ -66,6 +66,8 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   ...Object.fromEntries(["Object.getOwnPropertyNames", "Object.getOwnPropertySymbols", "Reflect.ownKeys"].map((k) => [k, [["K"], ['"ab"'], ["[K]"], ["{ a: K, [Symbol.iterator]: K }"]]])),
   "Reflect.get": [["K", '"id"'], ["{ a: K }", '"a"'], ["{ get a(): any { console.log(1); return K; } }", '"a"'], ["[K]", "0"], ["K", "K"]],
   "Reflect.set": [["K", '"id"', "K"], ["{}", "K", "K"], ["{ set a(v: any) { console.log(typeof v); } }", '"a"', "K"], ["[K]", "0", "K"]],
+  // (an array's prototype has no rule: tests/refused/given_as_a_prototype.ts)
+  ...Object.fromEntries(["Object", "Reflect"].map((k) => [`${k}.setPrototypeOf`, [["K", "K"], ["{ a: K }", "{ b: K }"], ["K", "null"], ['"a"', "K"], ["K"], ["{}", "5"], ["1", "null"], ["undefined", "K"], ["K", "K", "K"], []]])),
   "Reflect.has": [["K", '"id"'], ["{ a: K }", "K"], ["[K]", "0"]], "Reflect.deleteProperty": [["K", '"id"'], ["{ a: K }", "K"], ["[K]", "0"]],
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),

@@ -21,6 +21,10 @@ export interface Out {
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
    *  does. */
   code(params: number, body: (o: Out, args: number[], d: number) => void): number;
+  /** Does the program make anything the prototype of something? That is done with what stands at the place `by`: without it the
+   *  object is left with none. */
+  readonly relinks: boolean;
+  relink(to: number, by?: number): void;
   /** The place, at the top of the module, of every promise that is made. */
   promises(): number;
   /** A place that gets what of the value is an instance of a class of the library's: written when all of those are known. */
@@ -161,6 +165,8 @@ export function reached(o: Out, vs: readonly number[]): number {
 export function data(o: Out, vs: readonly number[]): void {
   if (!vs.length) return;
   const all = reached(o, vs), rest = o.temp(), others = o.temp();
+  // (what an object inherits is read as what it has itself is)
+  if (o.relinks) o.emit(["index", all, all, prim(o, "str")]);
   o.emit(["assume", rest, all, ["made", "literal"], false]);
   o.emit(["assume", others, rest, ["arr"], false]);
   o.emit(["lib", o.temp(), [others]]);
@@ -267,6 +273,12 @@ function ownConstructor(o: Out, p: number): void {
   o.emit(["own", own, p, "constructor"]);
   o.emit(["accessor", getter, p, "constructor", true]);
   for (const x of [own, getter]) refusedWhere(o, x, "a promise's own constructor, which the library asks for its species");
+  // (nor does any follow a promise that inherits from something else than its class's prototype)
+  if (!o.relinks) return;
+  const thing = o.temp(), lost = o.temp();
+  o.emit(["assume", thing, p, ["made", "literal"], false]);
+  o.emit(["assume", lost, thing, ["has", "constructor"], false]);
+  refusedWhere(o, lost, "what may be a promise that has been given another prototype");
 }
 /** What `await v` comes out as. */
 export function awaited(o: Out, v: number): number {
@@ -459,9 +471,11 @@ const clone: LibraryCall = (o, [from, options], d) => {
   const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
   o.emit(["obj", object]);
   o.emit(["defineIndex", object, prim(o, "str"), copies]);
-  // (errors have special rules for the stack, the name and the cause, and can even change class)
-  const errors = o.temp();
-  o.emit(["assume", errors, all, ["inst", o.classOf("Error")], true]);
+  // (errors have special rules for the stack, the name and the cause, and can even change class. What is made as an object is
+  //  none, nor a collection, whatever it inherits from)
+  const things = o.temp(), errors = o.temp();
+  o.emit(["assume", things, all, ["made", "literal"], false]);
+  o.emit(["assume", errors, things, ["inst", o.classOf("Error")], true]);
   o.emit(["lib", o.temp(), [errors]]);
   const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
     const c = o.classOf(k), q = o.temp();
@@ -474,10 +488,13 @@ const clone: LibraryCall = (o, [from, options], d) => {
   for (const [v, to] of [[all, copies], [from, d]] as const) {
     for (const t of ["undefined", "boolean", "number", "bigint", "string"]) o.emit(["assume", to, v, ["typeof", t], true]);
     for (const k of ["outside", "numbers"] as const) o.emit(["assume", to, v, ["made", k], true]);
-    const items = o.temp(), other = o.temp();
+    const items = o.temp(), literal = o.temp(), thing = o.temp(), other = o.temp();
     o.emit(["assume", items, v, ["arr"], true]);
     o.emit(["copy", to, where(o, array, items)]);
-    o.emit(["assume", other, v, ["typeof", "object"], true]);
+    o.emit(["assume", literal, v, ["made", "literal"], true]);
+    o.emit(["copy", to, where(o, object, literal)]);
+    o.emit(["assume", thing, v, ["made", "literal"], false]);
+    o.emit(["assume", other, thing, ["typeof", "object"], true]);
     let rest = other;
     for (const { c, q } of kept) {
       const is = o.temp(), no = o.temp();
@@ -613,8 +630,15 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["setIndex", d, read(o, x, "0"), read(o, x, "1")]);
     return true;
   },
-  // (what inherits from another object finds all that this has: only what inherits nothing has a rule)
-  "Object.create": (o, args, d, said) => { o.emit(["obj", d]); return args.length === 1 && said[0] === null; },
+  "Object.create": (o, [from, all], d, said) => {
+    o.emit(["obj", d]);
+    o.relink(d, said[0] === null ? undefined : from ?? undef(o));
+    if (all !== undefined) defined(o, d, prim(o, "str"), undefined, owned(o, all));
+    return true;
+  },
+  // (of a primitive it changes nothing, and gives that back)
+  "Object.setPrototypeOf": (o, [v, by], d) => { o.relink(v ?? undef(o), by ?? undef(o)); o.emit(["copy", d, v ?? undef(o)]); return true; },
+  "Reflect.setPrototypeOf": (o, [v, by], d) => { o.relink(v ?? undef(o), by ?? undef(o)); o.emit(["prim", d, "bool"]); return true; },
   "Error.isError": isIt, "Error.captureStackTrace": (o, [e], d) => { if (e !== undefined) { o.emit(["define", e, "stack", prim(o, "str")]); headed(o, e); } o.emit(["undef", d]); return true; },
   "Object.isFrozen": isIt, "Object.isSealed": isIt, "Object.isExtensible": isIt,
   "Object.hasOwn": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
@@ -918,7 +942,7 @@ export function keyQuestion(o: Out, v: number, k: string, args: number[], d: num
   o.emit(["assume", simple, other, ["typeof", "function"], false]);
   o.emit(["assume", simple, receiver, ["made", "function"], true]);
   o.emit(["assume", object, receiver, ["made", "function"], false]);
-  if (o.accessors.has(k)) o.emit(["copy", left, object]);
+  if (o.accessors.has(k) || o.relinks) o.emit(["copy", left, object]);
   else {
     const literal = o.temp(), f = o.temp();
     o.emit(["assume", literal, object, ["made", "literal"], true]);

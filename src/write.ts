@@ -11,7 +11,7 @@
 // no option any more and is asked as it stands, and nothing in it is open that was not open before. (tests/held.ts asks that
 // of every program, and so holds the option to what it says.)
 import ts from "typescript";
-import type { Result } from "./check.ts";
+import { isTest, type Result } from "./check.ts";
 import type { Lowered, Place } from "./lower.ts";
 import { refers, runsAsMade } from "./bundle.ts";
 
@@ -174,7 +174,7 @@ export function withTests(r: Result): Written {
     put.push({ at: of.getStart(file), end: of.end, text: `${f}(` }, { at: of.end, end: 0, text: ")" });
     many++;
   };
-  for (const { verdict, place } of r.goals) if (verdict === "tested") try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
+  for (const { verdict, place } of r.goals) if (verdict === "tested" || (verdict === "open" && isTest(place))) try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
   // what ends comes before what begins at the same place, and of what begins there the longest first
   put.sort((a, b) => a.at - b.at || (a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end));
   let text = "", from = 0;

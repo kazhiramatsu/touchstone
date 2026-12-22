@@ -72,7 +72,8 @@ A large program has casts that nothing can show to hold. With this option touchs
 of the program if `x as A` throws a `TypeError` where x is no A, and not null or undefined? Then a wrong value ends there
 and spoils no place after it. The casts that can throw are listed, and the others are proved like everything else. The same
 goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. The exit
-status counts these as no open goals.
+status counts these as no open goals. The test is `instanceof`, which a prototype can deceive: a cast that lets through what
+was made with `Object.create(A.prototype)` is open.
 
 `--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, and `$isA` gives back what it is given or
 throws. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
@@ -160,15 +161,15 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is one in three: 352 of the
+A program that uses something without a rule gets "cannot tell", and today that is one in three: 330 of the
 984 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
 collection, methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy`, a prototype
-that is stored on under a name that is worked out or deleted from, one that an object is given (`Object.setPrototypeOf`,
-`Object.create`), and the prototypes of the library's classes, what a program defines or stores on one of the library's classes or
-as a promise's own `constructor`, an accessor that `Object.defineProperty` gives under a name that is worked out, an array's
-element or an object of the library's, regular expressions as more than things from outside, and of Node all but what
-programs for its command line use most (`src/node.ts`).
+that is stored on under a name that is worked out or deleted from, another prototype for an array, a function or a class,
+the prototypes of the library's classes and of those below them, what a program defines or stores on one of the library's
+classes or as a promise's own `constructor`, an accessor that `Object.defineProperty` gives under a name that is worked out,
+an array's element or an object of the library's, regular expressions as more than things from outside, and of Node all but
+what programs for its command line use most (`src/node.ts`).
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
@@ -188,7 +189,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, yields, awaits, streams)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?
