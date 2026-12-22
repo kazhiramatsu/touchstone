@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
-Each mutant is the checker with one fault; the programs of tests/, or the random ones, have to show it.
+Each mutant is the checker with one fault; a program of tests/ has to show it.
 
     python3 tests/mutants.py [-jN] [--random] [--shard I/N] [--by TEST] [NAME...]
                                                   (kernel/tests/mutants.py does the same for the kernel's proof)
 
--jN: N faults at a time. --random leaves the programs of tests/ out: how much do the random ones see by themselves?
+-jN: N faults at a time. --random asks the random programs instead: how much do they see by themselves?
 --shard 2/5: the second fifth of them. Which test has seen a fault is written to tests/mutants.seen.json, and the next time
 the search for one begins there: that takes two seconds and not the whole of the tests.
 --by refused/prototypes.ts: those that this test has seen, for when it has been changed. (What is added to a test may hide what
@@ -965,9 +965,8 @@ MUTANTS = [
     ('`instanceof` does not say what it asks about', B, '  o.emit(["call", o.temp(), f, e, [x]]);\n', '  o.emit(["call", o.temp(), f, e, []]);\n'),
     ('what `bind` has made asks nobody', B, '  refusedWhere(o, fn, "`instanceof` with a function, which `bind` may have made");\n', ''),
     ('what is printed is asked for no tag', B, '  if (tagged) read(o, all, TO_STRING_TAG);\n', ''),
-    ('nobody asks whose instance is printed', B, '    instance(o, of, makers);\n', ''),
+    ('nobody asks whose instance is printed', B, '    instance(o, all, makers);\n', ''),
     ('whose instance is printed is asked of its nearest class only', B, 'read(o, copied(o, all, up), "constructor"), ["typeof", "function"], true]', 'read(o, all, "constructor"), ["typeof", "function"], true]'),
-    ('nobody asks whose instance a prototype is', B, '    if (o.relinks) o.emit(["assume", of, up, ["made", "outside"], false]);\n', ''),
     ('nobody asks whose instance is what a coder is shown as', B, '    if (made) instance(o, it, makers);\n', ''),
     ('what a coder is shown as holds nothing', B, ' if (made) o.emit(["define", it, k, x]);', ''),
     ('a descriptor gives no accessor under a name that is worked out', B, 'o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : [which, on, k, mine]);', 'if (k !== undefined) o.emit([which, on, k, mine]);'),
@@ -1032,7 +1031,7 @@ for n, (name, path, text, fault) in enumerate(MUTANTS):
 
 
 def answer(work, *command):
-    return subprocess.run([*NODE, *command], cwd=work, env=env, capture_output=True, text=True, timeout=600)
+    return subprocess.run([*NODE, *command], cwd=work, env=env, capture_output=True, text=True, timeout=1500)
 
 
 def fails(work, *command):
@@ -1041,18 +1040,16 @@ def fails(work, *command):
 
 
 def seen_by(work, name):
-    """What sees the fault, and the command by which random ones have seen it."""
+    """What sees the fault, and the command by which random ones have seen it. (What no written program sees the random ones are
+    not asked for: that takes half an hour, and the fault needs a program in any case.)"""
     if not random_only:
         run = answer(work, "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
         if run.returncode:
             first = re.search(r"^first: (.*)$", run.stdout, re.M)
             if first:
                 hints[name] = first[1]
-            return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects", None
-        # (it takes minutes from here on, and a run that is stopped would not say which fault it was)
-        print(f"{'no test expects to see it, so far':40} {name}{f' (once {hints[name]})' if name in hints else ''}", flush=True)
-        if fails(work, "tests/forms.ts", "plain"):
-            return "the places of tests/forms.ts", None
+            return f"{first[1] if first else 'tests/run.ts'}{' under Node' if 'under Node' in run.stdout else ''}", None
+        return ("the places of tests/forms.ts", None) if fails(work, "tests/forms.ts", "plain") else (None, None)
     for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked"):
         if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "8"))):
             return f"random snippets ({grammar})", command
@@ -1069,10 +1066,11 @@ def work_off(work):
         except queue.Empty:
             return
         (work / path).write_text(sources[path].replace(text, fault))
+        late = ""
         try:
             by, command = seen_by(work, name)
-        except subprocess.TimeoutExpired:
-            by, command = "a checker that does not stop", None
+        except subprocess.TimeoutExpired:                   # (which says nothing: the machine may be slow)
+            by, command, late = None, None, ", for the tests took too long"
         (work / path).write_text(sources[path])
         # (what fails without a fault too has seen nothing)
         if command and command not in anyway:
@@ -1082,7 +1080,7 @@ def work_off(work):
             by = None
         if not by:
             unseen.append(name)
-        print(f"{'seen by ' + by if by else 'UNSEEN':40} {name}", flush=True)
+        print(f"SEEN {name} | {by}" if by else f"UNSEEN {name}{late}", flush=True)
 
 
 with tempfile.TemporaryDirectory() as tmp:

@@ -76,9 +76,10 @@ jobs:
           - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
           - { name: "TypeScript's programs (2)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/conformance" }
-          - { name: "faults in the checker (1)", run: "python3 tests/mutants.py -j4 --shard 1/3" }
-          - { name: "faults in the checker (2)", run: "python3 tests/mutants.py -j4 --shard 2/3" }
-          - { name: "faults in the checker (3)", run: "python3 tests/mutants.py -j4 --shard 3/3" }
+          - { name: "faults in the checker (1)", run: "python3 tests/mutants.py -j4 --shard 1/4" }
+          - { name: "faults in the checker (2)", run: "python3 tests/mutants.py -j4 --shard 2/4" }
+          - { name: "faults in the checker (3)", run: "python3 tests/mutants.py -j4 --shard 3/4" }
+          - { name: "faults in the checker (4)", run: "python3 tests/mutants.py -j4 --shard 4/4" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

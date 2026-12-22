@@ -145,14 +145,12 @@ export function show(o: Out, vs: number[], hidden = false): void {
   if (o.relinks) o.emit(["copy", all, unnamed(o, up)]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
   if (tagged) read(o, all, TO_STRING_TAG);
-  // (whose instance it is it asks each `constructor` on the way up, which may be a function of the program's, and where none
-  //  says that it is one of its own it asks them the same of each prototype)
+  // (whose instance it is it asks each `constructor` on the way up, which may be a function of the program's. `Object` says that
+  //  everything is one of its own which inherits from what it has, and the rest is `unnamed`, whose prototypes it asks as well)
   const makers = o.temp();
   if (instances) {
-    const of = copied(o, all);
     o.emit(["assume", makers, read(o, copied(o, all, up), "constructor"), ["typeof", "function"], true]);
-    if (o.relinks) o.emit(["assume", of, up, ["made", "outside"], false]);
-    instance(o, of, makers);
+    instance(o, all, makers);
   }
   // (Node shows these too, even where a class below has something else there. For a coder it makes an object that holds them, and
   //  asks whose instance that is)
