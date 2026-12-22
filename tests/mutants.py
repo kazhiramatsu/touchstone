@@ -610,6 +610,8 @@ MUTANTS = [
     ("`__proto__` is read as a property", L, "    if (k === \"__proto__\") this.inherited(d, o, e);\n    else if (known) this.emitNarrowed(known, d, o, k,", "    if (known) this.emitNarrowed(known, d, o, k,"),
     ("a class's prototype loses to Reflect what nobody is told", B, '(o, args, d) => { o.emit(["delete", args[0] ?? undef(o)]); coerce(', '(o, args, d) => { coerce('),
     ("a class's prototype loses to a borrowed pop what nobody is told", B, '    if (deleting.has(k)) o.emit(["delete", self]);\n', ''),
+    ("an iterator's constructor is the class that is written here", B, '[EACH, { fields: constructors, methods: [', '[EACH, { methods: ['),
+    ("an async generator's constructor is a function", B, '[ASYNC_GENERATOR, { fields: constructors, methods: [', '[ASYNC_GENERATOR, { methods: ['),
     ("a delete is told to nobody", L, '        this.emit(["delete", this.receiver(o.expression, "delete")], e);', '        this.receiver(o.expression, "delete");'),
     ("Object.getPrototypeOf gives something from outside", B, '  "Object.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },', '  "Object.getPrototypeOf": (o, _args, d) => { o.emit(["outside", d]); return true; },'),
     ("a class's prototype cannot be read", T, 'k === "prototype" ? (this.belowLibrary(a[1]) ? "unknown" : "proto")', 'k === "prototype" ? "unknown"'),

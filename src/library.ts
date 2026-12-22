@@ -1247,6 +1247,10 @@ const viewMethods = (names: string[], kind: PKind): LibraryClass["methods"] => n
   [["set" + k], [2, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]],
 ]);
 
+/** What an iterator and an async generator have for their `constructor` is not the class here, but something of the library's:
+ *  `Iterator`, and an object that is no function. */
+const constructors: LibraryFunction = [0, (o, self) => { const c = o.temp(); o.emit(["outside", c]); o.emit(["set", self, "constructor", c]); }];
+
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
   ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"],
@@ -1320,8 +1324,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       o.emit(["callm", d, withNone, "then", [notFn, notFn]]);
     }]],
   ] }],
-  // (its `constructor` is the library's `Iterator`, not the class here)
-  [EACH, { fields: [0, (o, self) => { const c = o.temp(); o.emit(["outside", c]); o.emit(["set", self, "constructor", c]); }], methods: [
+  [EACH, { fields: constructors, methods: [
     [["next"], next], [[ITERATOR], itself],
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
     [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
@@ -1347,7 +1350,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ] }],
   // (`return(v)` waits for v first, and then hands it on where the generator stands, to a `yield*` too; its prototype's
   //  `[Symbol.asyncIterator]()` gives itself)
-  [ASYNC_GENERATOR, { methods: [
+  [ASYNC_GENERATOR, { fields: constructors, methods: [
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); promisedStep(o, self, d); }]],
     [["return"], [1, (o, self, [v], d) => {
       const w = awaited(o, v!), object = o.temp(), thenable = o.temp(), why = o.temp(), told = o.temp();
