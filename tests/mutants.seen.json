@@ -852,7 +852,7 @@
  "who copies a function gets nothing of its accessors": "rules/properties_of_functions.ts",
  "who copies a prototype asks none of the accessors that it was given": "rules/values_over_accessors.ts",
  "who copies one of the library's prototypes gets nothing of its": "refused/copied_from_the_library.ts",
- "who only asks a function for its `prototype` has no rule for it": "rules/the_prototype_of_a_function.ts",
+ "who only asks a function for its `prototype` has no rule for it": "rules/only_the_name_asks_for_a_prototype.ts",
  "who only says `new` has no rule for what a function makes": "rules/new_of_a_function.ts",
  "who runs the call does not count": "rules/calls_told_apart.ts"
 }

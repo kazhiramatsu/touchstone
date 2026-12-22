@@ -1050,6 +1050,8 @@ def seen_by(work, name):
             if first:
                 hints[name] = first[1]
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects", None
+        # (it takes minutes from here on, and a run that is stopped would not say which fault it was)
+        print(f"{'no test expects to see it, so far':40} {name}{f' (once {hints[name]})' if name in hints else ''}", flush=True)
         if fails(work, "tests/forms.ts", "plain"):
             return "the places of tests/forms.ts", None
     for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked"):
