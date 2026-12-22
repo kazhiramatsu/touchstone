@@ -667,6 +667,11 @@ is now a read of the prototype of the class above, and `super.k()` an `invoke` o
 where there were eight, and what a prototype comes to have in a later slice `super` has as well. tsc-ts answers as it did,
 for 4% more instructions and the same memory, half of it for asking who runs an accessor (1,276 places there).
 
+What else deletes (found on 2026-12-22, while a rule for a delete was thought about): `Reflect.deleteProperty(C.prototype, "m")`
+and a borrowed `pop` (`Array.prototype.pop.call(C.prototype)`) take a method away as `delete C.prototype.m` does, and the next
+`c.m()` runs the method of the class above. The lowering had written `delete` for the operator alone, so both were a wrong
+"proved" since prototypes became values. Every function of the library's that deletes from what it is given now writes it.
+
 What the library reads of its own classes and instances without asking (found by a review of 524fc29). A program has no rule
 for defining or storing anything on one of the library's classes (`Error.prepareStackTrace`, which V8 calls; `Promise.resolve`,
 which `Promise.all` calls): the kernel's `definesOn`, `accessorOn` and `storeOf` now take the program and refuse them, also

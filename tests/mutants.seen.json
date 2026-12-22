@@ -161,6 +161,8 @@
  "a class's own name is never asked for when it is printed": "rules/fields_with_computed_names.ts",
  "a class's prototype cannot be read": "rules/prototypes_as_values.ts",
  "a class's prototype changes nothing for an object that is given it": "rules/casts_that_a_prototype_passes.ts",
+ "a class's prototype loses to Reflect what nobody is told": "refused/prototypes.ts",
+ "a class's prototype loses to a borrowed pop what nobody is told": "refused/prototypes.ts",
  "a class's prototype that has none is not asked before `x.__proto__ = y`": "refused/stored_as_a_prototype.ts",
  "a clause holds what was tested though one above has changed it": "rules/narrowed_properties.ts",
  "a clone has neither dates nor views": "rules/cloned_values.ts",

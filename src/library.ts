@@ -673,7 +673,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   // (what is deleted the lowering has been told of)
-  "Reflect.deleteProperty": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  "Reflect.deleteProperty": (o, args, d) => { o.emit(["delete", args[0] ?? undef(o)]); coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
   "Reflect.isExtensible": isIt, "Reflect.preventExtensions": isIt,
   "Array.from": (o, [from, f, self], d) => {
     if (from === undefined) return false;
@@ -1465,6 +1465,8 @@ borrow("Array", "toString", asksFor("join"));
 const species = new Set(["slice", "splice", "filter", "map", "concat", "flat", "flatMap"]);
 const resize = new Set(["push", "pop", "shift", "unshift", "splice"]);
 const inPlace = new Set(["reverse", "sort", "fill", "copyWithin"]);
+/** What was at an index may be gone afterwards, which a prototype's instances see. */
+const deleting = new Set(["pop", "shift", "unshift", "splice", "reverse", "sort", "copyWithin"]);
 for (const [k, method] of arrayCalls) {
   if (k === "toString" || method === sameArray || method === asksKey || method === saysYesOrNo) continue;
   borrow("Array", k, (o, v, args, d) => {
@@ -1491,6 +1493,7 @@ for (const [k, method] of arrayCalls) {
     method({ ...o, receiver: self }, items, args, same ? o.temp() : d);
     // (what moves or is added may go to any index, even one the receiver never had)
     if (same || (resize.has(k) && k !== "pop")) o.emit(["setIndex", self, index, element(o, items)]);
+    if (deleting.has(k)) o.emit(["delete", self]);
     if (resize.has(k)) o.emit(["set", self, "length", prim(o, "num")]);
     if (same) o.emit(["copy", d, self]);
   });
