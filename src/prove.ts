@@ -798,8 +798,9 @@ class Prover {
     for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     switch (this.t.store(this.vals[v]!, k)) {
       case "field": this.flow(this.to(s), this.vals[v]![0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k)); return;
-      // (its own property is stored where it has one, or no longer finds the accessor)
-      case "accessor": if (this.kept(v, k).some((h) => this.any(h)) || this.found(v).length) this.flow(this.to(s), this.fieldOf(v, k)); return;
+      // (its own property is stored where it has one, or no longer finds the accessor: a prototype above it may have been given
+      //  a value in the accessor's place)
+      case "accessor": if ([...this.kept(v, k), ...this.inherited(v, k)].some((h) => this.any(h)) || this.found(v).length) this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "length": this.coerce(this.to(s)); return;
       case "flat": this.needsFlat(this.to(s), v); return;
       case "throws": return;
@@ -896,8 +897,8 @@ class Prover {
       this.anywhereTo(u, any);
       this.follow(u, (k, h) => { if (!but.includes(k)) this.flow(h, this.fieldOf(t, k)); });
     }
-    // (what has accessors of its own: an instance may too)
-    if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;
+    // (what has accessors of its own)
+    if (!bag(a)) return;
     for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, this.fieldOf(t, k)); }
     for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h)) this.put(this.fieldOf(t, k), this.flat[0]!);
   }
@@ -941,7 +942,7 @@ class Prover {
       case "has": return this.t.mayHave(a, t[1], truth) || this.found(v).length > 0 || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
       case "arr": return mayArr(a, truth);
       case "typeof": return mayTypeof(a, t[1], truth);
-      case "made": return (a[0] === { outside: "outside", literal: "obj", function: "fn", numbers: "nums" }[t[1]]) === truth;
+      case "made": return (a[0] === { outside: "outside", literal: "obj", function: "fn", numbers: "nums", prototype: "proto", theirs: "proto" }[t[1]] && (t[1] !== "theirs" || this.p.classes[a[1] as number]!.library === true)) === truth;
       case "tag": case "number": {
         const es = t[0] === "tag" ? this.look(this.to(t[2])) : [], is = (w: number): boolean => (t[0] === "tag" ? es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth)) : mayNumber(this.vals[w]!, t.slice(2) as unknown as Numeric, truth));
         // (what a getter gives this time is not what it gave when it was asked)

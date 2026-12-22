@@ -45,7 +45,7 @@ MUTANTS = [
     # accessors, classes as objects, `super`
     ("a getter is not called", "  readOk p c x a k d && callsOk p c x (some n) (gettersAll p c a k) a ⟨[], none⟩ (some d)", "  readOk p c x a k d"),
     ("a setter is not called", "  callsOk p c x (some n) (settersAll p c a k) a ⟨[s], none⟩ none &&\n", ""),
-    ("where a class has an accessor the object has nothing of its own", "  | .accessor => (c.fieldOf a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "  | .accessor => (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)"),
+    ("where a class has an accessor the object has nothing of its own", "      (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "      (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)"),
     ("a tag behind a getter is what it was", "  | .tag k q => !(gettersAll p c a k).isEmpty ||\n", "  | .tag k q =>\n"),
     ("what a getter gives is called without being read", "callsOk p c x n (methodVals p c a k) b args d && (gettersOf p c a k).isEmpty &&", "callsOk p c x n (methodVals p c a k) b args d &&"),
     ("a class has only what it has itself", "  | .cls q => (classesUp p q).flatMap (c.fieldOf · k)\n", "  | .cls _ => c.fieldOf a k\n"),
@@ -184,7 +184,7 @@ MUTANTS = [
     ("what a prototype above has under a getter runs nowhere", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k ++ (protosAbove p a).flatMap (c.getterAt · k)", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k"),
     ("what a prototype above has under a setter is not called", "  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k ++ (protosAbove p a).flatMap (c.setterAt · k)", "  | .inst q _ | .proto q => madeBy c (p.setter q k) ++ c.setterAt a k"),
     ("a call does not find a method that a prototype was given", "  callsOk p c x n (heldOf p c a k ++ inherited p c a k) b args d &&", "  callsOk p c x n (heldOf p c a k) b args d &&"),
-    ("`in` does not see what the prototypes were given", "(c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty &&", "(c.fieldOf a k).isEmpty &&"),
+    ("`in` does not see what the prototypes were given", "(c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&", "(c.fieldOf a k).isEmpty && (gettersOf p c a k).isEmpty &&"),
     ("a name that is worked out is not looked for in the prototypes", "  | .inst q s => .inst q s :: (p.chain q).map .proto\n", "  | .inst q s => [.inst q s]\n"),
     # R3: an object is given another prototype
     ("what has been made the prototype of a thing is nobody's", "      | .links => (c.linksOf a).contains b\n", "      | .links => true\n"),
@@ -200,7 +200,8 @@ MUTANTS = [
     ("what cannot be read in another prototype is not there", "  else if (a :: found p c a).all fun b => (readSet p c b k).isSome then", "  else if true then"),
     ("a getter in another prototype runs nowhere", "  (a :: found p c a).flatMap (gettersOf p c · k)", "  gettersOf p c a k"),
     ("a setter in another prototype runs nowhere", "  (a :: found p c a).flatMap (settersOf p c · k)", "  settersOf p c a k"),
-    ("a class's setter gets it though the thing may have another prototype", "(c.fieldOf a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "(c.fieldOf a k).isEmpty || sub (c.seen p x s) (c.fieldOf a k)"),
+    ("a class's setter gets it though the thing may have another prototype", "      (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "      (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty || sub (c.seen p x s) (c.fieldOf a k)"),
+    ("a class's setter gets it though a prototype was given a value in its place", "      (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)", "      (c.fieldOf a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)"),
     ("a name that is worked out is none of another prototype's", "    (namesAll p c a).all (fun k => !maySpell w k || getOk p c x n a k d)", "    (namesOf p c a).all (fun k => !maySpell w k || getOk p c x n a k d)"),
     ("what another prototype has under a name that nobody knows is not found", "    ((a :: found p c a).flatMap (lookedUp p)).all fun b =>\n", "    (lookedUp p a).all fun b =>\n"),
     ("what is stored under a name that is worked out runs no setter of another prototype", "    (namesAll p c a).all (fun k => !maySpell w k || storeOk p c x n a k s)", "    (namesOf p c a).all (fun k => !maySpell w k || storeOk p c x n a k s)"),

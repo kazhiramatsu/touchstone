@@ -86,6 +86,8 @@ def test (j : Json) : M Test := do
   | [.str "made", .str "literal"] => pure (.made .literal)
   | [.str "made", .str "function"] => pure (.made .function)
   | [.str "made", .str "numbers"] => pure (.made .numbers)
+  | [.str "made", .str "prototype"] => pure (.made .prototype)
+  | [.str "made", .str "theirs"] => pure (.made .theirs)
   | _ => throw s!"not a test: {j.compress}"
 
 /-- The places of the arguments, and behind them that of the array whose elements follow, where there is one. -/
@@ -264,7 +266,9 @@ def ofTest : Test → Json
   | .value t => row "value" (ofNumeric t)
   | .arr => row "arr" []
   | .typeof t => row "typeof" [.str t]
-  | .made m => row "made" [.str (match m with | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers")]
+  | .made m => row "made" [.str (match m with
+      | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
+      | .prototype => "prototype" | .theirs => "theirs")]
 
 def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat
 

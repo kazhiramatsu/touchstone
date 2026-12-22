@@ -1284,7 +1284,22 @@ theorem storeOk_own {x : Ctx} {n : Nat} {a : AVal} {o u v : Value} {k : Key} {s 
   simp only [storeOk, hf, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
   rcases h.2 with h | h
   · obtain ⟨b, hb, _⟩ := hu
-    rw [h.1] at hb; cases hb
+    rw [h.1.1] at hb; cases hb
+  · exact hv.sub h
+
+theorem storeOk_inherited {x : Ctx} {n : Nat} {a : AVal} {o u v : Value} {k : Key} {s : PlaceId} {q r : ClassId}
+    {j : Nat} (hn : Names c a o) (hv : In c (c.seen p x s) v) (hf : storeOf p o.sort k = .accessor)
+    (hq : o.chainOf = some q) (hr : r ∈ p.chain q) (hu : Covered p c (field (.proto r j) k u))
+    (h : storeOk p c x n a k s = true) : Covered p c (field o k v) := by
+  have hb := storeOf_keeps (Or.inr hf)
+  have hu := held_inherited (p := p) hq hr hu.2
+  refine ⟨hb, ?_⟩
+  rw [← hn.name (keeps_ne_prim hb)] at hu ⊢
+  rw [← hn.sort] at hf
+  simp only [storeOk, hf, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
+  rcases h.2 with h | h
+  · obtain ⟨b, hb, _⟩ := hu
+    rw [h.1.2] at hb; cases hb
   · exact hv.sub h
 
 theorem storeOk_found {x : Ctx} {n : Nat} {a : AVal} {o q v : Value} {k : Key} {s : PlaceId} (hn : Names c a o)
@@ -2483,6 +2498,11 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     exact storeOk_found hnb (see ihr ihs) hf ihq (this b hb)
+  | setInherited _ hin _ _ hf hq hr _ ihr iho ihs ihu =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    exact storeOk_inherited hnb (see ihr ihs) hf hq hr ihu (this b hb)
   | setCalls _ hin _ _ ihr iho ihg =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -2849,6 +2869,22 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [List.all_eq_true] at h
       have h := h _ (keys_spell hnj hks hsp)
       exact storeOk_found hnb (see ihr ihs) hf ihq h
+    · rename_i hks
+      exact storeAny_there hnb (any_spells hnj hks hsp).1 (see ihr ihs) (Or.inr hf) h
+  | setIndexInherited _ hin _ _ _ hx hsp hf hq hr _ ihr iho ihi ihs ihu =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨j, hj, hnj⟩ := see ihr ihi
+    have h := this b hb j hj
+    rw [hnb.sort, hnj.sort, hx] at h
+    simp only [Bool.and_eq_true] at h
+    have h := h.2
+    split at h
+    · rename_i ks hks
+      simp only [List.all_eq_true] at h
+      have h := h _ (keys_spell hnj hks hsp)
+      exact storeOk_inherited hnb (see ihr ihs) hf hq hr ihu h
     · rename_i hks
       exact storeAny_there hnb (any_spells hnj hks hsp).1 (see ihr ihs) (Or.inr hf) h
   | setIndexCalls _ hin _ _ hx hsp _ ihr iho ihi ihg =>

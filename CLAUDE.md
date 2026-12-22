@@ -114,10 +114,20 @@ messages are in English.
 - **A new sort of value is asked every question that the old ones are.** What runs the accessors of a class was "what is an
   instance of it", until the class's prototype was a value, which runs them too and is no instance (`runsAccessor`). Whoever
   adds a sort goes through every `["inst", ...]` and `["made", ...]` of the lowering and the library.
-- **What a delete takes from a prototype lets the class above answer.** The kernel takes the method of the class that
-  declares it; after `delete Sub.prototype.m` it is `Base`'s. `delete` is told to the kernel, which has no rule for it there.
-- **The library's classes are written here with their members, not with all that their prototypes hold**
-  (`Error.prototype.message` is a text): no prototype of one, or of a class below one, is a value.
+- **What a delete takes from a prototype lets the class above answer.** The kernel knows no order and takes no method away. A
+  delete says that the prototype of the class above has been made this one's anew (`lossOf`), and what looks something up has
+  to look there as well (`finds`).
+- **The library's prototypes hold more than is written here** (`src/library.ts`, `texts` for an error's `name` and `message`): its
+  own symbols among it, and members that a copy takes along. What lists or copies what an object has itself
+  (`Object.getOwnPropertySymbols`, `Object.assign`, a spread, `%o`) has a rule only where all of it is written.
+- **What every object inherits from is a value too.** `Object.getPrototypeOf({ })` gives it as something from outside, and what a
+  program may do to data from outside (a delete, a store by a number, `push`) it does there to every object. Where the library
+  hands over something of its own, ask what may be done to it.
+- **What a thing has from the beginning stands in no certificate**: a class's `name` and `length` and its prototype's `constructor`
+  are answers to a read (`readOf` in the tables). A rule that lists, copies or counts what a thing has itself finds
+  nothing of them, and has to ask for them by their names.
+- **What a class declares need not be what stands there**: a descriptor puts a value in an accessor's place, and makes a method
+  one that is counted. A rule for "the member that the class has" says what holds once something was defined over it.
 - **An oracle can take a prototype for an instance.** The recorder asked what a value inherits from before what it is, and
   named `Sub.prototype` an instance of `Base`; `tests/lies.ts` walked a value's chain from the value itself. Neither had met a
   prototype at a place before R2a.

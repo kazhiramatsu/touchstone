@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 199 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 200 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -183,16 +183,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 984 programs | 654 answered, none wrongly (4,283 goals, 3,867 proved or never reached; 3,963,000 values seen); 330 "cannot tell". 45 of the 654 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 984 programs | 660 answered, none wrongly (4,378 goals, 3,941 proved or never reached; 3,995,000 values seen); 324 "cannot tell". 48 of the 660 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), and 5,500 with 31,000 for objects given another prototype (`linked`) |
-| TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), and 5,200 with 1,300 for what is printed (`shown`, of which Node asks for little) |
+| TypeScript's own test programs, with calls added | 3,996 compared, 837,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
 | the tables, every sort of value and every name | 195,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing |
-| the kernel | 813 lines, its rules, tables and the form of programs 1,498, the proof 3,500 |
+| the kernel | 827 lines, its rules, tables and the form of programs 1,557, the proof 3,568 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
@@ -395,7 +395,9 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   ordinary read, a type would have run the getter of another class, and types are never evidence.
 - **Node reads by name what it prints**, and an accessor can have the name: the `href` of an object, as it might be a URL,
   the `name` of its class and of those above it, and of what nobody catches its `name`, `stack` and `message`. Which
-  names these are the tests ask Node itself (`tests/run.ts`), for the next version may have others.
+  names these are the tests ask Node itself (`tests/run.ts`), for the next version may have others. An object of which no
+  `constructor` says whose instance it is is shown with the last of its prototypes, and that is asked the same (`unnamed` in
+  `src/library.ts`).
 - **An object may lack what its class has.** A private method comes to an instance when the classes above have made it, so
   `#m in this` can be false in their constructors, and it is for what another evaluation of the class has made.
 - `super.k` is what the prototype of the class above has (`getSuper`), and `super.k()` a call of that (`callSuper`), with
@@ -783,9 +785,53 @@ Two wrong answers of the published version were found on the way, both of a "nev
 generator is an object under Node and had been the class, a function; and `console.log` makes a text of the `name` and the
 `message` of whatever inherits from an error, which runs their `toString` where the thing was not made as an error.
 
+A review by someone who had not written it found eight more causes of a wrong "proved", five of them in the published version
+too (*), and a ninth came out while they were mended:
+
+- **A value that stands in an accessor's place** (*). `Object.defineProperty(C.prototype, "k", { value })` takes the place of an
+  accessor `k` that C or a class above declares, and what is stored under the name then is the object's own. The rules gave it
+  to the setter alone, unless the object had something of its own there. Now a store reaches the object too where a prototype
+  above it has been given a value under the name (`setInherited`, and `storeOk` in the kernel).
+- **The symbols of the library** can be had from its prototypes (`Object.getOwnPropertySymbols(Date.prototype)`), and what is
+  put under one of them the library calls where no call is written. Listing those of a prototype of the library's has no rule,
+  as with those of a function.
+- **What is counted** (*). `TextEncoder` and `TextDecoder` are the only classes here whose members a copy takes along, and whose
+  instances have something under symbols; copying one has no rule. And a descriptor that says `enumerable: true` makes a method
+  or an accessor that a class declares one that is copied (`defined`).
+- **What printing asks** (*): `name` of a prototype below `Error.prototype`; what a class below one of the library's has put in
+  the place of `buffer` or `encoding`; and for a `%o` what stands on the prototypes.
+- **`finally` borrowed for what is no promise** makes an object of the class that this finds as its `constructor`: no rule.
+- **What every object inherits from** (*) comes from `Object.getPrototypeOf({ })` as something from outside. Of data from outside
+  a program may delete, store by a number, and call `push`; done to that it changes every object. A program that asks what
+  something inherits from has no rule for these three on something from outside.
+- **A function that was deleted from an object of the library's** (*; `delete Math.max`) was still taken to be there.
+
+The reviewer's random programs found the first, and those of `tests/snippets` had not: the grammar `linked` puts values over
+accessors now, and makes what is declared one that is counted.
+
+A second review, of the slice after this one, found three more that the published version has as well:
+
+- **What there is from the beginning stands in no certificate**: a class's `name` and `length` and the `constructor` of its
+  prototype are given to who reads them, and are nobody's property. A descriptor that says `enumerable: true` of one, and
+  nothing else, makes it one that is copied; now it puts it there (`defined`).
+- **Node shows a prototype that nobody has given it to show**, where no `constructor` names the object's class: a getter runs with
+  the prototype for its `this`.
+- **What nobody catches becomes a text where showing it throws**: its `stack`, or its `name` and its `message`. The recorder had
+  not seen that, for it wrote down what it knew when the program ended, and Node shows what nobody has caught after that. From
+  then on it tells at once whatever is new, and a program of `tests/rules` may say that it ends early.
+
+What was looked through after that is what Node runs to print and to say that an argument is wrong. An instance of a class below
+each of the library's is printed in `tests/run.ts` now, and the names that Node asks for have to be those of `src/library.ts`.
+And a grammar of random things to print (`shown`: accessors, methods and values under those names, on what is printed, on what
+that holds, on the prototypes of both and on their classes) found two more in its first minutes, published as well:
+
+- **`%o` shows a class with its `prototype`, and that with its `constructor`**, and asks both what it asks of everything.
+- **An object is shown with the first class on the way up whose name is not ""**, one that an accessor called `constructor` hides
+  included, and what that class gives for its name becomes a text. The rules asked the class that the object itself finds.
+
 Without a rule still: an accessor on the prototype of a class below the library's, or under a name that is worked out; and
 `Object.prototype`, `Array.prototype` and `Function.prototype`, which are no class's that is written here, as values. Asked
-of it: 40 new faults in the checker and 10 in the kernel, deletes and the library's prototypes in the grammar `linked`, and
+of it: 87 new faults in the checker and 14 in the kernel, deletes and the library's prototypes in the grammar `linked`, and
 of `tests/tables.ts` what is found under each name once it has been deleted. Of the 984 programs six more are answered
 (cannot tell 330 to 324), none wrongly; tsc-ts keeps its answer, its time and its memory.
 

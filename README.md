@@ -166,10 +166,11 @@ A program that uses something without a rule gets "cannot tell", and today that 
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
 collection, functions that are called with `new` or have properties of their own, methods and accessors with names that are
 made at run time, namespaces, tagged templates, `Proxy`, another prototype for an array, a function or a class, what a
-program stores on the library's classes and their prototypes, defines there or deletes from there, or stores as a promise's
-own `constructor`, a class's own `toString` that is deleted from a prototype with none above it, an accessor that
-`Object.defineProperty` gives under a name that is worked out, an array's element or an object of the library's, regular
-expressions as more than things from outside, and of Node all but what programs for its command line use most (`src/node.ts`).
+program stores on the library's classes and their prototypes, defines there or deletes from there, or on what every object or
+array inherits from (`Object.getPrototypeOf({ })`), or stores as a promise's own `constructor`, a class's own `toString` that
+is deleted from a prototype with none above it, an accessor that `Object.defineProperty` gives under a name that is worked
+out, an array's element or an object of the library's, regular expressions as more than things from outside, and of Node all
+but what programs for its command line use most (`src/node.ts`).
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
@@ -189,7 +190,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, yields, awaits, streams)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, shown, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

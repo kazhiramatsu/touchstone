@@ -132,7 +132,8 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
   if (seen.changed) wrong.push("with its values recorded it does something else");
   if (seen.apart) wrong.push("as the modules that it is made of it does something else");
-  if (seen.ended) wrong.push(`it ends early: ${seen.ended}`);
+  // (what nobody catches ends a program that says so)
+  if (seen.ended !== /^\/\/ ends early: (.*)$/m.exec(h.text)?.[1]) wrong.push(seen.ended ? `it ends early: ${seen.ended}` : "it does not end early");
   // (some programs show a difference that the answer allows for, and say so)
   if (seen.otherwise !== h.text.includes("\n// Node's own translation does otherwise:")) wrong.push(seen.otherwise ? "Node's own translation does something else" : "Node's own translation does the same after all");
   for (const l of silent(r, revived(source, run.wrong), program)) if (!l.others || h.kind === "forms") wrong.push(`under Node the ${l.kind} at ${position(l.node)} was ${l.seen}, and nothing is said of it`);

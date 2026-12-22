@@ -8,7 +8,7 @@ export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
 export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers"];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];

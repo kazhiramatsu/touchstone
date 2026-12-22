@@ -41,6 +41,9 @@ inductive Made where
   | function
   /-- an array of numbers of the library's -/
   | numbers
+  /-- the prototype of a class, and that of one of the library's -/
+  | prototype
+  | theirs
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, and `x >= n`. -/

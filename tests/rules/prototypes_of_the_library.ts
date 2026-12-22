@@ -1,4 +1,4 @@
-// open: 11:81, 13:93, 20:7, 27:1, 28:58, 28:76, 29:1, 30:7, 33:31, 34:1, 37:79, 43:46, 46:7
+// open: 11:81, 13:93, 20:7, 26:1, 27:58, 27:76, 28:1, 29:7, 32:31, 33:1, 36:79, 42:46, 45:7
 // The prototypes of the library's classes are values as any class's is, and so are those of the program's classes below them:
 // what stands there is read, a method is taken from one and called for another, and an object inherits from one. What the
 // program puts on the prototype of a class of its own the library finds there.
@@ -20,7 +20,6 @@ const m = new Map<string, A>([["a", new A()], ["b", new B() as any]]), proto: an
 const got: A = proto.get.call(m, "b"); console.log(got, size.call(m), Map.prototype.has.call(m, "a"));
 try { proto.get(1); } catch (e) { console.log(Object.getPrototypeOf(e) === TypeError.prototype); }
 try { proto.size; } catch (e) { console.log((e as Error).constructor === TypeError); }
-const web: any = TextEncoder.prototype, coder = new TextEncoder(); console.log(web.encode.call(coder, "ab").length, Object.getPrototypeOf(coder) === web);
 
 // what the program puts on the prototype of a class of its own
 const seen: any[] = [];

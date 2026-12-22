@@ -38,7 +38,7 @@ export class Maker {
     if (r.chance(0.4)) out.push(`m(): any ${this.body(true)}`);
     if (r.chance(0.3)) out.push(`get g(): any ${this.body(true)}`);
     if (r.chance(0.25)) out.push(`set s(x: any) { tick(); ${r.pick(["this.p = x;", "this.o = this;", `this.q = super.${this.data()} ?? x;`])} }`);
-    if (r.chance(0.1)) out.push(`get p(): any { return ${this.alloc()}; }`, "set p(x: any) { this.q = x; }");
+    if (r.chance(0.2)) out.push(`get p(): any { return ${this.alloc()}; }`, "set p(x: any) { this.q = x; }");
     if (r.chance(0.1)) out.push(`*[Symbol.iterator](): any { yield ${r.pick(["this", this.alloc()])}; }`);
     if (r.chance(0.08)) out.push(`toString(): string { this.q = ${this.alloc()}; return "p"; }`);
     return out;
@@ -106,6 +106,8 @@ export class Maker {
     return r.pick([
       () => `delete ${p}.${k};`, () => `delete ${p}.${k};`, () => `delete ${p}${some};`, () => `Reflect.deleteProperty(${p}, "${k}");`, () => `Reflect.deleteProperty(${p}, ${some.slice(1, -1)});`,
       () => `${p}.m = function (this: any): any ${this.body(false)};`, () => `${p}.${this.data()} = ${this.value(1)};`,
+      // (what the class declares there is taken over, or is counted from then on)
+      () => `Object.defineProperty(${p}, "${r.pick(["p", "p", "g", "s", "m"])}", { ${r.pick([`value: ${r.pick(["undefined", this.value(1)])}, writable: true`, `value: ${r.pick(["undefined", this.value(1)])}, writable: true`, "enumerable: true", `get(this: any): any ${this.body(false)}`])}, configurable: true });`,
       () => `${p}${some} = ${this.value(1)};`, () => `${p}${some} = function (this: any): any ${this.body(false)};`, () => `Object.defineProperty(${p}, ${some.slice(1, -1)}, { value: ${this.value(1)}, writable: true, configurable: true });`,
     ])();
   }

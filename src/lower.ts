@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, objectMembers, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, copying, refusedWhere, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -167,6 +167,8 @@ const isOnlySaid = (m: ts.PropertyDeclaration): boolean => modified(m, K.Declare
 /** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
 const ambient = (d: ts.Node): boolean => ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;
 
+/** The methods that change what they are called on, of those that something from outside may have. */
+const CHANGING = new Set(["push", "pop", "shift", "unshift", "reverse", "splice", "fill", "copyWithin"]);
 /** Is it the name by which a literal gives its object a prototype? (`["__proto__"]: x` is a property like any other.) */
 const isPrototype = (n: ts.PropertyName): boolean => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "__proto__";
 /** Is the text the name of a property where it stands: `x["a"]`, `{ "a": 1 }`, `{ ["a"]: 1 }`, `const { "a": y } = x`? */
@@ -290,6 +292,10 @@ class Lowering {
   /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
   private relinks = false;
   private storesProto = false;
+  /** Does it ask what something inherits from, and may so have what every object does, or every array? That comes as something
+   *  from outside: where the program changes one of those (`changed`) it has no rule then. */
+  private asksAbove = false;
+  private readonly changed: { fn: number; node: ts.Node; v: number }[] = [];
   private asking: Asking | undefined;
   private readonly bornOf = new Map<ts.ClassLikeDeclaration, { names: ReadonlySet<string>; whole: boolean }>();
   /** The names of the properties that the program deletes somewhere; `any` where it works one out. */
@@ -414,6 +420,11 @@ class Lowering {
       if (this.relinks) this.emit(["assume", thing = this.temp(node), v, ["made", "literal"], false], node);
       for (const c of this.libraryIds.values()) this.emit(["assume", d, thing, ["inst", this.classPlace(c, node)], true], node);
       for (const m of ["numbers", "outside"] as const) this.emit(["assume", d, v, ["made", m], true], node);
+    });
+    if (this.asksAbove) for (const { fn, node, v } of this.changed) this.writing(fn, () => {
+      const x = this.temp(node);
+      this.emit(["assume", x, v, ["made", "outside"], true], node);
+      refusedWhere(this.out(node, true), x, "changing something from outside, which may be what every object inherits from");
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home) }, places: this.places, at: this.at, valueOf: this.valueOf,
       fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, library: this.library, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested };
@@ -656,6 +667,8 @@ class Lowering {
       for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
       i = i.with(at, as) as unknown as Instr;
     }
+    const v = i[0] === "delete" || i[0] === "setIndex" ? i[1] : i[0] === "callm" && CHANGING.has(i[3]) ? i[2] : undefined;
+    if (v !== undefined) this.changed.push({ fn: this.fn, node, v });
     this.fns[this.fn]!.code.push(spelled(i));
     this.at[this.fn]!.push(node);
   }
@@ -693,7 +706,7 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors,
-      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), promises: () => this.promises(),
+      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), above: (d, v) => this.whatIsAbove(d, v, n), promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret)), emit: (i) => {
       if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.set(n, "arr");
@@ -800,8 +813,16 @@ class Lowering {
     const k = this.methodPath(bare(d.initializer));
     return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" || (k !== undefined && borrowed.has(k)) ? k : undefined;
   }
-  /** What stands under the path, where that is a value: undefined where it is none here. */
+  /** What stands under the path, where that is a value: undefined where it is none here. (The program may have deleted it.) */
   private libraryValue(path: string, e: ts.Node): number | undefined {
+    const v = this.standing(path, e);
+    if (v === undefined || !this.deleted.has("any") && !this.deleted.has(path.slice(path.lastIndexOf(".") + 1))) return v;
+    const d = this.temp(e);
+    this.emit(["copy", d, v], e);
+    this.emit(["undef", d], e);
+    return d;
+  }
+  private standing(path: string, e: ts.Node): number | undefined {
     // (each variable of the environment is a text)
     if (/^process\.env\.\w+$/.test(path)) { const d = this.prim("str", e); this.emit(["undef", d], e); return d; }
     // (the array of the arguments is one that the program may change, and another name leads to the same)
@@ -1827,7 +1848,7 @@ class Lowering {
     this.emit(["obj", d], e);
     for (const p of e.properties) {
       this.take(p);
-      if (ts.isSpreadAssignment(p)) { this.emit(["assign", d, this.receiver(p.expression, "{ ... }"), []], p); continue; }
+      if (ts.isSpreadAssignment(p)) { const of = this.receiver(p.expression, "{ ... }"); copying(this.out(p, true), of); this.emit(["assign", d, of, []], p); continue; }
       const key = this.key(p.name);
       if (key === undefined && ts.isPropertyAssignment(p) && ts.isComputedPropertyName(p.name) && !this.isSymbol(p.name.expression)) {
         this.take(p.name);
@@ -2022,9 +2043,11 @@ class Lowering {
   /** `o.__proto__`: what the object inherits from, since no program gives it a property of that name (see `maySpell`). It is all
    *  objects' prototype that has the accessor: what has been given another may not inherit from that, and then has nothing there. */
   private inherited(d: number, o: number, e: ts.Node): void {
-    this.emit(["protoOf", d, o], e);
+    this.whatIsAbove(d, o, e);
     if (this.relinks) this.emit(["undef", d], e);
   }
+  /** What the value inherits from, for the program to have. */
+  private whatIsAbove(d: number, v: number, n: ts.Node): void { this.asksAbove = true; this.emit(["protoOf", d, v], n); }
   /** What `super` finds in: what the home of the method inherits from. Where that is no class with one above it this is the
    *  prototype of all objects (`theirs`), or what the program has put there. */
   private overHome({ parent, home: [of, home] }: NonNullable<Lowering["above"]>, e: ts.Node): { up: number; theirs: number | undefined } {
@@ -2563,6 +2586,7 @@ class Lowering {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
         if (other === undefined) {
+          copying(this.out(node, true), o);
           this.emit(["obj", q], node);
           this.emit(["assign", q, o, parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : []))], node);
         } else {
@@ -2809,9 +2833,6 @@ class Lowering {
         if (this.isBelow(p, id)) { this.refuse(t.expression, "a class that extends itself"); continue; }
         cls.parent = p;
         sup = this.expr(t.expression);
-        // (Node shows a class, and what has none of its own, with the name of the class above, and asks that itself for it.
-        //  What it gives becomes a text as it does where the class below is asked)
-        if (this.staticName) this.emit(["get", this.temp(t), sup, "name"], t);
       }
     }
     // the code that runs for each instance, and the code that runs once for the class itself

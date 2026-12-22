@@ -49,12 +49,14 @@ function asked(c: ts.TypeChecker, t: ts.Type, depth = 0): Asked | undefined {
   const of = (t as ts.TypeReference).target ?? t, bases = of.isClassOrInterface() && !of.isClass() ? c.getBaseTypes(of).map((b) => asked(c, b, depth + 1)).filter((p) => p !== undefined && p.classes.length > 0) : [];
   if (bases.length) return { classes: bases.reduce<ts.Declaration[][]>((all, p) => all.flatMap((a) => p!.classes.map((b) => [...a, ...b])), [[]]), primitives: [] };
   const s = t.getSymbol();
-  // (the class itself, `typeof A`, has the same symbol: its declared type does not. A function that is only declared can
-  //  have the name too, and stand first)
+  // (a function that is only declared can have the name too, and stand first)
   const d = s?.declarations?.find(ts.isClassLike);
-  if (s && d && s.flags & ts.SymbolFlags.Class && !c.getSignaturesOfType(t, ts.SignatureKind.Construct).length) return { classes: [[d]], primitives: [] };
+  if (s && d && s.flags & ts.SymbolFlags.Class && !itself(c, t)) return { classes: [[d]], primitives: [] };
   return undefined;
 }
+/** Is it the type of the class itself, `typeof A`, which has the same symbol as that of its instances? (One that extends DataView,
+ *  whose constructor has a type parameter, has no signature.) */
+const itself = (c: ts.TypeChecker, t: ts.Type): boolean => t.symbol && (t.symbol.flags & ts.SymbolFlags.Class) !== 0 && (t === c.getTypeOfSymbol(t.symbol) || c.getSignaturesOfType(t, ts.SignatureKind.Construct).length > 0);
 
 const RECORDER = `
 import { writeFileSync } from "node:fs";
@@ -381,8 +383,8 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
           }
           // (under an index signature of the class there is no field of that name, nor under one that a type adds to the class's.
           //  The object may be the class itself)
-          const of = typeOf(t.expression), itself = [of, ...(of.isUnionOrIntersection() ? of.types : [])].some((u) => u.symbol && u.symbol.flags & ts.SymbolFlags.Class && c.getSignaturesOfType(u, ts.SignatureKind.Construct).length > 0);
-          if ((d && ts.isAccessor(d)) || ((!d || ts.isPropertySignature(d)) && (itself || asked(c, of)?.classes.length))) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
+          const of = typeOf(t.expression), own = [of, ...(of.isUnionOrIntersection() ? of.types : [])].some((u) => itself(c, u));
+          if ((d && ts.isAccessor(d)) || ((!d || ts.isPropertySignature(d)) && (own || asked(c, of)?.classes.length))) return f.updateBinaryExpression(m, m.left, m.operatorToken, wrap("stored", t, typeOf(t), m.right));
         }
         return m;
       }

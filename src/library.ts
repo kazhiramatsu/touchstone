@@ -25,6 +25,8 @@ export interface Out {
    *  object is left with none. */
   readonly relinks: boolean;
   relink(to: number, by?: number): void;
+  /** What stands at `v` inherits from, for the program to have. */
+  above(d: number, v: number): void;
   /** The place, at the top of the module, of every promise that is made. */
   promises(): number;
   /** A place that gets what of the value is an instance of a class of the library's: written when all of those are known. */
@@ -101,18 +103,26 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
  *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
 export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
 /** What Node shows of an object of these classes besides what it has itself. */
-const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
+export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
- *  its name, which may be the program's. */
-export function show(o: Out, vs: number[]): void {
+ *  its name, which may be the program's. `hidden`: it shows what stands on the prototypes too. */
+export function show(o: Out, vs: number[], hidden = false): void {
   const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k)), errors = ERRORS.some((k) => o.names(k));
-  const views = SHOWN.flatMap(([c, ks]): [string, string[]][] => (o.names(c) && ks.some((k) => o.accessors.has(k)) ? [[c, ks.filter((k) => o.accessors.has(k))]] : []));
+  const views = SHOWN.filter(([c]) => o.names(c));
   if (!(kinds.length || o.named || asked.length || errors || views.length) || !vs.length) return;
-  const all = copied(o, ...vs);
+  const all = copied(o, ...vs), up = hidden || o.relinks || o.named ? chain(o, all) : all;
   o.emit(["values", all, all]);
+  // (a class is shown with its `prototype` then, that with its `constructor`, and both are looked at as everything else is)
+  if (hidden) {
+    const protos = o.temp();
+    o.emit(["assume", protos, all, ["made", "prototype"], true]);
+    for (const v of [prototypes(o, all), read(o, protos, "constructor")]) o.emit(["copy", all, v]);
+    o.emit(["values", all, up]);
+  }
+  if (o.relinks) o.emit(["copy", all, unnamed(o, up)]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
-  // (Node shows these too, even where a class below gives them by getters)
+  // (Node shows these too, even where a class below has something else there)
   for (const [c, ks] of views) {
     const v = o.temp();
     o.emit(["assume", v, all, ["inst", o.classOf(c)], true]);
@@ -121,18 +131,20 @@ export function show(o: Out, vs: number[]): void {
   if (errors) {
     const e = o.temp();
     o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
-    // (its name and its message are asked how long they are, and for their texts. An error has been asked for those since it was
-    //  made, but what only inherits from one has not. Where the stack is no text it is shown as well)
+    // (its name and its message are asked for their texts, and how long they are: also those of what only inherits from an
+    //  error, as a prototype does. Where the stack is no text it is shown as well)
     for (const k of ["name", "message"]) {
       const text = read(o, e, k);
-      if (o.relinks) o.emit(["coerce", text]);
+      o.emit(["coerce", text]);
       o.emit(["coerce", read(o, text, "length")]);
     }
     for (const k of ["stack", ...OF_AN_ERROR]) o.emit(["copy", all, read(o, e, k)]);
   }
+  // (the class that shows is the first on the way up whose name is not "", and a class is shown with the one above it: each may
+  //  be asked itself)
   if (o.named) {
-    const c = read(o, all, "constructor"), name = read(o, c, "name");
-    o.emit(["assume", c, all, ["typeof", "function"], true]);
+    const each = copied(o, all, up), c = read(o, each, "constructor"), name = read(o, c, "name");
+    o.emit(["assume", c, each, ["typeof", "function"], true]);
     o.emit(["coerce", name]);
   }
   if (!kinds.length) return;
@@ -144,11 +156,44 @@ export function show(o: Out, vs: number[]): void {
   for (const v of [x, read(o, x, "0"), read(o, x, "1")]) o.emit(["copy", all, v]);
 }
 
-/** What nobody catches is shown. One that calls itself a `ReferenceError` may get a longer message before. (Whether somebody
- *  catches it is not asked.) */
+/** The prototypes in which these find something. (What the library's iterators inherit from nobody knows, and no program puts
+ *  anything there.) */
+function chain(o: Out, vs: number): number {
+  const up = o.temp();
+  let from = vs;
+  for (const k of [EACH, ASYNC_GENERATOR]) { const rest = o.temp(); o.emit(["assume", rest, from, ["inst", o.classOf(k)], false]); from = rest; }
+  o.emit(["protoOf", up, from]);
+  o.emit(["protoOf", up, up]);
+  return up;
+}
+/** What stands under `prototype` in the classes among these. */
+function prototypes(o: Out, vs: number): number {
+  const fn = o.temp(), notFn = o.temp(), cls = o.temp();
+  o.emit(["assume", fn, vs, ["typeof", "function"], true]);
+  o.emit(["assume", notFn, fn, ["made", "function"], false]);
+  o.emit(["assume", cls, notFn, ["made", "outside"], false]);
+  return read(o, cls, "prototype");
+}
+/** Those of these prototypes that may inherit from nothing: an object of which no `constructor` says whose instance it is Node
+ *  shows with the last of its prototypes, unless that is the library's. (What a `constructor` says is not followed.) */
+function unnamed(o: Out, up: number): number {
+  const all = o.temp(), rest = o.temp(), others = o.temp(), last = o.temp(), nothing = o.temp();
+  // (what is written as an object may always have been made with none)
+  o.emit(["assume", all, up, ["made", "literal"], true]);
+  o.emit(["assume", rest, up, ["made", "literal"], false]);
+  o.emit(["assume", others, rest, ["made", "outside"], false]);
+  o.emit(["protoOf", last, others]);
+  o.emit(["assume", nothing, last, ["typeof", "undefined"], true]);
+  o.emit(["copy", all, where(o, others, nothing)]);
+  return all;
+}
+
+/** What nobody catches is shown. Where that throws, be it by the program's code or because Node cannot show an inherited
+ *  `cause`, its stack is written as a text, or its name and its message. (Or itself: who calls this asks for that.) One that
+ *  calls itself a `ReferenceError` may get a longer message before. (Whether somebody catches it is not asked.) */
 export function uncaught(o: Out, v: number): void {
   show(o, [v]);
-  for (const k of UNCAUGHT) if (o.accessors.has(k)) o.emit(["coerce", read(o, v, k)]);
+  for (const k of UNCAUGHT) o.emit(["coerce", read(o, v, k)]);
   if (!o.accessors.has("message")) return;
   const own = o.temp();
   o.emit(["assume", own, v, ["made", "outside"], false]);
@@ -271,9 +316,8 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);
 }
 /** A promise's own `constructor`, a value or a getter: `then` and `finally` ask it for the species that makes the promise
- *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. `anything`: it is
- *  asked of whatever it is, and not of promises alone. */
-function ownConstructor(o: Out, p: number, anything = false): void {
+ *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. */
+function ownConstructor(o: Out, p: number): void {
   const own = o.temp(), getter = o.temp();
   o.emit(["own", own, p, "constructor"]);
   o.emit(["accessor", getter, p, "constructor", true]);
@@ -281,7 +325,7 @@ function ownConstructor(o: Out, p: number, anything = false): void {
   // (nor does any follow a promise that inherits from something else than its class's prototype)
   if (!o.relinks) return;
   const thing = o.temp(), lost = o.temp();
-  o.emit(anything ? ["copy", thing, p] : ["assume", thing, p, ["made", "literal"], false]);
+  o.emit(["assume", thing, p, ["made", "literal"], false]);
   o.emit(["assume", lost, thing, ["has", "constructor"], false]);
   refusedWhere(o, lost, "what may be a promise that has been given another prototype");
 }
@@ -403,11 +447,11 @@ const math = Object.fromEntries(
    "expm1", "floor", "f16round", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
    "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
 
-/** What is printed is shown. After a string that has a `%s` or a `%d` it becomes a primitive too, and after one with a `%j`
- *  a text of JSON. */
+/** What is printed is shown, and after a string that has a `%o` with what else can be found in it. After one with a `%s` or a
+ *  `%d` it becomes a primitive too, and after one with a `%j` a text of JSON. */
 const print: LibraryCall = (o, args, d, [first]) => {
   const rest = args.slice(1), said = (k: string): boolean => first === undefined || (first ?? "").includes(k);
-  show(o, args);
+  show(o, args, rest.length > 0 && said("%o"));
   if (rest.length && said("%j")) serialized(o, copied(o, ...rest));
   if (said("%")) for (const a of rest) o.emit(["coerce", a]);
   o.emit(["undef", d]);
@@ -616,6 +660,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["assume", literal, to, ["made", "literal"], true]);
     o.emit(["assume", other, to, ["made", "literal"], false]);
     for (const s of from) {
+      copying(o, s);
       if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
       o.emit(["setIndex", other, name, owned(o, s)]);
     }
@@ -655,10 +700,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.defineProperties": (o, [to, all], d) => { defined(o, to ?? undef(o), prim(o, "str"), undefined, owned(o, all ?? undef(o))); o.emit(["copy", d, to ?? undef(o)]); return true; },
   "Object.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
   "Reflect.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
-  "Object.getOwnPropertyDescriptors": (o, [v], d) => { o.emit(["obj", d]); if (v !== undefined) { prototyped(o, v); o.emit(["setIndex", d, prim(o, "str"), descriptor(o, v, undefined, undefined)]); } return true; },
+  "Object.getOwnPropertyDescriptors": (o, [v], d) => { o.emit(["obj", d]); if (v !== undefined) { prototyped(o, v); librarySymbols(o, v); o.emit(["setIndex", d, prim(o, "str"), descriptor(o, v, undefined, undefined)]); } return true; },
   // (what the object inherits from: of an instance its class's prototype, of a prototype or a class the one above)
-  "Object.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
-  "Reflect.getPrototypeOf": (o, [v], d) => { o.emit(["protoOf", d, v ?? undef(o)]); return true; },
+  "Object.getPrototypeOf": (o, [v], d) => { o.above(d, v ?? undef(o)); return true; },
+  "Reflect.getPrototypeOf": (o, [v], d) => { o.above(d, v ?? undef(o)); return true; },
   "Object.getOwnPropertyNames": (o, [v], d) => { if (v !== undefined) prototyped(o, v); o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; },
   "Object.getOwnPropertySymbols": (o, [v], d) => { if (v !== undefined) librarySymbols(o, v); o.emit(["copy", d, listOf(o, prim(o, "other"))]); return true; },
   "Reflect.ownKeys": (o, [v], d) => { if (v !== undefined) { prototyped(o, v); librarySymbols(o, v); } const k = prim(o, "str"); o.emit(["prim", k, "other"]); o.emit(["copy", d, listOf(o, k)]); return true; },
@@ -791,24 +836,53 @@ const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)])
 const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
 const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
+/** What of the value is neither undefined, null nor false. (0 and an empty text are there, which is more than is true.) */
+function holds(o: Out, v: number): number {
+  const d = objectsOf(o, v), some = o.temp(), no = o.temp();
+  for (const t of ["boolean", "number", "string", "bigint"]) o.emit(["assume", some, v, ["typeof", t], true]);
+  o.emit(["const", no, "bool", "false"]);
+  o.emit(["assume", d, some, ["same", no], false]);
+  return d;
+}
 /** No rule where something stands at x: the library makes a function that says so, and calls it only then. */
-function refusedWhere(o: Out, x: number, why: string): void {
+export function refusedWhere(o: Out, x: number, why: string): void {
   const f = o.temp(), g = o.temp(), none = o.temp();
   o.emit(["fn", f, o.code(0, (o) => o.emit(["norule", why]))]);
   o.emit(["assume", g, f, ["there", x], true]);
   o.emit(["undef", none]);
   o.emit(["call", o.temp(), g, none, []]);
 }
-/** Where the names that a function has itself are made: `prototype` is one of them, and that no program makes this text and
- *  takes it for the name of a property is assumed (`maySpell`). (Those that can be counted leave it out: `Object.keys`.) */
-/** A function, a class of the library's and something from outside may have symbols of the library's as their own
- *  (`Symbol.species`), which a program has no rule for: those of the program it writes out. */
+/** A function, a class of the library's, one of its prototypes, something from outside and an instance of some classes may have
+ *  symbols of the library's as their own (`Symbol.species`). Who has got hold of one can put something of his own where the
+ *  library looks, and read what nobody here knows: there is no rule for that. Those of the program it writes out. */
 const librarySymbols = (o: Out, v: number): void => {
   const f = o.temp();
   o.emit(["assume", f, v, ["typeof", "function"], true]);
-  o.emit(["assume", f, v, ["made", "outside"], true]);
-  refusedWhere(o, f, "the symbols of a function or of something from outside, the library's among them");
+  for (const m of ["outside", "theirs"] as const) o.emit(["assume", f, v, ["made", m], true]);
+  for (const k of COUNTED) if (o.names(k)) builtBy(o, f, v, k);
+  refusedWhere(o, f, "the symbols of a function, of something from outside or of an object of the library's, the library's among them");
 };
+/** The library's classes on whose prototypes the members are counted, and whose instances have something of their own under
+ *  symbols, which is counted too: who copies one gets that. */
+const COUNTED = ["TextEncoder", "TextDecoder"];
+/** What of it that class has built, or one below it: not what only inherits from its prototype. */
+function builtBy(o: Out, d: number, v: number, k: string): void {
+  const built = o.temp();
+  o.emit(["assume", built, v, ["made", "literal"], false]);
+  o.emit(["assume", d, built, ["inst", o.classOf(k)], true]);
+}
+/** So copying has no rule where one of those may be what is copied. (The library itself reads what stands under a text.) */
+export function copying(o: Out, from: number): void {
+  const ks = COUNTED.filter((k) => o.names(k));
+  if (!ks.length) return;
+  // (of the prototypes of the library's it takes any: which one it is no test here tells)
+  const x = o.temp();
+  o.emit(["assume", x, from, ["made", "theirs"], true]);
+  for (const k of ks) builtBy(o, x, from, k);
+  refusedWhere(o, x, "copying what an object of the library's has itself");
+}
+/** Where the names that a function has itself are made: `prototype` is one of them, and that no program makes this text and
+ *  takes it for the name of a property is assumed (`maySpell`). (Those that can be counted leave it out: `Object.keys`.) */
 const prototyped = (o: Out, v: number): void => { const f = o.temp(); o.emit(["assume", f, v, ["typeof", "function"], true]); refusedWhere(o, f, "the names of a function, `prototype` among them"); };
 /** What `Object.defineProperty(to, key, desc)` reads of the descriptor, by [[Get]] as the library does, so that its getters
  *  run, and what the object gets of it: a value of its own under the name, or an accessor of a function of the program's.
@@ -816,7 +890,7 @@ const prototyped = (o: Out, v: number): void => { const f = o.temp(); o.emit(["a
  *  stand anywhere: neither has a rule. Whether the property can be written, counted or defined again takes nothing away
  *  from what may stand anywhere, and what a store into it throws is the engine's error, which every catch has. */
 function defined(o: Out, to: number, key: number, k: string | undefined, desc: number): void {
-  read(o, desc, "enumerable");
+  const counted = read(o, desc, "enumerable");
   read(o, desc, "configurable");
   const value = read(o, desc, "value");
   read(o, desc, "writable");
@@ -838,6 +912,28 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     o.emit([which, on, k, mine]);
     o.emit(["assume", theirs, o.theirs(at), ["there", mine], true]);
     refusedWhere(o, theirs, "an accessor of an object of the library's");
+  }
+  // (what a class has declared on its prototype is not counted, and stays what it is where the descriptor says nothing of
+  //  that. If it says that it is counted, whoever copies the prototype gets it as well: as what the program has put there)
+  const proto = o.temp(), yes = holds(o, counted), its = o.temp(), stays = o.temp();
+  o.emit(["assume", proto, at, ["made", "prototype"], true]);
+  o.emit(k === undefined ? ["values", its, proto] : ["own", its, proto, k]);
+  o.emit(["assume", stays, its, ["there", yes], true]);
+  o.emit(k === undefined ? ["defineIndex", proto, key, stays] : ["define", proto, k, stays]);
+  for (const [get, which] of [[true, "getter"], [false, "setter"]] as const) {
+    const g = o.temp(), f = o.temp(), on = o.temp();
+    o.emit(["accessor", g, proto, k ?? null, get]);
+    o.emit(["assume", f, g, ["there", yes], true]);
+    if (k === undefined) { refusedWhere(o, f, "an accessor under a name that is worked out"); continue; }
+    o.emit(["assume", on, proto, ["there", f], true]);
+    o.emit([which, on, k, f]);
+  }
+  // (nor is what they have from the beginning: a class its name and its length, its prototype the `constructor`)
+  const fn = o.temp();
+  o.emit(["assume", fn, at, ["typeof", "function"], true]);
+  for (const [of, b] of [[fn, "name"], [fn, "length"], [proto, "constructor"]] as const) if (k === undefined || k === b) {
+    const v = where(o, b === "name" ? prim(o, "str") : b === "length" ? prim(o, "num") : read(o, proto, b), yes);
+    o.emit(k === undefined ? ["defineIndex", of, key, v] : ["define", of, k, v]);
   }
 }
 /** A descriptor of what the value has under the name: its `value` as a read gives it, which is more than the property has
@@ -1315,7 +1411,14 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["catch"], [1, (o, self, [g], d) => o.emit(["callm", d, self, "then", [undef(o), g!]])]],
     // (what the function gives is waited for, and then the value goes on)
     [["finally"], [1, (o, self, [f], d) => {
-      ownConstructor(o, self, true);
+      // (of what is no promise it asks the constructor that that has, or finds, for a species, and hands its `then` what makes
+      //  one of those. A promise is asked for its own by `then`)
+      const object = o.temp(), other = o.temp(), thenable = o.temp();
+      for (const t of ["object", "function"]) o.emit(["assume", object, self, ["typeof", t], true]);
+      o.emit(["assume", other, object, ["inst", o.classOf(PROMISE)], false]);
+      o.emit(["assume", thenable, other, ["has", "then"], true]);
+      refusedWhere(o, thenable, "Promise.prototype.finally of something that is no promise");
+      read(o, other, "constructor");
       // (what is no function is handed on as it is; around a function the library makes two that call it, wait for what it
       //  gives, and then give on the value or throw the reason)
       const fn = o.temp(), notFn = o.temp(), thenF = o.temp(), catchF = o.temp();

@@ -138,7 +138,8 @@ export function $S(q, v) {
     const k = q + d[1], n = many[k] ?? 0;
     if (n > 1000) d = ["prim", d[1]]; else many[k] = n + 1;
   }
-  seen[q + " " + json(d)] = 1;
+  const s = q + " " + json(d);
+  if (ended && seen[s] === undefined) { seen[s] = 1; write(); } else seen[s] = 1;
   return v;
 }
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
@@ -190,7 +191,11 @@ function contents() {
   }
   return keys(out);
 }
-process.on("exit", () => writeFileSync(file, json([keys(seen), contents(), threw])));
+// (Node shows what nobody has caught when the program has ended, and that runs its code again: from then on all that is new
+//  is told at once)
+let ended = false;
+const write = () => writeFileSync(file, json([keys(seen), contents(), threw]));
+process.on("exit", () => { ended = true; write(); });
 `;
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
@@ -416,17 +421,20 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
 /** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function or a
  *  class of the library's, whoever has it there. */
 const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
-  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name], ["proto", name]] as Sight[] : []), ...(c.getters ?? []).map(([k]): Sight => ["fn", `${name}.${k}`]), ...c.methods.map(([ks]): Sight => ["fn", `${name}.${ks[0]}`])])];
+  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name], ["proto", name]] as Sight[] : []), ...(c.getters ?? []).map(([k]): Sight => ["fn", `${name}.${k}`]), ...c.methods.flatMap(([ks]) => ks.map((k): Sight => ["fn", `${name}.${k}`]))])];
 
 /** The certificate's values as a run may show them. */
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   const fns = new Map<number, Where>(), classes = new Map<number, Where>(), { program: p } = l;
   for (const [n, f] of l.fnOf) fns.set(f, where(n));
   for (const [n, c] of l.classOf) classes.set(c, where(n));
+  // (what several methods of a class of the library's do alike is written once, and a run names the one that it saw)
+  const alike = new Map<number, Sight[]>();
+  for (const c of p.classes) if (c.library) for (const [k, kind, f] of c.members) if (kind === "method" && f !== null) push(alike, f, [["fn", `${c.name}.${k}`]]);
   return (v) => {
     switch (v[0]) {
       // (what settles a promise is a function that Node makes for it)
-      case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name]]; }
+      case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name], ...(alike.get(v[1]) ?? [])]; }
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "proto": return [["proto", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {

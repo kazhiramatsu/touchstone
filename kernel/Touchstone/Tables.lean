@@ -449,11 +449,13 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   | .outside, _ => true
   | _, _ => false
 
-def isMade (v : VSort) : Made → Bool
+def isMade (p : Program) (v : VSort) : Made → Bool
   | .outside => v = .outside
   | .literal => v = .obj
   | .function => v = .fn
   | .numbers => v = .nums
+  | .prototype => match v with | .proto _ => true | _ => false
+  | .theirs => match v with | .proto c => p.isLibrary c | _ => false
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=

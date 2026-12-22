@@ -27,7 +27,8 @@ import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
 import { standing } from "../src/node.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
+import { record } from "../src/observe.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { forget } from "./kept.ts";
@@ -129,8 +130,19 @@ piece("what Node asks", () => {
   // (an error, with what it has itself and without)
   const errors = new Set(["", "delete this.stack; delete this.message;"].flatMap((less) => [print, "throw new C();"].flatMap((use) => asks(use, `class C extends Error { constructor() { super("x"); ${less} } }`, "Error.prototype"))));
   if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
+  // (and of an instance of a class below one of the library's it asks for what that has itself as well. What puts something
+  //  into a `Map` is asked for when it is made)
+  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", Promise: "() => { }" };
+  for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
+    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), want = name === "Map" ? ["set", "size"] : name === "Set" ? ["add", "size"] : [...(SHOWN.find(([k]) => k === name)?.[1] ?? [])].sort();
+    if (is.join() !== want.join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
+  }
   if (printed.join() !== [...PRINTED].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
   if (thrown.join() !== [...PRINTED, ...UNCAUGHT].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
+});
+piece("what runs when the program has ended", () => {
+  const { program, source } = load("late.ts", 'class Late { get href() { return "asked late"; } }\nthrow new Late();\n'), { stood, ended } = record(checkSource(program, source));
+  if (ended === undefined || !stood.some(([, v]) => v[2] === "asked late")) fail("what runs when the program has ended", "the recorder does not see it");
 });
 piece("the modules as one text", () => {
   const p = spawnSync(process.execPath, [here("bundle.ts"), here("joined")], { encoding: "utf8", env: { ...process.env, [WORKER]: undefined } });

@@ -528,7 +528,8 @@ def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s
   callsOk p c x (some n) (settersAll p c a k) a ⟨[s], none⟩ none &&
   match storeOf p a.sort k with
   | .field => sub (c.seen p x s) (c.fieldOf a k)
-  | .accessor => (c.fieldOf a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
+  | .accessor =>
+      (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
   | .length => coercible c (c.seen p x s)
   | .flat => sub (c.seen p x s) flatVals
   | .throws => true
@@ -612,7 +613,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
         (settersOf p c a k).isEmpty))
   | .arr => mayArr a.sort b
   | .typeof t => mayTypeof a.sort t b
-  | .made m => isMade a.sort m == b
+  | .made m => isMade p a.sort m == b
 
 /-- What is left of the values when the test has come out as `b`. -/
 def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test → List AVal

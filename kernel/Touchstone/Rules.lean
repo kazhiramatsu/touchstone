@@ -298,7 +298,7 @@ inductive May (p : Program) : Fact → Prop where
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
       May p (p.holds a s v) → mayTypeof v.sort t b = true → May p (p.holds a d v)
   | assumeMade {a n d s m b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.made m) b) →
-      May p (p.holds a s v) → isMade v.sort m = b → May p (p.holds a d v)
+      May p (p.holds a s v) → isMade p v.sort m = b → May p (p.holds a d v)
   -- prototypes that the program changes
   | relink {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.relink o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → relinkOf p v.sort w.sort = .links → May p (relinked v w)
@@ -374,6 +374,10 @@ inductive May (p : Program) : Fact → Prop where
   /-- nor is it where the program has made something else the prototype, which may have none -/
   | setFound {a n o k s v q w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
+  /-- nor where it has given a prototype above a value under the name: that may stand in the accessor's place -/
+  | setInherited {a n o k s v c c' j u w} : May p (runs a) → p.instr a.fn n = some (.set o k s) →
+      May p (p.holds a o v) → May p (p.holds a s w) → storeOf p v.sort k = .accessor → v.chainOf = some c →
+      c' ∈ p.chain c → May p (field (.proto c' j) k u) → May p (field v k w)
   | setCalls {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setLength {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
@@ -494,6 +498,10 @@ inductive May (p : Program) : Fact → Prop where
   | setIndexFound {a n o i s v x k q w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
+  | setIndexInherited {a n o i s v x k c c' j u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
+      x.spells k = true → storeOf p v.sort k = .accessor → v.chainOf = some c → c' ∈ p.chain c →
+      May p (field (.proto c' j) k u) → May p (field v k w)
   | setIndexCalls {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
