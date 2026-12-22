@@ -2,7 +2,7 @@
 """Does the proof hold the kernel to the rules?  Each mutant is a fault a hand-written kernel could have (the first
 four are the ones that its first version did have): the kernel with the fault must not be provable.
 
-    python3 tests/mutants.py [-jN] [NAME...]             (-jN: N faults at a time)
+    python3 tests/mutants.py [-jN] [--shard I/N] [NAME...]   (-jN: N faults at a time; --shard 2/3: the second third)
 
 Works on copies of the project; nothing here is changed. Exit status 1 when a faulty kernel is proved."""
 import pathlib, queue, shutil, subprocess, sys, tempfile, threading
@@ -257,16 +257,18 @@ MUTANTS = [
     ('an accessor under any name is kept as one under a number', '(Cert.loose l (kindOf j = .num ∨ kindOf j = .other))', '(Cert.loose l true)'),
     ('a getter under a name that is worked out is a setter', '  | .accessorIndex o i s get => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&\n      let l := if get then c.gettersAt a else c.settersAt a', '  | .accessorIndex o i s get => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&\n      let l := if get then c.settersAt a else c.gettersAt a'),
 ]
-wanted = [a for a in sys.argv[1:] if not a.startswith("-j")]
-jobs = max([int(a[2:]) for a in sys.argv[1:] if a.startswith("-j")], default=1)
+args = sys.argv[1:]
+share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
+wanted = [a for a in args if not a.startswith("-j") and a != "--shard"]
+jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 source = (HERE / K).read_text()
 todo, survived, stale = queue.Queue(), [], []
-for name, text, fault in MUTANTS:
+for n, (name, text, fault) in enumerate(MUTANTS):
     # (the others are looked for all the same: a run takes long)
     if source.count(text) != 1:
         stale.append(name)
         print(f"the kernel no longer has the text this mutant changes: {name}", flush=True)
-    elif not wanted or any(w in name for w in wanted):
+    elif n % shares == share - 1 and (not wanted or any(w in name for w in wanted)):
         todo.put((name, text, fault))
 
 
