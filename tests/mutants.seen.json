@@ -6,7 +6,6 @@
  "Object.getPrototypeOf gives something from outside": "rules/prototypes_as_values.ts",
  "Symbol has no iterator": "refused/symbols_of_a_symbol.ts",
  "`%j` runs nothing": "rules/printed_as_json.ts",
- "`%o` shows nothing of a class's prototype": "rules/shown_from_prototypes.ts",
  "`%o` shows the nearest prototype only": "rules/shown_from_prototypes.ts",
  "`%o` shows what `%O` does": "rules/shown_from_prototypes.ts",
  "`+` runs no toString": "rules/conversions.ts",

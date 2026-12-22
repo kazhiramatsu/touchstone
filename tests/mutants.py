@@ -407,7 +407,7 @@ MUTANTS = [
     ("undefined does not come out of a comparison", L, '...(missing ? [[{ test: ["typeof", "undefined"] as Test, truth: true, from }]] : [])', ""),
     ("a method of a text or an array never gives undefined", L, 'this.emit(["assume", t, q, ["typeof", "undefined"], true], e); return t; };', "return t; };"),
     ("each field is there from the beginning", L, "      whole &&= e === undefined || harmless(e);\n", ""),
-    ("a field that is taken away is there from the beginning", L, "!this.deleted.has(k) && !this.deleted.has(\"any\")", "true"),
+    ("a field that is taken away is there from the beginning", L, "names: new Set([...names].filter((k) => !this.deleted.has(k)))", "names"),
     ("a field that the class below declares anew is what it was above", L, "store(k, m.initializer); else names.delete(k);", "store(k, m.initializer);"),
     ("the callback of an array of numbers is not called", B, 'filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },\n  forEach', 'filter: (o, _a, _args, d) => { o.emit(["nums", d]); },\n  forEach'),
     # casts that are tests
@@ -1021,11 +1021,13 @@ env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touc
 HINTS = HERE / "tests/mutants.seen.json"
 hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
 sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K)}
-todo, unseen, anyway = queue.Queue(), [], {}
+todo, unseen, stale, anyway = queue.Queue(), [], [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
+    # (the others are looked for all the same: a run takes long)
     if sources[path].count(text) != 1:
-        sys.exit(f"{path} no longer has the text this mutant changes: {name} ({sources[path].count(text)})")
-    if n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
+        stale.append(name)
+        print(f"{path} no longer has the text this fault changes: {name} ({sources[path].count(text)})", flush=True)
+    elif n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
         todo.put((name, path, text, fault))
 
 
@@ -1100,4 +1102,4 @@ with tempfile.TemporaryDirectory() as tmp:
         t.join()
 known = {m[0] for m in MUTANTS}
 HINTS.write_text(json.dumps({k: hints[k] for k in sorted(hints) if k in known}, indent=1, ensure_ascii=False) + "\n")
-sys.exit(1 if unseen else 0)
+sys.exit(1 if unseen or stale else 0)

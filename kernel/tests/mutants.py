@@ -262,9 +262,11 @@ jobs = max([int(a[2:]) for a in sys.argv[1:] if a.startswith("-j")], default=1)
 source = (HERE / K).read_text()
 todo, survived, stale = queue.Queue(), [], []
 for name, text, fault in MUTANTS:
+    # (the others are looked for all the same: a run takes long)
     if source.count(text) != 1:
-        sys.exit(f"the kernel no longer has the text this mutant changes: {name}")
-    if not wanted or any(w in name for w in wanted):
+        stale.append(name)
+        print(f"the kernel no longer has the text this mutant changes: {name}", flush=True)
+    elif not wanted or any(w in name for w in wanted):
         todo.put((name, text, fault))
 
 
