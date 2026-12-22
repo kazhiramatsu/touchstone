@@ -419,7 +419,7 @@ export const listOf = (o: Out, x: number): number => { const r = made(o); o.emit
 /** The same of the last arguments that a spread hands over, if one does. */
 export const others = (o: Out, more: number | undefined): number | undefined => (more === undefined ? undefined : listOf(o, more));
 /** The value, where there is something at the other place. */
-const where = (o: Out, q: number, a: number): number => { const t = o.temp(); o.emit(["assume", t, q, ["there", a], true]); return t; };
+export const where = (o: Out, q: number, a: number): number => { const t = o.temp(); o.emit(["assume", t, q, ["there", a], true]); return t; };
 
 /** The names are strings. Listing them asks no getter for its value. */
 const namesOf: LibraryCall = (o, args, d) => { o.emit(["copy", d, listOf(o, prim(o, "str"))]); return args.length > 0; };
@@ -735,7 +735,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
  *  wherever it is named. */
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
-  Math: opaque, JSON: opaque, Atomics: opaque,
+  Math: opaque, JSON: opaque, Atomics: opaque, console: opaque,
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),

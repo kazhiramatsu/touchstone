@@ -175,6 +175,11 @@ class C122 { static x: F; } class D122 extends C122 { } D122.x = bad;
 class C123 { static { const x: F = bad; } } void C123;
 class C124 { m(x: F): void { say(124); } } class D124 extends C124 { override m(x: any): void { super.m(bad); } } new D124().m(1);
 class C125 { static #x: F; static { this.#x = bad; } } void C125;
+const f146: (this: F) => void = function () { say(146); }; f146.call(bad);
+const f147: (this: F) => void = function () { say(147); }; f147.apply(bad);
+const f148: (this: F) => void = function () { say(148); }; f148.bind(bad)();
+class C149 { m(x: F): void { say(149); } } C149.prototype.m.apply(new C149(), [bad]);
+class C150 { m(x: F): void { say(150); } } Reflect.apply(C150.prototype.m, new C150(), [bad]);
 abstract class C39 { abstract m(x: F): void; } class D39 extends C39 { m(x: any): void { say(39); } } const c39: C39 = new D39(); c39.m(bad);`;
 /** The object of a member access, for the types whose values have a member \`a\` or \`m\`. */
 const OBJECTS = `say((o.q! as any) === 1 ? 1 : 2); o.q!.a;

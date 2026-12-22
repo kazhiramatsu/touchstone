@@ -160,8 +160,8 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is two in five: 368 of the
-941 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
+A program that uses something without a rule gets "cannot tell", and today that is one in three: 352 of the
+984 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
 collection, methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy`, a prototype
 that is stored on under a name that is worked out or deleted from, one that an object is given (`Object.setPrototypeOf`,
@@ -188,7 +188,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, yields, awaits)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

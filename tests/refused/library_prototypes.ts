@@ -1,4 +1,4 @@
-// no rule: 5:15, 6:1, 8:14, 9:1, 9:28, 12:50
+// no rule: 5:15, 6:1, 8:14, 9:1, 12:50
 // With `Object`, `f.call` or a function that puts an accessor on an object a program can change what every object has.
 const data = JSON.parse("{}");
 const O = ({} as any).constructor;

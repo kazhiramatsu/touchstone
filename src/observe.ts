@@ -144,7 +144,7 @@ export function $S(q, v) {
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
 function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
-export function $F(f, v, name) { setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
+export function $F(f, v, name) { if (v === undefined) return v; setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
   for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1], ms[i][2]);
@@ -261,7 +261,14 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : n.expression.getText() === "Symbol.asyncIterator" ? ASYNC_ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
     /** The methods among the members, by their names, and the functions of the accessors, which a descriptor gives. (Of two
      *  members of one name the later is there, but for a signature, which is nowhere, and a getter and a setter, which are one
-     *  accessor. A private one nobody else can name.) */
+     *  accessor. A private one nobody else can name: it gets its name where it is read, from the nearest class that has it.) */
+    const privateMethod = (n: ts.PrivateIdentifier): ts.Node | undefined => {
+      for (let c = ts.findAncestor(n, ts.isClassLike); c; c = ts.findAncestor(c.parent, ts.isClassLike)) {
+        const m = c.members.find((m) => m.name && ts.isPrivateIdentifier(m.name) && m.name.text === n.text);
+        if (m) return ts.isMethodDeclaration(m) && fnOf.has(m) ? m : undefined;
+      }
+      return undefined;
+    };
     const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
       const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName);
       const kind = (x: ts.NamedDeclaration): string => (ts.isGetAccessor(x) ? "get" : ts.isSetAccessor(x) ? "set" : "value");
@@ -330,6 +337,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (maker && !maker.body!.statements.some((s) => ts.isExpressionStatement(s) && s.expression.pos <= o.pos && o.end <= s.expression.end && isSuper(s.expression)))
         return f.createParenthesizedExpression(f.createCommaListExpression([e, itself(maker)]));
       if (!wraps(o)) { if (valueOf.has(o) && tests.has(o)) blind ??= where(o); return e; }
+      const hidden = ts.isPropertyAccessExpression(o) && ts.isPrivateIdentifier(o.name) ? privateMethod(o.name) : undefined;
+      if (hidden) e = run("$F", at(hidden), e);
       if (ts.isNewExpression(o)) e = run("$N", at(o), e);
       if (makers.has(o)) e = run("$M", f.createStringLiteral(ts.isObjectLiteralExpression(o) ? "obj" : "arr"), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
       const test = valueOf.has(o) ? tests.get(o) : undefined;

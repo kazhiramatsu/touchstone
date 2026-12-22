@@ -183,9 +183,9 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 941 programs | 573 answered, none wrongly (3,186 goals, 2,999 proved or never reached; 3,557,000 values seen); 368 "cannot tell". 25 of the 573 have open goals, and 22 of these 25 do put something else there when they run (of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 984 programs | 632 answered, none wrongly (3,849 goals, 3,573 proved or never reached; 3,683,000 values seen); 352 "cannot tell". 33 of the 632 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), and 7,200 with 50,000 for async generators and `for await` (`streams`) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), and 2,600 with 41,000 for functions called with a `this` that is given to them (`called`) |
 | TypeScript's own test programs, with calls added | 3,773 compared, 798,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
@@ -658,6 +658,30 @@ own, `preset`, which the program's text never makes. Of an instance the model re
 specification does: `catch` and `finally` call the promise's `then`, which may be one of the program's, and what settles a
 promise with one calls its `then` too; only a promise's own `constructor`, a value or a getter, has no rule, for `then` and
 `finally` ask it for the species that makes the promise that they give (`ownConstructor` in `src/library.ts`).
+
+**A `this` that is given, as built** (2026-12-22): `f.call(o, x)`, `f.apply(o, xs)`, `f.bind(o, x)` and `Reflect.apply(f, o, xs)`
+of any function, where R5 had them for the library's methods alone (`withReceiver` in `src/lower.ts`). Of the 984 programs 81
+had one of these and were refused for it, more than for any other single thing, and no rule of the kernel is new: a call has
+had a place for its `this` from the beginning. What had to be decided is whose `call` it is. A function has nothing of its
+own, for no rule lets a program give it a property or something else to inherit from, so the `call` of what was made as a
+function is the library's. Whatever else may stand before the dot, an object or an instance with a method of the name, or a
+class with a static one, is asked for what it has, as in any `o.m()`. So it is with `xs.push.apply(xs, ys)`: an array, a text
+and a number have nothing of their own under a name that is written, and what stands there is the library's (`methodsOf`). This
+is asked only where what is read is called with a `this` somewhere, because an array's method that may be called with anything
+makes less known in the rest of the program (`borrowedArrays`), and most objects that have `keys` or `values` have a field of
+that name. Of a name of the library's (`Math.max.apply(null, xs)`, `console.log.bind(console)`) and of a literal with nothing in
+it (`[].slice.call(x)`) the text says which function it is.
+
+Two things about names came with it. A name that a constant holds (`const k = "push"`) is as good as one that is written. And a
+method by a name that nobody knows gives, of a text, a number, a truth value or a symbol, something of the library's, if what
+it is given is plain, so that only the objects and functions that may stand there are asked for all they have.
+
+Without a rule are still: `call` on a class; the `call` of a function by a name that is worked out, and two of the three in a row
+(`f.call.call(f, o)`); what an object, a date or a pattern has from the library, read as a value (`o.hasOwnProperty.call(o, k)`),
+for there the kernel gives the object's own or something from outside; and functions of the library's that make what their
+`this` is (`Array.from.call(C, xs)`). Of the 984 programs 31 more are answered (cannot tell 383 to 352), none wrongly.
+The recorder had no name for a private method that is read and not called there, which looked like a fault of the checker
+(`tests/rules/private_methods_as_values.ts`). tsc-ts keeps its answer: of its 779,000 instructions 317 are new.
 
 ## Others
 

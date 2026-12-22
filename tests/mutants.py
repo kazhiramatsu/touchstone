@@ -70,7 +70,7 @@ MUTANTS = [
     ("what a map's callback returns is not in the array", B, 'o.emit(["putElem", r, callback(o, a, args, element(o, a))]);', "callback(o, a, args, element(o, a));"),
     ("a fold does not go round", B, '  o.emit(["copy", d, r]);\n};\nconst asks', "};\nconst asks"),
     ("`a && b` is never a", L, '      this.emit(["copy", d, l], e.left);\n      // (where', "      void l;\n      // (where"),
-    ("`a?.b` is never undefined", L, 'else this.emit(["get", d, o, k], e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n', 'else this.emit(["get", d, o, k], e);\n'),
+    ("`a?.b` is never undefined", L, 'else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n', 'else this.emit(["get", d, o, k], e);\n'),
     ("an arrow function has a `this` of its own", L, "    if (!arrow) { this.self = self; ", "    this.self = self; if (!arrow) { "),
     ("what stands after `x instanceof A && (x = y)` is taken for an A", L, "      if (tests.some((x) => inside(a, x))) return undefined;", "      void tests;"),
     ("an enum is known by the type of what is read", L, "const of = ts.isIdentifier(e.expression) ? this.symbol(e.expression) : undefined;", "const of = this.typeOf(e.expression).getSymbol();"),
@@ -715,6 +715,19 @@ MUTANTS = [
     ("a setter that a prototype runs is looked for among its getters", L, 'g = this.runsAccessor(o, k, ids, which === ts.isGetAccessor, node);', 'g = this.runsAccessor(o, k, ids, true, node);'),
     ("a getter that a prototype runs gives the same each time", L, '[this.runsAccessor(o, name, classes.map((c) => this.classOf.get(c)!), true, e)]', '[part(["inst", this.placeOfAny(classes.map((c) => this.classOf.get(c)!), e)])]'),
     ("a prototype that is given something under any name wakes nobody", P, '      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }\n', ''),
+    ("a function called with a `this` of its own gives nothing", L, "this.emit([\"copy\", d, where(this.out(e), this.withReceiver(k, f, args, e), f)], e);", "this.withReceiver(k, f, args, e);"),
+    ("nothing has a `call` of its own", L, "        this.emit([\"assume\", rest, o, [\"made\", \"function\"], false], of);\n        o = rest;\n", "        return d;\n"),
+    ("what has a `bind` of its own gives a bound function too", L, "where(this.out(e), this.withReceiver(k, f, args, e), f)", "this.withReceiver(k, f, args, e)"),
+    ("`Reflect.apply` of what is no method of the library's has no rule", L, "if (lib === \"Reflect.apply\" && e.arguments[0]) {", "if (lib === \"Reflect.apply\" && e.arguments[0] && this.borrowedMethod(e.arguments[0])) {"),
+    ("a function that stands under a name of the library's has no `apply`", L, "if (before?.path !== undefined && !this.isValue(before.path)) {", "if (false) {"),
+    ("a name that a constant holds is one that nobody knows", L, " { k = known; i = undefined; }", " { }"),
+    ("an element's number that a constant holds names a method", L, "typeof known === \"string\" && !isIndexed(known)", "known !== undefined"),
+    ("a text's method by a name that nobody knows is given what the program made without a word", L, "this.emit([\"lib\", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))], e);", "this.emit([\"lib\", r, []], e);"),
+    ("a function has no method by a name that nobody knows", L, "for (const t of [\"object\", \"function\"]) this.emit([\"assume\", rest, o", "for (const t of [\"object\"]) this.emit([\"assume\", rest, o"),
+    ("an array's method that is called with another `this` is from outside", L, "if (!isReceived(e) && !(", "if (true || !("),
+    ("what stands under the name of an array's method is always the library's", L, "this.libraryValue(path, e)!, some)], e);\n      this.emit([\"assume\", rest, o, test, false], e);\n", "this.libraryValue(path, e)!, some)], e);\n"),
+    ("a method that an object literal has itself is the library's", L, "ts.isObjectLiteralExpression(o) && !o.properties.length ? \"Object\"", "ts.isObjectLiteralExpression(o) ? \"Object\""),
+    ("a private method that is read has no name under Node", O, "      if (hidden) e = run(\"$F\", at(hidden), e);\n", ""),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -745,7 +758,7 @@ def seen_by(work, name):
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
         if answer("node", "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams"):
+    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called"):
         if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):
@@ -779,7 +792,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # (what the programs do under Node is written down once: it is not the checker's affair)
     subprocess.run(["node", "tests/keep.ts"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, check=True)
     # (a test that fails anyway would see every fault)
-    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env=env, capture_output=True).returncode:
+    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, capture_output=True).returncode:
         sys.exit("the tests fail without a fault too")
     threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
     for t in threads:
