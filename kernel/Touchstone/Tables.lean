@@ -68,6 +68,10 @@ def objectMembers : List Key :=
   ["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
    "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"]
 
+/-- `[Symbol.toPrimitive]` and `[Symbol.toStringTag]` -/
+def toPrimitive : Key := "\uE001toPrimitive"
+def toStringTag : Key := "\uE001toStringTag"
+
 /-- The members of a string besides those (Node 25). `\uE001iterator` stands for `[Symbol.iterator]`: the lowering refuses a
 program with U+E001 in a text, so no name of a program's own is this one. -/
 def stringMembers : List Key :=
@@ -82,7 +86,7 @@ def primMembers : PKind → List Key
   | .str => stringMembers
   | .num => ["toExponential", "toFixed", "toPrecision"]
   | .bool => []
-  | .other => ["description"]
+  | .other => ["description", toPrimitive, toStringTag]
 
 /-- The members of `Array.prototype` and of `Function.prototype` besides the objects' (Node 25). With the latter stands what
 the library's classes have themselves. -/
@@ -92,7 +96,7 @@ def arrayMembers : List Key :=
    "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed",
    "toSorted", "toSpliced", "with", "\uE001iterator"]
 def functionMembers : List Key :=
-  ["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]
+  ["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy", "\uE001hasInstance"]
 
 /-- What the library's functions have themselves that a program can hold as values: `String`, `Number`, `BigInt`, `Symbol`.
 (A class of the library's has its own written out.) -/
@@ -168,6 +172,9 @@ def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind 
 /-- Is it a private name of a class (`#m`)? The lowering writes it with U+E001 and the class's number before it. -/
 def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator"
 
+/-- The names under which an object is asked for the primitive that it becomes. -/
+def coercers : List Key := ["toString", "valueOf", toPrimitive]
+
 /-- Reading a property by its name. (Where there is a getter it gives what that gives as well.) -/
 inductive Read where
   /-- the object's own property, or its class's method, or undefined -/
@@ -193,8 +200,13 @@ inductive Read where
   | unknown
   deriving DecidableEq, Repr
 
-/-- What a function has of its own under such names, if it is one of the library's. -/
-def ownStatics (p : Program) (f : FnId) : List Key := if p.makes f = .library then libraryStatics else []
+/-- What a function has besides what every function has: one of the library's of its own, and one that is async or a generator,
+of which `new` makes nothing, a tag. -/
+def ownStatics (p : Program) (f : FnId) : List Key :=
+  match p.makes f with
+  | .objects => []
+  | .library => toStringTag :: libraryStatics
+  | _ => [toStringTag]
 
 def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   match s with

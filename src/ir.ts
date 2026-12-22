@@ -56,6 +56,8 @@ export type Instr =
   | ["index", number, number, number]
   | ["setIndex", number, number, number]
   | ["defineIndex", number, number, number]
+  /** the object gets an accessor of its own under such a name: the function at `i[3]` is its getter (`true`), or its setter */
+  | ["accessorIndex", number, number, number, boolean]
   | ["elem", number, number]
   | ["putElem", number, number]
   | ["spread", number, number, number, number]
@@ -113,6 +115,9 @@ export interface Program {
   classes: Class[];
   /** The function that each place belongs to. */
   home: number[];
+  /** The place of the module's own with the texts that say what primitive is wanted, one of which `[Symbol.toPrimitive]` is
+   *  given: where there is any. */
+  hint: number[];
 }
 
 /** A value as a certificate names it: a function with the context that made it, an instance, an object and an array with
@@ -168,9 +173,17 @@ export const ITERATOR = "\ue001iterator";
 /** And `[Symbol.asyncIterator]`, which the kernel takes for a private name: who asks whether something has it is told that it
  *  may not, of every class. */
 export const ASYNC_ITERATOR = "\ue001asyncIterator";
-/** Where a certificate keeps what has been stored on an object under a number that nobody knows. (No property has this
- *  name either.) */
+/** So does the method that says what primitive an object is, the text that names an object where it becomes one, and what
+ *  `instanceof` asks. */
+export const TO_PRIMITIVE = "\ue001toPrimitive";
+export const TO_STRING_TAG = "\ue001toStringTag";
+export const HAS_INSTANCE = "\ue001hasInstance";
+/** The library's symbols that are names here, by how the library calls them. */
+export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE]]);
+/** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such
+ *  a name; and where the accessors under a name of which nothing is known. (No property has one of these names.) */
 export const NUMBERED = "\ue001#";
+export const ANY_NAME = "\ue001*";
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */
@@ -179,7 +192,7 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
+    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
       return undefined;
     case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
@@ -202,7 +215,7 @@ export function sources(i: Instr): number[] {
     case "getSuper": return [i[2], i[3]];
     case "set": case "define": case "preset": case "getter": case "setter": return [i[1], i[3]];
     case "index": return [i[2], i[3]];
-    case "setIndex": case "defineIndex": return [i[1], i[2], i[3]];
+    case "setIndex": case "defineIndex": case "accessorIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
     case "putElem": case "spread": case "assign": case "relink": return [i[1], i[2]];
     case "coerce": case "throw": case "delete": return [i[1]];

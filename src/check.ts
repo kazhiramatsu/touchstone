@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { ASYNC_ITERATOR, ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
+import { NUMBERED, SYMBOLS, sources, target, type AVal } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -186,6 +186,12 @@ function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: numbe
   return undefined;
 }
 
+/** Where the object has it. (`#x` has its class before it.) */
+function kept(k: string): string {
+  for (const [symbol, name] of SYMBOLS) if (name === k) return `kept in [Symbol.${symbol}]`;
+  return k === NUMBERED ? "kept under a number or a symbol" : `kept in .${k.replace(/^\ue001\d+/, "")}`;
+}
+
 /** The way to the place at the node. */
 function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Node): Step[] {
   const steps: Step[] = [], step = (what: string, node: ts.Node): void => { const s = steps.at(-1); if (s?.what !== what || s.node !== node) steps.push({ what, node }); };
@@ -200,12 +206,13 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     if (asked) { node = asked; asked = undefined; }
     if (is && "all" in is) { asked = node; continue; }
     if (o.from === 0) step("made", node);
-    else if (!is) step("caught", node);
+    else if (!is) continue;
+    else if ("by" in is) step(is.by === "throw" ? "caught" : is.by === "prototype" ? "inherited from" : "an accessor", node);
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
     else if (is.key === SENT || is.key === PASSED) step(is.key === SENT ? "handed to the generator" : "passed on by `yield*`", node);
-    else if (!l.library.has(o.f) && !own(is.field)) step(is.key === NUMBERED ? "kept under a number or a symbol" : is.key === ITERATOR ? "kept in [Symbol.iterator]" : is.key === ASYNC_ITERATOR ? "kept in [Symbol.asyncIterator]" : `kept in .${is.key.replace(/^\ue001\d+/, "")}`, node);      // (`#x` has its class before it)
+    else if (!l.library.has(o.f) && !own(is.field)) step(kept(is.key), node);
   }
   return steps.reverse();
 }

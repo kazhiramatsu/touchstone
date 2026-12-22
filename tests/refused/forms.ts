@@ -1,4 +1,4 @@
-// no rule: 7:1, 8:1, 9:6, 10:6, 11:6, 12:8, 13:8, 14:8, 15:6, 16:6, 17:6, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:6, 27:27, 28:6, 29:6, 30:1, 31:6, 32:23, 33:1, 34:1, 36:3, 37:1, 38:1, 39:1, 40:1, 41:1, 42:1, 43:1, 44:1, 46:26, 47:27, 48:5, 49:34, 51:12, 52:79, 53:21, 54:12, 55:12, 56:53, 57:12, 58:18, 59:18, 60:29, 61:72, 62:13, 63:13, 64:61, 65:19, 66:19, 66:45, 67:39, 68:25, 69:1, 70:4, 71:1, 72:1, 73:6, 74:6, 75:6, 76:6, 77:28, 77:51, 78:33, 78:51, 78:67, 78:81, 78:113, 79:34, 79:49, 79:68, 80:38, 80:69, 80:95, 81:6, 82:1, 83:68, 84:21, 85:21, 86:15
+// no rule: 7:1, 8:1, 9:6, 10:6, 11:6, 12:8, 13:8, 14:6, 15:6, 16:6, 17:6, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:27, 27:6, 28:18, 29:1, 30:6, 31:23, 32:1, 33:1, 35:3, 36:1, 37:1, 38:1, 39:1, 40:1, 41:1, 42:1, 43:1, 45:26, 46:27, 47:5, 48:34, 50:79, 51:21, 52:53, 53:18, 54:18, 55:29, 56:72, 57:13, 58:21, 59:61, 60:19, 61:19, 61:45, 62:39, 63:25, 64:1, 65:4, 66:1, 67:1, 68:6, 69:6, 70:6, 71:6, 72:28, 72:51, 73:33, 73:51, 73:67, 73:81, 73:113, 74:34, 74:49, 74:68, 75:38, 75:69, 75:95, 76:6, 77:1, 78:68, 79:21, 80:21, 81:15
 // Every form that the lowering has no translation for, a line each. One that is passed over without a word would make
 // whatever it does invisible, and the goals behind it proved.
 class Plain { a: string = "a"; m(): string { return this.a; } }
@@ -9,8 +9,7 @@ new Intl.Collator();
 void (function* () { }).prototype;
 void import("node:fs");
 void import.meta;
-void { get [any.a](): any { return 1; } };
-void { set [any.a](v: any) { } };
+void { #x: 1 };
 void { __proto__: list };
 void String.raw`a`;
 void globalThis;
@@ -26,7 +25,7 @@ void Reflect.construct(Plain, [], Plain);
 void any.#secret;
 void ({ m(): any { return super.toLocaleString(); } } as any).m();
 void nowhere;
-void arguments;
+class C1 { all = arguments; } void new C1();
 delete (() => 1)();
 void "\ue001keys";
 var twice: any; var { twice } = any;
@@ -48,13 +47,9 @@ async function* gives(x = yield 1): any { } gives();
 (({ m(): void }) as any).m();
 const later: any = (): void => { for await (const x of list) { } }; later();
 // classes
-class C1 { [any.a](): number { return 1; } }
 class C2 extends Plain { override a: string = super["m"](); static m(): any { super.a = 1; } } C2.m();
 class C3 { static { (this as any).name = "x"; } }
-class C4 { get [any.a](): number { return 1; } }
-class C5 { set [any.a](v: number) { } }
 class C6 extends Plain { n(k: string): any { return (super[k as "m"] as any)(); } } new C6().n("m");
-class C7 { static [any.a](): number { return 1; } }
 class C8 extends (() => Plain)() { }
 class C9 extends RegExp { }
 class C10 { constructor() { return any; } } new C10();
@@ -73,7 +68,7 @@ for (const of list) { }
 void Object.create(...([list] as [any]));
 void Object.create(() => any);
 void Symbol.for("nodejs.util.inspect.custom");
-void Symbol.toStringTag;
+void Symbol.isConcatSpreadable;
 const texts: any = String; texts.fromCharCode(1); new texts(1);
 const failing: any = TypeError; failing.mine = 1; failing[0] = 1; failing("x"); ({ m: failing } as any).m("x"); [1].map(Date as any);
 const called: any = Object.keys; called[0] = 1; called[any.a] = 1; called[true as any] = 1;

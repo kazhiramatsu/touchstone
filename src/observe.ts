@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { ASYNC_ITERATOR, ITERATOR, NUMBERED, spell, type AVal, type PKind } from "./ir.ts";
+import { NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
@@ -78,18 +78,28 @@ const sourceOf = bound(Function.prototype.toString), includes = bound(String.pro
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, iterator = Symbol.iterator, asyncIterator = Symbol.asyncIterator, ownKeys = Reflect.ownKeys;
+const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, ownKeys = Reflect.ownKeys;
 const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
-const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k === ${JSON.stringify(ASYNC_ITERATOR)} ? asyncIterator : k);
+// (the library's symbols, by their names in the IR, and the names of members that the program has worked out, by where they stand)
+const symbols = [${[...SYMBOLS].map(([s, k]) => `[${JSON.stringify(k)}, Symbol.${s}]`).join(", ")}], worked = Object.create(null);
+const named = (k) => { for (let i = 0; i < symbols.length; i++) if (symbols[i][0] === k) return symbols[i][1]; return k in worked ? worked[k] : k; };
+const spelled = (k) => { for (let i = 0; i < symbols.length; i++) if (symbols[i][1] === k) return symbols[i][0]; return typeof k === "string" ? k : undefined; };
+const descriptionOf = bound(own(Symbol.prototype, "description").get);
+// (what the program has not named itself is named by where it goes: by a symbol's description in brackets)
+function nameIt(v, name) {
+  let k = named(name);
+  if (typeof k === "symbol") { const d = descriptionOf(k); k = d === undefined ? "" : "[" + d + "]"; }
+  define(v, "name", { value: k, configurable: true });
+}
 function native(name, p) {
   setOf(protos, p, name);
   for (let o = p; o !== null && o !== Object.prototype; o = proto(o)) for (const k of ownKeys(o)) {
-    const d = own(o, k), f = d.value ?? d.get;
-    if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator || k === asyncIterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k === asyncIterator ? ${JSON.stringify(ASYNC_ITERATOR)} : k));
+    const d = own(o, k), f = d.value ?? d.get, by = spelled(k);
+    if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && by !== undefined) setOf(fns, f, name + "." + by);
   }
 }
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
-for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
+for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const generatorProto = proto(proto((function* () { })()));
 native(${JSON.stringify(GENERATOR)}, generatorProto);
@@ -148,11 +158,14 @@ export function $S(q, v) {
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
 function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
+// (from the last on: of two whose names came out the same that is the one that is there)
+function methods(o, ms) { for (let i = ms.length - 1; i >= 0; i--) method(own(o, named(ms[i][0])), ms[i][1], ms[i][2]); }
+export function $K(at, k) { return worked[at] = ownKeys({ [k]: 0 })[0]; }
 export function $F(f, v, name) {
   if (v === undefined) return v;
   if (functions.length < 20000 && !knownTo(known, v)) { know(known, v); functions[functions.length] = v; }
   setOf(fns, v, f);
-  if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true });
+  if (name !== undefined && v.name === "") nameIt(v, name);
   return v;
 }
 export function $G(f, v, name) {
@@ -163,10 +176,10 @@ export function $G(f, v, name) {
 export function $B(f, v, target) { if (target !== undefined && !hasOf(made, v)) { setOf(made, v, ["inst", f]); keep(v); } return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
-  for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1], ms[i][2]);
-  for (let i = 0; i < fixed.length; i++) method(own(v, named(fixed[i][0])), fixed[i][1], fixed[i][2]);
+  methods(v.prototype, ms);
+  methods(v, fixed);
   const d = own(v, "name");
-  if (name !== undefined && d !== undefined && d.value === "") define(v, "name", { value: name, configurable: true });
+  if (name !== undefined && d !== undefined && d.value === "") nameIt(v, name);
 }
 const NOTHING = {}, apply = Reflect.apply;
 export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return v; }
@@ -179,7 +192,7 @@ export function $M(kind, at, v, ms) {
   if (called[at] === false) return v;
   if (kind === "arr" && v !== null && typeof v === "object") $N(at, v);
   if (v !== null && typeof v === "object" && !hasOf(made, v) && (kind === "obj" || isArray(v))) { setOf(made, v, [kind, at]); keep(v); }
-  if (ms) for (let i = 0; i < ms.length; i++) method(own(v, named(ms[i][0])), ms[i][1], ms[i][2]);
+  if (ms) methods(v, ms);
   return v;
 }
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
@@ -218,7 +231,7 @@ process.on("exit", () => { ended = true; write(); });
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
 export function instrument(r: Result): { text: string; spots: string[]; blind: string | undefined } {
-  const { valueOf, fnOf, classOf, makers } = r.lowered, spots: string[] = [], numbers = new Map<string, number>(), tests = testsOf(r);
+  const { valueOf, fnOf, classOf, makers, argumentsAt } = r.lowered, spots: string[] = [], numbers = new Map<string, number>(), tests = testsOf(r);
   // (the program may have a `$S` of its own)
   const own = new Set<string>(), look = (n: ts.Node): void => { if (ts.isIdentifier(n)) own.add(n.text); ts.forEachChild(n, look); };
   look(r.file);
@@ -234,7 +247,9 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    /** What stands for the name of a member that has worked it out. (No name of the program's is this one.) */
+    const workedAt = (m: ts.Node): string => `\ue001${where(m)}`;
+    const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$K" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
@@ -247,6 +262,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isCallExpression(p) && p.expression === o) { let c = o; while (through(c)) c = c.expression; if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) return false; }
       if (ts.isBinaryExpression(p) && p.left === o && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
       if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
+      if (ts.isTypeOfExpression(p)) { let c = o; while (through(c)) c = c.expression; if (ts.isIdentifier(c) && c.text === "arguments" && !argumentsAt.has(c)) return false; } // (of what nobody declares it throws nothing)
       if (ts.isExpressionStatement(p) && ts.isStringLiteral(o)) return false;                  // a directive
       if (ts.isExpressionStatement(p) && isSuper(o)) return false;                             // (TypeScript has to know it, see `statements`)
       return !ts.isOptionalChain(o) || outer(o) === o || apart(o);
@@ -275,15 +291,20 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (through(p)) return inferred(p);
       if ((ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) && p.initializer === o) {
         // (a function takes the symbol's description in brackets, not the key by which the IR knows it)
-        const k = nameOf(p.name);
-        return k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : k;
+        return nameOf(p.name) ?? workedAt(p);
       }
       if ((ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) && p.initializer === o && ts.isIdentifier(p.name)) return p.name.text;
       if (ts.isShorthandPropertyAssignment(p) && p.objectAssignmentInitializer === o) return p.name.text;
       if (ts.isBinaryExpression(p) && [K.EqualsToken, K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(p.operatorToken.kind) && p.right === o && ts.isIdentifier(p.left)) return p.left.text;
       return undefined;
     };
-    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : n.expression.getText() === "Symbol.iterator" ? ITERATOR : n.expression.getText() === "Symbol.asyncIterator" ? ASYNC_ITERATOR : undefined) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
+    /** Does the property give a function or a class that has none its name? */
+    const names = (p: ts.Node): boolean => {
+      let e: ts.Node | undefined = ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) ? p.initializer : undefined;
+      while (e && through(e)) e = e.expression;
+      return e !== undefined && (ts.isArrowFunction(e) || (ts.isFunctionExpression(e) || ts.isClassExpression(e)) && !e.name);
+    };
+    const nameOf = (n: ts.PropertyName): string | undefined => (ts.isComputedPropertyName(n) ? (ts.isStringLiteralLike(n.expression) ? n.expression.text : SYMBOLS.get(/^Symbol\.(\w+)$/.exec(n.expression.getText())?.[1] ?? "")) : ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text);
     /** The methods among the members, by their names, and the functions of the accessors, which a descriptor gives. (Of two
      *  members of one name the later is there, but for a signature, which is nowhere, and a getter and a setter, which are one
      *  accessor. A private one nobody else can name: it gets its name where it is read, from the nearest class that has it.) */
@@ -295,7 +316,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return undefined;
     };
     const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
-      const name = (x: ts.NamedDeclaration): string | undefined => x.name && nameOf(x.name as ts.PropertyName);
+      // (one that is worked out the run says)
+      const name = (x: ts.NamedDeclaration): string | undefined => x.name && (nameOf(x.name as ts.PropertyName) ?? workedAt(x));
       const kind = (x: ts.NamedDeclaration): string => (ts.isGetAccessor(x) ? "get" : ts.isSetAccessor(x) ? "set" : "value");
       const k = (ts.isMethodDeclaration(m) || ts.isGetAccessor(m) || ts.isSetAccessor(m)) && fnOf.has(m as ts.FunctionLikeDeclaration) ? name(m) : undefined;
       const later = ms.slice(i + 1).some((x) => name(x) === k && (kind(x) === kind(m) || kind(x) === "value" || kind(m) === "value") && !(ts.isMethodDeclaration(x) && !x.body));
@@ -352,6 +374,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
         return named(o, f.updateArrowFunction(o, o.modifiers, o.typeParameters, ts.visitNodes(o.parameters, visit) as ts.NodeArray<ts.ParameterDeclaration>, o.type, o.equalsGreaterThanToken, body));
       }
       const visited = ts.visitEachChild(o, visit, ctx);
+      if (ts.isComputedPropertyName(o) && (fnOf.has(o.parent) || names(o.parent)) && nameOf(o) === undefined) return f.updateComputedPropertyName(o, run("$K", f.createStringLiteral(workedAt(o.parent)), (visited as ts.ComputedPropertyName).expression));
       // a class gets its name before anything that is static in it runs
       const n = !ts.isClassLike(o) || !classOf.has(o) ? visited : ((): ts.Node => {
         const c = visited as ts.ClassLikeDeclaration, name = ts.isExpression(o) && !o.name ? inferred(o) : undefined;
@@ -375,6 +398,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isNewExpression(o)) e = run("$N", at(o), e);
       const kind = makers.get(o);
       if (kind) e = run("$M", f.createStringLiteral(kind), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
+      const same = argumentsAt.get(o);
+      if (same) e = run("$M", f.createStringLiteral("obj"), at(same), e);
       const test = valueOf.has(o) ? tests.get(o) : undefined;
       if (test) e = run("$T", at(o), f.createArrayLiteralExpression(test.map((c) => f.createStringLiteral(c))), e);
       if (valueOf.has(o)) e = run("$S", spot("value", o), e);
@@ -391,7 +416,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "G", "B", "C", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  const prelude = `import { ${["S", "F", "G", "B", "C", "K", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots, blind };       // (a `#!` is one only on the first line)
 }
 
@@ -462,7 +487,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj" && i[0] === "fn") return [["proto", fns.get(i[2])!]];
         if (v[0] === "obj" && i[0] === "new") return proof.at(i[2]).flatMap(({ value }): Sight[] => (value[0] === "fn" && fns.has(value[1]) ? [["inst", fns.get(value[1])!]] : []));
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
-        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" ? [["obj", at]] : [["outside"]];
+        if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" || l.argumentsAt.has(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
         // (a cloned collection may be inside the result, or come from a call of structuredClone by another name:

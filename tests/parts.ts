@@ -3,7 +3,7 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, load, position, type Result } from "../src/check.ts";
-import { ASYNC_ITERATOR, ITERATOR, sources, target, type Args, type Instr } from "../src/ir.ts";
+import { SYMBOLS, sources, target, type Args, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
@@ -51,6 +51,7 @@ function reads(i: Instr): Read[] {
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]], (q) => ["getSuper", i[1], i[2], q, i[4]]];
     case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
     case "setIndex": case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];
+    case "accessorIndex": return [(q) => ["accessorIndex", q, i[2], i[3], i[4]], (q) => ["accessorIndex", i[1], q, i[3], i[4]], (q) => ["accessorIndex", i[1], i[2], q, i[4]]];
     case "elem": case "values": return [(q) => [i[0], i[1], q]];
     case "putElem": return [(q) => ["putElem", q, i[2]], (q) => ["putElem", i[1], q]];
     case "spread": return [(q) => ["spread", q, i[2], i[3], i[4]], (q) => ["spread", i[1], q, i[3], i[4]]];
@@ -106,8 +107,8 @@ export const parts: Record<string, () => string[]> = {
       // (in the order of the text, whatever runs first)
       ["const f = (): any => { debugger; }; void import.meta; f();", "1:24 DebuggerStatement", "1:42 MetaProperty"],
       ["debugger;", "1:1 DebuggerStatement"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
-      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(x = yield 1): any { } f();", "1:23 yield outside of a generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["function f(): void { for await (const x of [1]) void x; } f();", "1:22 for await outside of an async function"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
-      ["class A { get [A.name]() { return 1; } }", "1:11 GetAccessor in a class"], ["class A { [A.name]() { } }", "1:11 MethodDeclaration in a class"],
+      ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(x = yield 1): any { } f();", "1:23 yield outside of a generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["function f(): void { for await (const x of [1]) void x; } f();", "1:22 for await outside of an async function"],
+      ["void { #x: 1 };", "1:8 a private name in an object literal"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
       ["let a = ;", "1:1 what TypeScript calls an error: Expression expected.", "1:8 , which the program does not declare"], ["if (1) 2 else 3", "1:1 what TypeScript calls an error: ';' expected."], ["1; void (2", "1:1 what TypeScript calls an error: ')' expected."], ["const b = 1; { let c; let c; }", "1:20 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'.", "1:27 what TypeScript calls an error: Cannot redeclare block-scoped variable 'c'."],
     ];
@@ -137,7 +138,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
-      `import { $S as $S, $F as $F, $G as $G, $B as $B, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
+      `import { $S as $S, $F as $F, $G as $G, $B as $B, $C as $C, $K as $K, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
       `    static { $C("0:84", this, [["m n", "30:82", "value"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
@@ -178,7 +179,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   },
   // (what TypeScript's declarations do not have is an `any`, and nobody would be asked for what comes of it)
   "the types of the library's functions"() {
-    const of = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`), things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()", [ASYNC_GENERATOR]: "(async function* (): AsyncGenerator<number, number, number> { return 1; })()", [PROMISE]: "Promise.resolve(1)" };
+    const symbols = new Map([...SYMBOLS].map(([s, k]) => [k, `[Symbol.${s}]`])), of = (k: string): string => symbols.get(k) ?? `.${k}`, things: Record<string, string> = { [EACH]: "new Map<number, number>().keys()", [HELPER]: "new Map<number, number>().keys().map((x) => x)", [GENERATOR]: "(function* (): Generator<number, number, number> { return 1; })()", [ASYNC_GENERATOR]: "(async function* (): AsyncGenerator<number, number, number> { return 1; })()", [PROMISE]: "Promise.resolve(1)" };
     // (these four give primitives and the last gives nothing. TypeScript 5.9 has no declaration for them)
     const old = new Set(["getYear", "setYear", "toGMTString", "RegExp.escape", "Error.captureStackTrace"]);
     const uses = [...[...arrayCalls.keys()].map((k) => `([] as number[])${of(k)}`), ...[...libraryClasses].flatMap(([name, c]) => c.methods.flatMap(([ks]) => ks.filter((k) => !old.has(k)).map((k) => `${things[name] ?? `(null! as ${name}${/Map/.test(name) ? "<any, any>" : /Set/.test(name) ? "<any>" : ""})`}${of(k)}`))), ...[...libraryCalls.keys()].filter((k) => !old.has(k)), ...libraryConstants.keys(), ...libraryNews.keys()];

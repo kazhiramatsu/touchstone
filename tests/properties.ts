@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load } from "../src/check.ts";
-import { NUMBERED, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
+import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
@@ -134,14 +134,15 @@ function ofPrograms(seed: number): void {
 
 // ----- the IR -----
 
-const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none"].map(spell);
+const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none", TO_PRIMITIVE, TO_STRING_TAG, HAS_INSTANCE].map(spell);
 const KINDS: PKind[] = ["num", "str", "bool", "other"], MAKES: Makes[] = ["objects", "objects", "objects", "nothing", "generators", "library", "unknown"];
 function ir(r: Random): { program: Program; places: number } {
   const classes = r.below(4), fns = 1 + r.below(6), per = 5, places = fns * per + 4;
   // (functions and classes stand inside of each other as in a text: what a function makes is never around it)
   const around = Array.from({ length: fns }, (_, f) => (f === 0 ? -1 : r.below(f))), of = Array.from({ length: classes }, () => r.below(fns));
   const inside = (f: number): number[] => around.flatMap((a, g) => (a === f ? [g] : []));
-  const program: Program = { fns: [], classes: [], home: Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))) };
+  const home = Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))), modules = home.flatMap((f, q) => (f === 0 ? [q] : []));
+  const program: Program = { fns: [], classes: [], hint: modules.length && r.chance(0.7) ? [r.pick(modules)] : [], home };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
     program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.2) ? { library: true as const } : {}),
@@ -165,7 +166,7 @@ function ir(r: Random): { program: Program; places: number } {
       () => ["accessor", q(), q(), r.chance(0.3) ? null : k(), r.chance(0.5)], () => ["delete", q(), r.chance(0.3) ? null : k()],
       () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["update", q(), q(), k(), q(), r.pick(["or", "and", "xor"])],
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
-      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
       () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
@@ -185,7 +186,9 @@ function* without(c: Cert): Generator<[string, Cert]> {
   const anywhere = (o: number, k = ""): number[] => [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
-  for (const list of ["getters", "setters"] as const) for (const [n, [o, k, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} of the ${list} .${k} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, k, t]) }))];
+  // (and under a name what it may have under any)
+  const under = (list: "getters" | "setters", o: number, k: string): number[] => c[list].flatMap(([v, l, s]) => (v === o && l !== k && (l === ANY_NAME || l === NUMBERED && namesElement(k)) ? of(s) : []));
+  for (const list of ["getters", "setters"] as const) for (const [n, [o, k, s]] of c[list].entries()) for (const [i, v] of of(s).entries()) if (!under(list, o, k).includes(v)) yield [`${is(of(s)[i]!)} of the ${list} .${k} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, k, t]) }))];
   for (const list of ["links", "finds"] as const) for (const [n, [o, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} among the ${list} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, t]) }))];
   for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
   for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];

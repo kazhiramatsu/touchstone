@@ -130,6 +130,7 @@ def instr (j : Json) : M Instr := do
   | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i))
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s))
   | [.str "defineIndex", o, i, s] => pure (.defineIndex (← nat o) (← nat i) (← nat s))
+  | [.str "accessorIndex", o, i, s, .bool get] => pure (.accessorIndex (← nat o) (← nat i) (← nat s) get)
   | [.str "elem", d, o] => pure (.elem (← nat d) (← nat o))
   | [.str "putElem", o, s] => pure (.putElem (← nat o) (← nat s))
   | [.str "spread", o, s, drop, to] => pure (.spread (← nat o) (← nat s) (← nat drop) (← nat to))
@@ -177,7 +178,7 @@ def cls (j : Json) : M Class := do
          library := flag j "library", hidden := flag j "hidden" }
 
 def program (h : IO.FS.Handle) : IO Program := do
-  pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat }
+  pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat, hint := (← all h "hint" nat)[0]? }
 
 /-- A goal: the place, and the classes one of which an instance there has to be of. -/
 def goal (j : Json) : M (PlaceId × List ClassId) := do
@@ -314,6 +315,7 @@ def ofInstr : Instr → Json
   | .index d o i => row "index" [ofNat d, ofNat o, ofNat i]
   | .setIndex o i s => row "setIndex" [ofNat o, ofNat i, ofNat s]
   | .defineIndex o i s => row "defineIndex" [ofNat o, ofNat i, ofNat s]
+  | .accessorIndex o i s get => row "accessorIndex" [ofNat o, ofNat i, ofNat s, .bool get]
   | .elem d o => row "elem" [ofNat d, ofNat o]
   | .putElem o s => row "putElem" [ofNat o, ofNat s]
   | .spread o s drop to => row "spread" [ofNat o, ofNat s, ofNat drop, ofNat to]
@@ -343,6 +345,6 @@ def ofProgram (p : Program) : Json :=
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
       ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
       (if c.hidden then [("hidden", Json.bool true)] else [])))),
-    ("home", .arr (p.home.map ofNat))]
+    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList)]
 
 end Touchstone.Json

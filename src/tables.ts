@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { ITERATOR, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
+import { HAS_INSTANCE, ITERATOR, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -13,16 +13,17 @@ export const stringMembers = new Set(["length", "anchor", "at", "big", "blink", 
   "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase",
   ITERATOR]);
 /** The members of each kind of primitive besides the objects'. */
-export const primMembers: Record<PKind, ReadonlySet<string>> = { str: stringMembers, num: new Set(["toExponential", "toFixed", "toPrecision"]), bool: new Set(), other: new Set(["description"]) };
+export const primMembers: Record<PKind, ReadonlySet<string>> = { str: stringMembers, num: new Set(["toExponential", "toFixed", "toPrecision"]), bool: new Set(), other: new Set(["description", TO_PRIMITIVE, TO_STRING_TAG]) };
 
 export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
   "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes",
   "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce",
   "reduceRight", "toReversed", "toSorted", "toSpliced", "with", ITERATOR]);
-export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]);
+export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy", HAS_INSTANCE]);
 export const libraryStatics = new Set(["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "asUintN", "asIntN", "for", "keyFor"]);
 
-const NONE: ReadonlySet<string> = new Set();
+/** One that is async or a generator, which `new` makes nothing of, has a tag. */
+const NONE: ReadonlySet<string> = new Set(), TAG: ReadonlySet<string> = new Set([TO_STRING_TAG]), LIBRARYS: ReadonlySet<string> = new Set([...TAG, ...libraryStatics]);
 
 export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd",
@@ -57,6 +58,8 @@ export const leadsToPrototype = (k: string): boolean => k === "prototype" || k =
 /** May a primitive of the kind, made as the program runs, have this text? (That none is one of those two is assumed: see
  *  Tables.lean.) */
 export const maySpell = (w: PKind, k: string): boolean => (w === "num" || w === "other" ? namesElement(k) : w === "bool" || !leadsToPrototype(k));
+/** The names under which an object is asked for the primitive that it becomes. */
+export const coercers = ["toString", "valueOf", TO_PRIMITIVE];
 /** Is it a private name of a class (`#m`)? */
 const isPrivate = (k: string): boolean => k.startsWith("\ue001") && k !== ITERATOR;
 
@@ -85,8 +88,8 @@ export class Tables {
   member(c: number, k: string): [c: number, m: Member] | undefined { return this.found[c]!.get(k); }
   /** What `new` makes of the function. */
   makes(f: number): Makes { return this.p.fns[f]!.makes; }
-  /** What a function has of its own under such names, if it is one of the library's. */
-  statics(f: number): ReadonlySet<string> { return this.makes(f) === "library" ? libraryStatics : NONE; }
+  /** What a function has besides what every function has. */
+  statics(f: number): ReadonlySet<string> { return this.makes(f) === "library" ? LIBRARYS : this.makes(f) === "objects" ? NONE : TAG; }
   /** The names of the members that a class and those above it have for their instances, and those of accessors. */
   members(c: number): string[] { return [...new Set(this.chain(c).flatMap((q) => this.p.classes[q]!.members.map(([k]) => k)))]; }
   accessorsOf(c: number): string[] { return this.members(c).filter((k) => this.member(c, k)?.[1][1] === "accessor"); }
@@ -170,6 +173,8 @@ export class Tables {
   /** May it get a property of its own under a name that nobody knows? (Not one of the library's functions or classes nor its
    *  prototype, which the library reads under some names itself.) */
   definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || ((a[0] === "cls" || a[0] === "proto") && !this.p.classes[a[1]]!.library) || (a[0] === "fn" && this.makes(a[1]) !== "library"); }
+  /** And an accessor? A function may not, which has `call`, `apply` and `bind`. */
+  accessorsAny(a: AVal): boolean { return a[0] !== "fn" && this.definesAny(a); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
     const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
     if (o[0] === "undef") return "throws";

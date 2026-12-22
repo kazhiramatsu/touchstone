@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ASYNC_ITERATOR, ITERATOR, type Instr, type PKind } from "./ir.ts";
+import { ASYNC_ITERATOR, HAS_INSTANCE, ITERATOR, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Instr, type PKind } from "./ir.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
@@ -17,7 +17,13 @@ export interface Out {
   /** Has one of the program's classes a static `name`, in the place of the one that every function has? */
   readonly named: boolean;
   /** The names under which the program has an accessor somewhere. */
-  readonly accessors: ReadonlySet<string>;
+  readonly accessors: { has(k: string): boolean; readonly size: number };
+  /** The library's symbols that the program names, by their names here. */
+  readonly symbols: ReadonlySet<string>;
+  /** Does it name `bind`? */
+  readonly binds: boolean;
+  /** Was the program seen to give something an accessor by a descriptor under a name that is worked out? */
+  readonly describes: boolean;
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
    *  does. */
   code(params: number, body: (o: Out, args: number[], d: number) => void): number;
@@ -99,6 +105,22 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
   return x;
 }
 
+/** `x instanceof e`: what `e` has for `[Symbol.hasInstance]`, itself or above it, is called for it with the value. (What every
+ *  function has from the library asks nobody. One that `bind` has made asks the function that it was made of.) */
+export function instance(o: Out, x: number, e: number): void {
+  if (!o.symbols.has(HAS_INSTANCE)) return;
+  const all = copied(o, e), f = o.temp(), g = o.temp();
+  o.emit(["protoOf", all, all]);
+  o.emit(["own", f, all, HAS_INSTANCE]);
+  o.emit(["accessor", g, all, HAS_INSTANCE, true]);
+  o.emit(["call", f, g, e, []]);
+  o.emit(["call", o.temp(), f, e, [x]]);
+  if (!o.binds) return;
+  const fn = o.temp();
+  o.emit(["assume", fn, e, ["made", "function"], true]);
+  refusedWhere(o, fn, "`instanceof` with a function, which `bind` may have made");
+}
+
 /** What Node asks an object that it prints for (it might be a URL), and besides that one that nobody catches. An accessor can
  *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
 export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
@@ -109,9 +131,9 @@ export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOff
  *  its name, which may be the program's. `hidden`: it shows what stands on the prototypes too. */
 export function show(o: Out, vs: number[], hidden = false): void {
   const kinds = ["Map", "Set"].filter((k) => o.names(k)), asked = PRINTED.filter((k) => o.accessors.has(k)), errors = ERRORS.some((k) => o.names(k));
-  const views = SHOWN.filter(([c]) => o.names(c));
-  if (!(kinds.length || o.named || asked.length || errors || views.length) || !vs.length) return;
-  const all = copied(o, ...vs), up = hidden || o.relinks || o.named ? chain(o, all) : all;
+  const views = SHOWN.filter(([c]) => o.names(c)), tagged = o.accessors.has(TO_STRING_TAG), instances = o.symbols.has(HAS_INSTANCE);
+  if (!(kinds.length || o.named || asked.length || errors || views.length || tagged || instances) || !vs.length) return;
+  const all = copied(o, ...vs), up = hidden || o.relinks || o.named || instances ? chain(o, all) : all;
   o.emit(["values", all, all]);
   // (a class is shown with its `prototype` then, that with its `constructor`, and both are looked at as everything else is)
   if (hidden) {
@@ -122,11 +144,24 @@ export function show(o: Out, vs: number[], hidden = false): void {
   }
   if (o.relinks) o.emit(["copy", all, unnamed(o, up)]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
-  // (Node shows these too, even where a class below has something else there)
+  if (tagged) read(o, all, TO_STRING_TAG);
+  // (whose instance it is it asks each `constructor` on the way up, which may be a function of the program's, and where none
+  //  says that it is one of its own it asks them the same of each prototype)
+  const makers = o.temp();
+  if (instances) {
+    const of = copied(o, all);
+    o.emit(["assume", makers, read(o, copied(o, all, up), "constructor"), ["typeof", "function"], true]);
+    if (o.relinks) o.emit(["assume", of, up, ["made", "outside"], false]);
+    instance(o, of, makers);
+  }
+  // (Node shows these too, even where a class below has something else there. For a coder it makes an object that holds them, and
+  //  asks whose instance that is)
   for (const [c, ks] of views) {
-    const v = o.temp();
+    const v = o.temp(), it = o.temp(), made = instances && c !== "DataView";
     o.emit(["assume", v, all, ["inst", o.classOf(c)], true]);
-    for (const k of ks) o.emit(["copy", all, read(o, v, k)]);
+    if (made) o.emit(["obj", it]);
+    for (const k of ks) { const x = read(o, v, k); o.emit(["copy", all, x]); if (made) o.emit(["define", it, k, x]); }
+    if (made) instance(o, it, makers);
   }
   if (errors) {
     const e = o.temp();
@@ -820,7 +855,7 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   "BigInt.length": "num", "BigInt.name": "str",
   ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, opaque])),
-  "Symbol.iterator": "other", "Symbol.asyncIterator": "other",
+  ...Object.fromEntries([...SYMBOLS.keys()].map((k): [string, Constant] => [`Symbol.${k}`, "other"])),
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",
@@ -893,8 +928,8 @@ export function copying(o: Out, from: number): void {
 const prototyped = (o: Out, v: number): void => { const f = o.temp(); o.emit(["assume", f, v, ["typeof", "function"], true]); refusedWhere(o, f, "the names of a function, `prototype` among them"); };
 /** What `Object.defineProperty(to, key, desc)` reads of the descriptor, by [[Get]] as the library does, so that its getters
  *  run, and what the object gets of it: a value of its own under the name, or an accessor of a function of the program's.
- *  A function from outside would be called with the program's object, and an accessor under a name that is worked out could
- *  stand anywhere: neither has a rule. Whether the property can be written, counted or defined again takes nothing away
+ *  A function from outside would be called with the program's object, which has no rule, and no more has an accessor under a
+ *  name that is worked out where the program was not seen to give one. Whether the property can be written, counted or defined again takes nothing away
  *  from what may stand anywhere, and what a store into it throws is the engine's error, which every catch has. */
 function defined(o: Out, to: number, key: number, k: string | undefined, desc: number): void {
   const counted = read(o, desc, "enumerable");
@@ -910,13 +945,13 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     o.emit(["assume", mine, fn, ["made", "function"], true]);
     o.emit(["assume", other, fn, ["made", "function"], false]);
     refusedWhere(o, other, "an accessor that is no function of the program's");
-    if (k === undefined) { refusedWhere(o, mine, "an accessor under a name that is worked out"); continue; }
+    if (k === undefined && !o.describes) { refusedWhere(o, mine, "an accessor under a name that is worked out"); continue; }
     // (only where there is one: an object that cannot have an accessor of its own has no rule, even of no function. One of
     //  the library's classes may be read by the library itself, which asks no accessor of its own: a promise's
     //  `constructor`)
     const on = o.temp(), theirs = o.temp();
     o.emit(["assume", on, at, ["there", mine], true]);
-    o.emit([which, on, k, mine]);
+    o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : [which, on, k, mine]);
     o.emit(["assume", theirs, o.theirs(at), ["there", mine], true]);
     refusedWhere(o, theirs, "an accessor of an object of the library's");
   }
@@ -931,9 +966,9 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     const g = o.temp(), f = o.temp(), on = o.temp();
     o.emit(["accessor", g, proto, k ?? null, get]);
     o.emit(["assume", f, g, ["there", yes], true]);
-    if (k === undefined) { refusedWhere(o, f, "an accessor under a name that is worked out"); continue; }
+    if (k === undefined && !o.describes) { refusedWhere(o, f, "an accessor under a name that is worked out"); continue; }
     o.emit(["assume", on, proto, ["there", f], true]);
-    o.emit([which, on, k, f]);
+    o.emit(k === undefined ? ["accessorIndex", on, key, f, get] : [which, on, k, f]);
   }
   // (nor is what they have from the beginning: a class its name and its length, its prototype the `constructor`)
   const fn = o.temp();
@@ -1279,10 +1314,10 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
 export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
  *  of one function of Node's, the first of which comes first there. `statics`: what the class has itself, besides what every
- *  function has. `texts`: what stands on its prototype and is no method. `outside`: there are instances that the program did not
+ *  function has. `texts`: what stands on its prototype and is no method, and `tagged` that a `[Symbol.toStringTag]` does. `outside`: there are instances that the program did not
  *  make (a message of another thread may hold one). `hidden`: no program can name it, and its instances inherit from another
  *  object than its prototype. */
-export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; outside?: true; hidden?: true }
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; tagged?: true; outside?: true; hidden?: true }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
@@ -1379,10 +1414,10 @@ export const libraryClasses = new Map<string, LibraryClass>([
     }],
     methods: [[["toString"], [0, (o, self, _args, d) => { headed(o, self); o.emit(["prim", d, "str"]); }]]] }],
   ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [] }]),
-  ["Map", { outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
+  ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],
-  ["Set", { outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
+  ["Set", { tagged: true, outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
     [["values", "keys", ITERATOR], each((o, self) => read(o, self, VALUES))], [["entries"], each((o, self) => pair(o, read(o, self, VALUES), read(o, self, VALUES)))],
     ...["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"].map((k): LibraryClass["methods"][number] => [[k], norule(`a Set's ${k}`)])] }],
   // (asked for its text of JSON it asks itself for its `toISOString`)
@@ -1392,24 +1427,30 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["setDate", "setFullYear", "setHours", "setMilliseconds", "setMinutes", "setMonth", "setSeconds", "setTime", "setUTCDate", "setUTCFullYear", "setUTCHours", "setUTCMilliseconds", "setUTCMinutes", "setUTCMonth", "setUTCSeconds", "setYear"], [4, (o, _self, args, d) => { coerce(o, args); o.emit(["prim", d, "num"]); }]],
     [["toString", "toDateString", "toTimeString", "toISOString", "toUTCString", "toGMTString"], gives("str")],
     [["toLocaleString", "toLocaleDateString", "toLocaleTimeString"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
+    // (it asks whatever it is given for the two, until one gives a primitive)
+    [[TO_PRIMITIVE], [1, (o, self, _args, d) => {
+      const r = o.temp();
+      for (const k of ["toString", "valueOf"]) o.emit(["callm", r, self, k, []]);
+      for (const t of ["undefined", "string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", d, r, ["typeof", t], true]);
+    }]],
     [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["undef", d]); }]],
   ] }],
   // (only a buffer can stand behind a view: it comes from outside, and the offset and length become numbers)
-  ["DataView", { outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],
+  ["DataView", { tagged: true, outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],
     getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
     methods: [...viewMethods(numbersOfView, "num"), ...viewMethods(bigintsOfView, "other")] }],
-  ["TextEncoder", { getters: [["encoding", gives("str")]], methods: [
+  ["TextEncoder", { tagged: true, getters: [["encoding", gives("str")]], methods: [
     [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
     [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
   ] }],
-  ["TextDecoder", { ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
+  ["TextDecoder", { tagged: true, ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
   ] }],
-  ["WeakMap", { ctor: keeps("set", entry), methods: mapped }],
-  ["WeakSet", { ctor: keeps("add", (_o, x) => [x]), methods: held }],
+  ["WeakMap", { tagged: true, ctor: keeps("set", entry), methods: mapped }],
+  ["WeakSet", { tagged: true, ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (the executor runs at once, with the functions that settle the promise: they are made for it. Every promise is made
   //  so, and Node may hand any of them to a listener)
-  [PROMISE, { outside: true, statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
+  [PROMISE, { tagged: true, outside: true, statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
     const resolve = o.temp(), reject = o.temp(), s: Settled = { p: self, resolve, reject };
     o.emit(["copy", o.promises(), self]);
     o.emit(["fn", resolve, o.code(1, (o, [v], d) => { settle(o, s, v!); o.emit(["undef", d]); })]);
@@ -1446,7 +1487,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       o.emit(["callm", d, withNone, "then", [notFn, notFn]]);
     }]],
   ] }],
-  [EACH, { hidden: true, fields: constructors, methods: [
+  [EACH, { tagged: true, hidden: true, fields: constructors, methods: [
     [["next"], next], [[ITERATOR], itself],
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
     [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
@@ -1472,7 +1513,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ] }],
   // (`return(v)` waits for v first, and then hands it on where the generator stands, to a `yield*` too; its prototype's
   //  `[Symbol.asyncIterator]()` gives itself)
-  [ASYNC_GENERATOR, { hidden: true, fields: constructors, methods: [
+  [ASYNC_GENERATOR, { tagged: true, hidden: true, fields: constructors, methods: [
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); promisedStep(o, self, d); }]],
     [["return"], [1, (o, self, [v], d) => {
       const w = awaited(o, v!), object = o.temp(), thenable = o.temp(), why = o.temp(), told = o.temp();
@@ -1520,8 +1561,9 @@ export const borrowed = new Map<string, { method: ArrayCall; name: string }>();
 const borrow = (from: string, k: string, method: ArrayCall, name?: string): void => {
   borrowed.set(`${from}.prototype.${k}`, { method, name: name ?? MADE });
 };
-// (toString asks for Symbol.toStringTag. No program here can install a getter under that symbol.)
-borrow("Object", "toString", (o, _a, _args, d) => o.emit(["prim", d, "str"]));
+/** Object's toString asks for the text that names the object, which a getter may give. */
+const asksTag = (o: Out, v: number): void => { if (o.accessors.has(TO_STRING_TAG)) read(o, v, TO_STRING_TAG); };
+borrow("Object", "toString", (o, a, _args, d) => { asksTag(o, a); o.emit(["prim", d, "str"]); });
 borrow("Object", "valueOf", (o, a, _args, d) => o.emit(["copy", d, boxed(o, a)]));
 borrow("Object", "hasOwnProperty", asksKey);
 borrow("Object", "propertyIsEnumerable", asksKey);
@@ -1539,8 +1581,8 @@ for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "Tex
   for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
     for (const k of keys) borrow(name, k, (o, a, args, d) => {
       const self = o.temp();
-      // (toJSON asks whatever it is given for its own toISOString)
-      if (name === "Date" && k === "toJSON") o.emit(["copy", self, a]);
+      // (toJSON asks whatever it is given for its own toISOString, and what makes a primitive of a date that too)
+      if (name === "Date" && (k === "toJSON" || k === TO_PRIMITIVE)) o.emit(["copy", self, a]);
       else o.emit(["assume", self, a, ["inst", o.classOf(name)], true]);
       body(o, self, args.slice(0, count), d);
     // (Date groups different methods with the same rule. Only the two names for UTC are aliases.)
@@ -1579,6 +1621,7 @@ const asksFor = (k: string): ArrayCall => (o, v, _args, d) => {
   o.emit(["assume", other, v, ["arr"], false]);
   o.emit(["coerce", a]);
   o.emit(["prim", d, "str"]);
+  asksTag(o, other);
   o.emit(["callm", d, other, k, []]);
 };
 borrow("Object", "toLocaleString", asksFor("toString"));

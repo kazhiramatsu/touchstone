@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 213 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 235 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -183,16 +183,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 984 programs | 677 answered, none wrongly (4,475 goals, 4,030 proved or never reached; 4,382,000 values seen); 301 "cannot tell". 51 of the 677 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 984 programs | 714 answered, none wrongly (4,660 goals, 4,210 proved or never reached; 4,438,000 values seen); 270 "cannot tell". 53 of the 714 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), 2,100 with 9,000 for what functions make (`made`), and 5,000 with 1,300 for what is printed (`shown`, of which Node asks for little) |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), 2,100 with 9,000 for what functions make (`made`), 5,000 with 1,300 for what is printed (`shown`, of which Node asks for little), and 2,700 with 17,000 for names that are worked out (`worked`) |
 | TypeScript's own test programs, with calls added | 4,037 compared, 843,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
-| the tables, every sort of value and every name | 245,000 questions to Node, nothing left out |
+| the tables, every sort of value and every name | 258,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing; with a function at every position 690 programs and 560,000 values |
-| the kernel | 859 lines, its rules, tables and the form of programs 1,626, the proof 3,668 |
+| the kernel | 894 lines, its rules, tables and the form of programs 1,665, the proof 3,833 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
@@ -868,6 +868,38 @@ or something from outside as a function's `prototype`, as for any object; and th
 (`Object.getOwnPropertyNames(f)`), `prototype` among them. Asked of it: 47 new faults in the checker and 13 in the kernel, the
 functions of every kind in `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`made`). Of the
 984 programs 23 more are answered (cannot tell 324 to 301), none wrongly; tsc-ts keeps its answer and its memory, and takes 1% longer.
+
+**Names that are worked out, as built** (2026-12-23): members of classes and literals whose names the program works out,
+`arguments`, and what an object says of itself under the library's symbols. (Until then a program with one of them had no
+answer.)
+
+- **A member whose name is worked out stands under every name that this may spell.** A method and a value are defined there as
+  `Object.defineProperty` does it. An accessor needed an instruction of its own (`accessorIndex`): the kernel keeps it under a
+  name that no property has (`anyName`, and `numbered` where the name can only be a number's or a symbol's), and every question
+  for a name looks there as well (`under`). A function can get none so, for its `call`, `apply` and `bind` are written out as
+  the calls that they make.
+- **What a getter gives may be called.** `o.m()` with an accessor `m` runs that and calls what it gives (`invokeGets`); if that
+  is one of the library's functions there is no rule.
+- **`arguments` is one object for every call, there from the beginning on.** It has what the parameters were given, and what
+  came beyond them, by numbers; asking for its `callee` throws. An arrow function sees that of the function around it. What is
+  stored in it does not come back into the parameters, for modules are strict.
+- **Five of the library's symbols are names** (`SYMBOLS` in `src/ir.ts`): those of the two kinds of iterators, `toPrimitive`,
+  `toStringTag` and `hasInstance`. Where the program puts one in a variable, every symbol that nobody knows may be it
+  (`aliased` in `src/lower.ts`).
+- **`[Symbol.toPrimitive]` is asked beside `toString` and `valueOf`** wherever an object becomes a primitive (`coercers`). It is
+  told which one is wanted, and that is one of three texts in a place of the module's own (`hint`). **`[Symbol.toStringTag]`** is
+  asked by the library's `toString`, and by printing.
+- **`x instanceof C` calls what C has under `[Symbol.hasInstance]`** (`instance` in `src/library.ts`), which may say of anything
+  what it likes: in a program that names the symbol, `instanceof` tells nothing of `x`.
+- **Node asks for these names too when it prints**: a thing for its tag, and each `constructor` on the way up whether the thing is
+  an instance of it. The grammar `shown` found that, and that Node makes an object of its own to show a `TextEncoder` by.
+
+Without a rule are still: an accessor that a function gets under a name that is worked out; the other symbols (`species`,
+`unscopables`, `isConcatSpreadable`, `asyncDispose` and so on), and `const { iterator } = Symbol`; `instanceof` with what `bind`
+made, in a program that names `hasInstance`; a private name in a literal; and `arguments` in a field's initializer or a static
+block, where TypeScript does not take it either. Asked of it: 76 new faults in the checker and 22 in the kernel, the names in
+`tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`worked`). Of the 984 programs 31 more
+are answered (cannot tell 301 to 270), none wrongly; tsc-ts keeps its answer, its time and its memory.
 
 ## Others
 

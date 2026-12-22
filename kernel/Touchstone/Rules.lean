@@ -540,6 +540,16 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → definesOn p v.sort k = false → May p unknown
   | defineIndexAsks {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
+  | getterIndex {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s true) →
+      May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → accessorOn p v.sort k = true →
+      May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
+  | setterIndex {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s false) →
+      May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → accessorOn p v.sort k = true →
+      May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
+  | accessorIndexUnknown {a n o i s b v x k} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
+      May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → accessorOn p v.sort k = false → May p unknown
+  | accessorIndexAsks {a n o i s b v x} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
   | elem {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .elems → May p (field v k w) → May p (p.holds a d w)
   /-- a hole is iterated as undefined -/
@@ -607,11 +617,12 @@ inductive May (p : Program) : Fact → Prop where
       v.sort ≠ .obj → May p unknown
   | values {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
-  -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`
+  -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`, or the method that it has
+  -- for this, which is told what is wanted
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
   | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → May p (field v k w) → May p (coerced w)
-  | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k = "toString" ∨ k = "valueOf" →
-      May p (invoke .main none v v k ⟨[], none⟩ none)
+  | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k ∈ coercers →
+      May p (invoke .main none v v k (p.hinted k) none)
   -- calls
   | callm {a n d o k args v} : May p (runs a) → p.instr a.fn n = some (.callm d o k args) → May p (p.holds a o v) →
       May p (invoke a (some n) v v k args (some d))
@@ -623,8 +634,16 @@ inductive May (p : Program) : Fact → Prop where
       May p (call a n g e s args d)
   | invokeOwnOutside {a n o s k args d w} : May p (invoke a n o s k args d) → May p (field o k w) →
       callsLibrary p w.sort = true → May p unknown
-  /-- a getter gives the method (the lowering reads a property with such a name before it calls it) -/
-  | invokeGetter {a n o s k args d g e} : May p (invoke a n o s k args d) → May p (getter o k g e) → May p unknown
+  /-- a getter gives the method: it runs, and what it gives is called -/
+  | invokeGetter {a n o s k args d g e} : May p (invoke a n o s k args d) → May p (getter o k g e) →
+      May p (call a n g e s ⟨[], none⟩ none)
+  | invokeGets {a n o s k args d g e fn h i} : May p (invoke a n o s k args d) → May p (getter o k g e) →
+      p.fns[g]? = some fn → May p (p.holds (.call a n g e s) fn.ret (.fn h i)) → May p (call a n h i s args d)
+  | invokeGetsOutside {a n o s k args d g e fn w} : May p (invoke a n o s k args d) → May p (getter o k g e) →
+      p.fns[g]? = some fn → May p (p.holds (.call a n g e s) fn.ret w) → callsLibrary p w.sort = true → May p unknown
+  /-- the library's `toString` asks the object for its tag -/
+  | invokeTag {a n o s args d g e} : May p (invoke a n o s "toString" args d) → May p (getter s toStringTag g e) →
+      May p (call a n g e s ⟨[], none⟩ none)
   | invokeAbove {a n c i c' j s k args d g e} : May p (invoke a n (.cls c i) s k args d) → c' ∈ p.chain c →
       May p (field (.cls c' j) k (.fn g e)) → May p (call a n g e s args d)
   | invokeAboveOutside {a n c i c' j s k args d w} : May p (invoke a n (.cls c i) s k args d) → c' ∈ p.chain c →

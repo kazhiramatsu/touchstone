@@ -42,6 +42,7 @@ export function show(l: Lowered): string {
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
       case "defineIndex": return `${p(i[1])}[${p(i[2])}] := ${p(i[3])}`;
+      case "accessorIndex": return `${p(i[1])}[${p(i[2])}] ${i[4] ? "from" : "to"} ${p(i[3])}`;
       case "elem": return `${p(i[1])} = each ${p(i[2])}`;
       case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
       case "spread": return `${p(i[1])} from ${i[4]} gets ...${p(i[2])} from ${i[3]}`;

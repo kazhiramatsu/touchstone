@@ -4,7 +4,7 @@
 // A table may say too much. What is looked for is a value that Node gives and the table leaves out, a call that the table
 // takes to throw and that does not, and a function of the program that runs where the table says none does.
 import { fileURLToPath } from "node:url";
-import { ITERATOR, type AVal, type Fn, type Makes, type Program } from "../src/ir.ts";
+import { SYMBOLS, type AVal, type Fn, type Makes, type Program } from "../src/ir.ts";
 import { Tables, mayArr, mayBig, mayEq, mayStr, mayTypeof, namesElement, plain } from "../src/tables.ts";
 
 /** Runs of the program's own functions. */
@@ -17,13 +17,16 @@ class E extends D { }
 function own(this: unknown): number { ran++; return 4; }
 const arrow = (): number => { ran++; return 5; };
 function* some(): Generator<number> { ran++; yield 6; }
+const later = async (): Promise<number> => { ran++; return 7; };
+async function* each(): AsyncGenerator<number> { ran++; yield 8; }
 const bound = own.bind(undefined), itsPrototype = own.prototype as unknown;
 /** The program's functions and some that are not its, by what `new` makes of them. */
 const FNS: [f: unknown, makes: Makes][] = [[own, "objects"], [A.prototype.m, "nothing"], [B.prototype.m, "nothing"], [B.prototype.n, "nothing"], [C.prototype.toString, "nothing"], [C.prototype.valueOf, "nothing"],
-  [D.prototype.constructor, "nothing"], [arrow, "nothing"], [some, "generators"], [bound, "unknown"], [String, "library"], [Object.keys, "library"], [[].push, "library"]];
+  [D.prototype.constructor, "nothing"], [arrow, "nothing"], [some, "generators"], [bound, "unknown"], [String, "library"], [Object.keys, "library"], [[].push, "library"], [later, "nothing"], [each, "generators"]];
 const PROGRAM: Program = {
   fns: FNS.map(([, makes], f): Fn => ({ name: `f${f}`, self: 0, params: [], rest: null, ret: 0, makes, code: [] })),
   home: [],
+  hint: [],
   classes: [
     { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false, born: [] },
     { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false, born: [] },
@@ -33,7 +36,7 @@ const PROGRAM: Program = {
   ],
 };
 const CLASSES = [A, B, C, D, E];
-const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, A.prototype, B.prototype, C.prototype, own.prototype, some.prototype, ...FNS.flatMap(([f, makes]) => (makes === "library" ? [] : [f]))]);
+const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, A.prototype, B.prototype, C.prototype, own.prototype, some.prototype, each.prototype, ...FNS.flatMap(([f, makes]) => (makes === "library" ? [] : [f]))]);
 
 /** Values of every sort, made anew for each question: what is asked may change them. */
 const VALUES: [AVal, () => unknown][] = [
@@ -42,7 +45,7 @@ const VALUES: [AVal, () => unknown][] = [
   [["const", "str", "abc"], () => "abc"], [["const", "str", ""], () => ""], [["prim", "str"], () => "12"],
   [["const", "bool", "true"], () => true], [["prim", "bool"], () => false],
   [["prim", "other"], () => 7n], [["prim", "other"], () => Symbol("s")], [["prim", "other"], () => Symbol.iterator],
-  ...[0, 1, 7, 8, 9, 10, 11, 12].map((f): [AVal, () => unknown] => [["fn", f, 0], () => FNS[f]![0]]),
+  ...[0, 1, 7, 8, 9, 10, 11, 12, 13, 14].map((f): [AVal, () => unknown] => [["fn", f, 0], () => FNS[f]![0]]),
   [["cls", 0], () => A], [["cls", 1], () => B],
   [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
   // (one and the same for every question, as a class is)
@@ -54,9 +57,9 @@ const VALUES: [AVal, () => unknown][] = [
     () => (5).constructor, () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
 ];
 const protos = [Object, Function, Array, String, Number, Boolean, Symbol, BigInt, Error, RegExp, Map, Set, Date, Promise, Object.getPrototypeOf(Uint8Array) as { prototype: object }, Uint8Array, Buffer, ArrayBuffer, DataView, TextDecoder, TextEncoder].flatMap((c) => [c.prototype as object, c]);
-const NAMES = [...new Set([...protos.flatMap((o) => Object.getOwnPropertyNames(o)), "a", "b", "q", "f", "m", "n", "foo", "0", "1", "-1", "1.5", "NaN", "Infinity", "undefined", "null", "true", "then", "index", "input", "groups", "stack", "message", "next", "", " ", "toJSON", "callee", "lastIndex", "raw", "return", ITERATOR])];
+const NAMES = [...new Set([...protos.flatMap((o) => Object.getOwnPropertyNames(o)), "a", "b", "q", "f", "m", "n", "foo", "0", "1", "-1", "1.5", "NaN", "Infinity", "undefined", "null", "true", "then", "index", "input", "groups", "stack", "message", "next", "", " ", "toJSON", "callee", "lastIndex", "raw", "return", ...SYMBOLS.values()])];
 /** The property that the name stands for. */
-const real = (k: string): PropertyKey => (k === ITERATOR ? Symbol.iterator : k);
+const symbols = new Map([...SYMBOLS].map(([s, k]) => [k, (Symbol as unknown as Record<string, symbol>)[s]!])), real = (k: string): PropertyKey => symbols.get(k) ?? k;
 const ARGS: (() => unknown[])[] = [() => [], () => [0], () => ["a"], () => [undefined], () => [JSON.parse("[3]")], () => [1, 2, 3], () => ["a", "b"], () => [/b/], () => [JSON.parse("{}"), "q"]];
 
 const t = new Tables(PROGRAM), bad = new Map<string, string>();

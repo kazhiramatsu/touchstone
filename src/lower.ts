@@ -6,10 +6,10 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ASYNC_ITERATOR, HAS_INSTANCE, ITERATOR, NUMBERED, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, objectMembers, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, copying, refusedWhere, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, copying, instance, refusedWhere, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, moduleName, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -41,6 +41,8 @@ export interface Lowered {
   classOf: Map<ts.Node, number>;
   /** The literals and the library calls that make an object or an array. */
   makers: ReadonlyMap<ts.Node, "obj" | "arr">;
+  /** Every `arguments`, with the first one that is the same object: a run names that by it. */
+  argumentsAt: ReadonlyMap<ts.Node, ts.Node>;
   /** The functions of the library's classes, which no text of the program is. */
   library: Set<number>;
   /** The functions and the classes whose types leave open what they hold. */
@@ -93,6 +95,16 @@ interface Summary { any: boolean; names: string[]; guards: Guard[] }
  *  stores to `__proto__`.) */
 const BARE = "\ue001bare";
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
+/** Names that the program gives something. Where it works one out (`undefined`) any may be among them. */
+class Names {
+  private readonly known = new Set<string>();
+  private any = false;
+  add(k: string | undefined): void { if (k === undefined) this.any = true; else this.known.add(k); }
+  has(k: string): boolean { return this.any || this.known.has(k); }
+  some(is: (k: string) => boolean): boolean { return this.any || [...this.known].some(is); }
+  /** Are there any? */
+  get size(): number { return this.any ? Infinity : this.known.size; }
+}
 /** The methods of `Map` and `Set` that change the size. */
 const SIZED = new Set(["set", "add", "delete", "clear"]);
 /** Those that call nothing, with an iterator's. */
@@ -271,6 +283,9 @@ class Lowering {
   /** The classes' declarations, by their numbers. */
   private decls: ts.ClassLikeDeclaration[] = [];
   private readonly makers = new Map<ts.Node, "obj" | "arr">();
+  /** The object that `arguments` is in a function, and where the program names it first; and of every name of it that one. */
+  private readonly handed = new Map<number, { by: ts.Node; q: number }>();
+  private readonly argumentsAt = new Map<ts.Node, ts.Node>();
   private readonly tested: boolean;
   /** For tests of a class that are not written in the program: where its values stand, and where each statement has put one. */
   private readonly classPlaces = new Map<number, number>();
@@ -281,8 +296,12 @@ class Lowering {
   private readonly libraryIds = new Map<string, number>();
   /** The library's classes that the program names anywhere. */
   private readonly libraryNames = new Set<string>();
-  /** Iterator symbols that the program can put under another name. */
-  private readonly iteratorNames = new Set<string>();
+  /** The library's symbols that the program names, by their names here, and those of them that it can put under another name. */
+  private readonly symbols = new Set<string>();
+  private readonly aliased = new Set<string>();
+  /** Does it name `bind`? Does it give something an accessor by a descriptor under a name that is worked out? */
+  private binds = false;
+  private describes = false;
   /** Does the program name one of the web's classes that have rules (`WEB`)? */
   private webNamed = false;
   /** Has a class a static `name`? */
@@ -301,8 +320,8 @@ class Lowering {
   private readonly changed: { fn: number; node: ts.Node; v: number }[] = [];
   private asking: Asking | undefined;
   private readonly bornOf = new Map<ts.ClassLikeDeclaration, { names: ReadonlySet<string>; whole: boolean }>();
-  /** The names of the properties that the program deletes somewhere; `any` where it works one out. */
-  private readonly deleted = new Set<string>();
+  /** The names of the properties that the program deletes somewhere. */
+  private readonly deleted = new Names();
   /** The places of the constants that tests ask for, by the function that asks. */
   private readonly asked = new Map<string, number>();
   private readonly unmet = new Map<number[], string>();
@@ -321,10 +340,11 @@ class Lowering {
   private readonly names = new Map<string, number>();
   private readonly enumsAsValues = new Set<ts.Declaration | undefined>();
   /** The names that have an accessor somewhere: a method called by such a name may be what a getter gives. */
-  private readonly accessors = new Set<string>();
-  /** The classes that have an accessor of the name for their instances; and the names that something else has one of. */
+  private readonly accessors = new Names();
+  /** The classes that have an accessor of the name for their instances; and the names that something else has one of, or a class
+   *  that works them out. */
   private readonly classAccessors = new Map<string, ts.ClassLikeDeclaration[]>();
-  private readonly looseAccessors = new Set<string>();
+  private readonly looseAccessors = new Names();
   /** The places that get what of a value is an instance of the library's, when all of its classes are there. */
   private readonly theirs: { fn: number; node: ts.Node; v: number; d: number }[] = [];
   /** Has one of them an index for its name? */
@@ -429,8 +449,10 @@ class Lowering {
       this.emit(["assume", x, v, ["made", "outside"], true], node);
       refusedWhere(this.out(node, true), x, "changing something from outside, which may be what every object inherits from");
     });
-    return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home) }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, library: this.library, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested };
+    const hint = this.symbols.has(TO_PRIMITIVE) ? [this.place("", "value", this.file, undefined, 0)] : [];
+    for (const q of hint) this.writing(0, () => { for (const k of ["string", "number", "default"]) this.emit(["const", q, "str", k], this.file); });
+    return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint }, places: this.places, at: this.at, valueOf: this.valueOf,
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested };
   }
   /** Where the types leave open what is given and what comes back: a type parameter, `any`, or several signatures. */
   private leftOpen(): Apart {
@@ -457,6 +479,8 @@ class Lowering {
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */
   private prepare(): void {
     const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [], makers: (ts.Expression | undefined)[] = [];
+    // (does it write out a descriptor with an accessor, or ask for one?)
+    let described = false, asked = false;
     const assign = (target: ts.Node): void => {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
@@ -492,12 +516,16 @@ class Lowering {
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
       const text = this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
-      if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) ?? "any" : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) ?? "any" : "any"); }
+      if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
-      if (ts.isPropertyAccessExpression(n) && !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n)) {
+      if (ts.isPropertyAccessExpression(n)) {
         const k = this.named(n);
-        if (k === ITERATOR || k === ASYNC_ITERATOR) this.iteratorNames.add(k);
+        if (k !== undefined) this.symbols.add(k);
+        if (k !== undefined && !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n)) this.aliased.add(k);
       }
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "bind") this.binds = true;
+      if (ts.isObjectLiteralElement(n) && n.name && ["get", "set"].includes(this.nameOf(n.name) ?? "get") || ts.isStringLiteralLike(n) && ["get", "set"].includes(n.text)) described = true;
+      if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n) && WEB.has(n.text) && this.libraryName(n)) this.webNamed = true;
       if (ts.isIdentifier(n)) {
@@ -524,26 +552,33 @@ class Lowering {
     for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Reflect.construct") makers.push(c.arguments[0]);
     // (what such an object inherits is what the program puts on the function's `prototype`)
     if (makers.some((e) => !e || this.libraryPath(e) === undefined && this.classNamed(e) === undefined)) this.constructs = this.relinks = true;
+    described ||= asked && accessors.length > 0;
+    const loose = (k: string | undefined): void => { this.accessors.add(k); this.looseAccessors.add(k); };
     for (const n of accessors) {
       const k = this.nameOf(n), c = n.parent.parent;
-      if (k === undefined) continue;
-      this.accessors.add(k);
-      if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) push(this.classAccessors, k, c); else this.looseAccessors.add(k);
+      if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined);
+      else if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) { this.accessors.add(k); push(this.classAccessors, k, c); } else loose(k);
     }
-    // (what the library gives an accessor of its own, under a name that is written out: one that is worked out has no rule)
+    // (what the library gives an accessor of its own)
     for (const n of calls) {
-      const lib = this.libraryPath(bare(n.expression)), k = n.arguments[1] && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? this.keyOf(n.arguments[1]) : undefined;
-      if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && k !== undefined) { this.accessors.add(k); this.looseAccessors.add(k); }
+      const lib = this.libraryPath(bare(n.expression)), key = n.arguments.slice(0, 2).some(ts.isSpreadElement) ? undefined : n.arguments[1], k = key && this.keyOf(key);
+      if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty") {
+        if (k !== undefined) loose(k); else if (described && !this.givesValue(n.arguments[2])) { this.describes = true; loose(key && this.workedOut(key)); }
+      }
+      if (described && (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) && !this.givesValues(n.arguments[1])) { this.describes = true; loose(undefined); }
       // (a class may be given a name of its own, which printing one of its instances reads)
       if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && (k ?? "name") === "name" || lib === "Object.defineProperties") this.staticName = true;
-      if (lib === "Reflect.deleteProperty") this.deleted.add(k ?? "any");
+      if (lib === "Reflect.deleteProperty") this.deleted.add(k);
       this.symbolsListed(lib);
     }
     // (one of these as a value may be called with anything, from anywhere)
     for (const e of values) {
       const lib = this.libraryPath(e);
-      if (lib === "Reflect.deleteProperty") this.deleted.add("any");
-      if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") this.staticName = true;
+      if (lib === "Reflect.deleteProperty") this.deleted.add(undefined);
+      if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") {
+        this.staticName = true;
+        if (described) { this.describes = true; loose(undefined); }
+      }
       this.symbolsListed(lib);
     }
   }
@@ -554,7 +589,28 @@ class Lowering {
   }
   /** The symbols that the library lists are an object's own, and among them may be one that the program writes out. */
   private symbolsListed(lib: string | undefined): void {
-    if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") { this.iteratorNames.add(ITERATOR); this.iteratorNames.add(ASYNC_ITERATOR); }
+    if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") for (const k of [ITERATOR, ASYNC_ITERATOR, ...this.symbols]) this.aliased.add(k);
+  }
+  /** The name that is worked out there, where one can say which: a symbol of the library's, by whatever name the program has for
+   *  it, and one that the program has made itself, which stands with the numbers. */
+  private workedOut(e: ts.Expression): string | undefined {
+    const of = this.behind(e);
+    return this.keyOf(e) ?? this.named(of) ?? (ts.isCallExpression(of) && this.libraryPath(bare(of.expression)) === "Symbol" ? NUMBERED : undefined);
+  }
+  /** What a `const` was given, be it by another. */
+  private behind(e: ts.Expression, deep = 0): ts.Expression {
+    e = bare(e);
+    const s = ts.isIdentifier(e) && deep < 8 ? this.symbol(e) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+    return d !== undefined && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) !== 0 && d.initializer !== undefined ? this.behind(d.initializer, deep + 1) : e;
+  }
+  /** Is it a descriptor that is written out and has no accessor, or an object of such? */
+  private givesValue(e: ts.Expression | undefined): boolean {
+    e = e && bare(e);
+    return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !["get", "set", "__proto__"].includes(this.nameOf(p.name!) ?? "get"));
+  }
+  private givesValues(e: ts.Expression | undefined): boolean {
+    e = e && bare(e);
+    return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => ts.isPropertyAssignment(p) && !isPrototype(p.name) && this.givesValue(p.initializer));
   }
   /** The class of the program that the expression names: by its own name, by that of a variable that begins with it, or by
    *  writing it there. (The rules ask for a value of that class there, and have none for another.) */
@@ -672,12 +728,12 @@ class Lowering {
     if (i[0] === "throw") this.throws = true;
     if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
     // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
-    //  be the very key that an iterator method has, even through a function or Object.fromEntries)
-    if (this.iteratorNames.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex")) {
+    //  be the very key that one of the library's has here, even through a function or Object.fromEntries)
+    if (this.aliased.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex")) {
       const at = i[0] === "index" ? 3 : 2, key = i[at], as = this.temp(node), symbol = this.temp(node);
       this.emit(["copy", as, key], node);
       this.emit(["assume", symbol, key, ["typeof", "symbol"], true], node);
-      for (const k of this.iteratorNames) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
+      for (const k of this.aliased) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
       i = i.with(at, as) as unknown as Instr;
     }
     const v = i[0] === "delete" || i[0] === "setIndex" ? i[1] : i[0] === "callm" && CHANGING.has(i[3]) ? i[2] : undefined;
@@ -718,7 +774,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors,
+    return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, describes: this.describes,
       relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), above: (d, v) => this.whatIsAbove(d, v, n), promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret)), emit: (i) => {
@@ -736,7 +792,8 @@ class Lowering {
   private libraryClass(name: string): number {
     const known = this.libraryPlaces.get(name);
     if (known !== undefined) return known;
-    const { above, fields, ctor, getters, methods, statics, texts, outside, hidden } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
+    const { above, fields, ctor, getters, methods, statics, outside, hidden, tagged } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
+    const texts = [...libraryClasses.get(name)!.texts ?? [], ...(tagged && this.symbols.has(TO_STRING_TAG) ? [TO_STRING_TAG] : [])];
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
     const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [], library: true, ...(hidden && { hidden }) };
     this.libraryPlaces.set(name, q);
@@ -745,7 +802,8 @@ class Lowering {
     if (fields) cls.init = write("(fields)", fields);
     if (ctor) cls.ctor = write("constructor", ctor);
     for (const [k, f] of getters ?? []) cls.members.push([k, "accessor", write(k, f), null]);
-    for (const [names, f] of methods) { const m = write(names[0]!, f); for (const k of names) cls.members.push([k, "method", m]); }
+    // (a date is asked for its texts in any case. The method that does so stands there where the program can name it)
+    for (const [names, f] of methods) if (names[0] !== TO_PRIMITIVE || this.symbols.has(TO_PRIMITIVE)) { const m = write(names[0]!, f); for (const k of names) cls.members.push([k, "method", m]); }
     this.writing(0, () => {
       this.emit(["cls", q, this.libraryIds.get(name)!, sup], n);
       for (const k of statics ?? []) {
@@ -753,7 +811,7 @@ class Lowering {
         if (v === undefined) this.emit(["outside", v = this.temp(n)], n);
         this.emit(["preset", q, k, v], n);
       }
-      if (texts) {
+      if (texts.length) {
         const home = this.temp(n);
         this.emit(["home", home, this.libraryIds.get(name)!], n);
         for (const k of texts) this.emit(["preset", home, k, this.prim("str", n)], n);
@@ -1157,7 +1215,8 @@ class Lowering {
     }
     const number = this.number(c, truth);
     if (number) return number;
-    if (op === K.InstanceOfKeyword) { const e = this.classAt(c.right); return e === undefined ? new Map() : one(c.left, ["inst", e], truth); }
+    // (one with a `[Symbol.hasInstance]` says of anything what it likes)
+    if (op === K.InstanceOfKeyword) { const e = this.symbols.has(HAS_INSTANCE) ? undefined : this.classAt(c.right); return e === undefined ? new Map() : one(c.left, ["inst", e], truth); }
     if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
@@ -1460,7 +1519,7 @@ class Lowering {
         classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).map((m) => ({ id: this.classOf.get(c)!, calls: this.fnOf.get(m) }))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
-    const numbered = this.numbered ??= [...this.accessors].some(isIndexed);
+    const numbered = this.numbered ??= this.accessors.some(isIndexed);
     switch (i[0]) {
       case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": case "elem": case "values":
       // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
@@ -1811,7 +1870,7 @@ class Lowering {
     const s = this.symbol(e);
     if (this.isUndefined(e)) return this.undef(e);
     if (e.text === "arguments" && !s?.declarations?.length) {
-      const q = this.slicedArguments(e);
+      const q = this.argumentsOf(e);
       if (q !== undefined) return q;
     }
     const lib = this.libraryName(e);
@@ -1829,25 +1888,35 @@ class Lowering {
     const why = this.strange(e, s);
     return s && !why ? this.read(this.variable(s), e) : this.refuse(e, `${e.text}, ${why}`);
   }
-  /** Only where slice reads them, by index. An arrow sees the arguments of the
-   *  function around it. Even a function without a rest parameter can be given more. */
-  private slicedArguments(e: ts.Identifier): number | undefined {
-    const call = e.parent;
-    if (!ts.isCallExpression(call)) return undefined;
-    const c = bare(call.expression);
-    const method = this.libraryPath(c) === "Reflect.apply" && call.arguments[1] === e ? call.arguments[0]
-      : ts.isPropertyAccessExpression(c) && ["call", "apply", "bind"].includes(c.name.text) && call.arguments[0] === e ? c.expression : undefined;
-    if (!method || (this.methodPath(bare(method)) ?? this.libraryAlias(method)) !== "Array.prototype.slice") return undefined;
-    const f = ts.findAncestor(e, (p) => isFunction(p) && !ts.isArrowFunction(p)), id = f && this.fnOf.get(f);
+  /** The object with all that a call was given, beyond the parameters too: one for every call, that is there from the beginning.
+   *  An arrow function sees that of the function around it, and a member's name that is worked out that around the class. */
+  private argumentsOf(e: ts.Identifier): number | undefined {
+    let below: ts.Node = e, f: ts.Node | undefined = e.parent;
+    for (; f && !(isFunction(f) && !ts.isArrowFunction(f) && f.name !== below); below = f, f = f.parent) if (ts.isPropertyDeclaration(f) && f.initializer === below || ts.isClassStaticBlockDeclaration(f)) return undefined;
+    // (of the module itself there is none: the name is not declared, which throws, and to `typeof` it is undefined)
+    if (!f) return this.undef(e);
+    const id = this.fnOf.get(f);
     if (id === undefined) return undefined;
-    const fn = this.fns[id]!;
-    if (fn.rest === null) this.writing(id, () => this.emit(["arr", fn.rest = this.temp(e)], e));
-    const d = this.temp(e), x = this.temp(e);
-    this.emit(["obj", d], e);
-    this.emit(["define", d, "length", this.prim("num", e)], e);
-    for (const q of fn.params) this.emit(["copy", x, q], e);
-    this.emit(["elem", x, fn.rest!], e);
-    this.emit(["defineIndex", d, this.prim("num", e), x], e);
+    const there = this.handed.get(id);
+    this.argumentsAt.set(e, there?.by ?? e);
+    if (there) return there.q;
+    const d = this.place("arguments", "value", e, undefined, id), fn = this.fns[id]!;
+    this.handed.set(id, { by: e, q: d });
+    this.writing(id, () => {
+      const x = this.temp(e);
+      if (fn.rest === null) this.emit(["arr", fn.rest = this.temp(e)], e);
+      this.emit(["obj", d], e);
+      for (const q of fn.params) this.emit(["copy", x, q], e);
+      this.emit(["elem", x, fn.rest!], e);
+      this.emit(["defineIndex", d, this.prim("num", e), x], e);
+      this.emit(["define", d, "length", this.prim("num", e)], e);
+      this.emit(["define", d, ITERATOR, this.libraryValue("Array.prototype.values", e)!], e);
+      // (who asks it for its `callee` is thrown an error)
+      const f = this.temp(e);
+      this.emit(["fn", f, this.libraryCode(MADE, 0, false, () => {})], e);
+      this.emit(["getter", d, "callee", f], e);
+      this.emit(["setter", d, "callee", f], e);
+    });
     return d;
   }
   /** Why the name cannot be read or assigned as a variable, a function or a class of the program's. */
@@ -1865,13 +1934,13 @@ class Lowering {
       this.take(p);
       if (ts.isSpreadAssignment(p)) { const of = this.receiver(p.expression, "{ ... }"); copying(this.out(p, true), of); this.emit(["assign", d, of, []], p); continue; }
       const key = this.key(p.name);
-      if (key === undefined && ts.isPropertyAssignment(p) && ts.isComputedPropertyName(p.name) && !this.isSymbol(p.name.expression)) {
+      if (key === undefined && ts.isComputedPropertyName(p.name)) {
         this.take(p.name);
         const i = this.expr(p.name.expression);
-        this.emit(["defineIndex", d, i, this.expr(p.initializer)], p);
+        if (ts.isPropertyAssignment(p)) this.emit(["defineIndex", d, i, this.expr(p.initializer)], p); else this.member(p as ts.MethodDeclaration, d, i, this.functionOf(p as ts.MethodDeclaration, undefined, d));
         continue;
       }
-      if (key === undefined) { this.refuse(p, `${kind(p)} in an object literal`); continue; }
+      if (key === undefined || ts.isPrivateIdentifier(p.name)) { this.refuse(p, "a private name in an object literal"); continue; }
       // (written so it is no property: the object inherits from what stands there, if that is one or null)
       if (ts.isPropertyAssignment(p) && isPrototype(p.name)) this.relink(d, this.expr(p.initializer), p);
       else if (ts.isPropertyAssignment(p)) this.emit(["define", d, key, this.expr(p.initializer)], p);
@@ -1882,11 +1951,16 @@ class Lowering {
     }
     return d;
   }
-  /** The place of the function that a method or an accessor is, of an object (`home`) or (`fixed`) of a class itself. */
-  private functionOf(p: ts.MethodDeclaration | ts.AccessorDeclaration, fixed?: number, home?: number): number {
+  /** The place of the function that a method or an accessor is, of an object (`home`) or of a class, there (`fixed`) of that
+   *  itself and not of its instances. */
+  private functionOf(p: ts.MethodDeclaration | ts.AccessorDeclaration, cls?: number, home?: number, fixed = true): number {
     const t = this.temp(p);
-    this.emit(["fn", t, this.lowerFunction(p, fixed, true, home)], p);
+    this.emit(["fn", t, this.lowerFunction(p, cls, fixed, home)], p);
     return t;
+  }
+  /** The function at `f` becomes a method or an accessor of the object, under the name that has been worked out at `i`. */
+  private member(m: ts.MethodDeclaration | ts.AccessorDeclaration, o: number, i: number, f: number): void {
+    this.emit(ts.isMethodDeclaration(m) ? ["defineIndex", o, i, f] : ["accessorIndex", o, i, f, ts.isGetAccessor(m)], m);
   }
   /** The name a property is declared under, where it is written out. */
   private key(n: ts.PropertyName): string | undefined {
@@ -1903,13 +1977,10 @@ class Lowering {
     const c = this.checker.getSymbolAtLocation(n)?.declarations?.[0]?.parent, id = c && this.classOf.get(c);
     return id === undefined ? undefined : `\ue001${id}${n.text}`;
   }
-  /** Is it one of the library's symbols? (Only that of iterators is a name here.) */
-  private isSymbol(e: ts.Expression): boolean { return this.libraryPath(e)?.startsWith("Symbol.") === true; }
   /** The name of the property that an index writes out. */
   private named(e: ts.Expression): string | undefined {
     if (ts.isStringLiteralLike(e)) return e.text;
-    const symbol = ts.isPropertyAccessExpression(e) && this.libraryName(e.expression) === "Symbol" ? e.name.text : undefined;
-    return symbol === "iterator" ? ITERATOR : symbol === "asyncIterator" ? ASYNC_ITERATOR : undefined;
+    return ts.isPropertyAccessExpression(e) && this.libraryName(e.expression) === "Symbol" ? SYMBOLS.get(e.name.text) : undefined;
   }
 
   /** The object of a member access, at a place that its declared class is asked of. (`this` has been asked where the
@@ -2125,8 +2196,7 @@ class Lowering {
   }
   /** What stands between the brackets. A symbol written out has already given the name to read. */
   private index(e: ts.Expression): number {
-    const k = this.named(e);
-    if (k !== ITERATOR && k !== ASYNC_ITERATOR) return this.expr(e);
+    if (ts.isStringLiteralLike(e) || this.named(e) === undefined) return this.expr(e);
     this.takeAll(e);
     return this.prim("other", e);
   }
@@ -2450,10 +2520,11 @@ class Lowering {
       return d;
     }
     if (op === K.InstanceOfKeyword) {
-      this.expr(e.left);
-      const lib = this.libraryName(e.right);
-      if (lib === undefined || libraryClasses.has(lib)) this.expr(e.right);
-      else { this.take(e.right); const q = this.temp(e.right); this.emit(["outside", q], e.right); this.valueOf.set(e.right, q); }
+      const l = this.expr(e.left), lib = this.libraryName(e.right);
+      let r: number;
+      if (lib === undefined || libraryClasses.has(lib)) r = this.expr(e.right);
+      else { this.take(e.right); this.emit(["outside", r = this.temp(e.right)], e.right); this.valueOf.set(e.right, r); }
+      instance(this.out(e, true), l, r);
       return this.prim("bool", e);
     }
     if (op === K.InKeyword) {
@@ -2894,17 +2965,27 @@ class Lowering {
         }
         continue;
       }
-      const k = m.name && this.key(m.name);
-      if (k === undefined && ts.isPropertyDeclaration(m) && ts.isComputedPropertyName(m.name) && !this.isSymbol(m.name.expression)) {
-        // (the name is worked out once, with the class: outside of it, where `super` is what it is there)
+      // (a class has no other members)
+      if (!ts.isPropertyDeclaration(m) && !ts.isMethodDeclaration(m) && !ts.isAccessor(m)) throw new Error(`${kind(m)} in a class`);
+      const k = this.key(m.name);
+      if (k === undefined) {
         this.take(m.name, m.questionToken, m.exclamationToken);
-        this.takeModifiers(m);
+        if (!ts.isPropertyDeclaration(m) && !m.body) { this.takeAll(m); continue; }
+        // (the name is worked out once, with the class: outside of it, where `super` is what it is there)
         this.above = above;
-        const i = this.expr(m.name.expression), value = m.initializer, goal = this.goalOf(this.typeOf(m));
-        this.coerce(i, m.name);
+        const i = this.expr((m.name as ts.ComputedPropertyName).expression);
         this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
+        if (!ts.isPropertyDeclaration(m)) {
+          let on = d;
+          if (!fixed) this.emit(["home", on = this.temp(m), id], m);
+          this.member(m, on, i, this.functionOf(m, id, undefined, fixed));
+          continue;
+        }
+        this.takeModifiers(m);
+        const value = m.initializer, goal = this.goalOf(this.typeOf(m));
+        this.coerce(i, m.name);
         // (a name that TypeScript knows is there to be asked for, and any other is as good as unknown)
-        const known = (this.checker.getTypeAtLocation(m.name.expression).flags & (ts.TypeFlags.StringOrNumberLiteral | ts.TypeFlags.UniqueESSymbol)) !== 0;
+        const known = (this.checker.getTypeAtLocation((m.name as ts.ComputedPropertyName).expression).flags & (ts.TypeFlags.StringOrNumberLiteral | ts.TypeFlags.UniqueESSymbol)) !== 0;
         (fixed ? inClass : inInit)((self) => {
           const v = value ? this.expr(value) : this.undef(m);
           this.emit(["defineIndex", self, i, v], m);
@@ -2915,7 +2996,6 @@ class Lowering {
         });
         continue;
       }
-      if (k === undefined || !(ts.isMethodDeclaration(m) || ts.isPropertyDeclaration(m) || ts.isAccessor(m))) { this.refuse(m, `${kind(m)} in a class`); continue; }
       if (ts.isPropertyDeclaration(m)) {
         this.takeModifiers(m);
         this.take(m.questionToken, m.exclamationToken);

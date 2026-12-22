@@ -1,4 +1,4 @@
-// no rule: 6:1, 7:34, 8:28, 9:1, 10:1, 11:3
+// no rule: 6:1, 7:34, 8:28, 9:1, 10:1, 11:14
 // What the library's collections can do and has no translation, where the program asks for it; and ways around what has one.
 class A { a: string = "a"; }
 class Own extends Set<A> { also(x: any): any { return x; } }
@@ -8,4 +8,4 @@ const through = (x: any): any => x.difference(t); through(s);
 void t.also(1); try { void t.isSubsetOf(s); } catch { }
 (Set as any).prototype.add = null;
 delete (Map as any).prototype.get;
-t[Symbol.toStringTag];
+(Own as any)[Symbol.species];

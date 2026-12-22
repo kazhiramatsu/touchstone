@@ -194,16 +194,24 @@ def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : A
   c.enter.getD (x, n, f, e, self) 0
 def siteAt (c : Cert) (x : Ctx) (n : Nat) : Nat := c.site.getD (x, n) 0
 def gettersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.getters.getD a []
-def getterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.gettersAt a).lookup k).getD []
 def settersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.setters.getD a []
-def setterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.settersAt a).lookup k).getD []
+/-- Where an object keeps what has been stored under a number that nobody knows, and its accessors under such a name. No
+property has this one. -/
+def numbered : Key := "\uE001#"
+/-- And where the accessors that it has under a name of which nothing is known. -/
+def anyName : Key := "\uE001*"
+/-- Those of a list that may be under any name of the kind. -/
+def loose (l : List (Key × List AVal)) (num : Bool) : List AVal :=
+  cat ((l.lookup anyName).getD []) (if num then (l.lookup numbered).getD [] else [])
+/-- Those under the name, with those that may be under any. -/
+def under (l : List (Key × List AVal)) (k : Key) : List AVal := cat ((l.lookup k).getD []) (loose l (namesElement k))
+def getterAt (c : Cert) (a : AVal) (k : Key) : List AVal := under (c.gettersAt a) k
+def setterAt (c : Cert) (a : AVal) (k : Key) : List AVal := under (c.settersAt a) k
 def linksOf (c : Cert) (a : AVal) : List AVal := c.links.getD a []
 def findsOf (c : Cert) (a : AVal) : List AVal := c.finds.getD a []
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
 def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
-/-- Where an object keeps what has been stored under a number that nobody knows. No property has this name. -/
-def numbered : Key := "\uE001#"
 def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbered).getD []
 /-- What the object may hold under the name, with what it may hold under any: an array only where an element can have the
 name. -/
@@ -367,7 +375,7 @@ def gettersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
 /-- The functions of the object's own accessors, getters or setters, under the name or under any. -/
 def ownAccessors (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal :=
   match k with
-  | some k => ((if get then c.gettersAt a else c.settersAt a).lookup k).getD []
+  | some k => if get then c.getterAt a k else c.setterAt a k
   | none => ((if get then c.gettersAt a else c.settersAt a).map (·.2)).flatten
 
 /-- The functions that storing it calls. -/
@@ -514,6 +522,18 @@ def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) 
     | .fn g e => callOk p c x n g e a args d
     | _ => true
 
+/-- The getters among these run with `a` for `this`, and what they give is called. -/
+def getsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (a : AVal) (args : Args)
+    (d : Option PlaceId) : Bool :=
+  S.all fun
+    | .fn g e => callOk p c x n g e a ⟨[], none⟩ none &&
+        match p.fns[g]? with
+        | some fn =>
+            let R := c.seen p (c.enterAt x n g e a.whole) fn.ret
+            R.all (fun h => !callsLibrary p h.sort) && callsOk p c x n R a args d
+        | none => true
+    | _ => true
+
 /-- Instruction `n` of context `x` reads the property `k` of `a` into `d`. -/
 def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x a k d && callsOk p c x (some n) (gettersAll p c a k) a ⟨[], none⟩ (some d)
@@ -526,6 +546,9 @@ def superOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (b a : AVal) (k : Key) 
 prototype, which the library reads under some names itself. -/
 def definesAny (p : Program) (a : AVal) : Bool :=
   a.sort.bag && match a with | .proto q | .cls q => !p.isLibrary q | .fn f _ => p.makes f != .library | _ => true
+
+/-- May it get an accessor under such a name? A function may not, which has `call`, `apply` and `bind`. -/
+def accessorsAny (p : Program) (a : AVal) : Bool := definesAny p a && !isFn a
 
 /-- It stores what stands at `s` there. -/
 def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
@@ -545,10 +568,12 @@ def kindOf : AVal → PKind
   | .like _ => .num
   | _ => .str
 
-/-- It reads a property whose name nobody knows, only the kind of the index that spells it. -/
+/-- It reads a property whose name nobody knows, only the kind of the index that spells it. (Each may spell `0`, where all the
+accessors are that may stand under a name that is not listed.) -/
 def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (d : PlaceId) : Bool :=
   if a.sort.bag then
     (namesAll p c a).all (fun k => !maySpell w k || getOk p c x n a k d) && (c.seen p x d).contains .undef &&
+    callsOk p c x (some n) (gettersAll p c a "0") a ⟨[], none⟩ (some d) &&
     ((a :: found p c a).flatMap (lookedUp p)).all fun b =>
       sub (c.elemsOf b) (c.seen p x d) && sub (c.numberedOf b) (c.seen p x d)
   else (a.sort != .arr || everyElem c a (sub · (c.seen p x d))) && sub foreignVals (c.seen p x d)
@@ -562,6 +587,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
       | .fn f _ => p.makes f != .library
       | _ => true) &&
     (namesAll p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
+    callsOk p c x (some n) (settersAll p c a "0") a ⟨[s], none⟩ none &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
     | .undef | .prim _ => true
@@ -573,7 +599,8 @@ def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k
     (d : Option PlaceId) : Bool :=
   (heldOf p c a k ++ inherited p c a k).all (fun g => !callsLibrary p g.sort) &&
   callsOk p c x n (heldOf p c a k ++ inherited p c a k) b args d &&
-  callsOk p c x n (methodVals p c a k) b args d && (gettersOf p c a k).isEmpty &&
+  callsOk p c x n (methodVals p c a k) b args d && getsOk p c x n (gettersOf p c a k) b args d &&
+  (k != "toString" || callsOk p c x n (gettersAll p c b toStringTag) b ⟨[], none⟩ none) &&
   match invokeOf p a.sort k with
   | .throws => true
   | .prim => plainArgs p c x args && gives p c x (givenVals k) d
@@ -611,17 +638,20 @@ def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) 
   | .nothing | .generators => true
   | .library | .unknown => false
 
+/-- Where the object keeps what it is given under the name, or under any. -/
+def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal := if k = Cert.anyName then c.elemsOf t else c.fieldOf t k
+
 /-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
 def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   sub (c.elemsOf u) (c.elemsOf t) &&
   (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.numbered || sub e.2 (c.fieldOf t e.1)) &&
-  (c.gettersAt u).all (fun e => but.contains e.1 || e.2.all fun
+  (c.gettersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || e.2.all fun
     | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
         match p.fns[g]? with
-        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (c.fieldOf t e.1)
+        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (keptAt c t e.1)
         | none => true
     | _ => true) &&
-  (c.settersAt u).all (fun e => but.contains e.1 || (c.fieldOf t e.1).contains .undef) &&
+  (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&
   (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside || sub foreignVals (c.elemsOf t)) &&
   (u.sort != .nums || sub flatVals (c.elemsOf t))
 
@@ -762,6 +792,11 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | some ks => ks.all fun k => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
       | none => definesAny p a &&
           sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else [])
+  | .accessorIndex o i s get => (c.seen p x o).all fun a => (c.seen p x i).all fun j => coercible c [j] &&
+      let l := if get then c.gettersAt a else c.settersAt a
+      match keysOf j with
+      | some ks => ks.all fun k => accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (Cert.under l k)
+      | none => accessorsAny p a && sub ((c.seen p x s).filter isFn) (Cert.loose l (kindOf j = .num ∨ kindOf j = .other))
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with
       | .elems => (c.seen p x d).contains .undef && everyElem c a (sub · (c.seen p x d))
@@ -815,7 +850,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
     (a.sort != .arr || everyElem c a (coercible c)) &&
-    (!a.sort.bag || (invokeAll p c 0 none a a "toString" ⟨[], none⟩ none && invokeAll p c 0 none a a "valueOf" ⟨[], none⟩ none))
+    (!a.sort.bag || coercers.all fun k => invokeAll p c 0 none a a k (p.hinted k) none)
 
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=
   (List.range code.size).all fun n =>

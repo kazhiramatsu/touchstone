@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
-import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
+import { SYMBOLS, TO_STRING_TAG } from "../src/ir.ts";
 import { standing } from "../src/node.ts";
 import { record } from "../src/observe.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
@@ -81,7 +81,7 @@ function refusals(met: ReadonlySet<string>): void {
 piece("the tables", () => {
   const lean = readFileSync(here("../kernel/Touchstone/Tables.lean"), "utf8");
   const listed = (name: string): Set<string> => new Set([...(new RegExp(`def ${name} : List Key :=\\s*([^\\]]*)\\]`).exec(lean)?.[1] ?? "").matchAll(/"[^"]+"/g)].map((m) => JSON.parse(m[0]) as string));
-  const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...(Object.hasOwn(o, Symbol.iterator) ? [ITERATOR] : []), ...(Object.hasOwn(o, Symbol.asyncIterator) ? [ASYNC_ITERATOR] : [])]);
+  const own = (...os: object[]): string[] => os.flatMap((o) => [...Object.getOwnPropertyNames(o), ...[...SYMBOLS].flatMap(([s, k]) => (Object.hasOwn(o, (Symbol as unknown as Record<string, symbol>)[s]!) ? [k] : []))]);
   const object = listed("objectMembers");
   const of: [string, Set<string>, string[]][] = [
     ["objectMembers", tables.objectMembers, own(Object.prototype)],
@@ -105,7 +105,7 @@ piece("the tables", () => {
   // a method that one of the library's classes here does not have would be one that nothing is said of, and one that Node's
   // does not have would be found in it (`"return" in xs.values()`)
   const up = (o: object, n: number): object[] => Array.from({ length: n }, () => (o = Object.getPrototypeOf(o) as object)), helper = ([].keys() as unknown as { map(f: () => 0): object }).map(() => 0);
-  const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...(c.texts ?? []), ...methods(c.above)] : []; };
+  const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...(c.texts ?? []), ...(c.tagged ? [TO_STRING_TAG] : []), ...methods(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
     const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
     for (const protos of things) {
@@ -116,11 +116,12 @@ piece("the tables", () => {
   }
 });
 piece("what Node asks", () => {
-  // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it
+  // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it.
+  // (Of the symbols a program gets hold of `Symbol`'s alone. Nobody here looks for the others under a name)
   const asks = (use: string, made = "class C { }", up = '{ name: "ReferenceError", message: "require is not defined" }'): string[] => {
     // (some names it asks for when the program has ended already: each is told at once)
     const p = spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeSync } from "node:fs"; ${made}
-      const told = (k) => { if (typeof k === "string") writeSync(1, "\\n@" + k + "\\n"); };
+      const told = (k) => { if (typeof k === "string" || k.description.startsWith("Symbol.")) writeSync(1, "\\n@" + (typeof k === "string" ? k : k.description) + "\\n"); };
       Object.setPrototypeOf(C.prototype, new Proxy(${up}, { get(t, k, r) { told(k); return Reflect.get(t, k, r); } })); ${use}`], { encoding: "utf8" });
     // (what turns an object into a primitive asks for these two, and the kernel knows it)
     return [...new Set([...p.stdout.matchAll(/^@(.*)$/gm)].map((m) => m[1]!))].filter((k) => k !== "toString" && k !== "valueOf").sort();
@@ -129,16 +130,22 @@ piece("what Node asks", () => {
   const printed = asks(print), thrown = asks("throw new C();");
   // (an error, with what it has itself and without)
   const errors = new Set(["", "delete this.stack; delete this.message;"].flatMap((less) => [print, "throw new C();"].flatMap((use) => asks(use, `class C extends Error { constructor() { super("x"); ${less} } }`, "Error.prototype"))));
-  if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
+  const tag = "Symbol.toStringTag", symbols = [tag, "Symbol.toPrimitive"];
+  if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR, ...symbols].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
   // (and of an instance of a class below one of the library's it asks for what that has itself as well. What puts something
   //  into a `Map` is asked for when it is made)
   const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", Promise: "() => { }" };
   for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
-    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), want = name === "Map" ? ["set", "size"] : name === "Set" ? ["add", "size"] : [...(SHOWN.find(([k]) => k === name)?.[1] ?? [])].sort();
-    if (is.join() !== want.join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
+    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : SHOWN.find(([k]) => k === name)?.[1] ?? [];
+    if (is.join() !== [...own, ...symbols].sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
   }
-  if (printed.join() !== [...PRINTED].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
-  if (thrown.join() !== [...PRINTED, ...UNCAUGHT].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
+  if (printed.join() !== [...PRINTED, ...symbols].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
+  if (thrown.join() !== [...PRINTED, ...UNCAUGHT, tag].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);
+  // (and of what stands under `constructor`, on the way up: is the object an instance of it?)
+  for (const use of [print, "throw new C();"]) {
+    const of = asks(`const real = C; C.prototype.constructor = new Proxy(real, { get(t, k, r) { told(k); return Reflect.get(t, k, r); } }); ${use}`, "class C { }", "Object.prototype").filter((k) => ![...printed, ...thrown].includes(k) || k === "name");
+    if (of.join() !== "Symbol.hasInstance,name,prototype") fail("the constructor of what is printed", `Node asks for ${of.join(", ")}`);
+  }
 });
 piece("what runs when the program has ended", () => {
   const { program, source } = load("late.ts", 'class Late { get href() { return "asked late"; } }\nthrow new Late();\n'), { stood, ended } = record(checkSource(program, source));

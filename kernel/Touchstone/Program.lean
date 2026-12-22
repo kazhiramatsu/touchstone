@@ -166,6 +166,8 @@ inductive Instr where
   | setIndex (o i s : PlaceId)
   /-- the object gets a property of its own under the name that `i` spells: a field whose name is worked out -/
   | defineIndex (o i s : PlaceId)
+  /-- the object gets an accessor of its own under such a name: the function at `s` is its getter, or its setter -/
+  | accessorIndex (o i s : PlaceId) (get : Bool)
   /-- an element as iteration gives it, where the library iterates: an array's, a string's. (What makes another object
   iterable is the program's own code, which the lowering calls by name.) -/
   | elem (d o : PlaceId)
@@ -253,9 +255,15 @@ structure Program where
   classes : Array Class
   /-- the function that each place belongs to -/
   home : Array FnId
+  /-- the place of the module's own with the texts that say what primitive is wanted, one of which
+  `[Symbol.toPrimitive]` is given -/
+  hint : Option PlaceId := none
   deriving Repr, Inhabited
 
 namespace Program
+
+/-- What a method that makes a primitive of the object is called with, by its name. -/
+def hinted (p : Program) (k : Key) : Args := ⟨if k = "\uE001toPrimitive" then p.hint.toList else [], none⟩
 
 def instr (p : Program) (f : FnId) (n : Nat) : Option Instr :=
   match p.fns[f]? with
