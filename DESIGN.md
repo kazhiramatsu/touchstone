@@ -88,7 +88,9 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 **Two things are assumed, and nothing tests them.** No program makes the text `__proto__` or `prototype` as it runs and
 takes it for the name of a property (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could
 change what another object has, and no program that has one could be answered; where either name is written out there is no
-rule for it. And no program gets at the symbols by which the library asks an object what it does but by writing their names:
+rule for it. (The names of a function, `prototype` among them, are refused to a program that asks for all. One that goes
+through the names of an object with a `prototype` of its own does make that text: the search then has what is kept there,
+but the kernel does not ask for it.) And no program gets at the symbols by which the library asks an object what it does but by writing their names:
 `Symbol("x").constructor[k]` with a `k` that was put together as it ran would be one. Written out, all but `Symbol.iterator`
 and `Symbol.asyncIterator` are refused, and so is `Symbol` as a value, but for those that are words of their own (`replace`,
 `split`, `match`, `matchAll`, `search`): `Symbol("x").constructor.replace` is that symbol. A function of the library that asks

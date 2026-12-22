@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
-import { ASYNC_ITERATOR, ITERATOR } from "../src/ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, SYMBOLS, TO_PRIMITIVE } from "../src/ir.ts";
 import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
@@ -97,7 +97,7 @@ for (const f of [...libraryCalls.keys(), ...[...nodeCalls.keys()].filter((k) => 
   for (const as of (given[f] ?? [["K"], ["1", "K"], ['"a"'], []]).slice(0, 4)) for (const args of ways(m, as)) m.line(`const f: any = ${f}, r: any = f(${args}); console.log(typeof r); ${through("r")}`);
   if (!/^(set|clear|queueMicrotask)/.test(f)) m.line(`const r: any = [${m.args(["K", "K"])}].map(${f} as any); console.log(r.length); for (const x of r) console.log(typeof x);`);
 });
-const call = (k: string): string => (k === ITERATOR ? "[Symbol.iterator]" : k === ASYNC_ITERATOR ? "[Symbol.asyncIterator]" : `.${k}`);
+const symbol = (k: string): string | undefined => [...SYMBOLS].find(([, name]) => name === k)?.[0], call = (k: string): string => (symbol(k) === undefined ? `.${k}` : `[Symbol.${symbol(k)}]`);
 /** What has no translation yet, whose call is refused. */
 const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "isSubsetOf", "isSupersetOf", "isDisjointFrom"];
 // A prototype's function keeps its rule when another object supplies `this`. Try an instance
@@ -114,7 +114,7 @@ for (const name of new Set([...borrowed.keys()].map((p) => p.split(".")[0]!))) p
     if (REFUSED.includes(k)) continue;
     const like = name === "Array" && k === "toLocaleString" ? "[1, 2]" : receivers[name] ?? (/Array$/.test(name) ? `new ${name}(2)` : `new ${name}("x")`);
     const args = name === "Array" && k === "toLocaleString" ? ["'en'"] : k.startsWith("toLocale") ? ["'en'", "{}"] : k === "localeCompare" ? ["K", "'en'", "{}"]
-      : k === "decode" ? ["new Uint8Array(1)", "ASKED(stream: false)"] : k === "encodeInto" ? ['"a"', "new Uint8Array(2)"]
+      : k === TO_PRIMITIVE ? ['"string"'] : k === "decode" ? ["new Uint8Array(1)", "ASKED(stream: false)"] : k === "encodeInto" ? ['"a"', "new Uint8Array(2)"]
       : k === "set" && /Array$/.test(name) ? ["{ length: 1, get 0() { return K; } }", "0"]
       : /^(?:map|filter|flatMap|every|some|forEach|find.*|reduce.*|sort|toSorted)$/.test(k) ? ["G", "K"] : ["K", "K", "K", "K"];
     if (name === "Array" && k !== "toLocaleString") {
@@ -172,8 +172,8 @@ for (const [name, { ctor, methods }] of libraryClasses) {
     "yield* [K, Promise.resolve(K)]; const r = yield* (async function* () { yield K; return Promise.resolve(K); })(); yield r; yield* ((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ value: K, done: n++ > 1 }), return: async () => ({ value: K, done: true }) }) }))();",
     "try { yield K; } catch (e) { console.log(e); yield e; } for await (const x of [K, Promise.resolve(K)]) yield x; return await K;"];
   const makers: ((m: Maker) => string)[] = name === GENERATOR ? generators.map((g) => (m: Maker) => `(function* (): Generator<any, any, any> { ${m.args([g])} })()`) : name === ASYNC_GENERATOR ? waiting.map((g) => (m: Maker) => `(async function* (): AsyncGenerator<any, any, any> { ${m.args([g])} })()`) : name === EACH ? [(m) => `${m.args(["[K, K]"])}.values()`, (m) => `new Map(${m.args(["[[K, K]]"])}).entries()`, (m) => `new Set(${m.args(["[K]"])}).values()`] : name === HELPER ? ["map((x: any) => x)", "filter(() => true)", "take(2)", "flatMap((x: any) => [x])"].map((h) => (m: Maker) => `(${m.args(["[K, K]"])} as any).values().${h}`) : [full];
-  for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k === ASYNC_ITERATOR ? "async iterator" : k}`, (m) => {
-    for (const as of k === "encodeInto" ? [['"ab"', "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
+  for (const k of new Set(methods.flatMap(([names]) => names))) if (!REFUSED.includes(k)) program(`${name}'s ${k === ITERATOR ? "iterator" : k === ASYNC_ITERATOR ? "async iterator" : symbol(k) ?? k}`, (m) => {
+    for (const as of k === TO_PRIMITIVE ? [['"string"'], ['"number"'], ['"default"'], ["K"]] : k === "encodeInto" ? [['"ab"', "new Uint8Array(4)"]] : name === "TextDecoder" || /^toLocale/.test(k) ? [[], ["undefined", "ASKED(stream: false)"]] : uses) for (const make of makers) {
       // (what an async generator gives is waited for, twice, and then it is gone through)
       const waited = name === ASYNC_GENERATOR ? 'const v: any = await Promise.resolve(r).then((x: any) => x, (e: any) => e); console.log(typeof v, typeof v?.value); const w: any = await c.next(); console.log(typeof w.value); for await (const x of c) void x;' : "";
       for (const args of ways(m, as)) m.line(`const c: any = ${make(m)}; const r: any = c${call(k)}(${args}); console.log(typeof r, r === c, c.size); ${waited} ${through("r")} ${through("c")}`);

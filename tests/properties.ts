@@ -20,7 +20,7 @@ import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, t
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
-import { answers, covers, namesElement } from "../src/tables.ts";
+import { answers, covers, leadsToPrototype, namesElement } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
 import "./sparing.ts";
 
@@ -175,13 +175,16 @@ function ir(r: Random): { program: Program; places: number } {
   return { program, places };
 }
 /** The certificate without one of its values: what it was, and the rest. (A literal is not missed at a place that has any
- *  primitive of its kind, nor at one index of an array or under one name of an object what may stand at any.) */
+ *  primitive of its kind, nor at one index of an array or under one name of an object what may stand at any. Nor does the
+ *  kernel miss what is kept as somebody's `prototype` where it is read by a text that was made: the rules take it that no
+ *  program makes that text. One that goes through the names of an object may, and the search has the value for it.) */
 function* without(c: Cert): Generator<[string, Cert]> {
   const cut = (xs: number[], i: number): number[] => xs.filter((_, j) => j !== i), is = (i: number): string => c.vals[i]!.join(" "), of = (s: number): number[] => c.sets[s]!;
   /** With one more set, which only one entry has: that without the value. */
   const less = (s: number, i: number, entry: (set: number) => Partial<Cert>): Cert => ({ ...c, sets: [...c.sets, cut(of(s), i)], ...entry(c.sets.length) });
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || answers(v) !== undefined) && vs.some((j, n) => { const w = c.vals[j]!; return n !== i && w[0] === "prim" && w[1] === v[1] && covers(w, v); }); };
-  for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
+  const kept = new Set(c.field.flatMap(([, k, s]) => (leadsToPrototype(k) ? of(s) : [])));
+  for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i) && !kept.has(of(s)[i]!)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
   // (an object has under a number's name what it may have under any, or under any number's)
   const anywhere = (o: number, k = ""): number[] => [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
