@@ -2,12 +2,14 @@
 """Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
 Each mutant is the checker with one fault; the programs of tests/, or the random ones, have to show it.
 
-    python3 tests/mutants.py [-jN] [--random] [--shard I/N] [NAME...]
+    python3 tests/mutants.py [-jN] [--random] [--shard I/N] [--by TEST] [NAME...]
                                                   (kernel/tests/mutants.py does the same for the kernel's proof)
 
 -jN: N faults at a time. --random leaves the programs of tests/ out: how much do the random ones see by themselves?
 --shard 2/5: the second fifth of them. Which test has seen a fault is written to tests/mutants.seen.json, and the next time
 the search for one begins there: that takes two seconds and not the whole of the tests.
+--by refused/prototypes.ts: those that this test has seen, for when it has been changed. (What is added to a test may hide what
+it saw: a step that a fault leaves out is taken after all for another line's sake.)
 
 Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
@@ -798,7 +800,8 @@ MUTANTS = [
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
-wanted = [a for a in args if not a.startswith("-j") and a != "--shard"]
+tests = [args.pop(n + 1) for n in reversed(range(len(args))) if args[n] == "--by"]
+wanted = [a for a in args if not a.startswith("-j") and a not in ("--shard", "--by")]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
 # (tests/sparing.ts says why)
@@ -811,7 +814,7 @@ todo, unseen, anyway = queue.Queue(), [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
         sys.exit(f"{path} no longer has the text this mutant changes: {name} ({sources[path].count(text)})")
-    if n % shares == share - 1 and (not wanted or any(w in name for w in wanted)):
+    if n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
         todo.put((name, path, text, fault))
 
 

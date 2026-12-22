@@ -98,7 +98,9 @@ messages are in English.
   any object has an accessor under a name, nothing under that name is narrowed anywhere. Each test that is made of such a
   program is run against its fault before it goes in, and a narrowing is tested under a name of its own; a refusal in code
   that nothing calls is no gap, so a test of one calls it. `tests/mutants.py` asks `tests/run.ts`, `tests/forms.ts`, the
-  grammars and the random programs, not `tests/library.ts`: a fault that only that sees is unseen.
+  grammars and the random programs, not `tests/library.ts`: a fault that only that sees is unseen. What is added to a file
+  hides one too: a step that the fault left out was taken after all for the new lines' sake, and 6899ea2 was red. After a
+  change of a test ask what it has seen before (`python3 tests/mutants.py --by refused/prototypes.ts`).
 - **The library reads some of its own objects without asking them**: a promise's `constructor` as `for await` takes it. What
   the program gives such an object of its own (an accessor by `Object.defineProperty`) is not seen there, and has no rule.
 - **The library may make the text `prototype`**, which `maySpell` assumes no program makes: `Object.getOwnPropertyNames` of
@@ -193,10 +195,11 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 A minute on one's own machine: `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, and after a
 change to the kernel `npm run kernel`. After a change to the lowering, the library or the rules also `node tests/fixtures.ts`
 over garnet's programs ("wrong" and FAULT stay at 0), and the faults in `tests/mutants.py` that the change is about, by their
-names. The hosted run takes garnet's main, which may have programs that `~/dev/garnet`'s checkout, on another branch, has
-not: take them from there (`git -C ~/dev/garnet fetch origin main` and `git -C ~/dev/garnet archive origin/main
-tests/conformance/exhaustive | tar x -C DIR`), as 4ca5e97 was red on one of them. The tests share their work among processes (`tests/share.ts`), and what a program has shown
-under Node is kept as long as it would be recorded in the same way (`tests/kept.ts`).
+names, with those that a changed test has seen (`--by`). The hosted run takes garnet's main, which may have programs that
+`~/dev/garnet`'s checkout, on another branch, has not: take them from there (`git -C ~/dev/garnet fetch origin main` and
+`git -C ~/dev/garnet archive origin/main tests/conformance/exhaustive | tar x -C DIR`), as 4ca5e97 was red on one of them.
+The tests share their work among processes (`tests/share.ts`), and what a program has shown under Node is kept as long as it
+would be recorded in the same way (`tests/kept.ts`).
 
 Everything else runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about a quarter of an hour), with a
 new seed for what is random. Push, go on with something else, and read it later: `gh run list --workflow checks.yml`, `gh run
