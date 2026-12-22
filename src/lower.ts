@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ASYNC_ITERATOR, HAS_INSTANCE, ITERATOR, NUMBERED, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { HAS_INSTANCE, ITERATOR, NUMBERED, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, objectMembers, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, copying, instance, refusedWhere, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -589,7 +589,7 @@ class Lowering {
   }
   /** The symbols that the library lists are an object's own, and among them may be one that the program writes out. */
   private symbolsListed(lib: string | undefined): void {
-    if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") for (const k of [ITERATOR, ASYNC_ITERATOR, ...this.symbols]) this.aliased.add(k);
+    if (lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") for (const k of this.symbols) this.aliased.add(k);
   }
   /** The name that is worked out there, where one can say which: a symbol of the library's, by whatever name the program has for
    *  it, and one that the program has made itself, which stands with the numbers. */
@@ -882,12 +882,12 @@ class Lowering {
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.methodPath(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" || (k !== undefined && borrowed.has(k)) ? k : undefined;
+    return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. (The program may have deleted it.) */
   private libraryValue(path: string, e: ts.Node): number | undefined {
     const v = this.standing(path, e);
-    if (v === undefined || !this.deleted.has("any") && !this.deleted.has(path.slice(path.lastIndexOf(".") + 1))) return v;
+    if (v === undefined || !this.deleted.has(path.slice(path.lastIndexOf(".") + 1))) return v;
     const d = this.temp(e);
     this.emit(["copy", d, v], e);
     this.emit(["undef", d], e);
@@ -2323,8 +2323,7 @@ class Lowering {
         this.takeAll(by);
         this.take(of.expression);
         const above = this.above, args = this.given(e), d = this.temp(e);
-        // (what a getter gives is read before it is called)
-        if (above === undefined || above.fixed || this.accessors.has(k)) this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
+        if (above === undefined || above.fixed) this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
         else {
           const { up, theirs } = this.overHome(above, e);
           this.emit(["callSuper", d, this.self, up, k, ...args], e);
@@ -2900,7 +2899,7 @@ class Lowering {
       const k = e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword ? this.nameOf(e.left.name) : undefined;
       if (e && k !== undefined && !this.accessors.has(k)) store(k, e.right); else whole &&= harmless(s) && !leavesInside(s);
     }
-    const is = { names: new Set([...names].filter((k) => !this.deleted.has(k) && !this.deleted.has("any"))), whole };
+    const is = { names: new Set([...names].filter((k) => !this.deleted.has(k))), whole };
     this.bornOf.set(n, is);
     return is;
   }
