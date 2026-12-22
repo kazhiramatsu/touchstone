@@ -21,6 +21,7 @@ import { EACH, ERRORS } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
 import { answers, mayNumber } from "../../src/tables.ts";
+import "../sparing.ts";
 // (a promise that a snippet rejects and nobody catches is no fault of the snippet's)
 process.on("unhandledRejection", () => { });
 const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);

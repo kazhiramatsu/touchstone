@@ -4,14 +4,37 @@ import Touchstone.Kernel
 # Reading a program, its certificate and its goals
 
 Nothing here is proved: what the kernel is asked about is the program this file read. So it refuses whatever is not
-exactly the form it expects, and `write` gives the program back as it was understood, which the tests compare with
+exactly the form it expects, and `ofProgram` gives the program back as it was understood, which the tests compare with
 what was sent (`touchstone-kernel echo`).
+
+The input is JSON, a value to a line: the name of each part in a line of its own, and then its entries, some of them in
+an array in each line, and an empty array behind the last. (As one value a large program's certificate would take several
+times the memory that the kernel needs for it.)
 -/
 namespace Touchstone.Json
 
 open Lean (Json)
 
 abbrev M := Except String
+
+/-- The value in the next line. -/
+def line (h : IO.FS.Handle) : IO Json := do IO.ofExcept (Json.parse (← h.getLine))
+
+/-- The next part has this name. -/
+def part (h : IO.FS.Handle) (name : String) : IO Unit := do
+  let j ← line h
+  unless j == .str name do throw (.userError s!"`{name}` is not there, but {(j.compress.take 100)}")
+
+/-- Goes through the entries of a part, up to its end. -/
+partial def entries (h : IO.FS.Handle) (f : α → Json → M α) (a : α) : IO α := do
+  let some_ ← IO.ofExcept (← line h).getArr?
+  if some_.isEmpty then return a
+  entries h f (← IO.ofExcept (some_.foldlM f a))
+
+/-- All entries of the part with this name. -/
+def all (h : IO.FS.Handle) (name : String) (f : Json → M α) : IO (Array α) := do
+  part h name
+  entries h (fun a j => do pure (a.push (← f j))) #[]
 
 def nat (j : Json) : M Nat := j.getNat?
 def opt (j : Json) : M (Option Nat) := if j.isNull then pure none else some <$> nat j
@@ -137,9 +160,8 @@ def cls (j : Json) : M Class := do
          -- (written only where it is one: a checker that knows of none sends none)
          library := ((j.getObjVal? "library").toOption.bind (·.getBool?.toOption)).getD false }
 
-def program (j : Json) : M Program := do
-  pure { fns := ← array fn (← j.getObjVal? "fns"), classes := ← array cls (← j.getObjVal? "classes"),
-         home := ← array nat (← j.getObjVal? "home") }
+def program (h : IO.FS.Handle) : IO Program := do
+  pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat }
 
 /-- A goal: the place, and the classes one of which an instance there has to be of. -/
 def goal (j : Json) : M (PlaceId × List ClassId) := do
@@ -165,61 +187,48 @@ def aval (j : Json) : M AVal := do
 
 /-- The certificate: its values in a table, the sets of them in another. (What has one set in the certificate has one list
 in memory, which `sub` sees.) -/
-def cert (j : Json) : M Cert := do
-  let vals ← array aval (← j.getObjVal? "vals")
+def cert (h : IO.FS.Handle) : IO Cert := do
+  let vals ← all h "vals" aval
   let val (j : Json) : M AVal := do
     match vals[← nat j]? with
     | some v => pure v
     | none => throw "a value that is not in the table"
-  let sets ← array (list val) (← j.getObjVal? "sets")
+  let sets ← all h "sets" (list val)
   let set (j : Json) : M (List AVal) := do
     match sets[← nat j]? with
     | some s => pure s
     | none => throw "a set that is not in the table"
-  let rows (name : String) : M (Array (List Json)) := do
-    (← (← j.getObjVal? name).getArr?).mapM fun e => do pure (← e.getArr?).toList
-  let wrong (name : String) : M Unit := throw s!"not an entry of `{name}`"
-  let ctx (j : Json) : M (FnId × Ctx) := do
-    match (← j.getArr?).toList with
-    | [f, e] => pure (← nat f, ← nat e)
-    | _ => throw "not a context"
-  let mut enter := {}
-  for e in ← rows "enter" do
-    match e with
-    | [x, n, f, e, a, y] => enter := enter.insert (← nat x, ← opt n, ← nat f, ← nat e, ← val a) (← nat y)
-    | _ => wrong "enter"
-  let mut site := {}
-  for e in ← rows "site" do
-    match e with
-    | [x, n, s] => site := site.insert (← nat x, ← nat n) (← nat s)
-    | _ => wrong "site"
-  let mut place := {}
-  for e in ← rows "place" do
-    match e with
-    | [x, q, s] => place := place.insert (← nat x, ← nat q) (← set s)
-    | _ => wrong "place"
-  let named (name : String) : M (Std.HashMap AVal (List (Key × List AVal))) := do
-    let mut out := {}
-    for e in ← rows name do
-      match e with
-      | [a, .str k, s] =>
-        let a ← val a
-        out := out.insert a ((k, ← set s) :: out.getD a [])
-      | _ => wrong name
-    pure out
-  let mut elems := {}
-  for e in ← rows "elems" do
-    match e with
-    | [a, s] => elems := elems.insert (← val a) (← set s)
-    | _ => wrong "elems"
-  let mut evals := {}
-  for e in ← rows "evals" do
-    match e with
-    | [c, xs] => evals := evals.insert (← nat c) (← list nat xs)
-    | _ => wrong "evals"
-  pure { ctxs := ← array ctx (← j.getObjVal? "ctxs"), enter, site, place, elems, evals,
-         fields := ← named "field", getters := ← named "getters", setters := ← named "setters",
-         thrown := ← set (← j.getObjVal? "thrown"), coerced := ← set (← j.getObjVal? "coerced") }
+  let rows {α : Type} (name : String) (f : α → List Json → Option (M α)) (a : α) : IO α := do
+    part h name
+    entries h (fun a j => do (f a (← j.getArr?).toList).getD (throw s!"not an entry of `{name}`: {j.compress}")) a
+  let named (name : String) : IO (Std.HashMap AVal (List (Key × List AVal))) := rows name (fun m r => match r with
+    | [a, .str k, s] => some do let a ← val a; let s ← set s; pure (m.insert a ((k, s) :: m.getD a []))
+    | _ => none) {}
+  let ctxs ← rows "ctxs" (fun a r => match r with
+    | [f, e] => some do pure (a.push (← nat f, ← nat e))
+    | _ => none) #[]
+  let enter ← rows "enter" (fun m r => match r with
+    | [x, n, f, e, a, y] => some do pure (m.insert (← nat x, ← opt n, ← nat f, ← nat e, ← val a) (← nat y))
+    | _ => none) {}
+  let site ← rows "site" (fun m r => match r with
+    | [x, n, s] => some do pure (m.insert (← nat x, ← nat n) (← nat s))
+    | _ => none) {}
+  let place ← rows "place" (fun m r => match r with
+    | [x, q, s] => some do pure (m.insert (← nat x, ← nat q) (← set s))
+    | _ => none) {}
+  let fields ← named "field"
+  let elems ← rows "elems" (fun m r => match r with
+    | [a, s] => some do pure (m.insert (← val a) (← set s))
+    | _ => none) {}
+  let getters ← named "getters"
+  let setters ← named "setters"
+  let one (name : String) : IO (List AVal) := do part h name; IO.ofExcept (set (← line h))
+  let thrown ← one "thrown"
+  let coerced ← one "coerced"
+  let evals ← rows "evals" (fun m r => match r with
+    | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
+    | _ => none) {}
+  pure { ctxs, enter, site, place, fields, elems, getters, setters, thrown, coerced, evals }
 
 -- the program as it was understood
 

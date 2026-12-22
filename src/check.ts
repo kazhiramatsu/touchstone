@@ -4,7 +4,8 @@ import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
 import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
-import { cameBy, prove, type Held, type Origin, type Proof } from "./prove.ts";
+import { letGo } from "./memory.ts";
+import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ASYNC_ITERATOR, ITERATOR, NUMBERED, sources, target, type AVal } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { Tables } from "./tables.ts";
@@ -104,8 +105,15 @@ export function position(n: ts.Node, end = false): string {
 }
 
 export function check(path: string, limit = Infinity, meant?: Meant): Result {
+  const { file, lowered } = read(path, meant);
+  letGo();
+  return answer(file, lowered, limit);
+}
+/** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
+function read(path: string, meant?: Meant): { file: ts.SourceFile; lowered: Lowered } {
   const { program, source } = load(path);
-  return checkSource(program, source, limit, meant);
+  letGo();
+  return { file: source, lowered: lower(program, source, meant) };
 }
 
 export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => answer(source, lower(program, source, meant), limit);
@@ -119,6 +127,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
+  letGo();
   const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
   if (!verdict.accepted || proof.gaps.length > 0) {
@@ -151,18 +160,18 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
   for (const r of results) {
     // every stray value came through one goal that is open because of it: that is the cause, this one its consequence
-    const through = wrong.get(r.place)?.all.map((s) => passed(lowered, s, wrong)) ?? [];
+    const through = wrong.get(r.place)?.all.map((s) => passed(lowered, proof, s, wrong)) ?? [];
     if (through.every((t) => t === through[0])) r.after = through[0];
   }
   return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : "proved", goals: results, gaps: [], fault: undefined };
 }
 
 /** The nearest goal before on the value's way that does not let it through either. */
-function passed(l: Lowered, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
+function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
   const key = v.value.join(" ");
   // (a value has come from where it was before: the way back ends)
-  for (let from = v.origin.from; from; from = cameBy(from, v.id)?.from) {
-    const g = from.is && "place" in from.is ? wrong.get(l.places[from.is.place]!) : undefined;
+  for (let from = v.origin.from; from !== 0; from = proof.came(from, v.id)?.from ?? 0) {
+    const is = proof.is(from), g = is && "place" in is ? wrong.get(l.places[is.place]!) : undefined;
     if (g?.values.has(key)) return g.id;
   }
   return undefined;
@@ -174,14 +183,14 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
   // (what the library's iterators give holds the value under a name that nobody has written)
   const own = (of: number): boolean => { const a = proof.cert.vals[of]!; return a[0] === "obj" && l.library.has(proof.madeAt(a[1]).f); };
   let asked: ts.Node | undefined;
-  for (let o: Origin | undefined = origin; o; o = o.from && cameBy(o.from, v)) {
-    const is = o.from?.is;
+  for (let o: Origin | undefined = origin; o; o = o.from === 0 ? undefined : proof.came(o.from, v)) {
+    const is = proof.is(o.from);
     // (what a class of the library's does is told of where it was called, and what has been put together of where it was
     //  asked for)
     if (!l.library.has(o.f)) node = l.at[o.f]![o.n]!;
     if (asked) { node = asked; asked = undefined; }
     if (is && "all" in is) { asked = node; continue; }
-    if (!o.from) step("made", node);
+    if (o.from === 0) step("made", node);
     else if (!is) step("caught", node);
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);

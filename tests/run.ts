@@ -138,6 +138,10 @@ piece("the modules as one text", () => {
   if (p.status !== 0) fail("the modules as one text", p.stdout + p.stderr);
 });
 for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (const w of wrongs()) fail(name, w); });
+piece("tables of whole numbers", () => {
+  const p = spawnSync(process.execPath, [here("numbers.ts")], { encoding: "utf8", timeout: 20_000 });
+  if (p.status !== 0) fail("tables of whole numbers", p.error?.message ?? `${p.stdout}${p.stderr}`.trim());
+});
 {
   // what the command answers, whatever goes wrong: [arguments, exit status, what it prints]
   const open = "open/wrong_downcast_to_parameter.ts", refused = "refused/forms.ts", closed = "closed/wrong_downcast_to_parameter.ts", deep = "commands/nested_too_deeply.ts";
@@ -151,7 +155,7 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
     // (a place of a program of several modules is one of the file that it names)
     [["info", "joined/lines_that_end/other.ts:3:46", "in", "joined/lines_that_end/entry.ts"], 0, /variable `y`, which has to be A\n[^]*  B, by/], [["info", "joined/lines_that_end/other.ts:9:1", "in", "joined/lines_that_end/entry.ts"], 2, /no such place/],
     [["info", "joined/names_that_meet/first.ts:1:1", "in", "joined/lines_that_end/entry.ts"], 2, /no module of/], [["info", "joined/lines_that_end/entry.ts:6:7"], 0, /entry.ts:6:7  `new B\(\)`\n  B, by/],
-    [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/], [["check", "commands/much_to_tell_apart.ts"], 1, /the variable `x` has to be A/, { NODE_OPTIONS: "--max-old-space-size=600" }],
+    [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/],
     // (what a generator was handed, and what its `yield*` passed on as it was, is said so)
     [["check", "commands/told_of_generators.ts"], 1, /handed to the generator 5:37[^]*it can be what a generator function gives[^]*it can be B\n +made 10:74, returned 10:58, passed on by `yield\*` 11:14\n/],
     [["check", "--write=out.ts", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=out.ts", closed, open], 2, /Exit status/],
@@ -164,6 +168,12 @@ for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (con
   for (const [args, status, prints, env] of commands) piece(`touchstone ${args.join(" ")}`, () => {
     const p = run(args, env);
     if (p.status !== status || !prints.test(p.text)) fail(`touchstone ${args.join(" ")}`, `exit status ${p.status}, expected ${status}; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
+  });
+  piece("the memory that it takes", () => {
+    // (the heap may have 600 MB: what stands beside it counts too, and where that is not enough less is told apart)
+    const most = `process.on("exit", () => console.error("most:", Math.round(process.resourceUsage().maxRSS / 1024)));`;
+    const p = run(["check", "commands/much_to_tell_apart.ts"], { NODE_OPTIONS: `--max-old-space-size=600 --import=data:text/javascript,${encodeURIComponent(most)}` }), mb = Number(/most: (\d+)/.exec(p.text)?.[1]);
+    if (p.status !== 1 || !/the variable `x` has to be A/.test(p.text) || !(mb < 900)) fail("the memory that it takes", `exit status ${p.status}, with ${mb} MB; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
   });
   piece("touchstone check --json", () => {
   const j = run(["check", "--json", "--observe", closed, open, refused, deep]);

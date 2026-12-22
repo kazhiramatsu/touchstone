@@ -13,6 +13,7 @@ import { joinOf, type Joined } from "../src/bundle.ts";
 import { load, modules, position } from "../src/check.ts";
 import { MODULES } from "../src/observe.ts";
 import { javascript } from "../src/translations.ts";
+import "./sparing.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "touchstone-bundle-"));
 const run = (args: string[], cwd: string): { out: string; status: number | null; error: string } => { const p = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", cwd, timeout: 30_000, maxBuffer: 1 << 28 }); return { out: p.stdout, status: p.status, error: p.stderr.split("\n").find((l) => /^(Uncaught )?\w*Error\b/.test(l)) ?? "" }; };

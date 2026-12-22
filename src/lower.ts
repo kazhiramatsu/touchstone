@@ -555,7 +555,7 @@ class Lowering {
     // (an `import` and `export = ` are refused as they are)
     this.isModule = this.file.statements.some((s) => ts.isExportDeclaration(s) || modified(s, K.ExportKeyword));
     // (what starts the module waits for it, and so calls a `then` that it exports, with the exports for `this`)
-    const then = joinOf(this.file)?.exported("then") ?? this.checker.getSymbolAtLocation(this.file)?.exports?.get(ts.escapeLeadingUnderscores("then"))?.declarations?.[0]?.getStart(this.file);
+    const then = joinOf(this.file)?.then ?? this.checker.getSymbolAtLocation(this.file)?.exports?.get(ts.escapeLeadingUnderscores("then"))?.declarations?.[0]?.getStart(this.file);
     if (then !== undefined) this.emit(["norule", "an export with the name `then`"], this.nodeAt(then));
     for (const d of [...parseDiagnostics, ...bindDiagnostics]) this.emit(["norule", `what TypeScript calls an error: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`], this.nodeAt(d.start ?? 0));
   }
@@ -1422,19 +1422,21 @@ class Lowering {
   private summary(e: Effect): Summary {
     const known = this.summaries.get(e);
     if (known) return known;
-    const met = new Set<number>(), out: Summary = { any: false, names: [], guards: [] };
-    this.summaries.set(e, out);
-    const add = (e: Effect, f: number | undefined): void => {
-      out.any ||= e.any;
-      out.names.push(...e.names);
+    const met = new Set<number>(), names: string[] = [], guards: Guard[] = [];
+    /** (Where it may be anything there is nothing more to say: that would be all that a large part of the program does.) */
+    const any = (e: Effect, f: number | undefined): boolean => {
+      if (e.any) return true;
+      names.push(...e.names);
       // (what stands at a place of another function is there for that one alone: the module has a place for it)
-      for (const g of e.guards) out.guards.push(f === undefined ? g : () => this.shared(f, g));
-      for (const c of e.calls) if (!met.has(c)) { met.add(c); for (const x of this.effects(c)) add(x, c); }
-      const { names, guard } = this.accessed(e);
-      out.names.push(...names);
-      if (guard) out.guards.push(f === undefined ? guard : () => this.shared(f, guard));
+      for (const g of e.guards) guards.push(f === undefined ? g : () => this.shared(f, g));
+      for (const c of e.calls) if (!met.has(c)) { met.add(c); if (this.effects(c).some((x) => any(x, c))) return true; }
+      const { names: more, guard } = this.accessed(e);
+      names.push(...more);
+      if (guard) guards.push(f === undefined ? guard : () => this.shared(f, guard));
+      return false;
     };
-    add(e, undefined);
+    const out: Summary = any(e, undefined) ? { any: true, names: [], guards: [] } : { any: false, names, guards };
+    this.summaries.set(e, out);
     return out;
   }
   /** What the accessors do that the instruction may call: the names under which they store something, and a guard for the

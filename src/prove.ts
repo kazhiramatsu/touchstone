@@ -6,41 +6,41 @@
 //
 // How far calls are told apart is decided here too (`context`, `site`). It is a matter of precision and of time, never of
 // truth.
-import { getHeapStatistics, setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
+import { cramped } from "./memory.ts";
+import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { NUMBERED, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer } from "./tables.ts";
 
-/** How a value came to where it is kept: by which instruction, and from where. */
-export interface Origin { f: number; n: number; from: Holder | undefined }
-/** What is kept in one place, property or array: values by their numbers, as they came, each with how it came. `all`: all
- *  that a thing has, put together for whoever asks for any of it. */
-export interface Holder {
-  is: { place: number } | { field: number; key: string } | { elem: number } | { all: number } | undefined;
-  id: number;
-  values: number[];
-  origins: Origin[];
-  /** How many numbers and texts are told by themselves. `likes`: those of which only what a test has said is known. */
-  literals: number;
-  likes: number[] | undefined;
-  /** What every number here has answered, where only a test lets any in. */
-  tested: AVal | undefined;
-  /** Where all that comes here goes on to, and how many of the values have gone there. */
-  edges: Edge[];
-  sent: number;
-  waits: boolean;
-  /** Who takes each value once, and who has looked at them together, and looks again when there are more. */
-  takers: Step[];
-  readers: Step[];
-}
-/** How a value first came to where it stands, behind it on its way. */
-export const cameBy = (h: Holder, value: number): Origin | undefined => h.origins[h.values.indexOf(value)];
-/** The way from one place to another, laid by an instruction. With `turn` another value arrives, `made` there, or none (-1). */
-interface Edge extends Origin { to: Holder; by: Step; turn: ((v: number) => number) | undefined; made: Origin | undefined }
-/** An instruction in one of its contexts; or what happens when `value`, at the instruction, becomes a primitive. `done`: how
- *  many of the values that it takes one by one it has been through, at each of up to two places; with `again` it begins
- *  anew, since something else that it has looked at has grown. */
-interface Step { id: number; x: number; f: number; n: number; value: number | undefined; waits: boolean; again: boolean; done: [number, number] }
+/** What is kept in one place, property or array has a number, from 1 on. */
+export type Holder = number;
+/** What it is. `all`: all that a thing has, put together for whoever asks for any of it. (Of some there is nothing to say.) */
+export type Kept = { place: number } | { field: number; key: string } | { elem: number } | { all: number } | undefined;
+/** How a value came to where it is kept: by which instruction, and from where (0: it was made there). */
+export interface Origin { f: number; n: number; from: Holder }
+
+/** What is known of a holder: the list of its values as they came, the last arrival of some, and how many of them have gone
+ *  on; whether it waits for that; how many numbers and texts are told by themselves; the first and the last of the edges to
+ *  where all that comes here goes on; who takes each value once, and who has looked at them together, and looks again when
+ *  there are more; and what it is: a number, and in the lowest bits of what. */
+const VALUES = 0, ARRIVED = 1, SENT = 2, WAITS = 3, LITERALS = 4, FIRST = 5, LAST = 6, TAKERS = 7, READERS = 8, IS = 9, HOLDER = 10;
+const PLACE = 1, FIELD = 2, ELEM = 3, ALL = 4;
+/** An arrival: how one value came to the holder, and all behind it up to the next arrival; which of its values that is; and
+ *  the arrival before. (An edge brings many at once.) */
+const HOW = 0, SINCE = 1, BEFORE = 2, ARRIVAL = 3;
+/** A call that enters a context: the caller's, its instruction (one higher here, or 0), the function, the context that has
+ *  made it, its `this`, and the one that it enters. */
+const ENTERED = 5, ENTER = 6;
+/** An edge, the way from one holder to another, laid by an instruction. With a turn another value arrives, or none (-1).
+ *  And the next of those that go on from the same. */
+const FROM = 0, TO = 1, AT = 2, TURN = 3, NEXT = 4, EDGE = 5;
+/** What the turn is, and the step that has laid the edge. */
+const WHAT = 0, BY = 1, TURNED = 2;
+type Turn = (v: number) => number;
+/** A step: an instruction in one of its contexts; or what happens when a value (one higher here, or 0), at the instruction,
+ *  becomes a primitive. `DONE`: how many of the values that it takes one by one it has been through, at each of up to two
+ *  places; with `AGAIN` it begins anew, since something else that it has looked at has grown. */
+const CONTEXT = 0, WHERE = 1, VALUE = 2, STATE = 3, DONE = 4, STEP = 6;
+const WAITING = 1, AGAIN = 2;
 
 /** An instruction for which there is no rule, and why; `at`: where the program calls for it, when it is the library's. */
 export interface Gap { f: number; n: number; why: string; at: { f: number; n: number } }
@@ -56,6 +56,10 @@ export interface Proof {
   gaps: Gap[];
   /** The values at a place in all runs of its function, context by context. */
   at(place: number): Held[];
+  /** What the holder is, for the way back that is told of a value. */
+  is(h: Holder): Kept;
+  /** How the value first came there. */
+  came(h: Holder, value: number): Origin | undefined;
   /** Is the function ever called? */
   runs(f: number): boolean;
   /** Where a thing with this name is made. */
@@ -63,8 +67,8 @@ export interface Proof {
 }
 
 /** `told`: which of its function's calls it is for, roughly. `by`: the context that entered it first, and where (outside of
- *  the library). `self`: the object that its method was called on. */
-interface Context { f: number; around: number; depth: number; told: string; by: number; at: { f: number; n: number }; call: string; self: number | undefined; places: Map<number, Holder> }
+ *  the library). `self`: the object that its method was called on. `places`: where the holders of its places begin. */
+interface Context { f: number; around: number; depth: number; told: string; by: number; at: number; call: string; self: number | undefined; places: number }
 
 /** How far things are told apart, and how many values that may come to: where it is more, the search begins again with the
  *  next, and gives up after the last. (What is told apart multiplies what is kept; but where nothing is, all that a program
@@ -115,51 +119,12 @@ export function prove(p: Program, { library = new Set(), apart = { fns: new Map(
 /** (What is too much is let go of before the search begins again.) */
 function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number): Proof | undefined {
   const s = new Prover(p, library, apart, way, Math.min(limit, room));
-  try { s.run(); } catch (e) { if (e === NO_ROOM) return undefined; throw e; }
-  return s.size < room ? s.proof() : undefined;
+  let enough = true;
+  try { s.run(); } catch (e) { if (e !== NO_ROOM) throw e; enough = false; }
+  if (enough && s.size < room) return s.proof();
+  s.drop();
+  return undefined;
 }
-
-const NO_ROOM = new Error("no memory for more");
-let collect: (() => void) | undefined;
-/** Is most of the memory in use that Node gives the process? (Without any left it would end with no answer at all. What nobody
- *  needs any more is let go of first: Node itself does that later.) */
-function cramped(): boolean {
-  // (what is new there has a part of the limit for itself)
-  const full = (part: number): boolean => { const { used_heap_size: used, heap_size_limit: most } = getHeapStatistics(); return used > part * (most - 0x1000_0000); };
-  if (!full(0.8)) return false;
-  if (!collect) { setFlagsFromString("--expose-gc"); collect = runInNewContext("gc") as () => void; }
-  collect();
-  return full(0.7);
-}
-
-/** Pairs of numbers, close together in memory: a large program has tens of millions. */
-class Pairs {
-  private slots = new Int32Array(1 << 12);          // (two numbers each; the second is kept one higher, so 0 is a free slot)
-  private size = 0;
-  private find(a: number, b: number): number {
-    const { slots } = this, mask = slots.length / 2 - 1;
-    let h = Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-    for (let i = (h ^ (h >>> 13)) & mask; ; i = (i + 1) & mask) if (slots[2 * i + 1] === 0 || (slots[2 * i + 1] === b + 1 && slots[2 * i] === a)) return i;
-  }
-  has(a: number, b: number): boolean { return this.slots[2 * this.find(a, b) + 1] !== 0; }
-  /** Puts it there. False where it was there before. */
-  add(a: number, b: number): boolean {
-    const i = this.find(a, b);
-    if (this.slots[2 * i + 1] !== 0) return false;
-    this.slots[2 * i] = a;
-    this.slots[2 * i + 1] = b + 1;
-    if (++this.size * 10 > this.slots.length * 3) this.grow();
-    return true;
-  }
-  private grow(): void {
-    const old = this.slots;
-    this.slots = new Int32Array(old.length * 2);
-    for (let j = 0; j < old.length; j += 2) if (old[j + 1] !== 0) { const i = this.find(old[j]!, old[j + 1]! - 1); this.slots[2 * i] = old[j]!; this.slots[2 * i + 1] = old[j + 1]!; }
-  }
-}
-/** A list that nobody has put anything into. */
-const NONE: never[] = [];
 
 class Prover {
   private readonly p: Program;
@@ -184,11 +149,41 @@ class Prover {
   /** How many contexts each function has of those that are told apart in full, and of the rough ones. */
   private readonly full: number[];
   private readonly rough: number[];
-  private readonly enters = new Map<string, Cert["enter"][number]>();
+  private readonly enters = new Keyed(ENTER, ENTERED);
   private readonly sites = new Map<string, number>();
-  private readonly made: { f: number; n: number; depth: number }[] = [];
+  private readonly things: { f: number; n: number; depth: number }[] = [];
   private readonly siteOf = new Map<string, number>();
   private readonly instances = new Map<number, Set<number>>();
+  /** All that is kept anywhere, and how it got there: see the names of the columns above. */
+  private readonly holders = new Rows(HOLDER);
+  private readonly values = new Lists(this.holders, VALUES);
+  private readonly arrivals = new Rows(ARRIVAL);
+  private readonly takers = new Lists(this.holders, TAKERS);
+  private readonly readers = new Lists(this.holders, READERS);
+  private readonly edges = new Rows(EDGE);
+  private readonly turned = new Rows(TURNED);
+  private readonly steps = new Rows(STEP);
+  /** How values came to where they are kept that came by no edge: the instruction, and from where. */
+  private readonly origins = new Rows(2);
+  /** Of an instruction, by its number among all of the program's, the origin of what is made there. */
+  private readonly made: Int32Array;
+  /** The turns, and those that many edges have, by what they do. */
+  private turns: Turn[] = [(v) => v];
+  private readonly common = new Map<number | string, number>();
+  /** The names of the properties, by their holders; of a holder the values of which only what a test has said is known; and
+   *  what every number there has answered, where only a test lets any in. */
+  private readonly keys = new Map<Holder, string>();
+  private readonly likes = new Map<Holder, number[]>();
+  private readonly tested = new Map<Holder, AVal>();
+  /** The number of a function's first instruction among all, and of each instruction the function; of a place its number among
+   *  those of its function, and how many each has. */
+  private readonly begins: Int32Array;
+  private readonly inside: Int32Array;
+  private readonly placeOf: Int32Array;
+  private readonly placesOf: Int32Array;
+  /** The holders of the places of each context; and of places that the module uses and that are another function's. */
+  private readonly slots = new Rows(1);
+  private readonly strange = new Map<number, Holder>();
   private readonly evals = new Map<number, Holder>();
   private readonly field = new Map<number, Map<string, Holder>>();
   private readonly elems = new Map<number, Holder>();
@@ -201,15 +196,14 @@ class Prover {
   private readonly numbers = new Map<number, Holder>();
   private readonly anys = new Map<number, Holder>();
   /** Where goes what an instance or a class is given under names that nobody knows, if it ever is. */
-  private readonly later = new Map<number, { by: Step; to: Holder }[]>();
+  private readonly later = new Map<number, { by: number; to: Holder }[]>();
   /** What is done when a thing has something under another name; and who has looked at the names of its accessors. */
-  private readonly followers = new Map<number, { by: Step; f: (k: string, h: Holder) => void }[]>();
-  private readonly watchers = new Map<number, Set<Step>>();
-  /** Those that have asked an instance without one for an accessor of its own: they look again when an instance gets one. */
+  private readonly followers = new Map<number, { by: number; f: (k: string, h: Holder) => void }[]>();
+  private readonly watchers = new Map<number, Set<number>>();
   /** The steps for which an instance or a prototype has no accessor of its own yet, or a prototype above has not been given
    *  anything: the first that one gets wakes them. (Few have any: a holder for each name that is read of each instance would be
    *  much of the memory.) */
-  private readonly lacking = new Set<Step>();
+  private readonly lacking = new Set<number>();
   /** The prototypes of a class's chain, by the class. */
   private readonly chainProtos = new Map<number, number[]>();
   /** What has been copied from which thing to which. */
@@ -219,18 +213,23 @@ class Prover {
   private readonly gaps = new Map<string, Gap>();
   private readonly flat: number[];
   private readonly outside: number[];
-  /** Which value stands in which holder, which holder goes on to which other (by the turn too), and who has looked at it. */
-  private readonly there = new Pairs();
+  /** Which holder goes on to which other, by the turn too; and of which a step has said that nothing but what is plain may be there. */
   private readonly laid = new Pairs();
-  private readonly looked = new Pairs();
-  private holders = 0;
-  private steps = 0;
+  private readonly needed = new Pairs();
+  /** What the search alone needs of all that, and what tells what it has found. */
+  private readonly passing = [this.takers, this.readers, this.turned, this.steps, this.laid, this.needed];
+  private readonly lasting = [this.holders, this.values, this.arrivals, this.edges, this.origins, this.slots, this.enters];
   size = 0;
   private grown: Holder[] = [];
-  private waiting: Step[] = [];
-  private now: Step = this.newStep(0, 0, 0, undefined);
-  /** How what the step puts somewhere has come there (one object for all that comes from one holder). */
-  private origin: Origin | undefined;
+  private waiting: number[] = [];
+  /** The step that is done now: its context, its function, the instruction in that and among all. */
+  private now = this.steps.add();
+  private x = 0;
+  private f = 0;
+  private n = 0;
+  private here = 0;
+  /** How what the step puts somewhere has come there (one for all that comes from one holder). */
+  private origin = 0;
 
   constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number) {
     this.p = p;
@@ -248,8 +247,16 @@ class Prover {
     this.t = new Tables(p);
     this.full = p.fns.map(() => 0);
     this.rough = p.fns.map(() => 0);
-    this.thrown = this.holder(undefined);
-    this.coerced = this.holder(undefined);
+    this.begins = new Int32Array(p.fns.length + 1);
+    p.fns.forEach((f, i) => { this.begins[i + 1] = this.begins[i]! + f.code.length; });
+    const all = this.begins[p.fns.length]!;
+    this.made = new Int32Array(all + 1);
+    this.inside = new Int32Array(all + 1);
+    p.fns.forEach((_, i) => this.inside.fill(i, this.begins[i]!, this.begins[i + 1]!));
+    this.placesOf = new Int32Array(p.fns.length);
+    this.placeOf = Int32Array.from(p.home, (f) => this.placesOf[f]!++);
+    this.thrown = this.holder();
+    this.coerced = this.holder();
     // (in the order in which the kernel names them: it is quick where two sets have one order)
     this.outside = [this.val(["outside"]), this.val(["undef"]), ...(["num", "str", "bool", "other"] as PKind[]).map((k) => this.val(["prim", k]))];
     this.flat = this.outside.slice(1);
@@ -261,20 +268,25 @@ class Prover {
       const steps = this.waiting;
       this.waiting = [];
       for (const s of steps) {
-        s.waits = false;
-        if (s.again) { s.again = false; s.done = [0, 0]; }
-        this.now = s;
-        this.origin = undefined;
-        if (s.value === undefined) this.step(this.p.fns[s.f]!.code[s.n]!); else this.primitive(s.value);
+        const { of } = this.steps, i = s * STEP, v = of[i + VALUE]!;
+        if ((of[i + STATE]! & AGAIN) !== 0) of[i + DONE] = of[i + DONE + 1] = 0;
+        of[i + STATE] = 0;
+        this.turnTo(s);
+        if (v === 0) this.step(this.p.fns[this.f]!.code[this.n]!); else this.primitive(v - 1);
       }
       // (first everything goes as far as it does by itself)
       while (this.grown.length > 0) { const hs = this.grown; this.grown = []; for (const h of hs) this.send(h); }
     }
+    // (what is left to ask is what stands where, and how it came there)
+    for (const t of this.passing) t.drop();
+    for (const m of [this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.copied]) m.clear();
+    this.turns = [];
   }
+  drop(): void { for (const t of [...this.passing, ...this.lasting]) t.drop(); }
   proof(): Proof {
-    const sets: number[][] = [], known = new Map<string, number>(), full = (h: Holder): boolean => h.values.length > 0;
+    const sets: number[][] = [], known = new Map<string, number>(), full = (h: Holder): boolean => h !== 0 && this.values.count(h) > 0;
     const set = (h: Holder): number => {
-      const values = [...h.values].sort((a, b) => a - b), key = values.join();
+      const values = this.values.all(h).sort((a, b) => a - b), key = values.join();
       let i = known.get(key);
       if (i === undefined) { known.set(key, (i = sets.length)); sets.push(values); }
       return i;
@@ -284,23 +296,52 @@ class Prover {
       vals: this.vals,
       sets,
       ctxs: this.ctxs.map((c) => [c.f, c.around]),
-      enter: [...this.enters.values()],
+      enter: Array.from({ length: this.enters.count - 1 }, (_, i): Cert["enter"][number] => { const [x, n, f, e, self, y] = this.enters.of.subarray(ENTER * (i + 1)); return [x!, n === 0 ? null : n! - 1, f!, e!, self!, y!]; }),
       site: [...this.siteOf].map(([k, s]) => { const [x, n] = k.split(" "); return [Number(x), Number(n), s]; }),
-      place: this.ctxs.flatMap((c, x) => [...c.places].filter(([, h]) => full(h)).map(([q, h]): [number, number, number] => [x, q, set(h)])),
+      place: this.ctxs.flatMap((c, x) => this.placesIn(c, x).filter(full).map((h): [number, number, number] => [x, this.holders.of[h * HOLDER + IS]! >> 3, set(h)])),
       field: named(this.field),
       elems: [...this.elems].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
       getters: named(this.getters),
       setters: named(this.setters),
       thrown: set(this.thrown),
       coerced: set(this.coerced),
-      evals: [...this.evals].map(([c, h]) => [c, h.values]),
+      evals: [...this.evals].map(([c, h]) => [c, this.values.all(h)]),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
-    const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = c.places.get(q); return h ? h.values.map((id, i) => ({ value: this.vals[id]!, id, origin: h.origins[i]! })) : []; });
-    return { cert, finished: true, size: this.size, gaps: [...this.gaps.values()], at, runs: (f) => called.has(f), madeAt: (s) => this.made[s]! };
+    const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
+    return { cert, finished: true, size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.all(h).indexOf(v); return i < 0 ? undefined : this.cameBy(this.arrived(h, i)[0]!); },
+      runs: (f) => called.has(f), madeAt: (s) => this.things[s]! };
   }
+  /** The holders of the context's places, as they came to be. */
+  private placesIn(c: Context, x: number): Holder[] {
+    const hs = [...this.slots.of.subarray(c.places, c.places + this.placesOf[c.f]!)].filter((h) => h !== 0);
+    return (x === 0 ? [...hs, ...this.strange.values()] : hs).sort((a, b) => a - b);
+  }
+  /** The holder of the place there, if anybody has asked for it: 0 if not. (The place is the function's, or the module is asked.) */
+  private slotIn(c: Context, q: number): Holder { return this.p.home[q] === c.f ? this.slots.of[c.places + this.placeOf[q]!]! : this.strange.get(q) ?? 0; }
+  private is(h: Holder): Kept {
+    const of = this.holders.of[h * HOLDER + IS]!, i = of >> 3;
+    switch (of & 7) {
+      case PLACE: return { place: i };
+      case FIELD: return { field: i, key: this.keys.get(h)! };
+      case ELEM: return { elem: i };
+      case ALL: return { all: i };
+      default: return undefined;
+    }
+  }
+  /** How each of the values there came, from the one on: the number of an origin, or below 0 that of an edge. */
+  private arrived(h: Holder, from = 0): number[] {
+    const { of } = this.arrivals, how: number[] = [];
+    let end = this.values.count(h);
+    for (let a = this.holders.of[h * HOLDER + ARRIVED]! * ARRIVAL; end > from; a = of[a + BEFORE]! * ARRIVAL) for (const since = Math.max(from, of[a + SINCE]!); end > since; end--) how.push(of[a + HOW]!);
+    return how.reverse();
+  }
+  private atOf(by: number): number { return by > 0 ? this.origins.of[2 * by]! : this.edges.of[-by * EDGE + AT]!; }
+  private cameBy(by: number): Origin { return { ...this.instruction(this.atOf(by)), from: by > 0 ? this.origins.of[2 * by + 1]! : this.edges.of[-by * EDGE + FROM]! }; }
+  /** The instruction with the number among all, by its function and its number there. */
+  private instruction(at: number): { f: number; n: number } { const f = this.inside[at]!; return { f, n: at - this.begins[f]! }; }
 
   // ----- values and where they are kept -----
 
@@ -310,99 +351,134 @@ class Prover {
     if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) ? this.val(["prim", v[1]]) : answers(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
-  private holder(is: Holder["is"]): Holder { return { is, id: this.holders++, values: NONE, origins: NONE, literals: 0, likes: undefined, tested: undefined, edges: NONE, sent: 0, waits: false, takers: NONE, readers: NONE }; }
-  private newStep(x: number, f: number, n: number, value: number | undefined): Step { return { id: this.steps++, x, f, n, value, waits: false, again: false, done: [0, 0] }; }
-  private put(h: Holder, v: number, from?: Holder): void {
-    if (!this.origin || this.origin.from !== from) this.origin = { f: this.now.f, n: this.now.n, from };
-    this.come(h, v, this.origin);
+  private holder(is = 0, of = 0): Holder { const h = this.holders.add(); this.holders.of[h * HOLDER + IS] = of << 3 | is; return h; }
+  private newStep(x: number, at: number, value: number): number { const s = this.steps.add(), i = s * STEP, { of } = this.steps; of[i + CONTEXT] = x; of[i + WHERE] = at; of[i + VALUE] = value; return s; }
+  private turnTo(s: number): void { const { of } = this.steps, i = s * STEP; this.now = s; this.x = of[i + CONTEXT]!; this.here = of[i + WHERE]!; this.f = this.inside[this.here]!; this.n = this.here - this.begins[this.f]!; }
+  /** The origin of what the instruction makes, or takes from there. */
+  private originAt(at: number, from: Holder): number {
+    if (from === 0 && this.made[at] !== 0) return this.made[at]!;
+    const { of } = this.origins;
+    if (from !== 0 && this.origin !== 0 && of[2 * this.origin] === at && of[2 * this.origin + 1] === from) return this.origin;
+    const o = this.origins.add();
+    this.origins.of[2 * o] = at;
+    this.origins.of[2 * o + 1] = from;
+    if (from === 0) this.made[at] = o; else this.origin = o;
+    return o;
   }
-  private come(h: Holder, v: number, by: Origin): void {
+  private put(h: Holder, v: number, from: Holder = 0): void { this.come(h, v, 0, from); }
+  /** The value comes there: by an edge, or an origin (`by`), or as the instruction puts it there, from another holder or not. */
+  private come(h: Holder, v: number, by: number, from: Holder = 0): void {
     const whole = this.whole[v]!;
-    if (whole !== v && !this.there.has(h.id, v)) {
+    if (whole !== v) {
+      if (this.values.has(h, v)) return;
       const a = this.vals[v]!, known = answers(a) !== undefined, number = a[1] === "num";
-      if (this.there.has(h.id, whole)) v = whole; else {
+      if (this.values.has(h, whole)) v = whole; else {
+        const likes = this.likes.get(h);
         // (a number is there already among those like it)
-        if (number && h.likes?.some((l) => covers(this.vals[l]!, a))) return;
+        if (number && likes?.some((l) => covers(this.vals[l]!, a))) return;
         // (where there are many, what they have in common is known of one more)
-        if (known ? (h.likes?.length ?? 0) >= FEW : h.literals++ >= this.way.literals) v = number ? this.val(h.values.reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
-        if (answers(this.vals[v]!) && !this.there.has(h.id, v)) (h.likes ??= []).push(v);
+        if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.values.all(h).reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
+        if (answers(this.vals[v]!) && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
       }
     }
-    this.add(h, v, by);
+    this.add(h, v, by, from);
   }
   /** (What is added need not be a value: a class statement has contexts.) */
-  private add(h: Holder, v: number, by: Origin): void {
-    if (this.size >= this.limit || !this.there.add(h.id, v)) return;
+  private add(h: Holder, v: number, by: number, from: Holder = 0): void {
+    if (this.size >= this.limit || !this.values.add(h, v)) return;
     this.size++;
     this.worked();
-    if (h.values === NONE) { h.values = [v]; h.origins = [by]; } else { h.values.push(v); h.origins.push(by); }
-    if (!h.waits) { h.waits = true; this.grown.push(h); }
+    const { of } = this.holders, i = h * HOLDER, how = by === 0 ? this.originAt(this.here, from) : by, before = of[i + ARRIVED]!;
+    if (before === 0 || this.arrivals.of[before * ARRIVAL + HOW] !== how) { const a = this.arrivals.add(); this.arrivals.of.set([how, this.values.count(h) - 1, before], a * ARRIVAL); of[i + ARRIVED] = a; }
+    if (of[i + WAITS] === 0) { of[i + WAITS] = 1; this.grown.push(h); }
   }
   /** All that is in the one, now and later, comes to the other, as it is or as it turns out; `as` tells one turn from another
    *  between the same two. */
-  private flow(from: Holder, to: Holder, as = 0, turn?: (v: number) => number): void {
-    if ((turn || from !== to) && this.laid.add(from.id * 8 + as, to.id)) this.lay(from, to, turn);
+  private flow(from: Holder, to: Holder, as = 0, turn = 0): void {
+    if ((turn !== 0 || from !== to) && this.laid.add(from * 8 + as, to)) this.lay(from, to, turn);
+  }
+  /** The number of the turn. With a key it is one for all that have the key. */
+  private turn(does: Turn, key?: number | string): number {
+    let t = key === undefined ? undefined : this.common.get(key);
+    if (t === undefined) { t = this.turns.push(does) - 1; if (key !== undefined) this.common.set(key, t); }
+    return t;
   }
   /** So much memory has been taken, roughly: one for a value or an edge, more for a context and for each call that enters one.
    *  (A program may take more for what ties its values together than for them.) Now and then it is looked at. */
-  private worked(much = 1): void { if ((this.work += much) > 1 << 16) { this.work = 0; if (cramped()) throw NO_ROOM; } }
-  private lay(from: Holder, to: Holder, turn?: (v: number) => number, { f, n }: { f: number; n: number } = this.now): void {
+  private worked(much = 1): void { if ((this.work += much) > 1 << 16) { this.work = 0; if (cramped([...this.passing, ...this.lasting].reduce((n, t) => n + t.bytes, 0))) throw NO_ROOM; } }
+  private lay(from: Holder, to: Holder, turn = 0, at = this.here): void {
     this.worked();
-    const e: Edge = { f, n, from, to, by: this.now, turn, made: undefined };
-    if (from.edges === NONE) from.edges = [e]; else from.edges.push(e);
-    for (let i = 0; i < from.values.length; i++) this.pass(e, from.values[i]!);
+    const e = this.edges.add(), i = e * EDGE, { of } = this.edges, hs = this.holders.of, last = hs[from * HOLDER + LAST]!;
+    of[i + FROM] = from;
+    of[i + TO] = to;
+    of[i + AT] = at;
+    if (turn !== 0) { const t = this.turned.add(); this.turned.of[t * TURNED + WHAT] = turn; this.turned.of[t * TURNED + BY] = this.now; of[i + TURN] = t; }
+    if (last === 0) hs[from * HOLDER + FIRST] = e; else of[last * EDGE + NEXT] = e;
+    hs[from * HOLDER + LAST] = e;
+    this.pass(e, from, 0);
   }
-  private pass(e: Edge, v: number): void {
-    const w = e.turn ? e.turn(v) : v;
-    // (another value is made on the way: it was nowhere before)
-    if (w >= 0) this.come(e.to, w, w === v ? e : (e.made ??= { f: e.f, n: e.n, from: undefined }));
+  /** Those of the values from there on (up to `end`, or all) go over the edge. */
+  private pass(e: number, h: Holder, begin: number, end = Infinity): void {
+    const to = this.edges.of[e * EDGE + TO]!, t = this.edges.of[e * EDGE + TURN]!;
+    if (t === 0) { for (const v of this.values.missing(h, begin, Math.min(end, this.values.count(h)), to)) this.come(to, v, -e); return; }
+    const turn = this.turns[this.turned.of[t * TURNED + WHAT]!]!;
+    for (let i = begin; i < end && i < this.values.count(h); i++) {
+      const v = this.values.at(h, i), w = turn(v);
+      // (another value is made on the way: it was nowhere before)
+      if (w >= 0) this.come(to, w, w === v ? -e : this.originAt(this.edges.of[e * EDGE + AT]!, 0));
+    }
   }
   /** What has come since goes on, and whoever looks at it looks again. */
   private send(h: Holder): void {
-    const from = h.sent, to = h.values.length;
-    h.waits = false;
-    h.sent = to;
-    for (const e of h.edges) { if (e.turn) this.now = e.by; for (let i = from; i < to; i++) this.pass(e, h.values[i]!); }
-    for (const s of h.takers) this.wake(s);
-    for (const s of h.readers) { s.again = true; this.wake(s); }
-    if (h === this.coerced) for (let i = from; i < to; i++) this.wake(this.newStep(0, h.origins[i]!.f, h.origins[i]!.n, h.values[i]!));
+    const i = h * HOLDER, from = this.holders.of[i + SENT]!, to = this.values.count(h);
+    this.holders.of[i + WAITS] = 0;
+    this.holders.of[i + SENT] = to;
+    for (let e = this.holders.of[i + FIRST]!; e !== 0; e = this.edges.of[e * EDGE + NEXT]!) {
+      const t = this.edges.of[e * EDGE + TURN]!;
+      if (t !== 0) this.turnTo(this.turned.of[t * TURNED + BY]!);
+      this.pass(e, h, from, to);
+    }
+    for (let j = 0; j < this.takers.count(h); j++) this.wake(this.takers.at(h, j));
+    for (let j = 0; j < this.readers.count(h); j++) this.wakeAnew(this.readers.at(h, j));
+    if (h === this.coerced) { const how = this.arrived(h, from); for (let j = from; j < to; j++) this.wake(this.newStep(0, this.atOf(how[j - from]!), this.values.at(h, j) + 1)); }
   }
-  private wake(s: Step): void { if (!s.waits) { s.waits = true; this.waiting.push(s); } }
+  private wake(s: number): void { const { of } = this.steps, i = s * STEP + STATE; if ((of[i]! & WAITING) === 0) { of[i]! |= WAITING; this.waiting.push(s); } }
+  private wakeAnew(s: number): void { this.steps.of[s * STEP + STATE]! |= AGAIN; this.wake(s); }
   /** The values there. Who asks so begins anew when there are more. */
-  private look(h: Holder): readonly number[] {
-    if (this.looked.add(h.id, this.now.id)) { if (h.readers === NONE) h.readers = [this.now]; else h.readers.push(this.now); }
-    return h.values;
-  }
+  private look(h: Holder): number[] { this.readers.add(h, this.now); return this.values.all(h); }
+  /** Is there any? */
+  private any(h: Holder): boolean { this.readers.add(h, this.now); return this.values.count(h) > 0; }
   /** Those there that the step has not been through yet, and it will come back for more. (`i`: the first or the second of the
    *  places that it takes them from.) */
   private fresh(h: Holder, i: 0 | 1 = 0): number[] {
-    if (this.looked.add(-1 - h.id, this.now.id)) { if (h.takers === NONE) h.takers = [this.now]; else h.takers.push(this.now); }
-    const vs = h.values.slice(this.now.done[i]);
-    this.now.done[i] = h.values.length;
+    this.takers.add(h, this.now);
+    const { of } = this.steps, d = this.now * STEP + DONE + i, vs = this.values.all(h, of[d]!);
+    of[d] = this.values.count(h);
     return vs;
   }
   /** Does it once for each two of the values there. */
   private cross(a: Holder, b: Holder, f: (v: number, w: number) => void): void {
-    const [i, j] = this.now.done, vs = this.fresh(a), ws = this.fresh(b, 1);
-    if (ws.length) for (const v of a.values.slice(0, i)) for (const w of ws) f(v, w);
-    if (vs.length) for (const w of b.values.slice(0, j + ws.length)) for (const v of vs) f(v, w);
+    const { of } = this.steps, d = this.now * STEP + DONE, i = of[d]!, j = of[d + 1]!, vs = this.fresh(a), ws = this.fresh(b, 1);
+    if (ws.length) for (let k = 0; k < i; k++) { const v = this.values.at(a, k); for (const w of ws) f(v, w); }
+    if (vs.length) for (let k = 0; k < j + ws.length; k++) { const w = this.values.at(b, k); for (const v of vs) f(v, w); }
   }
   /** What the thing has under the name, in one of the tables. */
-  private named(of: Map<number, Map<string, Holder>>, v: number, k: string, is: Holder["is"]): Holder {
+  private named(of: Map<number, Map<string, Holder>>, v: number, k: string, is: number): Holder {
     let m = of.get(v);
     if (!m) {
       of.set(v, (m = new Map()));
       const a = this.vals[v]![0];
       if (((of === this.getters || of === this.setters) && (a === "inst" || a === "proto")) || (of === this.field && a === "proto")) {
-        for (const s of this.lacking) { s.again = true; this.wake(s); }
+        for (const s of this.lacking) this.wakeAnew(s);
         this.lacking.clear();
       }
     }
     let h = m.get(k);
     if (!h) {
-      m.set(k, (h = this.holder(is)));
-      if (of === this.field) { const { now, origin } = this; for (const { by, f } of this.followers.get(v) ?? []) { this.now = by; this.origin = undefined; f(k, h); } this.now = now; this.origin = origin; }
-      else for (const s of this.watchers.get(v) ?? []) { s.again = true; this.wake(s); }
+      m.set(k, (h = is === 0 ? this.holder() : this.holder(is, v)));
+      if (is === FIELD) this.keys.set(h, k);
+      if (of === this.field) { const { now } = this; for (const { by, f } of this.followers.get(v) ?? []) { this.turnTo(by); f(k, h); } this.turnTo(now); }
+      else for (const s of this.watchers.get(v) ?? []) this.wakeAnew(s);
     }
     return h;
   }
@@ -419,7 +495,7 @@ class Prover {
     s.add(this.now);
     return [...of.get(v) ?? []];
   }
-  private fieldOf(v: number, k: string): Holder { return this.named(this.field, v, k, { field: v, key: k }); }
+  private fieldOf(v: number, k: string): Holder { return this.named(this.field, v, k, FIELD); }
   /** Where a thing keeps its own property: some may have anything under a name that is not known. */
   private kept(v: number, k: string): Holder[] {
     const a = this.vals[v]![0];
@@ -433,8 +509,8 @@ class Prover {
     if (known) return known;
     const h = this.elemsOf(v), { now } = this;
     for (const f of [...this.field.get(v)?.values() ?? []]) this.flow(h, f);
-    for (const { by, to } of this.later.get(v) ?? []) { this.now = by; this.flow(h, to); }
-    this.now = now;
+    for (const { by, to } of this.later.get(v) ?? []) { this.turnTo(by); this.flow(h, to); }
+    this.turnTo(now);
     return h;
   }
   /** All of that comes there, now or when there is some. */
@@ -462,7 +538,7 @@ class Prover {
   /** The classes above a class, as values. */
   private above(v: number): number[] { const a = this.vals[v]!; return a[0] === "cls" ? this.t.chain(a[1]).slice(1).map((c) => this.val(["cls", c])) : []; }
   /** The functions that an accessor of the object's own has. */
-  private own(of: "getters" | "setters", v: number, k: string): Holder { return this.named(this[of], v, k, undefined); }
+  private own(of: "getters" | "setters", v: number, k: string): Holder { return this.named(this[of], v, k, 0); }
   /** The same to read them there. Few instances and prototypes have been given any: a holder for each name that is asked of
    *  every other one would be much of the memory, and the first of a thing wakes all that wait. So the step waits as well. */
   private ownOf(of: "getters" | "setters", v: number, k: string): Holder[] {
@@ -482,27 +558,27 @@ class Prover {
       for (const b of [v, ...this.protos(v)]) for (const h of this.ownOf(of, b, k)) all.push(...this.look(h));
       return all;
     }
-    return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => [...this.look(this.own(of, o, k))]) : [];
+    return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => this.look(this.own(of, o, k))) : [];
   }
   /** What may stand at any index, or under any name. */
   private elemsOf(v: number): Holder {
     let h = this.elems.get(v);
     if (!h) {
-      this.elems.set(v, (h = this.holder({ elem: v })));
+      this.elems.set(v, (h = this.holder(ELEM, v)));
       // (what a prototype is given under any name its instances find too: those that waited for it look again)
-      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }
+      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) this.wakeAnew(s); this.lacking.clear(); }
     }
     return h;
   }
   /** Where an array keeps what is stored at the index. */
-  private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(this.field, v, k, { elem: v }) : this.elemsOf(v); }
+  private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(this.field, v, k, ELEM) : this.elemsOf(v); }
   /** All that the thing has, and what it has under the names of elements. */
   private every(v: number): Holder { return this.gathered(this.alls, v, () => true); }
   private numbered(v: number): Holder { return this.gathered(this.numbers, v, (k) => k === NUMBERED || namesElement(k)); }
   private gathered(of: Map<number, Holder>, v: number, takes: (k: string) => boolean): Holder {
     let h = of.get(v);
     if (!h) {
-      const all = this.holder({ all: v });
+      const all = this.holder(ALL, v);
       of.set(v, (h = all));
       this.anywhereTo(v, all);
       this.follow(v, (k, f) => { if (takes(k)) this.flow(f, all); });
@@ -520,37 +596,38 @@ class Prover {
   /** What it has at the index: what has been stored there, and what may stand anywhere. */
   private at(v: number, k: string): Holder[] { return [...new Set([this.slot(v, k), this.elemsOf(v)])]; }
   /** The contexts in which the class statement runs: they have made its functions. */
-  private evalsOf(c: number): Holder { let h = this.evals.get(c); if (!h) this.evals.set(c, (h = this.holder(undefined))); return h; }
+  private evalsOf(c: number): Holder { let h = this.evals.get(c); if (!h) this.evals.set(c, (h = this.holder())); return h; }
 
   // ----- contexts -----
 
   private begin(f: number, around: number, depth: number, told: string, self: number | undefined, call = ""): number {
-    const x = this.ctxs.push({ f, around, depth, told, by: this.now.x, at: this.told(), call, self, places: new Map() }) - 1;
-    this.p.fns[f]!.code.forEach((_, n) => this.wake(this.newStep(x, f, n, undefined)));
+    const { length: n } = this.p.fns[f]!.code, x = this.ctxs.push({ f, around, depth, told, by: this.x, at: this.told(), call, self, places: this.slots.add(this.placesOf[f]!) }) - 1;
+    for (let at = this.begins[f]!, end = at + n; at < end; at++) this.wake(this.newStep(x, at, 0));
     return x;
   }
   /** The place as the code of context `x` sees it: its own, or that of one around it. */
   private in(x: number, q: number): Holder {
-    while (x !== 0 && this.ctxs[x]!.f !== this.p.home[q]) x = this.ctxs[x]!.around;
-    const ps = this.ctxs[x]!.places;
-    let h = ps.get(q);
-    if (!h) ps.set(q, (h = this.holder({ place: q })));
+    const f = this.p.home[q]!;
+    while (x !== 0 && this.ctxs[x]!.f !== f) x = this.ctxs[x]!.around;
+    const c = this.ctxs[x]!;
+    let h = this.slotIn(c, q);
+    if (h === 0) { h = this.holder(PLACE, q); if (c.f === f) this.slots.of[c.places + this.placeOf[q]!] = h; else this.strange.set(q, h); }
     return h;
   }
-  private to(q: number): Holder { return this.in(this.now.x, q); }
+  private to(q: number): Holder { return this.in(this.x, q); }
   /** The instruction, or where the program called for it when it is the library's. */
-  private told(): { f: number; n: number } { const { x, f, n } = this.now; return this.library.has(f) && this.ctxs[x]!.f === f ? this.ctxs[x]!.at : { f, n }; }
+  private told(): number { const c = this.ctxs[this.x]; return this.library.has(this.f) && c?.f === this.f ? c.at : this.here; }
   /** The context that the call enters. Calls are told apart by the instruction that calls and by who runs it, a method's
    *  also by the object; when there are too many of those, by the instruction or the object alone; then not at all. A call
    *  from inside of the same function's call stays in there. What the library's classes do depends on the object alone, and
    *  of that each is told apart. What makes an instance is told apart by its class in any case: what a constructor hands to
    *  `super(...)` is most often the tag by which the class is known. */
   private context(n: number | null, f: number, e: number, self: number): number {
-    const a = this.vals[self]!, whole = a[0] === "const" || a[0] === "prim" ? this.val(["prim", a[1]]) : self, x = n === null ? 0 : this.now.x, k = `${x} ${n} ${f} ${e} ${whole}`;
-    const known = this.enters.get(k);
-    if (known) return known[5];
+    const a = this.vals[self]!, whole = a[0] === "const" || a[0] === "prim" ? this.val(["prim", a[1]]) : self, x = n === null ? 0 : this.x, k = [x, n === null ? 0 : n + 1, f, e, whole];
+    const known = this.enters.find(k);
+    if (known !== 0) return this.enters.of[known * ENTER + ENTERED]!;
     const made = a[0] === "inst" ? a[2] : a[0] === "obj" ? a[1] : undefined, object = made === undefined ? undefined : whole;
-    const call = n === null ? "a conversion" : `${this.now.f} ${n}`, open = this.way.typed && this.apart.fns.get(f) === "calls";
+    const call = n === null ? "a conversion" : `${this.f} ${n}`, open = this.way.typed && this.apart.fns.get(f) === "calls";
     let y: number | undefined;
     // (a call from inside of the function's own call stays there. Where the types say what comes together, one with a type
     //  parameter may be called from inside for something else: `list(() => list(...))`)
@@ -564,18 +641,19 @@ class Prover {
       if (y === undefined) {
         // (what a method with a type parameter calls is told by where it has been called, and not by its object alone)
         const on = object !== undefined && (open || !this.way.typed) ? `${rough}, ${call}` : rough;
-        this.ctxOf.set(key(told), (y = this.begin(f, e, made === undefined ? 1 : this.made[made]!.depth, on, object, call)));
+        this.ctxOf.set(key(told), (y = this.begin(f, e, made === undefined ? 1 : this.things[made]!.depth, on, object, call)));
         if (told) (told === full ? this.full : this.rough)[f]!++;
         this.worked(20);
       }
     }
-    this.enters.set(k, [x, n, f, e, whole, y]);
+    const row = this.enters.put(k);
+    this.enters.of[row * ENTER + ENTERED] = y;
     this.worked(3);
     return y;
   }
   /** The name of what the instruction makes, here: `c` is the class, where it makes an instance. */
   private site(c?: number): number {
-    const { x, f, n } = this.now, k = `${x} ${n}`, known = this.siteOf.get(k);
+    const { x, f, n } = this, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
     // (one of the library's classes: a `Map`, an iterator)
@@ -584,7 +662,7 @@ class Prover {
     const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
     const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;
     let s = this.sites.get(key);
-    if (s === undefined) { this.sites.set(key, (s = this.made.length)); this.made.push({ f, n, depth: Math.min(depth + 1, deep) }); }
+    if (s === undefined) { this.sites.set(key, (s = this.things.length)); this.things.push({ f, n, depth: Math.min(depth + 1, deep) }); }
     if (of) this.instances.set(c!, of.add(s));
     this.siteOf.set(k, s);
     return s;
@@ -592,7 +670,7 @@ class Prover {
 
   // ----- what there is no rule for -----
 
-  private gap(why: string): void { const { f, n } = this.now, at = this.told(); this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at }); }
+  private gap(why: string): void { const { f, n } = this, at = this.instruction(this.told()); this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at }); }
   private name(v: number): string {
     const a = this.vals[v]!;
     switch (a[0]) {
@@ -610,8 +688,7 @@ class Prover {
   }
   /** Nothing may ever stand there but what is plain. */
   private needsPlain(h: Holder, what: string, may = plain): void {
-    if (!this.looked.add(-1 - h.id, -2 - this.now.id)) return;
-    this.lay(h, this.thrown, (v) => { if (!may(this.vals[v]!)) this.gap(`${this.name(v)} ${what}`); return -1; });
+    if (this.needed.add(h, this.now)) this.lay(h, this.thrown, this.turn((v) => { if (!may(this.vals[v]!)) this.gap(`${this.name(v)} ${what}`); return -1; }));
   }
   /** Nor what is no primitive: it could be read there again, or called. */
   private needsFlat(h: Holder, v: number): void { this.needsPlain(h, `stored into ${this.name(v)} under a name that may be no number's`, (a) => a[0] === "undef" || a[0] === "prim" || (a[0] === "const" && maySpell(a[1], a[2]))); }
@@ -648,7 +725,7 @@ class Prover {
     }
   }
   /** The function `f` of the class comes there, as each evaluation of the class has made it. */
-  private bound(c: number, f: number, to: Holder): void { if (this.laid.add(-1 - f, to.id)) this.lay(this.evalsOf(c), to, (e) => this.val(["fn", f, e])); }
+  private bound(c: number, f: number, to: Holder): void { if (this.laid.add(-1 - f, to)) this.lay(this.evalsOf(c), to, this.turn((e) => this.val(["fn", f, e]), -1 - f)); }
   /** The property `k` of `v` comes to the place `d`. A getter runs with `self` for `this`: `v`, but for `super.k`. */
   private readInto(d: number, v: number, k: string, from?: Holder, self = v): void {
     const to = this.to(d);
@@ -662,7 +739,7 @@ class Prover {
     switch (this.t.store(this.vals[v]!, k)) {
       case "field": this.flow(this.to(s), this.vals[v]![0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k)); return;
       // (its own property is stored where it has one)
-      case "accessor": if (this.kept(v, k).some((h) => this.look(h).length > 0)) this.flow(this.to(s), this.fieldOf(v, k)); return;
+      case "accessor": if (this.kept(v, k).some((h) => this.any(h))) this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "length": this.coerce(this.to(s)); return;
       case "flat": this.needsFlat(this.to(s), v); return;
       case "throws": return;
@@ -681,10 +758,10 @@ class Prover {
     return [...new Set(names)].filter((k) => maySpell(w, k));
   }
   /** All that reading the thing under any name gives, but for what its getters do. */
-  private any(v: number): Holder {
+  private anything(v: number): Holder {
     let h = this.anys.get(v);
     if (!h) {
-      const any = this.holder({ all: v });
+      const any = this.holder(ALL, v);
       this.anys.set(v, (h = any));
       this.put(any, this.flat[0]!);
       for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.every(b), any);
@@ -700,7 +777,7 @@ class Prover {
       if (this.vals[v]![0] === "arr") this.flow(this.every(v), to);
       return;
     }
-    if (w === "str") this.flow(this.any(v), to);
+    if (w === "str") this.flow(this.anything(v), to);
     else {
       this.put(to, this.flat[0]!);
       for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.numbered(b), to);
@@ -718,8 +795,8 @@ class Prover {
     this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
   }
   /** All that is kept there becomes a primitive. (What runs then is told of where that was first asked.) */
-  private coerce(h: Holder): void { if (this.laid.add(h.id * 8 + 1, this.coerced.id)) this.lay(h, this.coerced, (v) => (plain(this.vals[v]!) ? -1 : v), this.told()); }
-  private asks(v: number, from: Holder): void { if (!plain(this.vals[v]!)) this.add(this.coerced, v, { ...this.told(), from }); }
+  private coerce(h: Holder): void { if (this.laid.add(h * 8 + 1, this.coerced)) this.lay(h, this.coerced, this.turn((v) => (plain(this.vals[v]!) ? -1 : v), "coerce"), this.told()); }
+  private asks(v: number, from: Holder): void { if (!plain(this.vals[v]!) && !this.values.has(this.coerced, v)) this.add(this.coerced, v, this.originAt(this.told(), from)); }
   private primitive(v: number): void {
     if (this.vals[v]![0] === "arr") this.coerce(this.every(v));
     if (bag(this.vals[v]!)) { this.invoke(v, null, "toString", [[]], undefined); this.invoke(v, null, "valueOf", [[]], undefined); }
@@ -746,7 +823,7 @@ class Prover {
   /** The same of a function's value, by the instruction that is looked at. */
   private enterFn(g: number, self: number, from: Holder | undefined, args: Args, d: number | undefined): Holder | undefined {
     const f = this.vals[g]!;
-    return f[0] === "fn" ? this.enter(this.now.n, f[1], f[2], self, from, args, d) : undefined;
+    return f[0] === "fn" ? this.enter(this.n, f[1], f[2], self, from, args, d) : undefined;
   }
   /** The object `t` gets what the value has itself, but for these names. */
   private assign(t: number, u: number, but: readonly string[], from: Holder): void {
@@ -760,7 +837,7 @@ class Prover {
     // (what has accessors of its own: an instance may too)
     if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;
     for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, this.fieldOf(t, k)); }
-    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.look(h).length) this.put(this.fieldOf(t, k), this.flat[0]!);
+    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h)) this.put(this.fieldOf(t, k), this.flat[0]!);
   }
   /** The constructor that makes an instance of the class runs on it. */
   private construct(c: number, v: number, n: number, args: Args, from?: Holder): void {
@@ -770,8 +847,9 @@ class Prover {
   /** The method `k` that `v` has is called with `self` for `this`: with `v`, but for `super.k()`. */
   private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder, self = v): void {
     const a = this.vals[v]!;
-    for (const h of [...this.held(v, k), ...this.inherited(v, k)]) for (const w of this.look(h)) {
-      const b = this.vals[w]!;
+    // (what is called may put something there: it is called as well)
+    for (const h of [...this.held(v, k), ...this.inherited(v, k)]) if (this.any(h)) for (let i = 0; i < this.values.count(h); i++) {
+      const b = this.vals[this.values.at(h, i)]!;
       if (b[0] === "fn") this.enter(n, b[1], b[2], self, from, args, d); else if (this.t.callsLibrary(b)) this.gap(`calling .${k} of ${this.name(v)}, which the library made`);
     }
     if (this.accessors("getters", v, k).length) this.gap(`calling what the accessor .${k} of ${this.name(v)} gives`);
@@ -792,7 +870,7 @@ class Prover {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": case "same": case "there": case "value": return false;
-      case "has": return this.t.mayHave(a, t[1], truth) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.look(h).length > 0) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
+      case "has": return this.t.mayHave(a, t[1], truth) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessors("getters", v, t[1]).length > 0 || this.accessors("setters", v, t[1]).length > 0));
       case "arr": return mayArr(a, truth);
       case "typeof": return mayTypeof(a, t[1], truth);
       case "made": return (a[0] === { outside: "outside", literal: "obj", function: "fn", numbers: "nums" }[t[1]]) === truth;
@@ -807,7 +885,7 @@ class Prover {
   }
 
   private step(i: Instr): void {
-    const { x, n } = this.now;
+    const { x, n } = this;
     switch (i[0]) {
       case "prim": this.put(this.to(i[1]), this.val(["prim", i[2]])); return;
       case "const": this.put(this.to(i[1]), this.val(["const", i[2], i[3]])); return;
@@ -818,7 +896,7 @@ class Prover {
         if (!(i[3] && i[2].length === 2) || (counts(i[2][0]!) && counts(i[2][1]!))) this.put(d, this.val(["prim", "num"]));
         // (and a bigint comes of bigints alone)
         if (i[2].every((a) => this.look(this.to(a)).some((v) => mayBig(this.vals[v]!)))) this.put(d, this.val(["prim", "other"]));
-        if (i[3]) for (const a of i[2]) this.flow(this.to(a), d, 3, (v) => (mayStr(this.vals[v]!) ? str : -1));
+        if (i[3]) for (const a of i[2]) this.flow(this.to(a), d, 3, this.turn((v) => (mayStr(this.vals[v]!) ? str : -1), "text"));
         return;
       }
       case "bitwise": {
@@ -840,14 +918,14 @@ class Prover {
           const b = this.vals[w]!, to = this.t.store(this.vals[v]!, k) === "field" ? [d, this.fieldOf(v, k)] : [d];
           const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.put(h, this.val(bitwise(op, a, b))); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "other"])); } };
           const made = (u: number): number => this.val(bitwise(op, this.vals[u]!, b)), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "other"]) : -1);
-          if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, made); if (mayBig(b)) this.lay(h, t, big); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
+          if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, this.turn(made)); if (mayBig(b)) this.lay(h, t, this.turn(big)); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
             this.gap(`reading .${k} of ${this.name(v)}`);
         });
         return;
       }
       case "fn": this.put(this.to(i[1]), this.val(["fn", i[2], x])); return;
       case "cls":
-        this.add(this.evalsOf(i[2]), x, { f: this.now.f, n, from: undefined });
+        this.add(this.evalsOf(i[2]), x, 0);
         this.put(this.to(i[1]), this.val(["cls", i[2]]));
         if (i[3] !== null) for (const v of this.fresh(this.to(i[3]))) { const a = this.vals[v]!; if (a[0] !== "cls" || a[1] !== this.p.classes[i[2]]!.parent) this.gap(`extending ${this.name(v)}`); }
         return;
@@ -868,21 +946,21 @@ class Prover {
           if (mayEq(a, b, truth)) this.put(d, truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "other" ? e : v, s);
         });
         // (whatever it is, if there is something at the other place)
-        else if (t[0] === "there") { if (this.look(this.to(t[1])).length > 0) this.flow(s, d); }
+        else if (t[0] === "there") { if (this.any(this.to(t[1]))) this.flow(s, d); }
         // (and of a number is known what it was asked)
         else if (t[0] === "value") {
-          const test = t.slice(1) as unknown as Numeric, answer: Answer = [truth, ...test];
-          d.tested = withAnswer(s.tested && this.onlyTested.has(i[2]) ? s.tested : ["prim", "num"], answer);
-          this.lay(s, d, (v) => {
+          const test = t.slice(1) as unknown as Numeric, answer: Answer = [truth, ...test], was = this.tested.get(s), of = withAnswer(was && this.onlyTested.has(i[2]) ? was : ["prim", "num"], answer);
+          this.tested.set(d, of);
+          this.lay(s, d, this.turn((v) => {
             const a = this.vals[v]!;
             if (!mayNumber(a, test, truth)) return -1;
             // (nor of one that is known is more said, where there are many)
-            return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && d.literals >= FEW ? d.tested! : withAnswer(a, answer));
-          });
+            return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && this.holders.of[d * HOLDER + LITERALS]! >= FEW ? this.tested.get(d)! : withAnswer(a, answer));
+          }));
         } else if (t[0] === "has" || t[0] === "tag" || t[0] === "number") for (const v of this.fresh(s)) {
           if (t[0] !== "has" && this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
-          else if (!this.there.has(d.id, v) && this.passes(v, t, truth)) this.put(d, v, s);
-        } else this.lay(s, d, (v) => (this.passes(v, t, truth) ? v : -1));
+          else if (!this.values.has(d, v) && this.passes(v, t, truth)) this.put(d, v, s);
+        } else this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? v : -1), this.here));
         return;
       }
       case "get": { const o = this.to(i[2]); for (const v of this.fresh(o)) this.readInto(i[1], v, i[3], o); return; }
@@ -925,7 +1003,7 @@ class Prover {
       } return;
       case "getter": case "setter": for (const v of this.fresh(this.to(i[1]))) {
         if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
-        this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, (f) => (this.vals[f]![0] === "fn" ? f : -1));
+        this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, this.turn((f) => (this.vals[f]![0] === "fn" ? f : -1), "function"));
       } return;
       case "getSuper": { const o = this.to(i[2]), b = this.val(["proto", i[3]]); for (const v of this.fresh(o)) this.readInto(i[1], b, i[4], o, v); return; }
       case "index": this.cross(this.to(i[2]), this.to(i[3]), (v, x) => {
@@ -1010,7 +1088,7 @@ class Prover {
       case "coerce": this.coerce(this.to(i[1])); return;
       case "call": {
         const f = this.to(i[2]), self = this.to(i[3]);
-        for (const g of f.values.slice(this.now.done[0])) { const a = this.vals[g]!; if (this.t.callsLibrary(a)) this.gap(a[0] === "outside" ? "calling a function that came from outside the program" : `calling ${this.name(g)}`); }
+        for (const g of this.values.all(f, this.steps.of[this.now * STEP + DONE]!)) { const a = this.vals[g]!; if (this.t.callsLibrary(a)) this.gap(a[0] === "outside" ? "calling a function that came from outside the program" : `calling ${this.name(g)}`); }
         this.cross(f, self, (g, v) => { const a = this.vals[g]!; if (a[0] === "fn") this.enter(n, a[1], a[2], v, self, [i[4], i[5]], i[1]); });
         return;
       }

@@ -12,21 +12,29 @@ import { dirname, relative } from "node:path";
 
 const K = ts.SyntaxKind;
 
+/** A module as it was before: its name, its text and its lines. (No more of it is kept: its tree, with the program and the
+ *  checker that the tree belongs to, takes as much memory as those of the text that all have become.) */
+export type Module = Pick<ts.SourceFile, "fileName" | "text" | "getLineStarts" | "getLineAndCharacterOfPosition">;
+function plainly(f: ts.SourceFile): Module {
+  const { fileName, text } = f, starts = f.getLineStarts();
+  return { fileName, text, getLineStarts: () => starts, getLineAndCharacterOfPosition: (pos) => { const line = Math.max(0, starts.findLastIndex((s) => s <= pos)); return { line, character: pos - starts[line]! }; } };
+}
 /** Where a place of the joined text comes from, and what its names were. */
 export interface Joined {
   text: string;
   /** The modules in the order in which they run, the entry last. */
-  files: readonly ts.SourceFile[];
+  files: readonly Module[];
   /** Those of them that only types are taken from: they would not run. */
-  still: ReadonlySet<ts.SourceFile>;
+  still: ReadonlySet<Module>;
   /** The file and the position there. (`last`: of something that was written instead, its last character.) */
-  origin(pos: number, last?: boolean): { file: ts.SourceFile; pos: number };
+  origin(pos: number, last?: boolean): { file: Module; pos: number };
   /** The other way: where that position stands in the joined text. */
-  position(file: ts.SourceFile, pos: number): number | undefined;
+  position(file: Module, pos: number): number | undefined;
   /** The names that were given here, with those that the modules have. */
   names: ReadonlyMap<string, string>;
-  /** Where the text has what the entry exports under the name, if it does. (The text itself exports nothing.) */
-  exported(name: string): number | undefined;
+  /** Where the text has what the entry exports as `then`, if it does: whoever imports the entry calls that. (The text itself
+   *  exports nothing.) */
+  then: number | undefined;
 }
 
 /** What the checker can do besides what its declarations say. */
@@ -110,6 +118,24 @@ const joins = new WeakMap<ts.SourceFile, Joined>();
 export const joinOf = (f: ts.SourceFile): Joined | undefined => joins.get(f);
 export const tell = (f: ts.SourceFile, j: Joined): void => { joins.set(f, j); };
 
+/** A part of the joined text, and where it is from. (`end`: of a part that stands for something else in its module, where that
+ *  ends.) */
+interface Piece { at: number; file: Module; pos: number; end?: number }
+/** (Outside of `joined`: a function made in there would keep all that `joined` has seen.) */
+function places(pieces: readonly Piece[], length: number): Pick<Joined, "origin" | "position"> {
+  return {
+    origin: (pos, last = false) => {
+      let lo = 0, hi = pieces.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pieces[mid]!.at <= pos) lo = mid; else hi = mid - 1; }
+      const p = pieces[lo]!;
+      return { file: p.file, pos: p.end === undefined ? p.pos + pos - p.at : last && p.end > p.pos ? p.end - 1 : p.pos };
+    },
+    position: (file, pos) => {
+      const i = pieces.findIndex((p, i) => p.file === file && p.end === undefined && p.pos <= pos && pos < p.pos + (pieces[i + 1]?.at ?? length) - p.at);
+      return i < 0 ? undefined : pieces[i]!.at + pos - pieces[i]!.pos;
+    },
+  };
+}
 export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   const checker = program.getTypeChecker() as Resolver;
 
@@ -370,10 +396,9 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
 
   // ----- the text -----
 
-  // (`end`: of a piece that stands for something else in its module, where that ends)
-  const out: string[] = [], pieces: { at: number; file: ts.SourceFile; pos: number; end?: number }[] = [];
+  const out: string[] = [], pieces: Piece[] = [], plain = new Map(files.map((f): [ts.SourceFile, Module] => [f, plainly(f)]));
   let length = 0;
-  const write = (text: string, file: ts.SourceFile, pos: number, end?: number): void => { if (text) { pieces.push({ at: length, file, pos, ...(end !== undefined && { end }) }); out.push(text); length += text.length; } };
+  const write = (text: string, file: ts.SourceFile, pos: number, end?: number): void => { if (text) { pieces.push({ at: length, file: plain.get(file)!, pos, ...(end !== undefined && { end }) }); out.push(text); length += text.length; } };
   const bindings = new Map<string, Outside[]>();
   for (const o of imports.values()) bindings.set(o.module, [...(bindings.get(o.module) ?? []), o]);
   // (a module that is only run is there once, whoever asks for it)
@@ -381,9 +406,9 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   for (const m of new Set([...ran, ...bindings.keys()])) {
     const all = bindings.get(m) ?? [], q = JSON.stringify(m), line = (what: string): void => write(`import ${what}${q};\n`, entry, 0, 0);
     if (!all.length) line("");
-    const plain = all.filter((o) => o.name !== "*");
+    const some = all.filter((o) => o.name !== "*");
     for (const o of all) if (o.name === "*") line(`${o.type ? "type " : ""}* as ${outer.get(keyOf(o))} from `);
-    if (plain.length) line(`${plain.every((o) => o.type) ? "type " : ""}{ ${plain.map((o) => `${o.type && !plain.every((x) => x.type) ? "type " : ""}${o.name === outer.get(keyOf(o)) ? o.name : `${/^[\w$]+$/.test(o.name) ? o.name : JSON.stringify(o.name)} as ${outer.get(keyOf(o))}`}`).join(", ")} } from `);
+    if (some.length) line(`${some.every((o) => o.type) ? "type " : ""}{ ${some.map((o) => `${o.type && !some.every((x) => x.type) ? "type " : ""}${o.name === outer.get(keyOf(o)) ? o.name : `${/^[\w$]+$/.test(o.name) ? o.name : JSON.stringify(o.name)} as ${outer.get(keyOf(o))}`}`).join(", ")} } from `);
   }
   const told = new Set<string>();
   for (const f of files) {
@@ -447,20 +472,8 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     write("\n;\n", f, f.text.length, f.text.length);
   }
   write("export { };\n", entry, entry.text.length, entry.text.length);
-  const origin = (pos: number, last = false): { file: ts.SourceFile; pos: number } => {
-    let lo = 0, hi = pieces.length - 1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pieces[mid]!.at <= pos) lo = mid; else hi = mid - 1; }
-    const p = pieces[lo]!;
-    return { file: p.file, pos: p.end === undefined ? p.pos + pos - p.at : last && p.end > p.pos ? p.end - 1 : p.pos };
-  };
-  const position = (file: ts.SourceFile, pos: number): number | undefined => {
-    const i = pieces.findIndex((p, i) => p.file === file && p.end === undefined && p.pos <= pos && pos < p.pos + (pieces[i + 1]?.at ?? length) - p.at);
-    return i < 0 ? undefined : pieces[i]!.at + pos - pieces[i]!.pos;
-  };
-  return { text: out.join(""), files, still, origin, position, names, exported: (name) => {
-    const s = member(entry, name), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
-    return s && ((n && position(n.getSourceFile(), n.getStart())) ?? 0);
-  } };
+  const where = places(pieces, length), s = member(entry, "then"), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
+  return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0) };
 
   /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
   function spacesAsValues(s: ts.ImportDeclaration): boolean {

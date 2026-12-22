@@ -38,7 +38,7 @@ function info(where: string, entry?: string): number {
   const file = whole ? whole.files.find((f) => f.fileName === resolve(path)) : resolve(path) === resolve(begin) ? r.file : undefined;
   if (!file) return wrong(`${path}: no module of ${begin}`);
   const starts = file.getLineStarts(), line = Number(m[2]) - 1, there = (starts[line] ?? NaN) + Number(m[3]) - 1;
-  const at = line >= 0 && there >= starts[line]! && there < (starts[line + 1] ?? file.end + 1) ? whole ? whole.position(file, there) : there : undefined;
+  const at = line >= 0 && there >= starts[line]! && there < (starts[line + 1] ?? file.text.length + 1) ? whole ? whole.position(file, there) : there : undefined;
   if (at === undefined) return wrong(`${where}: the file has no such place`);
   const { lowered: l, proof } = r;
   // the smallest expression or named place that covers the position

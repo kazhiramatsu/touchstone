@@ -64,6 +64,10 @@ messages are in English.
   is translated (`tests/parts.ts`).
 - **Numbers of two kinds** (contexts and values) go through the same holders in `src/prove.ts`: what looks a number up has
   to know which it is.
+- **What a function has seen stays as long as anything that was made in it.** The way from the joined text back to its modules
+  was made inside `joined`, and so TypeScript's first program, its trees and its checker stayed until the end. What lives on is
+  made outside (`places` in `src/bundle.ts`), and what one part alone needs is in the hands of that part (`read` in
+  `src/check.ts`). `process.memoryUsage()` behind `letGo()` says what is left.
 - **A place that nobody asks about is silent, not open**, and the comparison with Node does not see it. `tests/lies.ts`
   does. It says a second time what a type asks for and where: keep it apart from the lowering, or it agrees with it.
 - **"Another place asks for the same" is a claim** about where the value goes. A field that asks itself was trusted with

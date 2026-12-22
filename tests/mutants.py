@@ -13,7 +13,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts"
+L, B, T, C, M, P, U, N, O, W, R, K = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts"
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -213,7 +213,7 @@ MUTANTS = [
     ("what an accessor of an element gives is not asked for when it is printed", B, 'for (const v of [x, read(o, x, "0"), read(o, x, "1")])', "for (const v of [x])"),
     ("an accessor says nothing of what is above it", L, "ts.isGetAccessor(n) ? [is] : this.callsOf(is)", "ts.isGetAccessor(n) ? [] : this.callsOf(is)"),
     # what a second reader found in these
-    ("a class statement's contexts are taken for values", P, '        this.add(this.evalsOf(i[2]), x, { f: this.now.f, n, from: undefined });', '        this.put(this.evalsOf(i[2]), x);'),
+    ("a class statement's contexts are taken for values", P, '        this.add(this.evalsOf(i[2]), x, 0);', '        this.put(this.evalsOf(i[2]), x);'),
     ("the library's declarations are of 2022", C, "target: ts.ScriptTarget.ESNext, module:", "target: ts.ScriptTarget.ES2022, module:"),
     ("what an iterator's `next()` gives is the iterator", B, "    [[\"next\"], next], [[ITERATOR], itself],", "    [[\"next\"], itself], [[ITERATOR], itself],"),
     ("every iterator has a `return`", B, "    [[\"next\"], next], [[ITERATOR], itself],", "    [[\"next\"], next], [[\"return\"], itself], [[ITERATOR], itself],"),
@@ -265,7 +265,7 @@ MUTANTS = [
     ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
     ("what an object is given by an accessor of its type is asked for nothing", L, "field || (d && ts.isAccessor(d)) || this.goalOf(of)", "field || this.goalOf(of)"),
     ("what a type adds to a class itself is asked for nothing", L, "this.goalOf(of) || this.isOfClass(of) ?", "this.goalOf(of) ?"),
-    ('a property of a name that nobody knows is undefined', P, 'if (w === "str") this.flow(this.any(v), to);', 'if (w === "str") this.put(to, this.flat[0]!);'),
+    ('a property of a name that nobody knows is undefined', P, 'if (w === "str") this.flow(this.anything(v), to);', 'if (w === "str") this.put(to, this.flat[0]!);'),
     ('what is stored under a name that nobody knows is nowhere', P, '    this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));\n', ''),
     ('an object as a name is asked for nothing', P, 'this.asks(x, this.to(i[3]));', ''),
     ('what is deleted by an object is not asked for its name', L, 'else this.coerce(this.index(o.argumentExpression), o);', 'else this.index(o.argumentExpression);'),
@@ -305,7 +305,7 @@ MUTANTS = [
     ("a line goes on where an export is taken out", U, 'if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }', 'if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ""); continue; }'),
     ("a line goes on where an import is taken out", U, 'if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), ";");', 'if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), "");'),
     ("what is imported for its type is there as a value", U, "|| (!isOfType(n) && typeOnly(s)))) t = fresh(n.text);", ")) t = fresh(n.text);"),
-    ("the entry's `then` is lost with its export", L, 'const then = joinOf(this.file)?.exported("then") ?? ', "const then = "),
+    ("the entry's `then` is lost with its export", L, 'const then = joinOf(this.file)?.then ?? ', "const then = "),
     # in fields with computed names and in `super`,
     ("a field with a computed name is asked for nothing", L, "          if (!goal) return;\n", "          void goal; if (goal !== null) return;\n"),
     ("a field with a computed name holds what it begins with", L, '          if (known) this.emit(["index", q, self, i], m);\n', ""),
@@ -337,7 +337,8 @@ MUTANTS = [
     ("the getter of a tag leaves the object where it was", L, "? a.expression.end : a.end) }]]);", "? a.end : a.end) }]]);"),
     ("what is taken away is still there", L, "        push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)", "        if (false) push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)"),
     ("what stands at a place of another function is asked for here", L, "guards.push(f === undefined ? g : () => this.shared(f, g));", "guards.push(g);"),
-    ("what a function that is called stores is forgotten", L, "for (const c of e.calls) if (!met.has(c)) { met.add(c); for (const x of this.effects(c)) add(x, c); }", ""),
+    ("what a function that is called stores is forgotten", L, "      for (const c of e.calls) if (!met.has(c)) { met.add(c); if (this.effects(c).some((x) => any(x, c))) return true; }\n", ""),
+    ("what a function that is called may do to anything is forgotten", L, "if (this.effects(c).some((x) => any(x, c))) return true;", "this.effects(c).some((x) => any(x, c));"),
     ("a field that is only declared is there", L, "(ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }", "false) { this.takeAll(m); continue; }"),
     ("an instance is born with a field that is only declared", L, "!modified(m, K.StaticKeyword) && !isOnlySaid(m)) {", "!modified(m, K.StaticKeyword)) {"),
     ("what is not undefined is undefined", L, "if (none) return same === truth ? one(", "if (none) return true ? one("),
@@ -572,7 +573,8 @@ MUTANTS = [
     ("the immediate does not keep what it is given", N, 'o.emit(["lib", d, args]); return true; }], ["clearImmediate", forgets]', 'give(o, d, "outside"); return true; }], ["clearImmediate", forgets]'),
     ("a method is there whatever comes behind it", O, 'typeof f === "function" && !hasOf(fns, f) &&', 'typeof f === "function" &&'),
     ("the modules do what their one text does", O, "apart: modules !== undefined && ", "apart: false && modules !== undefined && "),
-    ("the memory is enough", P, "if (cramped()) throw NO_ROOM;", "if (cramped() && false) throw NO_ROOM;"),
+    ("the memory is enough", P, ".reduce((n, t) => n + t.bytes, 0))) throw NO_ROOM;", ".reduce((n, t) => n + t.bytes, 0)) && false) throw NO_ROOM;"),
+    ("what stands in tables takes no memory", P, ".reduce((n, t) => n + t.bytes, 0))) throw NO_ROOM;", ".reduce((n) => n, 0))) throw NO_ROOM;"),
     ("a place is one of the text that the modules have become", M, "whole ? whole.position(file, there) : there : undefined", "there : undefined"),
     ("a spread stands for one argument", L, "(ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);", "1 + 0 * this.lengthOf(this.typeOf(a)), 0);"),
     ("what is cast on the left is not tested", W, "if (ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind === K.EqualsToken) { if (inPattern(p)) throw new NoPlace(\"it is a pattern's target, with a default\"); return p.right; }", ""),
@@ -595,7 +597,7 @@ MUTANTS = [
     ("a number spells no name of a property", L, '    return v === undefined ? undefined : String(v);', '    return undefined;'),
     ("an instance's own accessor is not asked", P, 'for (const b of [v, ...this.protos(v)]) for (const h of this.ownOf(of, b, k))', 'for (const b of this.protos(v)) for (const h of this.ownOf(of, b, k))'),
     ("who asks for an accessor that an instance has not been given yet does not wait for it", P, '    this.lacking.add(this.now);\n    return [];\n', '    return [];\n'),
-    ("an instance that gets an accessor wakes nobody", P, '        for (const s of this.lacking) { s.again = true; this.wake(s); }\n        this.lacking.clear();\n', ''),
+    ("an instance that gets an accessor wakes nobody", P, '        for (const s of this.lacking) this.wakeAnew(s);\n        this.lacking.clear();\n', ''),
     ("a prototype that is given something wakes nobody", P, ' || (of === this.field && a === "proto")) {', ') {'),
     ("a spread of an instance calls none of its own getters", P, '    if (a[0] !== "obj" && a[0] !== "cls" && a[0] !== "inst") return;', '    if (a[0] !== "obj" && a[0] !== "cls") return;'),
     ("an instance gets no accessor of its own", T, 'return a[0] === "obj" || a[0] === "inst" || a[0] === "proto" ? k !== "__proto__"', 'return a[0] === "obj" || a[0] === "proto" ? k !== "__proto__"'),
@@ -703,7 +705,7 @@ MUTANTS = [
     ("one of the library's classes takes the program's definitions", T, ": a[0] === \"cls\" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }", ": a[0] === \"cls\" && !leadsToPrototype(k); }"),
     ("an instance reads nothing that its prototypes were given", P, "        if (what !== \"static\") for (const h of this.inherited(v, k)) all(h);\n", ""),
     ("the accessors of the prototypes above are not looked at", P, "for (const b of [v, ...this.protos(v)]) for (const h of this.ownOf(of, b, k))", "for (const b of [v]) for (const h of this.ownOf(of, b, k))"),
-    ("a call does not look at the prototypes above", P, "for (const h of [...this.held(v, k), ...this.inherited(v, k)]) for (const w of this.look(h)) {", "for (const h of this.held(v, k)) for (const w of this.look(h)) {"),
+    ("a call does not look at the prototypes above", P, "for (const h of [...this.held(v, k), ...this.inherited(v, k)]) if (this.any(h)) for (", "for (const h of this.held(v, k)) if (this.any(h)) for ("),
     ("`in` does not look at the prototypes above", P, "[...this.kept(v, t[1]), ...this.inherited(v, t[1])].some(", "this.kept(v, t[1]).some("),
     ("a name that is worked out is not looked for in the prototypes", P, "for (const b of [v, ...this.above(v), ...this.protos(v)]) this.flow(this.every(b), any);", "for (const b of [v, ...this.above(v)]) this.flow(this.every(b), any);"),
     ("a prototype takes no store", T, "      case \"proto\": return k === \"__proto__\" ? \"unknown\" : this.member(a[1], k)?.[1][1] === \"accessor\" ? \"accessor\" : \"field\";", "      case \"proto\": return \"unknown\";"),
@@ -714,7 +716,7 @@ MUTANTS = [
     ("an accessor that a prototype runs changes nothing", L, 'g = this.runsAccessor(o, k, ids, which === ts.isGetAccessor, node);', 'this.emit(["assume", g = this.temp(node), o, ["inst", this.placeOfAny(ids, node)], true], node);'),
     ("a setter that a prototype runs is looked for among its getters", L, 'g = this.runsAccessor(o, k, ids, which === ts.isGetAccessor, node);', 'g = this.runsAccessor(o, k, ids, true, node);'),
     ("a getter that a prototype runs gives the same each time", L, '[this.runsAccessor(o, name, classes.map((c) => this.classOf.get(c)!), true, e)]', '[part(["inst", this.placeOfAny(classes.map((c) => this.classOf.get(c)!), e)])]'),
-    ("a prototype that is given something under any name wakes nobody", P, '      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) { s.again = true; this.wake(s); } this.lacking.clear(); }\n', ''),
+    ("a prototype that is given something under any name wakes nobody", P, '      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) this.wakeAnew(s); this.lacking.clear(); }\n', ''),
     ("a function called with a `this` of its own gives nothing", L, "this.emit([\"copy\", d, where(this.out(e), this.withReceiver(k, f, args, e), f)], e);", "this.withReceiver(k, f, args, e);"),
     ("nothing has a `call` of its own", L, "        this.emit([\"assume\", rest, o, [\"made\", \"function\"], false], of);\n        o = rest;\n", "        return d;\n"),
     ("what has a `bind` of its own gives a bound function too", L, "where(this.out(e), this.withReceiver(k, f, args, e), f)", "this.withReceiver(k, f, args, e)"),
@@ -728,16 +730,36 @@ MUTANTS = [
     ("what stands under the name of an array's method is always the library's", L, "this.libraryValue(path, e)!, some)], e);\n      this.emit([\"assume\", rest, o, test, false], e);\n", "this.libraryValue(path, e)!, some)], e);\n"),
     ("a method that an object literal has itself is the library's", L, "ts.isObjectLiteralExpression(o) && !o.properties.length ? \"Object\"", "ts.isObjectLiteralExpression(o) ? \"Object\""),
     ("a private method that is read has no name under Node", O, "      if (hidden) e = run(\"$F\", at(hidden), e);\n", ""),
+    ("a table that has grown has nothing in it", R, "  b.set(a);\n", ""),
+    ("a list that has grown does not find what it has", R, "      for (let i = to + HEAD; i < to + HEAD + n; i++) of[this.slot(to, k, of[i]!)] = of[i]! + 1;\n", ""),
+    ("a list finds what was in its memory before", R, "of.fill(0, begin, begin + TABLE[k]!);", "of.fill(0, begin + 1, begin + TABLE[k]!);"),
+    ("memory that is free again is given to two lists", R, "this.free[k] = this.of[again]!; ", ""),
+    ("what is free moves with the lists", R, "    for (const first of this.free) for (let l = first; l !== 0; ) { const next = of[l]!; of[l] = 0; l = next; }\n", ""),
+    ("nobody is told where a list has moved to", R, "      rows[i] = end;\n", "      rows[i] = l;\n"),
+    ("a list that moves far leaves its table behind", R, "else of.copyWithin(end, l, l + size);", "else of.copyWithin(end, l, l + HEAD + ROOM[of[l + 1]!]!);"),
+    ("another number in the same place of a list's table is taken for it", R, "(there = of[table + i]!) !== 0 && there !== v + 1; )", "(there = of[table + i]!) !== 0 && false; )"),
+    ("the last of the numbers that another list does not have is not told", R, "for (let j = l + from; j < l + to; j++) {", "for (let j = l + from; j < l + to - 1; j++) {"),
+    ("more memory than there can be is a fault of the checker's", R, "+ (a.length >> 2))); } catch { throw NO_ROOM; } return a; }", "+ (a.length >> 2))); } finally { } return a; }"),
+    ("rows are found by the last of their numbers", R, "      let j = 0;\n", "      let j = keys - 1;\n"),
+    ("rows are not found when there are many", R, "      for (let r = 1; r < row; r++) more[this.slot([...this.of.subarray(r * width, r * width + keys)])] = r;\n", ""),
+    ("pairs are forgotten when there are many", R, "this.slots[2 * i] = old[j]!; this.slots[2 * i + 1] = old[j + 1]!; }", "this.slots[2 * i] = old[j]!; }"),
+    ("what nobody needs any more keeps its memory", R, "if (a.buffer.resizable) a.buffer.resize(0); };", "if (a.buffer.resizable) a.buffer.resize(4); };"),
+    ("a value is said to have come as the one before it", P, "if (before === 0 || this.arrivals.of[before * ARRIVAL + HOW] !== how) {", "if (before === 0) {"),
+    ("the first arrival is told of all", P, "for (const since = Math.max(from, of[a + SINCE]!); end > since; end--)", "for (const since = from; end > since; end--)"),
+    ("a call with no caller is one of the first instruction's", P, "k = [x, n === null ? 0 : n + 1, f, e, whole];", "k = [x, n ?? 0, f, e, whole];"),
+    ("the kernel is not sent what is left over", K, "i < part.length; i += SOME", "i + SOME <= part.length; i += SOME"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
 wanted = [a for a in args if not a.startswith("-j") and a != "--shard"]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
+# (tests/sparing.ts says why)
+NODE = ["node", "--max-semi-space-size=8"]
 env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"), TOUCHSTONE_JOBS="1")
 HINTS = HERE / "tests/mutants.seen.json"
 hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K)}
 todo, unseen = queue.Queue(), []
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
@@ -750,19 +772,19 @@ def seen_by(work, name):
     def answer(*command):
         return subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=600)
     if not random_only:
-        run = answer("node", "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
+        run = answer(*NODE, "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
         if run.returncode:
             first = re.search(r"^first: (.*)$", run.stdout, re.M)
             if first:
                 hints[name] = first[1]
             return "the programs of tests/" if "under Node" in run.stdout else "what tests/ expects"
-        if answer("node", "tests/forms.ts", "plain").returncode:
+        if answer(*NODE, "tests/forms.ts", "plain").returncode:
             return "the places of tests/forms.ts"
     for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called"):
-        if answer("node", "tests/snippets/run.mjs", grammar, "8").returncode:
+        if answer(*NODE, "tests/snippets/run.mjs", grammar, "8").returncode:
             return f"random snippets ({grammar})"
     for first in range(1, 201, 100):
-        run = answer("node", "tests/fuzz.ts", "100", str(first))
+        run = answer(*NODE, "tests/fuzz.ts", "100", str(first))
         if "WRONG" in run.stdout or "SILENT" in run.stdout or "stopped" in run.stdout or run.returncode not in (0, 1):
             return f"random programs {first}-{first + 99}"
 

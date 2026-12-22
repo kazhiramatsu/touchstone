@@ -22,6 +22,7 @@ import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
 import { answers, covers, namesElement } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
+import "./sparing.ts";
 
 const K = ts.SyntaxKind, dir = mkdtempSync(join(tmpdir(), "touchstone-properties-")), file = join(dir, "program.ts");
 let failures = 0;

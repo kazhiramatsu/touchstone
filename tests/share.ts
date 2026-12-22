@@ -4,6 +4,7 @@
 // How many: TOUCHSTONE_JOBS, or two less than the machine has. With one everything stays in this process.
 import { fork } from "node:child_process";
 import { availableParallelism } from "node:os";
+import "./sparing.ts";
 
 /** (Set for a process that does pieces, and to be taken off for what it starts itself.) */
 export const WORKER = "TOUCHSTONE_WORKER";
@@ -25,7 +26,8 @@ export async function shared<T>(count: number, work: (k: number) => T | Promise<
   await new Promise<void>((done, fail) => {
     let alive = jobs;
     for (let j = 0; j < jobs; j++) {
-      const p = fork(process.argv[1]!, process.argv.slice(2), { env: { ...process.env, [WORKER]: String(j) }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+      // (what `sparing.ts` is for, and what only a new process can be told)
+      const p = fork(process.argv[1]!, process.argv.slice(2), { execArgv: [...process.execArgv, "--max-semi-space-size=8"], env: { ...process.env, [WORKER]: String(j) }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
       let at: number | undefined;
       p.on("message", (m: "ready" | [number, T]) => {
         if (m !== "ready") { out[m[0]] = m[1]; at = undefined; if (then(m[1], m[0]) === false) stop = true; }

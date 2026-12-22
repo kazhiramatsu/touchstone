@@ -1,8 +1,8 @@
 import Touchstone.Json
 import Touchstone.Sound
 /-!
-`touchstone-kernel check FILE`: FILE holds a program, its goals and a certificate, all as JSON. The answer goes to
-standard output: `{"accepted":true,"proved":[...]}` with a verdict for each goal, or
+`touchstone-kernel check FILE`: FILE holds a program, its goals and a certificate (Touchstone/Json.lean says how). The
+answer goes to standard output: `{"accepted":true,"proved":[...]}` with a verdict for each goal, or
 `{"accepted":false,"refused":[[f,n],...]}` with the instructions the certificate does not cover (or that no rule does).
 Exit status 0 when there is an answer, 2 when the input cannot be read.
 
@@ -33,17 +33,19 @@ def answer (p : Program) (c : Cert) (goals : List (PlaceId × List ClassId)) : J
       ("refused", .arr ((refusals p c).map fun (f, n) => .arr #[Json.ofNat f, Json.ofNat n]).toArray)]
 
 def run (command file : String) : IO UInt32 := do
-  let text ← IO.FS.readFile file
-  let read : Except String String := do
-    let j ← Lean.Json.parse text
-    let p ← Json.program (← j.getObjVal? "program")
-    if command == "echo" then return (Json.ofProgram p).compress
-    let goals ← Json.list Json.goal (← j.getObjVal? "goals")
-    let c ← Json.cert (← j.getObjVal? "cert")
-    return (answer p c goals).compress
-  match read with
-  | .ok s => IO.println s; return 0
-  | .error e => IO.eprintln s!"touchstone-kernel: {file}: {e}"; return 2
+  try
+    let h ← IO.FS.Handle.mk file .read
+    let p ← Json.program h
+    let answer ← if command == "echo" then pure (Json.ofProgram p) else do
+      let goals ← Json.all h "goals" Json.goal
+      let c ← Json.cert h
+      pure (answer p c goals.toList)
+    unless (← h.getLine).isEmpty do throw (.userError "there is more than that")
+    IO.println answer.compress
+    return 0
+  catch e =>
+    IO.eprintln s!"touchstone-kernel: {file}: {e}"
+    return 2
 
 def main (args : List String) : IO UInt32 := do
   match args with

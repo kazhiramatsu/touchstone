@@ -1,6 +1,6 @@
 // Asks the kernel (kernel/, Lean) about a certificate.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,11 +18,27 @@ export interface Verdict {
   refused: [f: number, n: number][];
 }
 
-function run(command: string, input: unknown): string {
+/** The parts of a program and those of a certificate, as the kernel asks for them. */
+const PROGRAM = ["fns", "classes", "home"] as const;
+const CERT = ["vals", "sets", "ctxs", "enter", "site", "place", "field", "elems", "getters", "setters", "thrown", "coerced", "evals"] as const;
+type Part = [name: string, part: unknown];
+const parts = <K extends string>(of: { [k in K]: unknown }, names: readonly K[]): Part[] => names.map((k) => [k, of[k]]);
+/** What it reads (kernel/Touchstone/Json.lean): the name of each part in a line, and then its entries, some of them in each
+ *  line, and an empty array behind the last; or its value. */
+function* lines(input: Part[]): Generator<string> {
+  for (const [name, part] of input) {
+    yield `${JSON.stringify(name)}\n`;
+    if (Array.isArray(part)) for (let i = 0; i < part.length; i += SOME) yield `${JSON.stringify(part.slice(i, i + SOME))}\n`;
+    yield `${JSON.stringify(Array.isArray(part) ? [] : part)}\n`;
+  }
+}
+const SOME = 1000;
+
+function run(command: string, input: Part[]): string {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
-    const file = join(dir, "input.json");
-    writeFileSync(file, JSON.stringify(input));
+    const file = join(dir, "input"), to = openSync(file, "w");
+    try { for (const l of lines(input)) writeFileSync(to, l); } finally { closeSync(to); }
     const r = spawnSync(KERNEL, [command, file], { encoding: "utf8", maxBuffer: 1 << 30 });
     if (r.error) throw new Error(`the kernel does not run (${KERNEL}; \`npm run kernel\` builds it): ${r.error.message}`);
     if (r.status !== 0) throw new Error(`the kernel: ${r.stderr.trim() || `exit status ${r.status}`}`);
@@ -35,7 +51,7 @@ function run(command: string, input: unknown): string {
 export function ask(program: Program, goals: Goal[], cert: Cert): Verdict {
   // (the tests hold the kernel's reader to what was sent: what it proves, it proves of the program it read)
   if (process.env["TOUCHSTONE_ECHO"] && JSON.stringify(echo(program), sorted) !== JSON.stringify(program, sorted)) throw new Error("the kernel read another program than it was sent");
-  const a = JSON.parse(run("check", { program, goals, cert })) as { accepted: boolean; proved?: boolean[]; refused?: [number, number][] };
+  const a = JSON.parse(run("check", [...parts(program, PROGRAM), ["goals", goals], ...parts(cert, CERT)])) as { accepted: boolean; proved?: boolean[]; refused?: [number, number][] };
   return { accepted: a.accepted, proved: a.proved ?? [], refused: a.refused ?? [] };
 }
 
@@ -45,4 +61,4 @@ function sorted(_k: string, v: unknown): unknown {
 }
 
 /** The program as the kernel read it. */
-export function echo(program: Program): Program { return JSON.parse(run("echo", { program })) as Program; }
+export function echo(program: Program): Program { return JSON.parse(run("echo", parts(program, PROGRAM))) as Program; }

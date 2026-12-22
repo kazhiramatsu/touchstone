@@ -193,9 +193,9 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the tables, every sort of value and every name | 161,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 517 programs, 275,000 values seen, none missing |
 | the kernel | 701 lines, its rules, tables and the form of programs 1,295, the proof 2,741 |
-| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 48 seconds and 4.8 GB, of which the kernel has 6 seconds |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
-| the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds |
+| the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -498,10 +498,27 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
 
 ## A certificate of a large program
 
-tsc-ts keeps 13.7 million values in 620,000 places, and these are 33,000 different sets: what goes on from place to place is the
-same at all of them. So a certificate has the sets once, and for each place the number of one. The kernel reads each into one
-list, and sees by the address that a list is in itself (`withPtrEq`, which Lean wants a proof for). Going through the goals
-context by context had been the rest of its time: it goes through the places once now. All of that took it from 75 seconds to 7.
+tsc-ts keeps 17.9 million values in 840,000 places and properties, and these are 38,000 different sets: what goes on from
+place to place is the same at all of them. So a certificate has the sets once, and for each place the number of one. The
+kernel reads each into one list, and sees by the address that a list is in itself (`withPtrEq`, which Lean wants a proof
+for). Going through the goals context by context had been the rest of its time: it goes through the places once now. All of
+that took it from 75 seconds to 7.
+
+The search has all of those values while it goes on, and with them 4.6 million ways from place to place and a million
+instructions that wait for more. With an object for each of these the process had 4.3 GB. They are numbers now, and what is
+known of each stands in rows of whole numbers (`src/numbers.ts`), 680 MB of them at the end:
+
+- **The values of a place are a list of numbers**, in one piece of memory that all lists share, with a table behind each longer
+  list that finds a number in it. A list that grows moves; where too much is left between them they move together. The piece
+  itself grows where it is (`ArrayBuffer.prototype.resize`): copied into a larger one each time, it left as much behind.
+- **How a value came is written once for all that came together** (an arrival): 1.3 million times and not 17.9.
+- **What is of no use any more is let go of where that is known** (`letGo`): behind TypeScript's check, behind the lowering,
+  and before the kernel begins. Node by itself waits until as much again has come.
+- **The kernel reads its input in parts**, a JSON value in each line. As one value it took 740 MB, and now 310.
+
+So tsc-ts takes 1.8 GB at most, the kernel's part among it, where it had been 5.0, and no more time. The largest parts of
+what is left are the lists of values (265 MB), the syntax tree (240, from which the report takes its places) and the
+instructions (95).
 
 ## Casts that are tests
 
