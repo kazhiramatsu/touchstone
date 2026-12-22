@@ -115,6 +115,7 @@ inductive Instr where
   | bitwise (d x y : PlaceId) (op : Bitwise)
   /-- `o.k |= y`: what an object has there is read, and what comes of it is stored in the same one -/
   | update (d o : PlaceId) (k : Key) (y : PlaceId) (op : Bitwise)
+  /-- the function's value, and with one of which `new` makes objects its `prototype` -/
   | fn (d : PlaceId) (f : FnId)
   /-- the class statement: `sup` holds the value of the expression after `extends` -/
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)
@@ -149,7 +150,8 @@ inductive Instr where
   | relink (o s : PlaceId)
   /-- the prototype of the class: where `super` stands in one of its methods, it begins at what this inherits from -/
   | home (d : PlaceId) (c : ClassId)
-  /-- `new.target` in a constructor, with `this` at `o`: the class that is being made an instance of -/
+  /-- `new.target` in a constructor, with `this` at `o`: the class that is being made an instance of; in a function that `new`
+  has called, that one -/
   | target (d o : PlaceId)
   /-- `delete o.k`, of whatever name where there is none: the object's own property goes. (What a read gives may be undefined
   anyway; of a prototype it may be what those above it have) -/
@@ -191,6 +193,20 @@ inductive Instr where
   | norule (what : String)
   deriving Repr
 
+/-- What `new` makes of a function, and what stands under its `prototype`. -/
+inductive Makes where
+  /-- a `function`: an object that inherits from what stands there, which at first is one whose `constructor` it is -/
+  | objects
+  /-- an arrow function, a method: the call throws, and nothing stands there -/
+  | nothing
+  /-- a generator: the call throws, and what stands there nobody follows -/
+  | generators
+  /-- one of the library's, which has more of its own (`String.raw`), and may itself look at what is put there -/
+  | library
+  /-- what `bind` gives, which makes what the function makes that it calls -/
+  | unknown
+  deriving DecidableEq, Repr, Inhabited
+
 structure Fn where
   name : String
   self : PlaceId
@@ -199,6 +215,7 @@ structure Fn where
   rest : Option PlaceId
   ret : PlaceId
   code : Array Instr
+  makes : Makes := .unknown
   deriving Repr, Inhabited
 
 /-- What a class has for its instances under a name. -/
@@ -246,6 +263,11 @@ def instr (p : Program) (f : FnId) (n : Nat) : Option Instr :=
   | none => none
 
 def homeOf (p : Program) (q : PlaceId) : FnId := p.home.getD q 0
+
+def makes (p : Program) (f : FnId) : Makes :=
+  match p.fns[f]? with
+  | some fn => fn.makes
+  | none => .unknown
 
 def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []

@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ASYNC_ITERATOR, ITERATOR, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { namesElement, objectMembers, ownSymbols } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { APART, ASYNC_GENERATOR, EACH, GENERATOR, HELPER, MADE, PROMISE, REJECT, REJECTED, RESOLVE, SENT, VALUES, alike, alsoCalled, applied, borrowed, awaited, awaitedEach, copying, refusedWhere, settle, arrayCalls, numberCalls, numericCalls, patternCalls, keyQuestion, byIterator, iterate, where, libraryCalls, libraryClasses, libraryConstants, libraryNews, outsideCalls, stringCalls, uncaught, WEB, webCalls, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -292,6 +292,9 @@ class Lowering {
   /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
   private relinks = false;
   private storesProto = false;
+  /** Does it say `new` to something that is not named as a class, or ask that for its `prototype`? (If not, its functions have no
+   *  rule for that, and cost nothing.) */
+  private constructs = false;
   /** Does it ask what something inherits from, and may so have what every object does, or every array? That comes as something
    *  from outside: where the program changes one of those (`changed`) it has no rule then. */
   private asksAbove = false;
@@ -395,7 +398,7 @@ class Lowering {
     this.prepare();
     this.take(this.file, this.file.endOfFileToken);
     this.self = this.place("this", "this", this.file);
-    this.fns.push({ name: "(module)", self: this.self, params: [], rest: null, ret: this.place("result", "result", this.file), code: [] });
+    this.fns.push({ name: "(module)", self: this.self, params: [], rest: null, ret: this.place("result", "result", this.file), code: [], makes: "nothing" });
     this.at.push([]);
     this.emit(["undef", this.self], this.file);
     this.refuseMisread();
@@ -453,7 +456,7 @@ class Lowering {
 
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */
   private prepare(): void {
-    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [];
+    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [], makers: (ts.Expression | undefined)[] = [];
     const assign = (target: ts.Node): void => {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
@@ -476,6 +479,13 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
+      if (ts.isNewExpression(n)) makers.push(n.expression);
+      // (as a property's name: a text that is none may still get there, and is asked of a function that has no rule for it)
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "prototype") {
+        const p = n.parent;
+        if (ts.isPropertyAccessExpression(p) && p.name === n || ts.isElementAccessExpression(p) && p.argumentExpression === n) makers.push(p.expression);
+        else if (ts.isObjectLiteralElement(p) || ts.isObjectBindingPattern(p.parent) || ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && this.libraryName(p.expression.expression) !== undefined) makers.push(undefined);
+      }
       if (ts.isPropertyAssignment(n) ? isPrototype(n.name) : ts.isPropertyAccessExpression(n) && this.relinking(n)) this.relinks = true;
       // (a function of the library's that is named but not called where it stands)
       if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
@@ -511,6 +521,9 @@ class Lowering {
       if (p !== undefined) this.extended.set(this.classOf.get(d)!, p);
     }
     for (const at of this.mentions.values()) at.sort((a, b) => a - b);
+    for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Reflect.construct") makers.push(c.arguments[0]);
+    // (what such an object inherits is what the program puts on the function's `prototype`)
+    if (makers.some((e) => !e || this.libraryPath(e) === undefined && this.classNamed(e) === undefined)) this.constructs = this.relinks = true;
     for (const n of accessors) {
       const k = this.nameOf(n), c = n.parent.parent;
       if (k === undefined) continue;
@@ -749,9 +762,9 @@ class Lowering {
     return q;
   }
   /** A function of the library's, written as one of the program's; with `rest` it takes any number of arguments. */
-  private libraryCode(name: string, params: number, rest: boolean, body: (o: Out, fn: Fn) => void): number {
+  private libraryCode(name: string, params: number, rest: boolean, body: (o: Out, fn: Fn) => void, makes: Makes = "library"): number {
     const n = this.file, f = this.fns.length, place = (): number => this.place("", "value", n, undefined, f);
-    const fn: Fn = { name, self: place(), params: Array.from({ length: params }, place), rest: rest ? place() : null, ret: place(), code: [] };
+    const fn: Fn = { name, self: place(), params: Array.from({ length: params }, place), rest: rest ? place() : null, ret: place(), code: [], makes };
     this.fns.push(fn);
     this.at.push([]);
     this.library.add(f);
@@ -1740,13 +1753,15 @@ class Lowering {
         return d;
       }
       case K.MetaProperty: {
-        // (an arrow function has that of the function around it. A function that is no constructor is never called by `new` here)
+        // (an arrow function has that of the function around it. Nobody but `new` gives any other than undefined)
         const m = e as ts.MetaProperty;
         if (m.keywordToken !== K.NewKeyword) return this.refuse(e, kind(e));
         this.take(m.name);
-        if (this.making === undefined) return this.undef(e);
+        const made = this.fns[this.places[this.self]!.home]!.makes === "objects";
+        if (this.making === undefined && !made) return this.undef(e);
         const d = this.temp(e);
         this.emit(["target", d, this.self], e);
+        if (made) this.emit(["undef", d], e);
         return d;
       }
       case K.YieldExpression: return this.yield(e as ts.YieldExpression);
@@ -2150,6 +2165,8 @@ class Lowering {
       this.emit(from === undefined ? ["call", d, f, receiver, []] : ["call", d, f, receiver, [], applied(this.out(e, true), from)], e);
     } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
     else {
+      // (the new function gets its length and its name from this one, which may have accessors there)
+      for (const own of ["length", "name"]) if (this.accessors.has(own)) this.emit(["get", this.temp(e), f, own], e);
       const bound = this.libraryCode(MADE, 0, true, (o, fn) => {
         // (after a spread nobody knows where the later arguments begin)
         if (more !== undefined) {
@@ -2159,7 +2176,7 @@ class Lowering {
           o.emit(["putElem", fn.rest!, v]);
         }
         o.emit(["call", fn.ret, f, receiver, args, fn.rest!]);
-      });
+      }, "unknown");
       this.emit(["fn", d, bound], e);
     }
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
@@ -2260,11 +2277,13 @@ class Lowering {
       if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, i], of); }
       if (isReceiving(k)) {
         if (this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
-        // (a function has these from the library, and nothing of its own. Whatever else it is, a class with a `static call`
-        //  among them, has what it was given under the name)
-        const f = this.temp(of), rest = this.temp(of);
+        // (a function has these from the library, or what the program has put there. Whatever else it is, a class with a
+        //  `static call` among them, has what it was given under the name)
+        const f = this.temp(of), rest = this.temp(of), own = this.temp(of);
         this.emit(["assume", f, o, ["made", "function"], true], of);
         this.emit(["copy", d, where(this.out(e), this.withReceiver(k, f, args, e), f)], e);
+        this.emit(["own", own, f, k], of);
+        this.emit(["call", d, own, f, ...args], e);
         this.emit(["assume", rest, o, ["made", "function"], false], of);
         o = rest;
       }
@@ -2688,7 +2707,8 @@ class Lowering {
     const said = n.type ?? (ts.isGetAccessor(n) ? this.checker.getSymbolAtLocation(n.name)?.declarations?.find(ts.isSetAccessor)?.parameters[0]?.type : undefined);
     const placed = ts.isAccessor(n) ? this.placedAs(n) : undefined;      // (what it gives, or is given)
     const ret = this.place("result", "result", n, said ? this.goalOf(this.checker.getTypeFromTypeNode(said)) : as.length ? this.goalOf(...as.map((s) => s.getReturnType())) : placed ? this.goalOf(placed) : this.givenAbove(n), id);
-    const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], rest: null, ret, code: [] };
+    const makes: Makes = n.asteriskToken ? "generators" : (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)) && !modified(n, K.AsyncKeyword) ? (this.constructs ? "objects" : "unknown") : "nothing";
+    const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], rest: null, ret, code: [], makes };
     this.fns.push(fn);
     this.at.push([]);
     this.fnOf.set(n, id);
@@ -2838,7 +2858,7 @@ class Lowering {
     // the code that runs for each instance, and the code that runs once for the class itself
     const body = (what: string, node: ts.Node, goal: number[] | undefined): number => {
       const f = this.fns.length, self = this.place("this", "this", node, goal, f);
-      this.fns.push({ name: `${cls.name}.(${what})`, self, params: [], rest: null, ret: this.place("result", "result", node, undefined, f), code: [] });
+      this.fns.push({ name: `${cls.name}.(${what})`, self, params: [], rest: null, ret: this.place("result", "result", node, undefined, f), code: [], makes: "nothing" });
       this.at.push([]);
       return f;
     };

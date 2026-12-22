@@ -10,9 +10,10 @@
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a
 // test of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say
 // what a thing is), born (what an instance has when code first sees it), called (functions called with a `this` that is given
-// to them), linked (prototypes that change), shown (what printing asks for), yields (generators), awaits (promises and async
-// functions) or streams (async generators and `for await`). WHERE says in what each snippet is written, where that is not a
-// function of its own: one of `WHERE` below, or `all` for a batch in each.
+// to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
+// printing asks for), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`).
+// WHERE says in what each snippet is written, where that is not a function of its own: one of `WHERE` below, or `all` for a
+// batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,7 +99,9 @@ function run(snippets) {
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   // (of an object whose prototype changes its class says what it is as it makes it, and an own `$` that it is none's)
   const saw = new Map(), known = new WeakMap();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "shown"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(Object.getPrototypeOf(v)?.constructor?.name) ?? "obj");
+  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "made", "shown"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(madeBy(Object.getPrototypeOf(v)?.constructor)) ?? "obj");
+  // (what `new` makes of a function of the program's is of no class)
+  const madeBy = (f) => (typeof f === "function" && !/^class\b|\{ \[native code\] \}$/.test(Function.prototype.toString.call(f)) ? "obj" : f?.name);
   // (what Node makes to show something is of a class that may be called anything there)
   const named = (k) => (PRINTS && !/^(Object|Date|.*Iterator)$/.test(String(k)) ? "obj" : k);
   // (a class's prototype is no instance of the class above it, whose prototype it has. The library's are its own)

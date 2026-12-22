@@ -70,7 +70,7 @@ namespace Value
 def sort : Value → VSort
   | undef => .undef
   | prim q => .prim q.kind
-  | fn _ _ => .fn
+  | fn f _ => .fn f
   | cls c _ => .cls c
   | inst c _ _ _ _ => .inst c
   | proto c _ => .proto c
@@ -239,6 +239,11 @@ inductive May (p : Program) : Fact → Prop where
   | bitwise {a n d x y op v w q} : May p (runs a) → p.instr a.fn n = some (.bitwise d x y op) → May p (p.holds a x v) →
       May p (p.holds a y w) → op.Gives v w q → May p (p.holds a d (.prim q))
   | fn {a n d g} : May p (runs a) → p.instr a.fn n = some (.fn d g) → May p (p.holds a d (.fn g a))
+  /-- a function that makes objects has one for them to inherit from, and that has the function for its `constructor` -/
+  | fnProto {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
+      May p (field (.fn g a) "prototype" (.obj a n j))
+  | fnMade {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
+      May p (field (.obj a n j) "constructor" (.fn g a))
   | cls {a n d c sup i} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → (p.once c = true → i = 0) →
       May p (p.holds a d (.cls c i))
   | clsMade {a n d c sup} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → May p (evaluated c a)
@@ -449,6 +454,9 @@ inductive May (p : Program) : Fact → Prop where
   /-- (in a constructor `this` is nothing else) -/
   | target {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.target d o) →
       May p (p.holds a o (.inst c i b m j)) → May p (p.holds a d (.cls c i))
+  /-- (and in a function whose `this` it is the function: a call without `new` is not told apart) -/
+  | targetFn {a n d o b m f e v} : May p (runs a) → p.instr a.fn n = some (.target d o) → p.at o a = .call b m f e v →
+      p.makes f = .objects → May p (p.holds a d (.fn f e))
   -- `super.k`: what is read in one thing for another
   | superGives {a n d o u k v b w} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) → May p (p.holds a o v) →
       May p (p.holds a u b) → May p (read b k w) → May p (p.holds a d w)
@@ -659,8 +667,25 @@ inductive May (p : Program) : Fact → Prop where
   | newCtor {a n d g args c i j q h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.cls c i)) → p.ctor c = some (q, h) → May p (evaluated q e) →
       May p (call a (some n) h e (.inst c i a n j) args none)
-  | newFn {a n d g args h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
-      May p (p.holds a g (.fn h e)) → May p unknown
+  /-- a function makes an object, whatever its class's name may be, and is called with it for `this` -/
+  | newObj {a n d g args h e j} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (p.holds a d (.obj a n j))
+  | newCalls {a n d g args h e j} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (call a (some n) h e (.obj a n j) args none)
+  /-- what the object has not itself it finds in what stands under the function's `prototype` -/
+  | newLinks {a n d g args h e j w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (field (.fn h e) "prototype" w) →
+      relinkOf p .obj w.sort = .links → May p (relinked (.obj a n j) w)
+  | newLinksUnknown {a n d g args h e w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (field (.fn h e) "prototype" w) →
+      relinkOf p .obj w.sort = .unknown → May p unknown
+  /-- where the function returns an object, that is what `new` gives -/
+  | newGives {a n d g args h e j fn w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → p.fns[h]? = some fn →
+      May p (p.holds (.call a (some n) h e (.obj a n j)) fn.ret w) → w.sort.noThing = false → May p (p.holds a d w)
+  /-- (an arrow function, a method and a generator make nothing: the call throws) -/
+  | newUnknown {a n d g args h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.fn h e)) → p.makes h = .library ∨ p.makes h = .unknown → May p unknown
   | newOutside {a n d g args i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.outside i)) → May p unknown
   /-- the constructor above goes on with the same object -/

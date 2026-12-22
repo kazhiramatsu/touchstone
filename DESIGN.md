@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 200 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 213 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -183,16 +183,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 984 programs | 660 answered, none wrongly (4,378 goals, 3,941 proved or never reached; 3,995,000 values seen); 324 "cannot tell". 48 of the 660 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
+| garnet's conformance fixtures, 984 programs | 677 answered, none wrongly (4,475 goals, 4,030 proved or never reached; 4,382,000 values seen); 301 "cannot tell". 51 of the 677 have open goals (of the first 25 of these 22 do put something else there when they run; of the three that do not, the one that R1 added: a call of a method under a name that has an accessor somewhere reads it first, and pairs every method with every receiver) |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
-| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), and 5,200 with 1,300 for what is printed (`shown`, of which Node asks for little) |
-| TypeScript's own test programs, with calls added | 3,996 compared, 837,000 values seen, none missing |
+| random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), 2,100 with 9,000 for what functions make (`made`), and 5,000 with 1,300 for what is printed (`shown`, of which Node asks for little) |
+| TypeScript's own test programs, with calls added | 4,037 compared, 843,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
-| the tables, every sort of value and every name | 195,000 questions to Node, nothing left out |
-| the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing |
-| the kernel | 827 lines, its rules, tables and the form of programs 1,557, the proof 3,568 |
+| the tables, every sort of value and every name | 245,000 questions to Node, nothing left out |
+| the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing; with a function at every position 690 programs and 560,000 values |
+| the kernel | 859 lines, its rules, tables and the form of programs 1,626, the proof 3,668 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
@@ -687,9 +687,9 @@ promise with one calls its `then` too; only a promise's own `constructor`, a val
 **A `this` that is given, as built** (2026-12-22): `f.call(o, x)`, `f.apply(o, xs)`, `f.bind(o, x)` and `Reflect.apply(f, o, xs)`
 of any function, where R5 had them for the library's methods alone (`withReceiver` in `src/lower.ts`). Of the 984 programs 81
 had one of these and were refused for it, more than for any other single thing, and no rule of the kernel is new: a call has
-had a place for its `this` from the beginning. What had to be decided is whose `call` it is. A function has nothing of its
-own, for no rule lets a program give it a property or something else to inherit from, so the `call` of what was made as a
-function is the library's. Whatever else may stand before the dot, an object or an instance with a method of the name, or a
+had a place for its `this` from the beginning. What had to be decided is whose `call` it is. A function had nothing of its
+own then, for no rule let a program give it a property, so the `call` of what was made as a function is the library's (since
+it can be given one, that is called too: see below). Whatever else may stand before the dot, an object or an instance with a method of the name, or a
 class with a static one, is asked for what it has, as in any `o.m()`. So it is with `xs.push.apply(xs, ys)`: an array, a text
 and a number have nothing of their own under a name that is written, and what stands there is the library's (`methodsOf`). This
 is asked only where what is read is called with a `this` somewhere, because an array's method that may be called with anything
@@ -834,6 +834,40 @@ Without a rule still: an accessor on the prototype of a class below the library'
 of it: 87 new faults in the checker and 14 in the kernel, deletes and the library's prototypes in the grammar `linked`, and
 of `tests/tables.ts` what is found under each name once it has been deleted. Of the 984 programs six more are answered
 (cannot tell 330 to 324), none wrongly; tsc-ts keeps its answer, its time and its memory.
+
+**A function is an object, as built** (2026-12-22): what `new` makes of a function, its `prototype`, and what else a program puts
+on it. (Until then `new` of a function had no rule, nor had anything that is stored on one.)
+
+- **What `new` makes of a function is an object and no instance.** It is the object of the place where `new` stands, as a literal's
+  is that of the literal; the function gets it for `this`; and it finds more in whatever stands under the function's `prototype`,
+  as if it had been given that by `Object.setPrototypeOf` (`newObj`, `newCalls`, `newLinks`). If the function returns an object
+  that comes as well (`newGives`). No goal for a class takes such an object, whatever its `prototype` is.
+- **The kernel is told of each function what `new` makes of it** (`Makes` in `Program.lean`), for the text shows it: an object, of a
+  `function`; nothing, of an arrow function, a method or an async function, for the call throws; nothing of a generator, whose
+  `prototype` nobody follows; and of one of the library's functions, or what `bind` gives, there is no rule.
+- **A `function` has a `prototype` from the beginning on**, an object with the function for its `constructor` (`fnProto`, `fnMade`),
+  and may be given another. As everywhere, what stood there once stands there for good: an object that was made before still
+  finds what is put there later, which is more than it does.
+- **What else is put on a function is kept as with any object.** Its `name` and its `length` cannot be stored either, but the rules
+  say that they are, which is more than there is. The library reads its own functions itself, so nothing may be put on those,
+  as with its classes. `f.call(o)` is written out as the call that it makes, and what a program puts on the function under
+  `call`, `apply` or `bind` is called as well; an accessor there has no rule. `bind` itself asks the function for its `length` and
+  its `name`, which may be accessors, and printing one shows the object that its `name` is.
+- **In a function `new.target` is the function or undefined.** Whether `new` has called it is a question of the call, and the
+  contexts do not say it.
+- **`x instanceof f` may come out either way for any object.** What stands under `prototype` when it is asked nobody knows. Where
+  there is no `prototype` the question throws.
+- **A timer gives its function back** (`setTimeout(f)._onTimeout`), so one with something on it has no rule there.
+
+The first try put these facts on every function, which cost tsc-ts 23 MB. They are there now only where the program says `new` to
+something that is not named as a class, or takes the name `prototype` for a property of such a thing (a variable called so, or
+a text that is compared with it, as a compiler has them, is not that): what else a function may be asked for has a rule anyway.
+
+Without a rule are still: a class that extends a function; `Reflect.construct` with a third argument; an array, a function, a class
+or something from outside as a function's `prototype`, as for any object; and the names that a function has itself
+(`Object.getOwnPropertyNames(f)`), `prototype` among them. Asked of it: 47 new faults in the checker and 13 in the kernel, the
+functions of every kind in `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`made`). Of the
+984 programs 23 more are answered (cannot tell 324 to 301), none wrongly; tsc-ts keeps its answer and its memory, and takes 1% longer.
 
 ## Others
 

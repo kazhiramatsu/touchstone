@@ -33,4 +33,4 @@ Reflect.set(o, "__proto__", a);
 { const p: any = Promise.resolve(a); p.__proto__ = o; p.then(f); }
 Reflect.construct(A, [], B);
 Reflect.construct(A, ...([[]] as [any]));
-Reflect.construct(f, []);
+Reflect.construct(f.bind(null), []);

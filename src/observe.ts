@@ -65,8 +65,9 @@ const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
  *  methods on the library's prototypes. `$S(spot, value)` records; `$F`, `$C`, `$M` and `$N` name functions, classes, what
- *  literals and library calls make, and instances of the library's classes; `$O` looks at the object of such a call first:
- *  what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
+ *  literals and library calls make, and instances of the library's classes; `$G` a function that `new` makes objects of, with
+ *  its `prototype`, and `$B`, at the start of that, its `this` where `new` has made it; `$O` looks at the object of such a call
+ *  first: what another object's `map` gives was not made there. `a?.b.c()` is `$X(() => $Q(a).b.c())`, so that every link of it can be recorded: `$Q` ends the whole
  *  chain where there is nothing, and `$Z` is the `a.b` of `a.b?.()`, with its `this`. `$T(at, classes, value)` is the test that a
  *  cast stands for: it throws where `instanceof` finds none of the classes. */
 export const RECORDER = `
@@ -99,6 +100,8 @@ for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(pa
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
 const kept = [], known = new WeakSet(), whole = new WeakSet(), met = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
+// (functions beside the rest: a program may make many of them, and few hold anything)
+const functions = [], makers = new WeakSet(), firsts = new WeakSet();
 function name(v) {
   if (v === undefined || v === null) return ["undef"];
   switch (typeof v) {
@@ -145,7 +148,19 @@ export function $S(q, v) {
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
 function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
-export function $F(f, v, name) { if (v === undefined) return v; setOf(fns, v, f); if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true }); return v; }
+export function $F(f, v, name) {
+  if (v === undefined) return v;
+  if (functions.length < 20000 && !knownTo(known, v)) { know(known, v); functions[functions.length] = v; }
+  setOf(fns, v, f);
+  if (name !== undefined && v.name === "") define(v, "name", { value: name, configurable: true });
+  return v;
+}
+export function $G(f, v, name) {
+  // (the first time: later the program may have put something else there)
+  if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); know(firsts, p); setOf(protos, p, f); keep(p); }
+  return $F(f, v, name);
+}
+export function $B(f, v, target) { if (target !== undefined && !hasOf(made, v)) { setOf(made, v, ["inst", f]); keep(v); } return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
   for (let i = 0; i < ms.length; i++) method(own(v.prototype, named(ms[i][0])), ms[i][1], ms[i][2]);
@@ -180,8 +195,11 @@ export function $T(at, cs, v) {
 }
 function contents() {
   const out = Object.create(null);
-  for (let i = 0; i < kept.length; i++) {
-    const o = kept[i], d = name(o), ks = keys(o);
+  for (let i = 0; i < kept.length + functions.length; i++) {
+    const o = i < kept.length ? kept[i] : functions[i - kept.length], d = name(o), ks = keys(o);
+    // (what stands there from the beginning on is in no list)
+    if (knownTo(makers, o)) ks[ks.length] = "prototype";
+    if (knownTo(firsts, o) && !includes(json(ks), '"constructor"')) ks[ks.length] = "constructor";
     for (let j = 0; j < 2; j++) try { let n = 0; eachOf[j](o, (v, k) => { if (n++ < 300) { out[json([d, ${JSON.stringify(VALUES)}, name(v)])] = 1; if (j === 0) out[json([d, ${JSON.stringify(KEYS)}, name(k)])] = 1; } }); } catch { }
     for (let j = 0; j < ks.length && j < 300; j++) {
       const p = own(o, ks[j]);
@@ -216,7 +234,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return f.createNumericLiteral(i);
     };
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
-    const run = (name: "$S" | "$F" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
@@ -289,7 +307,11 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const v = f.createIdentifier(p.name.text);
       return [run("$S", spot("parameter", p), p.dotDotDotToken ? run("$M", f.createStringLiteral("arr"), at(p), v) : v)];
     });
-    const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), f.createThis());
+    /** Does `new` make objects of the function, as far as the lowering says? */
+    const constructs = (o: ts.Node): boolean => r.lowered.program.fns[fnOf.get(o) ?? -1]?.makes === "objects";
+    /** The function gets its name. */
+    const called = (o: ts.Node, e: ts.Expression, name?: string): ts.Expression => run(constructs(o) ? "$G" : "$F", at(o), e, ...(name === undefined ? [] : [f.createStringLiteral(name)]));
+    const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), constructs(o) ? run("$B", at(o), f.createThis(), f.createMetaProperty(K.NewKeyword, f.createIdentifier("target"))) : f.createThis());
     const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [itself(o)]), ...given(o)].map((e) => f.createExpressionStatement(e));
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
      *  `block`: the statements that share its scope (the clauses of a `switch` are one block). What was given goes to the
@@ -301,7 +323,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const c = ss[0]?.parent.parent, derived = c && ts.isConstructorDeclaration(c) && c.parent.heritageClauses?.some((h) => h.token === K.ExtendsKeyword);
       const made = derived ? ss.find((s) => ts.isExpressionStatement(s) && isSuper(s.expression)) : undefined;
       if (!derived) rest.push(...entry); else if (!made) rest.push(...given(c).map((e) => f.createExpressionStatement(e)));
-      for (const s of block) if (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s)) first.push(f.createExpressionStatement(run("$F", at(s), f.createIdentifier(s.name.text))));
+      for (const s of block) if (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s)) first.push(f.createExpressionStatement(called(s, f.createIdentifier(s.name.text))));
       for (const s of ss) {
         const v = ts.visitNode(s, visit) as ts.Statement;
         rest.push(v);
@@ -317,7 +339,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
         return f.updateBlock(o, statements(o.statements, o.statements, o.parent && ts.isFunctionLike(o.parent) && fnOf.has(o.parent) ? entry(o.parent as ts.FunctionLikeDeclaration) : []));
       }
       if (ts.isCaseBlock(o)) {                       // what the first clause asks for may use a function of a later one
-        const names = o.clauses.flatMap((c) => c.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s) ? [run("$F", at(s), f.createIdentifier(s.name.text))] : [])));
+        const names = o.clauses.flatMap((c) => c.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && fnOf.has(s) ? [called(s, f.createIdentifier(s.name.text))] : [])));
         const n = ts.visitEachChild(o, visit, ctx), first = n.clauses.find(ts.isCaseClause);
         return names.length && first ? f.updateCaseBlock(n, n.clauses.map((c) => (c === first ? f.updateCaseClause(first, f.createParenthesizedExpression(f.createCommaListExpression([...names, first.expression])), first.statements) : c))) : n;
       }
@@ -349,7 +371,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       }
       if (!wraps(o)) { if (valueOf.has(o) && tests.has(o)) blind ??= where(o); return e; }
       const hidden = ts.isPropertyAccessExpression(o) && ts.isPrivateIdentifier(o.name) ? privateMethod(o.name) : undefined;
-      if (hidden) e = run("$F", at(hidden), e);
+      if (hidden) e = called(hidden, e);
       if (ts.isNewExpression(o)) e = run("$N", at(o), e);
       const kind = makers.get(o);
       if (kind) e = run("$M", f.createStringLiteral(kind), at(o), e, ...(ts.isObjectLiteralExpression(o) ? [methods(o.properties)] : []));
@@ -364,15 +386,12 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       }
       return e;
     };
-    const named = (o: ts.Expression, e: ts.Expression): ts.Expression => {
-      const name = inferred(o);
-      return fnOf.has(o) ? run("$F", at(o), e, ...(name === undefined ? [] : [f.createStringLiteral(name)])) : e;
-    };
+    const named = (o: ts.Expression, e: ts.Expression): ts.Expression => (fnOf.has(o) ? called(o, e, inferred(o)) : e);
     return f.updateSourceFile(file, statements(file.statements));
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "C", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  const prelude = `import { ${["S", "F", "G", "B", "C", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots, blind };       // (a `#!` is one only on the first line)
 }
 
@@ -438,7 +457,10 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "proto": return [["proto", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {
-        const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node);
+        const { f, n } = proof.madeAt(v[0] === "inst" ? v[2] : v[1]), node = l.at[f]![n]!, at = where(node), i = p.fns[f]!.code[n]!;
+        // (a function's `prototype`, and what `new` makes of a function: which one it was a run says by what the object is)
+        if (v[0] === "obj" && i[0] === "fn") return [["proto", fns.get(i[2])!]];
+        if (v[0] === "obj" && i[0] === "new") return proof.at(i[2]).flatMap(({ value }): Sight[] => (value[0] === "fn" && fns.has(value[1]) ? [["inst", fns.get(value[1])!]] : []));
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];

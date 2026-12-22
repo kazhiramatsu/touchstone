@@ -4,7 +4,7 @@
 // A table may say too much. What is looked for is a value that Node gives and the table leaves out, a call that the table
 // takes to throw and that does not, and a function of the program that runs where the table says none does.
 import { fileURLToPath } from "node:url";
-import { ITERATOR, type AVal, type Program } from "../src/ir.ts";
+import { ITERATOR, type AVal, type Fn, type Makes, type Program } from "../src/ir.ts";
 import { Tables, mayArr, mayBig, mayEq, mayStr, mayTypeof, namesElement, plain } from "../src/tables.ts";
 
 /** Runs of the program's own functions. */
@@ -16,8 +16,13 @@ class D { ["constructor"](): number { ran++; return 6; } }
 class E extends D { }
 function own(this: unknown): number { ran++; return 4; }
 const arrow = (): number => { ran++; return 5; };
+function* some(): Generator<number> { ran++; yield 6; }
+const bound = own.bind(undefined), itsPrototype = own.prototype as unknown;
+/** The program's functions and some that are not its, by what `new` makes of them. */
+const FNS: [f: unknown, makes: Makes][] = [[own, "objects"], [A.prototype.m, "nothing"], [B.prototype.m, "nothing"], [B.prototype.n, "nothing"], [C.prototype.toString, "nothing"], [C.prototype.valueOf, "nothing"],
+  [D.prototype.constructor, "nothing"], [arrow, "nothing"], [some, "generators"], [bound, "unknown"], [String, "library"], [Object.keys, "library"], [[].push, "library"]];
 const PROGRAM: Program = {
-  fns: [],
+  fns: FNS.map(([, makes], f): Fn => ({ name: `f${f}`, self: 0, params: [], rest: null, ret: 0, makes, code: [] })),
   home: [],
   classes: [
     { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false, born: [] },
@@ -28,7 +33,7 @@ const PROGRAM: Program = {
   ],
 };
 const CLASSES = [A, B, C, D, E];
-const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, D.prototype.constructor, own, arrow, A.prototype, B.prototype, C.prototype, A.prototype.m, B.prototype.m, B.prototype.n, C.prototype.toString, C.prototype.valueOf]);
+const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, A.prototype, B.prototype, C.prototype, own.prototype, some.prototype, ...FNS.flatMap(([f, makes]) => (makes === "library" ? [] : [f]))]);
 
 /** Values of every sort, made anew for each question: what is asked may change them. */
 const VALUES: [AVal, () => unknown][] = [
@@ -37,7 +42,7 @@ const VALUES: [AVal, () => unknown][] = [
   [["const", "str", "abc"], () => "abc"], [["const", "str", ""], () => ""], [["prim", "str"], () => "12"],
   [["const", "bool", "true"], () => true], [["prim", "bool"], () => false],
   [["prim", "other"], () => 7n], [["prim", "other"], () => Symbol("s")], [["prim", "other"], () => Symbol.iterator],
-  [["fn", 4, 0], () => own], [["fn", 5, 0], () => arrow], [["fn", 1, 0], () => A.prototype.m],
+  ...[0, 1, 7, 8, 9, 10, 11, 12].map((f): [AVal, () => unknown] => [["fn", f, 0], () => FNS[f]![0]]),
   [["cls", 0], () => A], [["cls", 1], () => B],
   [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
   // (one and the same for every question, as a class is)
@@ -65,13 +70,13 @@ const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.som
   (typeof v !== "object" || v === null || depth > 3 || Object.values(v).every((x) => foreign(x, depth + 1)));
 const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
 const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" || a[0] === "proto" ? t.method(a[1], k)?.[1] : undefined);
-const FNS = new Map<number, unknown>([[1, A.prototype.m], [2, B.prototype.m], [3, B.prototype.n], [4, C.prototype.toString], [5, C.prototype.valueOf], [6, D.prototype.constructor]]);
 /** Does the table say that reading the name gives that? (`own`: what the thing itself gives.) */
 function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   const read = t.read(a, k), m = method(a, k);
   return read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
     read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
-    read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
+    read === "born" ? v === itsPrototype :
+    read === "own" ? v === undefined || (m !== undefined && v === FNS[m]![0]) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }
 
 for (const [a, make] of VALUES) {
@@ -97,11 +102,12 @@ for (const [a, make] of VALUES) {
       const kept = store === "flat" ? "a text" : {}, had = o !== undefined && o !== null && Object.hasOwn(o, key);
       const was = had ? Object.getOwnPropertyDescriptor(o, key) : undefined, w = tried(() => { o[key] = kept; return o[key]; });
       asked++;
-      // (a class is one and the same for all the questions, and so is a prototype, whose methods are put back)
+      // (a class is one and the same for all the questions, and so are a function and a prototype, whose methods are put back)
       if (a[0] === "cls" && !had) delete o[key];
-      if (a[0] === "proto") { if (was) Object.defineProperty(o, key, was); else delete o[key]; }
-      // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word)
-      const ok = store === "field" ? w === kept : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
+      if (a[0] === "proto" || a[0] === "fn") { if (was) Object.defineProperty(o, key, was); else delete o[key]; }
+      // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word. A function's name is said to be
+      //  there once it has been stored, which throws)
+      const ok = store === "field" ? w === kept || a[0] === "fn" && w === THREW : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);
     }
     // what is looked for in another prototype, once it has been given one (what has no rule in it nobody reads)
@@ -138,7 +144,7 @@ for (const [a, make] of VALUES) {
     // what is stored there: the table knows where it is kept, or says that it is not
     const o = make() as any, kept = {}, w = tried(() => { const at = index() as any; o[at] = kept; return o[at]; });
     asked++;
-    if (a[0] === "cls" || a[0] === "proto") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
+    if (a[0] === "cls" || a[0] === "proto" || a[0] === "fn") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
     if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : how !== "flat" && w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
     // what makes the one the prototype of the other: where that is nothing, it inherits from what it has inherited from before
     // (an object may be left with nothing, as some are made)

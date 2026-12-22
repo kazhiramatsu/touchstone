@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load } from "../src/check.ts";
-import { NUMBERED, spell, type Args, type AVal, type Cert, type Instr, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
+import { NUMBERED, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
@@ -135,7 +135,7 @@ function ofPrograms(seed: number): void {
 // ----- the IR -----
 
 const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none"].map(spell);
-const KINDS: PKind[] = ["num", "str", "bool", "other"];
+const KINDS: PKind[] = ["num", "str", "bool", "other"], MAKES: Makes[] = ["objects", "objects", "objects", "nothing", "generators", "library", "unknown"];
 function ir(r: Random): { program: Program; places: number } {
   const classes = r.below(4), fns = 1 + r.below(6), per = 5, places = fns * per + 4;
   // (functions and classes stand inside of each other as in a text: what a function makes is never around it)
@@ -169,7 +169,7 @@ function ir(r: Random): { program: Program; places: number } {
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
       () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
-    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make)] });
+    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), makes: r.pick(MAKES), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make)] });
   }
   return { program, places };
 }

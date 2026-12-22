@@ -51,6 +51,9 @@ messages are in English.
 - **Two things that are one here are one to every question.** An iterator and what its `next()` gives had been one class,
   which saved a little: then `"next" in r` is true, and `r.constructor` the class and not `Object`. Whoever leaves a
   difference out has to go through `in`, `instanceof`, `constructor`, what can be stored on it, and what replaces a method.
+- **A function is an object.** The library asks one for its `toString`, its `toJSON`, its `then`, its elements and its length like
+  any other (`node tests/library.ts --functions`), a program puts there what it likes, and what `new` makes of one inherits
+  from what stands under its `prototype`. What asks for `typeof x === "object"` alone has to say why no function is meant.
 - **What the library does is in its source, not in its manual.** `console.log` iterates a `Set`, by the method that its
   class has; `process.binding("natives")` has Node's own text. Ask of each function what it reads beside what it is for,
   what it keeps of what it is given and where the program finds that again (`timer._timerArgs`), and which values it calls

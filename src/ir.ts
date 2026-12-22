@@ -41,7 +41,7 @@ export type Instr =
   | ["relink", number, number]
   /** the prototype of the class `i[2]`, in whose methods `super` stands */
   | ["home", number, number]
-  /** `new.target`, with `this` at `i[2]` */
+  /** `new.target`, with `this` at `i[2]`: the class of the instance, or the function whose `this` it is */
   | ["target", number, number]
   /** `delete o.k`, of whatever name where there is none: the object's own property goes */
   | ["delete", number, string | null]
@@ -70,6 +70,11 @@ export type Instr =
   | ["catch", number]
   | ["norule", string];
 
+/** What `new` makes of a function, and what stands under its `prototype`: an object that inherits from what stands there, as
+ *  of any `function`; nothing at all, since an arrow function and a method are no constructors; nor of a generator, but what
+ *  stands there nobody follows; one of the library's, which it may look into itself; and what `bind` gives. */
+export type Makes = "objects" | "nothing" | "generators" | "library" | "unknown";
+
 export interface Fn {
   name: string;
   self: number;
@@ -78,6 +83,7 @@ export interface Fn {
   rest: number | null;
   ret: number;
   code: Instr[];
+  makes: Makes;
 }
 
 /** What a class has for its instances under a name. */

@@ -1,7 +1,7 @@
 // What Node asks of the things that it prints: accessors, methods and values under the names that it asks for, on what is
 // printed, on what that holds, on the prototypes of both and on their classes, and what these give is shown in turn.
 /** Which of these have rules. */
-const FUNCTIONS = false, SYMBOLS = false;
+const FUNCTIONS = true, SYMBOLS = false;
 export const PRINTS = true;
 export const HEAD = `let fuel = 0;
 const tick = (): void => { if (--fuel < 0) throw new Error("fuel"); };

@@ -11,7 +11,7 @@ namespace Touchstone
 inductive VSort where
   | undef
   | prim (k : PKind)
-  | fn
+  | fn (f : FnId)
   | cls (c : ClassId)
   | inst (c : ClassId)
   /-- the prototype of a class's instances: `C.prototype` -/
@@ -37,9 +37,14 @@ def isProto : VSort → Bool
 /-- Holds nothing the program made and runs none of its code. -/
 def plain (s : VSort) : Bool := s.foreign || s = .nums
 
-/-- An instance, a prototype, an object literal's object or a class: properties by name. -/
+/-- An instance, a prototype, an object literal's object, a class or a function: properties by name. -/
 def bag : VSort → Bool
-  | .inst _ | .proto _ | .obj | .cls _ => true
+  | .inst _ | .proto _ | .obj | .cls _ | .fn _ => true
+  | _ => false
+
+/-- No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) -/
+def noThing : VSort → Bool
+  | .undef | .prim _ => true
   | _ => false
 
 /-- May `super` be read there, and called, for another thing? What such an object has the rules know, and null has nothing.
@@ -167,7 +172,8 @@ def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator
 inductive Read where
   /-- the object's own property, or its class's method, or undefined -/
   | own
-  /-- the object's own property, which it has from its beginning on: never undefined, unless that has been stored -/
+  /-- the object's own property, which it has from its beginning on: never undefined, unless that has been stored. (A
+  function's `prototype` is one) -/
   | born
   /-- the object's own property, or a function that every object has from the library, or undefined: behind an accessor of
   its own without a getter -/
@@ -186,6 +192,9 @@ inductive Read where
   | throws
   | unknown
   deriving DecidableEq, Repr
+
+/-- What a function has of its own under such names, if it is one of the library's. -/
+def ownStatics (p : Program) (f : FnId) : List Key := if p.makes f = .library then libraryStatics else []
 
 def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   match s with
@@ -228,7 +237,12 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     if leadsToPrototype k then .unknown
     else if isShort k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
     else .plain
-  | .fn | .outside => if leadsToPrototype k then .unknown else .plain
+  | .fn f =>
+    if k = "prototype" then (match p.makes f with | .objects => .born | .nothing => .own | _ => .unknown)
+    else if k = "__proto__" then .unknown
+    else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .static
+    else .own
+  | .outside => if leadsToPrototype k then .unknown else .plain
 
 /-- Does a read of the name find what the prototypes above have been given, where the object has nothing of its own there?
 (An instance's field that it is born with is its own.) -/
@@ -261,7 +275,10 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   -- the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
-  | .fn | .outside => .unknown
+  -- (a function's name and length cannot be stored either, but what is said to be there then is more than there is. An arrow
+  -- function that has got a `prototype` could stand behind `instanceof`)
+  | .fn f => if p.makes f = .library || k = "__proto__" || k = "prototype" && p.makes f ≠ .objects then .unknown else .field
+  | .outside => .unknown
   -- (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
   -- on one of its own it looks itself)
   | .proto c => if k = "__proto__" || p.isLibrary c then .unknown else if p.isAccessor c k then .accessor else .field
@@ -274,6 +291,7 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
+  | .fn f => p.makes f ≠ .library && k ≠ "__proto__" && (k ≠ "prototype" || p.makes f = .objects)
   | _ => false
 
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
@@ -282,6 +300,8 @@ def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   | .obj | .inst _ => k ≠ "__proto__"
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
+  -- (`f.call(o)` is written out as the call that it makes, which asks nobody what stands there)
+  | .fn f => p.makes f ≠ .library && !leadsToPrototype k && !["call", "apply", "bind"].contains k
   | _ => false
 
 /-- What `Object.setPrototypeOf(o, s)` comes to, by the sorts of both. -/
@@ -376,7 +396,7 @@ def iterOf : VSort → Iter
   | .nums => .numbers
   | .outside => .plain
   -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
-  | .undef | .prim _ | .fn | .cls _ | .inst _ | .proto _ | .obj => .throws
+  | .undef | .prim _ | .fn _ | .cls _ | .inst _ | .proto _ | .obj => .throws
 
 /-- Calling a method by its name, besides the program's own functions found as a property or a class's method. -/
 inductive Invoke where
@@ -409,10 +429,10 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     else .unknown
   | .inst c | .proto c => if (p.member c k).isSome then .throws else invokeObject k
   | .obj => invokeObject k
-  | .fn =>
+  | .fn f =>
     if k = "toString" then .prim
     else if k = "valueOf" then .self
-    else if functionMembers.contains k || objectMembers.contains k || libraryStatics.contains k then .unknown
+    else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .unknown
     else .throws
   | .cls _ =>
     if k = "toString" then .prim
@@ -437,22 +457,24 @@ def callsLibrary (p : Program) : VSort → Bool
 
 /-- May `v instanceof e` come out as `truth`, `e` the value on its right? An instance made by another evaluation of a
 class answers no, so an instance is sure to answer yes only for a class evaluated once. A function of the library's may be
-a constructor of things from outside (`String`); one of the program's has made none. -/
+a constructor of things from outside (`String`); one of the program's has made none. What stands under a function's
+`prototype` when it is asked nobody follows, and where there can be nothing the question throws. -/
 def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   match e, v with
   | .cls c, .inst c' => if p.isSub c' c then truth || !p.once c else !truth
   -- (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
   | .cls c, .proto c' => if p.isSub c' c && c' != c then truth || !p.once c else !truth
   | .cls c, .outside => !truth || p.fromOutside c
-  | .fn, .outside => true
-  | .cls _, _ | .fn, _ => !truth
+  | .fn _, .outside => true
+  | .fn f, _ => !truth || !v.noThing && p.makes f ≠ .nothing && p.makes f ≠ .library
+  | .cls _, _ => !truth
   | .outside, _ => true
   | _, _ => false
 
 def isMade (p : Program) (v : VSort) : Made → Bool
   | .outside => v = .outside
   | .literal => v = .obj
-  | .function => v = .fn
+  | .function => match v with | .fn _ => true | _ => false
   | .numbers => v = .nums
   | .prototype => match v with | .proto _ => true | _ => false
   | .theirs => match v with | .proto c => p.isLibrary c | _ => false
@@ -482,7 +504,7 @@ def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .prim .str => decide (t = "string") == truth
   | .prim .bool => decide (t = "boolean") == truth
   | .prim .other => !truth || t = "bigint" || t = "symbol"
-  | .fn | .cls _ => decide (t = "function") == truth
+  | .fn _ | .cls _ => decide (t = "function") == truth
   | .inst _ | .proto _ | .obj | .arr | .nums => decide (t = "object") == truth
   -- (a primitive that came in is one like any other)
   | .outside => !truth || t = "object" || t = "function"

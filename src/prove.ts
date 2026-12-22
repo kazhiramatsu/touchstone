@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { NUMBERED, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, objectMembers, plain, withAnswer, upper } from "./tables.ts";
+import { Tables, answers, bag, bitwise, covers, either, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, noThing, objectMembers, plain, withAnswer, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -121,15 +121,16 @@ export function prove(p: Program, { library = new Set(), apart = { fns: new Map(
   // (nothing is left but to say so)
   return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity)!, finished: false };
 }
-/** A prototype has lost something that its class has declared. Then whatever finds something in a prototype has to look where that
- *  is found now, which costs time, and hardly any program does it: the search begins again, and looks. */
-const LOST = new Error("a prototype has lost something");
+/** A prototype has lost something that its class has declared, or `new` has made an object of a function, which inherits from what
+ *  stands under that one's `prototype`. Then whatever finds something in a prototype has to look where that is found now, which
+ *  costs time, and few programs do such a thing: the search begins again, and looks. */
+const LINKED = new Error("a thing inherits from something else than its class's prototype");
 /** (What is too much is let go of before the search begins again.) */
 function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, relinks = false): Proof | undefined {
   const s = new Prover(p, library, apart, way, Math.min(limit, room), relinks);
   let enough = true;
   try { s.run(); } catch (e) {
-    if (e === LOST) { s.drop(); return search(p, library, apart, way, limit, room, true); }
+    if (e === LINKED) { s.drop(); return search(p, library, apart, way, limit, room, true); }
     if (e !== NO_ROOM) throw e;
     enough = false;
   }
@@ -611,7 +612,7 @@ class Prover {
       for (const b of [v, ...this.protos(v)]) for (const h of this.ownOf(of, b, k)) all.push(...this.look(h));
       return all;
     }
-    return a[0] === "obj" || a[0] === "cls" ? [v, ...this.above(v)].flatMap((o) => this.look(this.own(of, o, k))) : [];
+    return bag(a) ? [v, ...this.above(v)].flatMap((o) => this.look(this.own(of, o, k))) : [];
   }
   /** What may stand at any index, or under any name. */
   private elemsOf(v: number): Holder {
@@ -658,11 +659,11 @@ class Prover {
     for (let at = this.begins[f]!, end = at + n; at < end; at++) this.wake(this.newStep(x, at, 0));
     return x;
   }
+  /** The context, or that one of those around it, in which the function runs: the module's where there is none. */
+  private owner(x: number, f: number): number { while (x !== 0 && this.ctxs[x]!.f !== f) x = this.ctxs[x]!.around; return x; }
   /** The place as the code of context `x` sees it: its own, or that of one around it. */
   private in(x: number, q: number): Holder {
-    const f = this.p.home[q]!;
-    while (x !== 0 && this.ctxs[x]!.f !== f) x = this.ctxs[x]!.around;
-    const c = this.ctxs[x]!;
+    const f = this.p.home[q]!, c = this.ctxs[this.owner(x, f)]!;
     let h = this.slotIn(c, q);
     if (h === 0) { h = this.holder(PLACE, q); if (c.f === f) this.slots.of[c.places + this.placeOf[q]!] = h; else this.strange.set(q, h); }
     return h;
@@ -853,7 +854,7 @@ class Prover {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
     if (!bag(a)) { if (a[0] !== "undef" && a[0] !== "const" && a[0] !== "prim") gap(); return; }
-    if (((a[0] === "cls" || a[0] === "proto") && this.p.classes[a[1]]!.library) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
+    if (!this.t.definesAny(a) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
   }
@@ -906,6 +907,26 @@ class Prover {
   private construct(c: number, v: number, n: number, args: Args, from?: Holder): void {
     const h = this.t.ctor(c);
     if (h) for (const e of this.look(this.evalsOf(h[0]))) this.enter(n, h[1], e, v, from, args, undefined);
+  }
+  /** `new` calls the function `g` with an object that it makes, which finds more in what stands under the function's
+   *  `prototype`. What comes is that object, or another that the function returns. */
+  private make(d: number, g: number, n: number, args: Args): void {
+    const f = this.vals[g]! as ["fn", number, number], makes = this.t.makes(f[1]);
+    if (makes === "library" || makes === "unknown") this.gap(`new of ${this.name(g)}`);
+    if (makes !== "objects") return;                        // (an arrow function, a method and a generator make nothing: the call throws)
+    if (!this.relinks) throw LINKED;
+    const v = this.val(["obj", this.site()]), to = this.to(d), prototype = this.fieldOf(g, "prototype");
+    this.put(to, v);
+    for (const b of this.look(prototype)) this.inherits(v, b, prototype);
+    this.flow(this.enter(n, f[1], f[2], v, undefined, args, undefined), to, 5, this.turn((w) => (noThing(this.vals[w]!) ? -1 : w), "an object"));
+  }
+  /** What stands at the holder is made the prototype of the other. */
+  private inherits(v: number, b: number, from: Holder): void {
+    switch (this.t.relink(this.vals[v]!, this.vals[b]!)) {
+      case "links": this.linked(v, b, from); break;
+      case "nothing": break;
+      case "unknown": this.gap(this.vals[b]![0] === "undef" ? `leaving ${this.name(v)} without a prototype` : `making ${this.name(b)} the prototype of ${this.name(v)}`);
+    }
   }
   /** The method `k` that `v` has is called with `self` for `this`: with `v`, but for `super.k()`. */
   private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder, self = v): void { for (const b of [v, ...this.found(v)]) this.invokeOf(b, n, k, args, d, from, self); }
@@ -992,7 +1013,13 @@ class Prover {
         });
         return;
       }
-      case "fn": this.put(this.to(i[1]), this.val(["fn", i[2], x])); return;
+      case "fn": {
+        const f = this.val(["fn", i[2], x]);
+        this.put(this.to(i[1]), f);
+        // (one that makes objects has one for them to inherit from, and that has the function for its `constructor`)
+        if (this.t.makes(i[2]) === "objects") { const proto = this.val(["obj", this.site()]); this.put(this.fieldOf(f, "prototype"), proto); this.put(this.fieldOf(proto, "constructor"), f); }
+        return;
+      }
       case "cls":
         this.add(this.evalsOf(i[2]), x, 0);
         this.put(this.to(i[1]), this.val(["cls", i[2]]));
@@ -1044,7 +1071,7 @@ class Prover {
         const now = this.t.loss(this.vals[v]!, i[2]);
         if (now === "unknown") this.gap(`deleting a property of ${this.name(v)}`);
         else if (now !== "nothing") {
-          if (!this.relinks) throw LOST;
+          if (!this.relinks) throw LINKED;
           this.linked(v, this.val(now));
         }
       } return;
@@ -1062,15 +1089,15 @@ class Prover {
         }
         if (this.relinks) this.flow(this.linksOf(v), d);
       } return;
-      case "relink": { const s = this.to(i[2]); this.cross(this.to(i[1]), s, (v, b) => {
-        switch (this.t.relink(this.vals[v]!, this.vals[b]!)) {
-          case "links": this.linked(v, b, s); break;
-          case "nothing": break;
-          case "unknown": this.gap(this.vals[b]![0] === "undef" ? `leaving ${this.name(v)} without a prototype` : `making ${this.name(b)} the prototype of ${this.name(v)}`);
-        }
-      }); return; }
+      case "relink": { const s = this.to(i[2]); this.cross(this.to(i[1]), s, (v, b) => this.inherits(v, b, s)); return; }
       case "home": this.put(this.to(i[1]), this.val(["proto", i[2]])); return;
-      case "target": for (const v of this.fresh(this.to(i[2]))) { const a = this.vals[v]!; if (a[0] === "inst") this.put(this.to(i[1]), this.val(["cls", a[1]])); } return;
+      case "target": {
+        // (a function's own `this`: whether `new` has called it is not told apart)
+        const { f, around } = this.ctxs[this.owner(x, this.p.home[i[2]]!)]!;
+        if (this.t.makes(f) === "objects") this.put(this.to(i[1]), this.val(["fn", f, around]));
+        for (const v of this.fresh(this.to(i[2]))) { const a = this.vals[v]!; if (a[0] === "inst") this.put(this.to(i[1]), this.val(["cls", a[1]])); }
+        return;
+      }
       // (of every name, which it looks at again when the object gets another)
       case "accessor": for (const v of this.fresh(this.to(i[2]))) {
         const of = i[4] ? "getters" : "setters";
@@ -1182,7 +1209,8 @@ class Prover {
       case "callSuper": { const o = this.to(i[2]); this.overHome(o, this.to(i[3]), i[4], (v, b) => this.invoke(b, n, i[4], [i[5], i[6]], i[1], o, v)); return; }
       case "new": for (const g of this.fresh(this.to(i[2]))) {
         const a = this.vals[g]!;
-        if (a[0] === "fn" || a[0] === "outside") this.gap(`new of ${this.name(g)}`);
+        if (a[0] === "outside") this.gap(`new of ${this.name(g)}`);
+        else if (a[0] === "fn") this.make(i[1], g, n, [i[3], i[4]]);
         else if (a[0] === "cls") {
           const v = this.val(["inst", a[1], this.site(a[1])]);
           this.put(this.to(i[1]), v);

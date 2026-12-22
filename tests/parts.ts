@@ -137,7 +137,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
-      `import { $S as $S, $F as $F, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
+      `import { $S as $S, $F as $F, $G as $G, $B as $B, $C as $C, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
       `    static { $C("0:84", this, [["m n", "30:82", "value"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,

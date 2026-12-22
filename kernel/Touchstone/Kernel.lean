@@ -83,7 +83,7 @@ def sort : AVal → VSort
   | const q => .prim q.kind
   | prim k => .prim k
   | like _ => .prim .num
-  | fn _ _ => .fn
+  | fn f _ => .fn f
   | cls c => .cls c
   | inst c _ => .inst c
   | proto c => .proto c
@@ -333,7 +333,11 @@ def linksOk (p : Program) (c : Cert) : Bool :=
 name. -/
 def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
   objectMembers ++ functionMembers ++
-    (match a with | .inst q _ => memberNames p q ++ p.bornNames q | .proto q => memberNames p q | _ => []) ++
+    (match a with
+      | .inst q _ => memberNames p q ++ p.bornNames q
+      | .proto q => memberNames p q
+      | .fn f _ => ownStatics p f
+      | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
 /-- The same, with those of what is found. -/
@@ -518,10 +522,10 @@ def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d :
 def superOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (b a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x b k d && callsOk p c x (some n) (gettersAll p c b k) a ⟨[], none⟩ (some d)
 
-/-- May it get a property of its own under a name that nobody knows? Not one of the library's classes nor its prototype, which
-the library reads under some names itself. -/
+/-- May it get a property of its own under a name that nobody knows? Not one of the library's functions or classes nor its
+prototype, which the library reads under some names itself. -/
 def definesAny (p : Program) (a : AVal) : Bool :=
-  a.sort.bag && match a with | .proto q | .cls q => !p.isLibrary q | _ => true
+  a.sort.bag && match a with | .proto q | .cls q => !p.isLibrary q | .fn f _ => p.makes f != .library | _ => true
 
 /-- It stores what stands at `s` there. -/
 def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
@@ -552,7 +556,11 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
 /-- It stores under such a name. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
   if a.sort.bag then
-    (match a with | .cls q => !p.fromOutside q && !p.isLibrary q | .proto q => !p.isLibrary q | _ => true) &&
+    (match a with
+      | .cls q => !p.fromOutside q && !p.isLibrary q
+      | .proto q => !p.isLibrary q
+      | .fn f _ => p.makes f != .library
+      | _ => true) &&
     (namesAll p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
@@ -584,6 +592,24 @@ def ctorOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal)
   match p.ctor q with
   | some (r, h) => (c.evalsOf r).all fun e => callOk p c x (some n) h e a args none
   | none => true
+
+/-- It calls the function with `new`: with the object that this makes for `this`, which finds more in what stands under the
+function's `prototype`. What comes is that object, or another that the function returns. -/
+def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) (e : Ctx) (args : Args) : Bool :=
+  match p.makes h with
+  | .objects =>
+      let a := .obj (c.siteAt x n)
+      (c.seen p x d).contains a && callOk p c x (some n) h e a args none &&
+      (c.fieldOf (.fn h e) "prototype").all (fun w =>
+        match relinkOf p .obj w.sort with
+        | .links => (c.linksOf a).contains w
+        | .nothing => true
+        | .unknown => false) &&
+      match p.fns[h]? with
+      | some fn => sub ((c.seen p (c.enterAt x (some n) h e a) fn.ret).filter (!·.sort.noThing)) (c.seen p x d)
+      | none => true
+  | .nothing | .generators => true
+  | .library | .unknown => false
 
 /-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
 def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
@@ -655,7 +681,9 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | .throws => true
           | _ => false
       | none => false
-  | .fn d g => (c.seen p x d).contains (.fn g x)
+  | .fn d g => (c.seen p x d).contains (.fn g x) && (p.makes g != .objects ||
+      let proto := .obj (c.siteAt x n)
+      (c.fieldOf (.fn g x) "prototype").contains proto && (c.fieldOf proto "constructor").contains (.fn g x))
   | .cls d q sup => (c.seen p x d).contains (.cls q) && (c.evalsOf q).contains x &&
       match sup with
       | none => true
@@ -682,9 +710,12 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .nothing => true
       | .unknown => false
   | .home d q => (c.seen p x d).contains (.proto q)
-  | .target d o => (c.seen p x o).all fun
+  | .target d o => ((c.seen p x o).all fun
       | .inst q _ => (c.seen p x d).contains (.cls q)
-      | _ => true
+      | _ => true) &&
+      match c.ctxs[c.at p o x]? with
+      | some (f, e) => p.makes f != .objects || (c.seen p x d).contains (.fn f e)
+      | none => true
   | .delete o k => (c.seen p x o).all fun a =>
       match lossOf p a.sort k with
       | .nothing => true
@@ -772,7 +803,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
             | some h => (c.evalsOf r).all fun e => callOk p c x (some n) h e a ⟨[], none⟩ none
             | none => true) &&
           ctorOk p c x n q a args
-      | .fn _ _ | .outside => false
+      | .fn h e => newOk p c x n d h e args
+      | .outside => false
       | _ => true
   | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args
   | .throw s => sub (c.seen p x s) c.thrown

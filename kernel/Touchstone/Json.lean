@@ -152,10 +152,19 @@ def member (j : Json) : M (Key × Member) := do
   | [.str k, .str "accessor", g, s] => pure (k, .accessor (← opt g) (← opt s))
   | _ => throw s!"not a member of a class: {j.compress}"
 
+def makesNames : List (String × Makes) :=
+  [("objects", .objects), ("nothing", .nothing), ("generators", .generators), ("library", .library), ("unknown", .unknown)]
+
+def makes (j : Json) : M Makes := do
+  match makesNames.lookup (← j.getStr?) with
+  | some m => pure m
+  | none => throw s!"not what a function makes: {j.compress}"
+
 def fn (j : Json) : M Fn := do
   pure { name := ← (← j.getObjVal? "name").getStr?, self := ← nat (← j.getObjVal? "self"),
          params := ← list nat (← j.getObjVal? "params"), rest := ← opt (← j.getObjVal? "rest"),
-         ret := ← nat (← j.getObjVal? "ret"), code := ← array instr (← j.getObjVal? "code") }
+         ret := ← nat (← j.getObjVal? "ret"), code := ← array instr (← j.getObjVal? "code"),
+         makes := ← makes (← j.getObjVal? "makes") }
 
 def flag (j : Json) (k : String) : Bool := ((j.getObjVal? k).toOption.bind (·.getBool?.toOption)).getD false
 
@@ -327,7 +336,8 @@ def ofMember : Member → List Json
 def ofProgram (p : Program) : Json :=
   .mkObj [
     ("fns", .arr (p.fns.map fun f => .mkObj [("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
-      ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr))])),
+      ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr)),
+      ("makes", .str ((makesNames.find? (·.2 = f.makes)).map (·.1) |>.getD "?"))])),
     ("classes", .arr (p.classes.map fun c => Json.mkObj ([("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),

@@ -146,6 +146,8 @@ export function show(o: Out, vs: number[], hidden = false): void {
     const each = copied(o, all, up), c = read(o, each, "constructor"), name = read(o, c, "name");
     o.emit(["assume", c, each, ["typeof", "function"], true]);
     o.emit(["coerce", name]);
+    // (that of a function is shown where it is no text)
+    o.emit(["copy", all, name]);
   }
   if (!kinds.length) return;
   const m = o.temp();
@@ -248,10 +250,15 @@ function serialized(o: Out, v: number, by?: number): void {
 /** The library calls it later, as a function that it was given: with these, or with `more` by their indices. Only a function
  *  may be there, or something that is plain. (A class would throw, but who was given it could also look into it.) */
 export function later(o: Out, f: number, args: number[], more?: number | undefined): void {
-  const g = o.temp(), other = o.temp();
+  const g = o.temp(), other = o.temp(), has = o.temp();
   o.emit(["assume", g, f, ["made", "function"], true]);
   o.emit(more === undefined ? ["call", o.temp(), g, foreign(o), args] : ["call", o.temp(), g, foreign(o), args, more]);
+  // (nor may the program have put something on the function: what the library keeps can be found again, as in
+  //  `setTimeout(f)._onTimeout.k`. Nobody can ask what comes from there for its `prototype`)
+  o.emit(["obj", has]);
+  o.emit(["assign", has, g, ["prototype"]]);
   o.emit(["assume", other, f, ["made", "function"], false]);
+  o.emit(["values", other, has]);
   o.emit(["lib", o.temp(), [other]]);
 }
 /** A function that a promise calls, without a `this`, and what it gives back. What is no function it passes over; a class
@@ -1037,11 +1044,16 @@ const keyMethods = { hasOwnProperty: asksKey, propertyIsEnumerable: asksKey, };
 /** Only classes and their instances, and objects with a possible getter, still have to be asked by name.
  *  A literal can have its own function as well: that one gets the key as it was given. */
 export function keyQuestion(o: Out, v: number, k: string, args: number[], d: number): number {
-  const receiver = o.temp(), other = o.temp(), simple = o.temp(), object = o.temp(), left = o.temp();
+  const receiver = o.temp(), other = o.temp(), simple = o.temp(), object = o.temp(), left = o.temp(), fn = o.temp(), its = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", receiver, v, ["typeof", t], true]);
   o.emit(["assume", other, v, ["typeof", "object"], false]);
   o.emit(["assume", simple, other, ["typeof", "function"], false]);
-  o.emit(["assume", simple, receiver, ["made", "function"], true]);
+  // (a function answers as the library does, or with what the program has put on it)
+  o.emit(["assume", fn, receiver, ["made", "function"], true]);
+  o.emit(["copy", simple, fn]);
+  o.emit(["own", its, fn, k]);
+  if (o.accessors.has(k)) { const g = o.temp(); o.emit(["accessor", g, fn, k, true]); o.emit(["call", its, g, fn, []]); }
+  o.emit(["call", d, its, fn, args]);
   o.emit(["assume", object, receiver, ["made", "function"], false]);
   if (o.accessors.has(k) || o.relinks) o.emit(["copy", left, object]);
   else {

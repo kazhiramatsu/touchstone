@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { ITERATOR, type Answer, type AVal, type Bitwise, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
+import { ITERATOR, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -21,6 +21,8 @@ export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fi
   "reduceRight", "toReversed", "toSorted", "toSpliced", "with", ITERATOR]);
 export const functionMembers = new Set(["length", "name", "arguments", "caller", "apply", "bind", "call", "prototype", "groupBy"]);
 export const libraryStatics = new Set(["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "asUintN", "asIntN", "for", "keyFor"]);
+
+const NONE: ReadonlySet<string> = new Set();
 
 export const primToPrim = new Set(["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt",
   "concat", "endsWith", "includes", "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd",
@@ -81,6 +83,10 @@ export class Tables {
   isSub(c: number, of: number): boolean { return this.chain(c).includes(of); }
   /** What an instance finds under the name, behind the class that declares it. */
   member(c: number, k: string): [c: number, m: Member] | undefined { return this.found[c]!.get(k); }
+  /** What `new` makes of the function. */
+  makes(f: number): Makes { return this.p.fns[f]!.makes; }
+  /** What a function has of its own under such names, if it is one of the library's. */
+  statics(f: number): ReadonlySet<string> { return this.makes(f) === "library" ? libraryStatics : NONE; }
   /** The names of the members that a class and those above it have for their instances, and those of accessors. */
   members(c: number): string[] { return [...new Set(this.chain(c).flatMap((q) => this.p.classes[q]!.members.map(([k]) => k)))]; }
   accessorsOf(c: number): string[] { return this.members(c).filter((k) => this.member(c, k)?.[1][1] === "accessor"); }
@@ -105,7 +111,10 @@ export class Tables {
       case "arr": return namesElement(k) ? "own" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "nums": return leadsToPrototype(k) ? "unknown" : (isIndex(k) && k.length <= 15) || k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "size" : "plain";
-      case "fn": case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
+      // (one that makes objects has a prototype for them from the beginning on)
+      case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]
+        : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
+      case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
     }
   }
   /** Does it look there for what it has not itself? */
@@ -118,7 +127,10 @@ export class Tables {
       case "undef": case "const": case "prim": return "throws";
       case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
-      case "fn": case "outside": return "unknown";
+      // (a function's name and length cannot be stored either, but what is said to be there then is more than there is. An
+      //  arrow function that has got a `prototype` could stand behind `instanceof`)
+      case "fn": return this.makes(a[1]) === "library" || k === "__proto__" || (k === "prototype" && this.makes(a[1]) !== "objects") ? "unknown" : "field";
+      case "outside": return "unknown";
       // (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
       //  on one of its own it looks itself)
       case "proto": return k === "__proto__" || this.p.classes[a[1]]!.library ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
@@ -144,18 +156,20 @@ export class Tables {
     return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["undef"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
-  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : this.accessors(a, k); }
+  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
   accessors(a: AVal, k: string): boolean {
     switch (a[0]) {
       case "obj": case "inst": return k !== "__proto__";
       case "cls": return !leadsToPrototype(k) && !this.p.classes[a[1]]!.library;
       case "proto": return k !== "__proto__" && !this.p.classes[a[1]]!.library;
+      // (`f.call(o)` is written out as the call that it makes, which asks nobody what stands there)
+      case "fn": return this.makes(a[1]) !== "library" && !leadsToPrototype(k) && k !== "call" && k !== "apply" && k !== "bind";
       default: return false;
     }
   }
-  /** May it get a property of its own under a name that nobody knows? (Not one of the library's classes nor its prototype, which
-   *  the library reads under some names itself.) */
-  definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || ((a[0] === "cls" || a[0] === "proto") && !this.p.classes[a[1]]!.library); }
+  /** May it get a property of its own under a name that nobody knows? (Not one of the library's functions or classes nor its
+   *  prototype, which the library reads under some names itself.) */
+  definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || ((a[0] === "cls" || a[0] === "proto") && !this.p.classes[a[1]]!.library) || (a[0] === "fn" && this.makes(a[1]) !== "library"); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
     const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
     if (o[0] === "undef") return "throws";
@@ -186,7 +200,7 @@ export class Tables {
       case "const": case "prim": return !(primMembers[a[1]].has(k) || objectMembers.has(k)) ? "throws" : primToPrim.has(k) ? "prim" : "unknown";
       case "inst": case "proto": return this.member(a[1], k) !== undefined ? "throws" : object;
       case "obj": return object;
-      case "fn": case "cls": return k === "toString" ? "prim" : k === "valueOf" ? "self" : functionMembers.has(k) || objectMembers.has(k) || (a[0] === "fn" && libraryStatics.has(k)) ? "unknown" : "throws";
+      case "fn": case "cls": return k === "toString" ? "prim" : k === "valueOf" ? "self" : functionMembers.has(k) || objectMembers.has(k) || (a[0] === "fn" && this.statics(a[1]).has(k)) ? "unknown" : "throws";
       case "arr": return arrayMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "unknown" : "throws";
       case "nums": return k === "valueOf" ? "self" : numsToNums.has(k) ? "nums" : numsToPrim.has(k) ? "prim" : k === "keys" || k === "values" || k === "entries" || k === ITERATOR || k === "toJSON" ? "plain" : "unknown";
       case "outside": return dataMethods.has(k) ? "plain" : "unknown";
@@ -197,7 +211,9 @@ export class Tables {
     switch (e[0]) {
       // (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
       case "cls": return (v[0] === "inst" && this.isSub(v[1], e[1])) || (v[0] === "proto" && v[1] !== e[1] && this.isSub(v[1], e[1])) ? truth || !this.p.classes[e[1]]!.once : !truth || (v[0] === "outside" && this.p.classes[e[1]]!.outside);
-      case "fn": return !truth || v[0] === "outside";
+      // (what stands under a function's `prototype` when it is asked nobody follows, and where there can be nothing the question
+      //  throws)
+      case "fn": return !truth || v[0] === "outside" || (!noThing(v) && this.makes(e[1]) !== "nothing" && this.makes(e[1]) !== "library");
       case "outside": return true;
       default: return false;
     }
@@ -295,7 +311,9 @@ export function keysOf(i: AVal): string[] | undefined {
   if ((i[0] === "const" || i[0] === "prim") && i[1] === "bool") return ["true", "false"];
   return i[0] === "const" ? [i[2]] : undefined;
 }
-export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "proto" || a[0] === "obj" || a[0] === "cls";
+export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "proto" || a[0] === "obj" || a[0] === "cls" || a[0] === "fn";
+/** No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) */
+export const noThing = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim";
 /** May `super` be read there, and called, for another thing? */
 export const upper = (a: AVal): boolean => bag(a) || a[0] === "undef";
 export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" ? true : !truth);

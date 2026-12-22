@@ -1,9 +1,9 @@
 // Every function of the library that has a translation (src/library.ts), with an object of a class of its own at every
-// position.    node tests/library.ts [NAME...]
+// position.    node tests/library.ts [--functions] [NAME...]
 //
 // Each object says when its `toString` or `valueOf` runs and what `this` is there, so that a conversion that the
 // translation leaves out is a value that the certificate does not have. A new entry is tried without anything being
-// written for it.
+// written for it. With `--functions` the objects are functions that have been given all this.
 import { fileURLToPath } from "node:url";
 import { checkSource, load } from "../src/check.ts";
 import { keeper } from "./kept.ts";
@@ -13,6 +13,7 @@ import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, borrowed,
 import { nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { observe } from "../src/observe.ts";
 
+const functions = process.argv.includes("--functions");
 /** A program in the making: `object()` is an instance of a new class, every other one of which answers itself when it is
  *  asked for a text or a number. */
 class Maker {
@@ -21,7 +22,11 @@ class Maker {
   object(): string {
     const i = this.classes.length + 1, itself = i % 2 ? "valueOf" : "toString", value = i % 2 ? "toString" : "valueOf";
     this.classes.push(`class K${i} { ${i % 3 ? "" : `static get name(): any { console.log("name", typeof this); return "K${i}"; } `}id: number = ${i}; ${value}(): any { console.log("${value}", this.id); return ${i % 2 ? `"${i}"` : i}; } ${itself}(): any { console.log("${itself}", this.id); return this; } }`);
-    return `new K${i}() as any`;
+    if (!functions) return `new K${i}() as any`;
+    const answer = (k: string, back: string): string => `k${i}.${k} = function (this: any): any { console.log("${k}", typeof this); return ${back}; };`;
+    this.classes.push(`const k${i}: any = function (this: any): any { return this; }; k${i}.id = new K${i}(); ${answer(value, i % 2 ? `"${i}"` : `${i}`)} ${answer(itself, "this")} ${answer("toJSON", "this.id")}`
+      + `${i % 4 ? "" : ` k${i}.then = function (this: any, ok: any): any { ok(this.id); };`}${i % 5 ? "" : ` k${i}[Symbol.iterator] = function* (this: any): any { yield this.id; };`}`);
+    return `k${i}`;
   }
   /** "K" stands for such an object. */
   args(as: readonly string[]): string { return as.map((a) => a.replace(/\bK\b/g, () => this.object())).join(", "); }
@@ -72,8 +77,9 @@ const given: Record<string, string[][]> = {        // what they take only so, or
   "Atomics.isLockFree": [["K"], ["4"]], "Atomics.wait": [["new Int32Array(new SharedArrayBuffer(8))", "K", "1", "K"]],
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, [["new Int32Array(new SharedArrayBuffer(8))", "K", "K", "K"], ["new Int32Array(4)", "0", "1", "2"], ["K", "K"]]])),
   ...Object.fromEntries([...libraryCalls.keys()].filter((k) => /Array\.from$/.test(k) && k !== "Array.from").map((k) => [k, ITERABLES])),
-  // (what a promise is settled with is waited for below: a thenable, another promise, and what rejects)
-  "Promise.resolve": [["K"], ["Promise.resolve(K)"], ["{ then(ok: any): void { ok(K); } }"], ["{ then: K }"], []], "Promise.reject": [["K"], []], "Promise.withResolvers": [[]],
+  // (what a promise is settled with is waited for below: a thenable, another promise, and what rejects. A `then` that is one of
+  //  the functions here settles nothing)
+  "Promise.resolve": [["K"], ["Promise.resolve(K)"], ["{ then(ok: any): void { ok(K); } }"], ...(functions ? [] : [["{ then: K }"]]), []], "Promise.reject": [["K"], []], "Promise.withResolvers": [[]],
   // (a race of nothing never ends)
   ...Object.fromEntries(["all", "allSettled", "race", "any"].map((k) => [`Promise.${k}`, [["[K, Promise.resolve(K)]"], ["[Promise.reject(K), K]"], ...(k === "race" ? [] : [["[]"]]), ["new Set([K])"], ["5"], []]])),
   "Promise.try": [["F", "K"], ["G"], ["() => { throw K; }"], ["() => Promise.resolve(K)"], ["K"], []],
@@ -252,7 +258,9 @@ console.log(sep, delimiter, EOL.length, isMainThread, threadId, workerData, pare
 for (const n of nodeNews.keys()) if (n === "URL") program("new URL", (m) => { m.line('const u: any = new URL("a", "file:///b"); console.log(u.href, typeof u.searchParams);'); });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const only = process.argv.slice(2), asked = [...libraryPrograms].filter(([name]) => !only.length || only.some((o) => name.includes(o)));
+  // (another prototype for a function, and the names and symbols that one has, have no rule)
+  const only = process.argv.slice(2).filter((a) => !a.startsWith("--")), refused = /setPrototypeOf|getOwnProperty(Descriptors|Names|Symbols)|ownKeys/;
+  const asked = [...libraryPrograms].filter(([name]) => (!only.length || only.some((o) => name.includes(o))) && !(functions && refused.test(name)));
   let bad = 0, values = 0;
   await shared(asked.length, (k) => {
     const [name, text] = asked[k]!, { program, source } = load("library.ts", text), r = checkSource(program, source), o = observe(r, undefined, keeper);

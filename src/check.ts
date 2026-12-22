@@ -219,7 +219,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
     case "proto": return `the prototype of ${l.program.classes[v[1]]!.name}`;
     case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name === GENERATOR ? "what a generator function gives" : name === ASYNC_GENERATOR ? "what an async generator function gives" : name; }
-    case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]); return l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
+    case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]), i = l.program.fns[f]!.code[n]!; return i[0] === "fn" ? `the prototype of the function ${l.program.fns[i[2]]!.name}` : l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": return "an array of numbers of the library's";
     case "outside": return "something from outside the program";
   }

@@ -545,6 +545,15 @@ theorem ctx_at_lt (h0 : 0 < c.ctxs.size) (q : PlaceId) : (a : Act) → Fits c a 
     · simp only [Program.at, hq, ite_false]
       exact ctx_at_lt h0 q env hf
 
+/-- And so does the activation whose place it is. -/
+theorem fits_at (q : PlaceId) : (a : Act) → Fits c a → Fits c (p.at q a)
+  | .main, h => h
+  | .call a n f env self, h => by
+    unfold Program.at
+    split
+    · exact h
+    · exact fits_at q env h.2.2
+
 /-- Something that keeps properties under this name: an object under any, an array under those of its elements. -/
 def Keeps (s : VSort) (k : Key) : Prop := s.bag = true ∨ s = .arr ∧ namesElement k = true
 
@@ -577,6 +586,9 @@ theorem names_fn {b : AVal} {g : FnId} {e : Act} (h : Names c b (.fn g e)) : b =
   refine ⟨?_, h.2⟩
   rw [h.name (by simp)]
   simp [Cert.name]
+
+theorem names_made {g : FnId} {e : Act} (h : Fits c e) : Names c (.fn g (c.ctx e)) (.fn g e) :=
+  ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, h⟩
 
 theorem names_out {b : AVal} {i : Nat} (h : Names c b (.outside i)) : b = .outside := by
   rw [h.name (by simp)]
@@ -1520,6 +1532,14 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
   have hq : leadsToPrototype k = false := by
     simp [leadsToPrototype, hpr, hp.1]
   cases a <;> simp only [AVal.sort, VSort.bag, Bool.false_eq_true] at hb
+  · rename_i f x
+    have hs : k ∉ ownStatics p f := by
+      simp only [namesOf, List.mem_append, not_or] at h
+      exact h.1.2
+    have hr : readOf p (.fn f) k = .own := by simp [readOf, hpr, hp.1, hf, ho, hs]
+    refine ⟨hr, ?_⟩
+    have := (hl _ List.mem_cons_self).1
+    simp [readSet, AVal.sort, hr, methodVals, heldOf, lookedUp, Cert.fieldOf, this, inherited, protosAbove]
   · rename_i q
     have hr : readOf p (.cls q) k = .own := by simp [readOf, hpr, hq, hf, ho]
     refine ⟨hr, ?_⟩
@@ -1566,6 +1586,8 @@ theorem calls_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ nam
     gettersOf p c a k = [] ∧ settersOf p c a k = [] := by
   obtain ⟨_, _, hl⟩ := not_named h
   cases a <;> simp only [AVal.sort, VSort.bag, Bool.false_eq_true] at hb
+  · have := hl _ List.mem_cons_self
+    simp [gettersOf, settersOf, Cert.getterAt, Cert.setterAt, this.2.1, this.2.2]
   · simp only [gettersOf, settersOf, List.flatMap_eq_nil_iff, Cert.getterAt, Cert.setterAt]
     exact ⟨fun b hb => by simp [(hl b hb).2.1], fun b hb => by simp [(hl b hb).2.2]⟩
   · rename_i q s
@@ -1806,8 +1828,9 @@ theorem any_there {a : AVal} {o v : Value} {w : PKind} {k : Key} {S : List AVal}
 theorem bag_defines {a : AVal} {k : Key} (hb : definesAny p a = true) (hk : leadsToPrototype k = false) :
     definesOn p a.sort k = true := by
   have hp : k ≠ "__proto__" := by intro hc; subst hc; simp [leadsToPrototype] at hk
+  have hq : k ≠ "prototype" := by intro hc; subst hc; simp [leadsToPrototype] at hk
   cases a <;> simp [definesAny, AVal.sort, VSort.bag] at hb <;>
-    simp [AVal.sort, definesOn, hk, hp, hb]
+    simp [AVal.sort, definesOn, hk, hp, hq, hb]
 
 theorem definesAny_bag {a : AVal} (h : definesAny p a = true) : a.sort.bag = true := by
   simp only [definesAny, Bool.and_eq_true] at h
@@ -1843,6 +1866,14 @@ theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k
       have hq : k ≠ "prototype" := by intro hc; rw [hc] at hf; simp [functionMembers] at hf
       rw [← hn.sort]
       cases hs : a.sort <;> rw [hs] at hb <;> simp only [VSort.bag, Bool.false_eq_true] at hb
+      · rename_i f
+        have ha : ∃ x, a = .fn f x := by cases a <;> simp_all [AVal.sort]
+        have : p.makes f ≠ .library := by
+          obtain ⟨x, ha⟩ := ha
+          subst ha
+          simp only [storeAnyOk, AVal.sort, VSort.bag, ite_true, Bool.and_eq_true, bne_iff_ne] at h
+          exact h.1.1
+        simp [storeOf, hp, hq, this]
       · rename_i q
         have ha : a = .cls q := by cases a <;> simp_all [AVal.sort]
         have : p.fromOutside q = false ∧ p.isLibrary q = false := by
@@ -1935,6 +1966,34 @@ theorem called_fn {a e : Act} {n : Option Nat} {f : FnId} {v : Value} {args : Ar
   cases hfn
   rw [he] at hs ha hr
   exact ⟨h.1, hy, ha, In.sub ⟨b, List.mem_singleton_self b, hnb⟩ hs, hr⟩
+
+theorem names_obj {a : Act} {n j : Nat} : Names c (.obj (c.siteAt (c.ctx a) n)) (.obj a n j) :=
+  ⟨Or.inl ⟨by simp [Cert.name], rfl⟩, trivial⟩
+
+/-- An accepted `new` of a function. -/
+theorem new_fn {x : Ctx} {n : Nat} {d g : PlaceId} {args : Args} {h : FnId} {e : Act}
+    (hok : instrOk p c x n (.new d g args) = true) (hg : In c (c.seen p x g) (.fn h e)) :
+    newOk p c x n d h (c.ctx e) args = true ∧ Fits c e := by
+  obtain ⟨b, hb, hnb⟩ := hg
+  obtain ⟨hb', hf⟩ := names_fn hnb
+  subst hb'
+  simp only [instrOk, List.all_eq_true] at hok
+  exact ⟨hok _ hb, hf⟩
+
+/-- And that, taken apart. -/
+theorem newOk_parts {x : Ctx} {n : Nat} {d : PlaceId} {h : FnId} {e : Ctx} {args : Args} (hok : newOk p c x n d h e args = true)
+    (hm : p.makes h = .objects) : (c.seen p x d).contains (.obj (c.siteAt x n)) = true ∧
+      callOk p c x (some n) h e (.obj (c.siteAt x n)) args none = true ∧
+      (∀ w ∈ c.fieldOf (.fn h e) "prototype", (match relinkOf p .obj w.sort with
+        | .links => (c.linksOf (.obj (c.siteAt x n))).contains w
+        | .nothing => true
+        | .unknown => false) = true) ∧
+      ∀ fn, p.fns[h]? = some fn → sub ((c.seen p (c.enterAt x (some n) h e (.obj (c.siteAt x n))) fn.ret).filter
+        (!·.sort.noThing)) (c.seen p x d) = true := by
+  simp only [newOk, hm, Bool.and_eq_true, List.all_eq_true] at hok
+  refine ⟨hok.1.1.1, hok.1.1.2, hok.1.2, fun fn hfn => ?_⟩
+  have h := hok.2
+  rwa [hfn] at h
 
 /-- What an accepted certificate has at a place is what the code of the activation finds there. -/
 theorem see {a : Act} {q : PlaceId} {v : Value} (hf : Fits c a) (h : Covered p c (p.holds a q v)) :
@@ -2066,7 +2125,18 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hg := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl ihg.1)), List.isEmpty_iff.mp (this b hb).1.2] at hg
     cases hg
-  | fn _ hin ihr => exact put ihr (contains_in (hi ihr hin) ⟨Or.inl (by simp [Cert.name, Value.fine]), ihr⟩)
+  | fn _ hin ihr =>
+    have := hi ihr hin
+    simp only [instrOk, Bool.and_eq_true] at this
+    exact put ihr (contains_in this.1 (names_made ihr))
+  | fnProto _ hin hg ihr =>
+    have := hi ihr hin
+    simp only [instrOk, hg, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    exact ⟨Or.inl rfl, by simpa only [Cert.name] using contains_in this.2.1 names_obj⟩
+  | fnMade _ hin hg ihr =>
+    have := hi ihr hin
+    simp only [instrOk, hg, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    exact ⟨Or.inl rfl, by simpa only [Cert.name] using contains_in this.2.2 (names_made ihr)⟩
   | cls _ hin _ ihr =>
     have := hi ihr hin
     simp only [instrOk, Bool.and_eq_true] at this
@@ -2452,12 +2522,22 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | home _ hin ihr => exact put ihr (contains_in (hi ihr hin) names_proto)
   | target _ hin _ ihr iho =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true] at this
+    simp only [instrOk, Bool.and_eq_true, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hn := hnb.name (by simp)
     simp only [Cert.name] at hn
     subst hn
-    exact put ihr (contains_in (this _ hb) names_cls)
+    exact put ihr (contains_in (this.1 _ hb) names_cls)
+  | @targetFn a n d o _ _ _ _ _ _ hin hat hg ihr =>
+    have := hi ihr hin
+    simp only [instrOk, Bool.and_eq_true] at this
+    have hx := ctx_at (p := p) o a ihr
+    have hf := fits_at (p := p) o a ihr
+    rw [hat] at hx hf
+    have h := this.2
+    rw [← hx, hf.1] at h
+    simp only [hg, bne_self_eq_false, Bool.false_or] at h
+    exact put ihr (contains_in h (names_made hf.2.2))
   | getterAbove hc _ ihg =>
     refine ⟨rfl, ihg.2.1, ?_⟩
     have h := ihg.2.2
@@ -3428,12 +3508,32 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     exact ⟨ihr, ihe.1, b, hnb, ctorOk_call (this _ hb) hh ihe.2⟩
-  | newFn _ hin _ ihr ihg =>
-    have := hi ihr hin
-    simp only [instrOk, List.all_eq_true] at this
-    obtain ⟨g, hg, hng⟩ := see ihr ihg
-    rw [(names_fn hng).1] at hg
-    cases this _ hg
+  | newObj _ hin _ hm ihr ihg => exact put ihr (contains_in (newOk_parts (new_fn (hi ihr hin) (see ihr ihg)).1 hm).1 names_obj)
+  | newCalls _ hin _ hm ihr ihg =>
+    have h := new_fn (hi ihr hin) (see ihr ihg)
+    exact ⟨ihr, h.2, _, names_obj, (newOk_parts h.1 hm).2.1⟩
+  | newLinks _ hin _ hm _ hl ihr ihg ihf =>
+    obtain ⟨b, hb, hnb⟩ := ihf.2
+    simp only [Cert.name] at hb
+    have h := (newOk_parts (new_fn (hi ihr hin) (see ihr ihg)).1 hm).2.2.1 b hb
+    rw [hnb.sort, hl] at h
+    exact ⟨rfl, by simpa only [Cert.name] using contains_in h hnb⟩
+  | newLinksUnknown _ hin _ hm _ hl ihr ihg ihf =>
+    obtain ⟨b, hb, hnb⟩ := ihf.2
+    simp only [Cert.name] at hb
+    have h := (newOk_parts (new_fn (hi ihr hin) (see ihr ihg)).1 hm).2.2.1 b hb
+    rw [hnb.sort, hl] at h
+    cases h
+  | newGives _ hin _ hm hfe _ hw ihr ihg ihv =>
+    have h := new_fn (hi ihr hin) (see ihr ihg)
+    have ⟨_, hok, _, hs⟩ := newOk_parts h.1 hm
+    obtain ⟨hy, _⟩ := called ⟨ihr, h.2, _, names_obj, hok⟩
+    obtain ⟨b, hb, hnb⟩ := see hy ihv
+    simp only [Cert.ctx, Cert.name] at hb
+    exact put ihr (In.sub ⟨b, List.mem_filter.mpr ⟨hb, by rw [hnb.sort, hw]; rfl⟩, hnb⟩ (hs _ hfe))
+  | newUnknown _ hin _ hm ihr ihg =>
+    have h := (new_fn (hi ihr hin) (see ihr ihg)).1
+    rcases hm with hm | hm <;> simp [newOk, hm] at h
   | newOutside _ hin _ ihr ihg =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
