@@ -148,9 +148,9 @@ inductive Instr where
   | home (d : PlaceId) (c : ClassId)
   /-- `new.target` in a constructor, with `this` at `o`: the class that is being made an instance of -/
   | target (d o : PlaceId)
-  /-- `delete o.k`: the object's own property goes. (What a read gives may be undefined anyway; that of a prototype would be
-  what those above it have) -/
-  | delete (o : PlaceId)
+  /-- `delete o.k`, of whatever name where there is none: the object's own property goes. (What a read gives may be undefined
+  anyway; of a prototype it may be what those above it have) -/
+  | delete (o : PlaceId) (k : Option Key)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)
@@ -222,6 +222,9 @@ structure Class where
   born : List Key
   /-- one of the library's, written here: its prototype is the library's object, with what the library has put there -/
   library : Bool := false
+  /-- and one that no program can name: its instances inherit from other objects (a generator from its function's
+  `prototype`), which nobody follows -/
+  hidden : Bool := false
   deriving Repr, Inhabited
 
 /-- Function 0 is the module's own code. -/
@@ -245,7 +248,7 @@ def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>
     c :: match p.classes[c]? with
-      | some ⟨_, some q, _, _, _, _, _, _, _⟩ => p.chainFrom fuel q
+      | some ⟨_, some q, _, _, _, _, _, _, _, _⟩ => p.chainFrom fuel q
       | _ => []
 
 /-- The class and its ancestors, nearest first. -/
@@ -317,13 +320,24 @@ def isLibrary (p : Program) (c : ClassId) : Bool :=
   | some k => k.library
   | none => false
 
-/-- Is one of the library's classes above it, whose prototype may have anything from outside? -/
-def belowLibrary (p : Program) (c : ClassId) : Bool := (p.chain c).any p.isLibrary
+def isHidden (p : Program) (c : ClassId) : Bool :=
+  match p.classes[c]? with
+  | some k => k.hidden
+  | none => false
 
 def parent (p : Program) (c : ClassId) : Option ClassId :=
   match p.classes[c]? with
   | some cls => cls.parent
   | none => none
+
+/-- The classes on the way from the one up to the other, without that. -/
+def upTo (p : Program) (c q : ClassId) : List ClassId := (p.chain c).takeWhile (· != q)
+
+/-- Has the class's prototype got a property of the name from the class itself? -/
+def declares (p : Program) (c : ClassId) (k : Key) : Bool :=
+  k = "constructor" || match p.classes[c]? with
+  | some cls => (cls.members.find? (·.1 == k)).isSome
+  | none => false
 
 end Program
 

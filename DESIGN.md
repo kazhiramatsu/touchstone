@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 162 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 199 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -570,8 +570,9 @@ they add.
 - **What an object inherits from is a fact where the program changes it**: `relinked o p`, made by `Object.setPrototypeOf`,
   `__proto__ =`, `Reflect.setPrototypeOf`, `Object.create(p)` and `Reflect.construct` with another `newTarget`. A read, a
   call and a store on o go through p as well (an accessor found there gets o for its `this`), and `o instanceof C` may come
-  out either way. A goal does not accept a value that may be relinked, even an instance of the right class: its methods may
-  be another's, which is what garnet would call. The kernel's `allowed` asks the certificate for that.
+  out either way. A goal does not accept an instance that has been given anything else than the prototype of a class on the
+  way up to the one asked for: its methods may be another's, which is what garnet would call. The kernel's `allowed` asks the
+  certificate for that.
 - **A descriptor is what the lowering takes apart.** `Object.defineProperty(o, k, d)` reads `value`, `get` and `set` of d as
   the library does (by `[[Get]]`, so d's own getters run), and writes `define`, `getter` and `setter` of o. That o may get an
   accessor is no longer a literal's and a class's alone (`accessorOn`): an instance and a prototype may too, and their reads
@@ -650,8 +651,8 @@ classes below it, and every prototype below, finds it where it has nothing of it
 `protosAbove` and `inheritsAt` in the kernel: a field that an instance is born with hides the prototype's): a read, an
 accessor that runs on a read or a store, a call of a method, `in`, and a read under a name that nobody knows, for which an
 instance and a prototype are looked up in the prototypes above (`lookedUp`). The rules are the classes' own for what is above
-them (`readAbove`, `getterAbove`, `invokeAbove`), over the chain of prototypes. Still without a rule: a store on a prototype
-under a name that is worked out, a delete there, and the prototypes of the library's classes. TypeScript types `C.prototype`
+them (`readAbove`, `getterAbove`, `invokeAbove`), over the chain of prototypes. Left for a second part, below: a store on a
+prototype under a name that is worked out, a delete there, and the prototypes of the library's classes. TypeScript types `C.prototype`
 as a `C`, which it is not: where one stands in such a place the goal is open. Of the 941 programs 4 more are answered
 (cannot tell 372 to 368), all four with such a prototype where a class is asked for; tsc-ts answers as it did, in the same
 memory and within 2% of the time (the prover looks only at the prototypes that have been given something, and a step that
@@ -714,9 +715,10 @@ with an object and with descriptors, `{ __proto__: p }`, `o.__proto__ = p`, `Ref
   gives it. A rule that knew when would need an order of instructions, which this kernel has nowhere. The certificate has for
   each thing the set of all that it may find something in (`links`), and the kernel sees that the set is closed; what reads,
   calls, stores or asks by a name asks those as it asks the thing itself.
-- **No goal takes an instance that inherits from something else now**: neither one that has been given another prototype
-  itself, nor one of whose classes, up to the one asked for, has a prototype that was given one. Its methods may be another
-  class's. The report says so (`Low, which inherits from something else since 7:1`).
+- **No goal takes an instance that inherits from something else now**: neither one that has been given something else itself
+  than the prototype of a class on the way up to the one asked for (that was let in with the second part of R2b), nor one of
+  whose classes, up to there, has a prototype that was given another. Its methods may be another class's. The report says so
+  (`Low, which inherits from something else since 7:1`).
 - **`instanceof` and `in` may come out either way for everything that was given a prototype.** To know that no `A.prototype`
   stands anywhere above it the certificate would need the whole chain, and no program has asked for it yet.
 - **To the kernel undefined and null are one value, and here they are two**: `o.__proto__ = null` leaves an object without a
@@ -737,9 +739,7 @@ with an object and with descriptors, `{ __proto__: p }`, `o.__proto__ = p`, `Ref
 
 Without a rule are an array, a function, a class and what comes from outside, as the thing that is given a prototype and as
 the prototype; a promise that was given another one, where it is waited for; and an accessor that is defined on an instance
-whose prototype has changed, where the program names a class of the library's. The commonest use in real programs,
-`Object.setPrototypeOf(this, MyError.prototype)` in the constructor of an error, needs the prototypes of classes below the
-library's and is still refused for that.
+whose prototype has changed, where the program names a class of the library's.
 
 The recorder had to learn three things. An object is what it was when it was made, whatever it inherits from by the time that
 somebody looks (`tests/lies.ts` had to learn the same of the classes whose fields it asks an object for). The test that it
@@ -750,6 +750,44 @@ assign the parameter; a random program found that, and it had nothing to do with
 Asked of it: a grammar of random snippets (`linked`), in which each object says in its constructor which class it is of,
 44 faults in the checker and 27 in the kernel. Of the 984 programs 22 more are answered (cannot tell 352 to 330), none
 wrongly, and tsc-ts keeps its answer.
+
+**The second part of R2b, as built** (2026-12-22): the prototypes of the library's classes, what a prototype is given under a
+name that is worked out, and what it loses. It came after R3 because what is lost needs R3's facts.
+
+- **The library's prototypes are values as a class's are** (`Error.prototype`, `Object.getPrototypeOf(new Map())`, and those
+  of the program's classes below them). What the library has put there are the functions that are written here for the class
+  (`src/library.ts`), and texts under `name` and `message` for an error (`texts`). So `Map.prototype.set.call(m, k, v)`, a
+  getter out of a descriptor and an object that inherits from `Error.prototype` go by the rules that were there. The library
+  looks on these prototypes itself, where no instruction says so, and so nothing is stored, defined or deleted on them, and
+  they get no other prototype (`storeOf`, `definesOn`, `accessorOn`, `lossOf`, `relinkOf`). What a program puts on the
+  prototype of its own class below one of them the library finds, for it calls it by its name (`new Map(entries)` calls `set`).
+- **A generator inherits from its function's `prototype`, and an iterator from an object without a name**: `hidden` says so of
+  the classes that stand for them here, and `Object.getPrototypeOf` of one has no rule.
+- **A name that is worked out may be any**: a prototype keeps what it is given so where any object keeps it.
+- **What a prototype has lost is looked for in the class above it.** The model cannot take a method away (a "may" fact stays),
+  so `delete C.prototype.m` says that the prototype of the class above has been made the prototype of `C.prototype` anew
+  (`lossOf`, `deleteProto`): from then on everything is looked for there too, beside what C has. That is more than there is,
+  for every name and not for m alone; a fact for each name would have to go through every rule that finds something. Where
+  there is no class above there is nothing (`deleteTop`), but for the names that all objects have from the library, which
+  stand there under no name that the model has: that has no rule. What the class has not declared changes nothing by going.
+  The prover looks for what is found elsewhere only where a program changes prototypes, which costs time; when it comes to
+  such a delete in one that does not, it begins again and looks (`LOST`).
+- **An instance that has been given the prototype of a class above its own is still one of that class.** The constructor of an
+  error class does so in most programs that extend `Error` (`Object.setPrototypeOf(this, Base.prototype)`), and does it to the
+  instances of the classes below as well. A goal for `Base` takes them now, one for the class below does not, for they have
+  none of its methods left. That a class's own constructor sets it right again afterwards the model does not see, having no
+  order. For this the certificate says what a thing was given (`links`) beside all that is found from there (`finds`): the
+  first is what a goal asks, and it had been open after every delete in a class two below.
+
+Two wrong answers of the published version were found on the way, both of a "never reached": the `constructor` of an async
+generator is an object under Node and had been the class, a function; and `console.log` makes a text of the `name` and the
+`message` of whatever inherits from an error, which runs their `toString` where the thing was not made as an error.
+
+Without a rule still: an accessor on the prototype of a class below the library's, or under a name that is worked out; and
+`Object.prototype`, `Array.prototype` and `Function.prototype`, which are no class's that is written here, as values. Asked
+of it: 40 new faults in the checker and 10 in the kernel, deletes and the library's prototypes in the grammar `linked`, and
+of `tests/tables.ts` what is found under each name once it has been deleted. Of the 984 programs six more are answered
+(cannot tell 330 to 324), none wrongly; tsc-ts keeps its answer, its time and its memory.
 
 ## Others
 

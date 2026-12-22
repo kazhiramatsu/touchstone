@@ -271,8 +271,9 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);
 }
 /** A promise's own `constructor`, a value or a getter: `then` and `finally` ask it for the species that makes the promise
- *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. */
-function ownConstructor(o: Out, p: number): void {
+ *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. `anything`: it is
+ *  asked of whatever it is, and not of promises alone. */
+function ownConstructor(o: Out, p: number, anything = false): void {
   const own = o.temp(), getter = o.temp();
   o.emit(["own", own, p, "constructor"]);
   o.emit(["accessor", getter, p, "constructor", true]);
@@ -280,7 +281,7 @@ function ownConstructor(o: Out, p: number): void {
   // (nor does any follow a promise that inherits from something else than its class's prototype)
   if (!o.relinks) return;
   const thing = o.temp(), lost = o.temp();
-  o.emit(["assume", thing, p, ["made", "literal"], false]);
+  o.emit(anything ? ["copy", thing, p] : ["assume", thing, p, ["made", "literal"], false]);
   o.emit(["assume", lost, thing, ["has", "constructor"], false]);
   refusedWhere(o, lost, "what may be a promise that has been given another prototype");
 }
@@ -677,7 +678,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   // (what is deleted the lowering has been told of)
-  "Reflect.deleteProperty": (o, args, d) => { o.emit(["delete", args[0] ?? undef(o)]); coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
+  "Reflect.deleteProperty": (o, args, d, _said, _more, keys) => { o.emit(["delete", args[0] ?? undef(o), keys?.[1] ?? null]); coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
   "Reflect.isExtensible": isIt, "Reflect.preventExtensions": isIt,
   "Array.from": (o, [from, f, self], d) => {
     if (from === undefined) return false;
@@ -1170,8 +1171,10 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
 export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
  *  of one function of Node's, the first of which comes first there. `statics`: what the class has itself, besides what every
- *  function has. `outside`: there are instances that the program did not make (a message of another thread may hold one). */
-export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; outside?: true }
+ *  function has. `texts`: what stands on its prototype and is no method. `outside`: there are instances that the program did not
+ *  make (a message of another thread may hold one). `hidden`: no program can name it, and its instances inherit from another
+ *  object than its prototype. */
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; outside?: true; hidden?: true }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
@@ -1257,7 +1260,7 @@ const constructors: LibraryFunction = [0, (o, self) => { const c = o.temp(); o.e
 
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
-  ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"],
+  ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"], texts: ["name", "message"],
     ctor: [2, (o, self, [message, options]) => {
       const object = o.temp(), text = prim(o, "str");
       o.emit(["coerce", message!]);
@@ -1267,7 +1270,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       headed(o, self);
     }],
     methods: [[["toString"], [0, (o, self, _args, d) => { headed(o, self); o.emit(["prim", d, "str"]); }]]] }],
-  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, methods: [] }]),
+  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [] }]),
   ["Map", { outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],
@@ -1312,7 +1315,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["catch"], [1, (o, self, [g], d) => o.emit(["callm", d, self, "then", [undef(o), g!]])]],
     // (what the function gives is waited for, and then the value goes on)
     [["finally"], [1, (o, self, [f], d) => {
-      ownConstructor(o, self);
+      ownConstructor(o, self, true);
       // (what is no function is handed on as it is; around a function the library makes two that call it, wait for what it
       //  gives, and then give on the value or throw the reason)
       const fn = o.temp(), notFn = o.temp(), thenF = o.temp(), catchF = o.temp();
@@ -1328,7 +1331,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       o.emit(["callm", d, withNone, "then", [notFn, notFn]]);
     }]],
   ] }],
-  [EACH, { fields: constructors, methods: [
+  [EACH, { hidden: true, fields: constructors, methods: [
     [["next"], next], [[ITERATOR], itself],
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
     [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
@@ -1344,17 +1347,17 @@ export const libraryClasses = new Map<string, LibraryClass>([
       o.emit(["copy", d, r]);
     }]],
   ] }],
-  [HELPER, { above: EACH, methods: [[["next"], next], [["return"], step(undef)]] }],
+  [HELPER, { hidden: true, above: EACH, methods: [[["next"], next], [["return"], step(undef)]] }],
   // (what `return(v)` gives is v, or what a `finally` yields or returns, and a `finally` that yields leaves v to a later
   //  `next`; `throw(e)` throws it where the generator stands, and what has been thrown anywhere is what any `catch` gets)
-  [GENERATOR, { above: EACH, methods: [
+  [GENERATOR, { hidden: true, above: EACH, methods: [
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); resumed(o, self, d); }]],
     [["return"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d); }]],
     [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); resumed(o, self, d); }]],
   ] }],
   // (`return(v)` waits for v first, and then hands it on where the generator stands, to a `yield*` too; its prototype's
   //  `[Symbol.asyncIterator]()` gives itself)
-  [ASYNC_GENERATOR, { fields: constructors, methods: [
+  [ASYNC_GENERATOR, { hidden: true, fields: constructors, methods: [
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); promisedStep(o, self, d); }]],
     [["return"], [1, (o, self, [v], d) => {
       const w = awaited(o, v!), object = o.temp(), thenable = o.temp(), why = o.temp(), told = o.temp();
@@ -1500,7 +1503,7 @@ for (const [k, method] of arrayCalls) {
     method({ ...o, receiver: self }, items, args, same ? o.temp() : d);
     // (what moves or is added may go to any index, even one the receiver never had)
     if (same || (resize.has(k) && k !== "pop")) o.emit(["setIndex", self, index, element(o, items)]);
-    if (deleting.has(k)) o.emit(["delete", self]);
+    if (deleting.has(k)) o.emit(["delete", self, null]);
     if (resize.has(k)) o.emit(["set", self, "length", prim(o, "num")]);
     if (same) o.emit(["copy", d, self]);
   });

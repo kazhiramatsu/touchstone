@@ -83,7 +83,7 @@ const named = (k) => (k === ${JSON.stringify(ITERATOR)} ? iterator : k === ${JSO
 function native(name, p) {
   setOf(protos, p, name);
   for (let o = p; o !== null && o !== Object.prototype; o = proto(o)) for (const k of ownKeys(o)) {
-    const d = own(o, k), f = d.value;
+    const d = own(o, k), f = d.value ?? d.get;
     if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && (typeof k === "string" || k === iterator || k === asyncIterator)) setOf(fns, f, name + "." + (k === iterator ? ${JSON.stringify(ITERATOR)} : k === asyncIterator ? ${JSON.stringify(ASYNC_ITERATOR)} : k));
   }
 }
@@ -110,8 +110,7 @@ function name(v) {
   }
   if (hasOf(made, v)) return getOf(made, v);
   if (isArray(v)) return ["arr", "?"];
-  // (a class's prototype is no instance of the class above it, whose prototype it has; one of the library's is its own)
-  if (hasOf(library, v)) return ["outside"];
+  // (a class's prototype is no instance of the class above it, whose prototype it has)
   if (hasOf(protos, v)) return ["proto", getOf(protos, v)];
   const p = proto(v);
   // (and that it stays, whatever the program makes its prototype later)
@@ -134,7 +133,7 @@ export function $N(at, v) {
 export function $S(q, v) {
   let d = name(v);
   if (d[0] === "inst") { keep(v); know(met, v); }
-  if (d[0] === "proto") keep(v);
+  if (d[0] === "proto" && !hasOf(library, v)) keep(v);
   if (d[0] === "const") {                    // (of a place that takes a thousand different numbers the kind is enough)
     const k = q + d[1], n = many[k] ?? 0;
     if (n > 1000) d = ["prim", d[1]]; else many[k] = n + 1;
@@ -417,7 +416,7 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
 /** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function or a
  *  class of the library's, whoever has it there. */
 const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
-  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name]] as Sight[] : []), ...c.methods.map(([ks]): Sight => ["fn", `${name}.${ks[0]}`])])];
+  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name], ["proto", name]] as Sight[] : []), ...(c.getters ?? []).map(([k]): Sight => ["fn", `${name}.${k}`]), ...c.methods.map(([ks]): Sight => ["fn", `${name}.${ks[0]}`])])];
 
 /** The certificate's values as a run may show them. */
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {

@@ -1,18 +1,21 @@
-// no rule: 8:1, 10:1, 11:6, 12:6, 13:6, 15:1, 18:76
-// What is stored on a prototype under a name that is worked out, or deleted from one, has no rule yet. And the prototypes of
-// the library's classes, and of those below them, have what the library has put there.
-class A { m(): number { return 1; } }
+// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1, 19:1, 20:1, 21:1
+// What the library has put on the prototypes of its classes it looks for itself: nothing is stored, defined or deleted there by
+// any name, and they get no other prototype. A class that extends one has no other `prototype` for that, nor an accessor there.
 class E extends Error { }
-const keys: string[] = ["m"];
-A.prototype.m = (): number => 2;
-(A.prototype as any)[keys[0]! + String(Math.random())] = 1;
-Object.defineProperty(A.prototype, "x", { value: 1 });
-delete (A.prototype as any).m;
-void E.prototype;
-void Object.getPrototypeOf(new E());
-void (Map as any).prototype;
-class P { }
-(P.prototype as any)[keys[0]! + String(Math.random())] = 1;
-void (new P() as any).other;
-class Q { }
-for (let i = 0; i < 2; i++) if (i === 1) void (new Q() as any).other; else (Q.prototype as any)[keys[0]! + String(i)] = 1;
+const some = "m" + String(Math.random()), m: any = Map.prototype, a: any = { };
+m.get = (): number => 2;
+m[some] = 1;
+m[Math.random()] = 1;
+Object.defineProperty(m, "x", { value: 1 });
+Object.defineProperty(m, "y", { get(): number { return 1; } });
+Object.defineProperty(m, some, { value: 1 });
+delete m.get;
+delete m[some];
+Reflect.deleteProperty(Error.prototype, "name");
+Array.prototype.pop.call(Set.prototype);
+Object.setPrototypeOf(Error.prototype, a);
+Object.setPrototypeOf(m, null);
+m.__proto__ = a;
+Object.defineProperty(E.prototype, "code", { get(): number { return 1; } });
+(E as any).prototype = a;
+(Set as any).prototype = a;

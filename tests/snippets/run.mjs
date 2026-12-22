@@ -95,7 +95,7 @@ function run(snippets) {
   const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) ? "nums" : known.get(v) ?? (grammar === "linked" && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : Object.getPrototypeOf(v)?.constructor?.name ?? "obj");
   // (a class's prototype is no instance of the class above it, whose prototype it has. The library's are its own)
   function mine(v) { return Object.hasOwn(v, "constructor") && typeof v.constructor === "function" && v.constructor.prototype === v && /^class\b/.test(Function.prototype.toString.call(v.constructor)); }
-  const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^[^#].*Error$/.test(k) || k === "Error") k = "outside"; s.add(k); };
+  const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^(?!#|proto ).*Error$/.test(k)) k = "outside"; s.add(k); };
   const body = js.replace(/const (see|known) = [^\n]*\n/g, "").replace("let fuel = 0;", "let fuel = 0; const console = { log() { }, error() { } }, setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;
   // (what waits runs when the rest has: then everything has been seen)
@@ -121,17 +121,16 @@ function main() {
   for (let b = first; b < first + batches; b++) {
     const r = new Random(b * 7919), m = new Maker(r);
     const to = where === "all" ? places[b % places.length] : where;
-    let ss = Array.from({ length: per }, (_, i) => moved(m.snippet(i), i, to));
-    for (let round = 0; round < 2; round++) {
-      let got = run(ss);
-      // a batch that is refused is cut in halves until only what is refused is left out
-      if (got.refused) {
-        const good = [];
-        const split = (xs) => { const g = run(xs); if (!g.refused) { good.push(...xs); return; } if (xs.length === 1) { const w = g.refused.replace(/\d+/g, "_").slice(0, 90); refused.set(w, (refused.get(w) ?? 0) + 1); return; } const h = xs.length >> 1; split(xs.slice(0, h)); split(xs.slice(h)); };
-        split(ss.slice(0, ss.length >> 1)); split(ss.slice(ss.length >> 1));
-        ss = good; got = run(ss);
-        if (got.refused) { console.log("a batch stays refused:", got.refused); break; }
-      }
+    // (a batch that is refused is cut in halves until only what is refused is left out)
+    const parts = (ss) => {
+      const got = run(ss);
+      if (!got.refused) return [{ ss, got }];
+      if (ss.length > 1) return [...parts(ss.slice(0, ss.length >> 1)), ...parts(ss.slice(ss.length >> 1))];
+      const w = got.refused.replace(/\d+/g, "_").slice(0, 90);
+      refused.set(w, (refused.get(w) ?? 0) + 1);
+      return [];
+    };
+    for (const { ss, got } of parts(Array.from({ length: per }, (_, i) => moved(m.snippet(i), i, to)))) {
       seen += got.seen; snips += ss.length; ran += got.ran; sees += got.sees;
       for (const x of got.misses) {
         const s = ss.find((y) => y.ids.has(x.id));
@@ -141,7 +140,6 @@ function main() {
         const small = reduce(s);
         console.log(`\nbatch ${b}: see(${x.id}) saw ${x.saw}, the certificate has ${x.has?.join(", ") || "nothing"}\n${small}\n`);
       }
-      break;
     }
     if (bad > Number(process.env.BAD ?? 4)) break;
   }

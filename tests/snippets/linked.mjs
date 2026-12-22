@@ -1,9 +1,10 @@
-// Prototypes that change: what an object is made with, or is given later, and what is found there then: values, methods,
-// accessors, `super`, `new.target`, and what tests say of it.
+// Prototypes that change: what an object is made with, or is given later, what a class's own is given or loses, and what is
+// found there then: values, methods, accessors, `super`, `new.target`, and what tests say of it. (The library's among them.)
 export const HEAD = `let fuel = 0;
 const tick = (): void => { if (--fuel < 0) throw new Error("fuel"); };
 const see = (_id: number, _v: any): any => { };
 const known = (_v: any, _name: any): void => { };
+known(Error.prototype, "proto Error"); known(TypeError.prototype, "proto TypeError"); known(Map.prototype, "proto Map");
 `;
 export class Maker {
   constructor(r) { this.r = r; this.id = 0; }
@@ -13,13 +14,14 @@ export class Maker {
     const r = this.r; this.i = i; this.ids = new Set(); this.ks = 0; this.n = 0; this.vs = []; this.tops = []; this.cs = [];
     // (what is stored to \`__proto__\` has a rule only where nothing is without a prototype)
     this.nulls = r.chance(0.2);
+    const error = r.chance(0.15);
     const out = [];
     for (let k = 0, n = r.below(4); k < n; k++) this.tops.push(this.classText(`C${i}_${k}`, r.chance(0.6) ? r.pick([undefined, ...this.cs]) : undefined));
     for (let k = 0, n = 2 + r.below(3); k < n; k++) { const v = `v${k}`; out.push(`let ${v}: any = ${this.object(1)};`); this.vs.push(v); }
     for (let k = 0, n = 3 + r.below(6); k < n; k++) out.push(this.statement(2));
     out.push(...this.vs.filter(() => r.chance(0.5)).map((v) => `try { ${this.see(this.look(v))}; } catch { }`));
     // (whatever has none of its own has the prototype of a class that is this snippet's alone: what is given to it all would find)
-    const text = `class P${i} { constructor() { known(this, new.target.name); } } ${Array.from({ length: this.ks }, (_, k) => `class K${i}_${k} extends P${i} { }`).join(" ")}\n${this.tops.join("\n")}\nfunction s${i}(n: number): any { tick(); ${out.join(" ")} }`;
+    const text = `class P${i} ${error ? "extends Error { constructor() { super();" : "{ constructor() {"} known(this, new.target.name); } } ${Array.from({ length: this.ks }, (_, k) => `class K${i}_${k} extends P${i} { }`).join(" ")}\n${this.tops.join("\n")}\n${this.cs.map((c) => `known(${c}.prototype, "proto ${c}");`).join(" ")}\nfunction s${i}(n: number): any { tick(); ${out.join(" ")} }`;
     return { text, call: `s${i}(0); fuel = 60; s${i}(1)`, ids: this.ids };
   }
   v() { return this.r.pick(this.vs); }
@@ -71,7 +73,7 @@ export class Maker {
     return `{ ${["$: 0", ...parts.filter((x) => !(x.startsWith("p:") && members.some((m) => m.startsWith("get p")))), ...members].join(", ")} }`;
   }
   /** What becomes a prototype. */
-  above(d) { const r = this.r; return r.pick([() => (d > 0 ? this.object(d) : this.alloc()), () => (d > 0 ? this.object(d) : this.literal(0)), () => (this.vs.length ? this.v() : this.alloc()), () => (this.cs.length ? `${r.pick(this.cs)}.prototype` : this.alloc())])(); }
+  above(d) { const r = this.r; return r.pick([() => (d > 0 ? this.object(d) : this.alloc()), () => (d > 0 ? this.object(d) : this.literal(0)), () => (this.vs.length ? this.v() : this.alloc()), () => (r.chance(0.2) ? r.pick(["Error", "TypeError", "Map"]) + ".prototype" : this.cs.length ? `${r.pick(this.cs)}.prototype` : this.alloc())])(); }
   value(d) { const r = this.r; return r.pick([() => this.alloc(), () => this.alloc(), () => (this.vs.length ? this.v() : this.alloc()), () => (d > 0 ? this.object(d) : this.alloc())])(); }
   /** What is found in it, by one of the ways to ask. */
   look(v) {
@@ -98,11 +100,21 @@ export class Maker {
       ...(this.nulls ? [() => `Object.setPrototypeOf(${v}, null);`] : [() => { const o = `o${this.n++}`; return `const ${o}: any = ${r.pick([this.alloc(), `{ $: 0, ${this.data()}: ${this.alloc()} }`])}; ${o}${r.pick([".__proto__", '["__proto__"]'])} = ${fresh()}; ${v} = ${o};`; }]),
     ])();
   }
+  /** A class's own prototype is given something, under a name that is written or one that is worked out, or it loses something. */
+  own() {
+    const r = this.r, p = `(${r.pick(this.cs)}.prototype as any)`, k = r.pick(["m", "m", "g", "p", "q", "s", "constructor", "toString", "none"]), some = `[["${k}", "${r.pick(["m", "q"])}"][n]!]`;
+    return r.pick([
+      () => `delete ${p}.${k};`, () => `delete ${p}.${k};`, () => `delete ${p}${some};`, () => `Reflect.deleteProperty(${p}, "${k}");`, () => `Reflect.deleteProperty(${p}, ${some.slice(1, -1)});`,
+      () => `${p}.m = function (this: any): any ${this.body(false)};`, () => `${p}.${this.data()} = ${this.value(1)};`,
+      () => `${p}${some} = ${this.value(1)};`, () => `${p}${some} = function (this: any): any ${this.body(false)};`, () => `Object.defineProperty(${p}, ${some.slice(1, -1)}, { value: ${this.value(1)}, writable: true, configurable: true });`,
+    ])();
+  }
   statement(d) {
     const r = this.r, v = this.v(), safe = (s) => `try { ${s} } catch { }`;
     if (d <= 0) return safe(`${this.see(this.look(v))};`);
     return r.pick([
       () => safe(`${this.see(this.look(v))};`), () => safe(`${this.see(this.look(v))}; ${this.see(this.look(v))};`), () => safe(this.link(v)), () => safe(this.link(v)), () => safe(this.link(v)), () => safe(this.link(v)),
+      ...(this.cs.length ? [() => safe(this.own()), () => safe(this.own()), () => safe(this.own())] : []),
       () => safe(`${v}.${r.pick([this.data(), this.data(), "s", "t"])} = ${r.chance(0.8) ? this.value(1) : '"a"'};`), () => safe(`${v}[["${this.data()}", "s"][n]] = ${this.value(1)};`), () => safe(`delete ${v}.${this.data()};`),
       () => safe(`${v}.m = ${r.pick([`function (this: any): any ${this.body(false)}`, `${this.v()}.m`, `(): any => ${this.value(0)}`])};`), () => safe(`Object.defineProperty(${v}, "${r.pick(["p", "g"])}", { ${r.pick([`value: ${this.value(1)}, writable: true`, `get(): any ${this.body(false)}`])}, configurable: true });`),
       () => safe(`${v} = ${this.look(this.v())} ?? ${this.alloc()};`), () => safe(`Object.assign(${v}, ${this.v()});`),

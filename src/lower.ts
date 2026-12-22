@@ -121,6 +121,7 @@ function spelled(i: Instr): Instr {
     case "const": return ["const", i[1], i[2], spell(i[3])];
     case "get": case "own": return [i[0], i[1], i[2], spell(i[3])];
     case "accessor": return [i[0], i[1], i[2], i[3] === null ? null : spell(i[3]), i[4]];
+    case "delete": return ["delete", i[1], i[2] === null ? null : spell(i[2])];
     case "set": return ["set", i[1], spell(i[2]), i[3]];
     case "update": return ["update", i[1], i[2], spell(i[3]), i[4], i[5]];
     case "define": case "preset": case "getter": case "setter": return [i[0], i[1], spell(i[2]), i[3]];
@@ -237,6 +238,8 @@ function methodOfLiteral(e: ts.PropertyAccessExpression): string | undefined {
   const path = of && `${of}.prototype.${e.name.text}`;
   return path !== undefined && borrowed.has(path) ? path : undefined;
 }
+/** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
+const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && libraryClasses.has(path.slice(0, -".prototype".length));
 /** What every function has from the library to be called with a `this` that is given to it. */
 type Receiving = "call" | "apply" | "bind";
 const isReceiving = (k: string | undefined): k is Receiving => k === "call" || k === "apply" || k === "bind";
@@ -707,9 +710,9 @@ class Lowering {
   private libraryClass(name: string): number {
     const known = this.libraryPlaces.get(name);
     if (known !== undefined) return known;
-    const { above, fields, ctor, getters, methods, statics, outside } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
+    const { above, fields, ctor, getters, methods, statics, texts, outside, hidden } = libraryClasses.get(name)!, sup = above === undefined ? null : this.libraryClass(above);
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
-    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [], library: true };
+    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [], library: true, ...(hidden && { hidden }) };
     this.libraryPlaces.set(name, q);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
     const write = (what: string, [params, body]: LibraryFunction): number => this.libraryCode(`${name}.${what}`, params, false, (o, fn) => body(o, fn.self, fn.params, fn.ret));
@@ -723,6 +726,11 @@ class Lowering {
         let v = this.libraryValue(`${name}.${k}`, n);
         if (v === undefined) this.emit(["outside", v = this.temp(n)], n);
         this.emit(["preset", q, k, v], n);
+      }
+      if (texts) {
+        const home = this.temp(n);
+        this.emit(["home", home, this.libraryIds.get(name)!], n);
+        for (const k of texts) this.emit(["preset", home, k, this.prim("str", n)], n);
       }
     });
     return q;
@@ -890,19 +898,6 @@ class Lowering {
     for (let q: number | undefined = c; q !== undefined && !met.includes(q); q = this.extended.get(q)) met.push(q);
     return met;
   }
-  /** The class and all those above it, the library's too, which `super` reaches: the library's class above the program's
-   *  last one is named where it extends it. */
-  private lineFrom(c: number): number[] {
-    const met = this.upFrom(c);
-    for (let q: number | null | undefined = met[met.length - 1]!; ;) {
-      const d: ts.ClassLikeDeclaration | undefined = this.decls[q], up: ts.Expression | undefined = d?.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
-      const lib: string | undefined = up && this.libraryName(up);
-      q = d ? (lib !== undefined && libraryClasses.has(lib) ? (this.libraryClass(lib), this.libraryIds.get(lib)) : undefined) : this.classes[q]!.parent;
-      if (q === undefined || q === null || met.includes(q)) return met;
-      met.push(q);
-    }
-  }
-
   /** The signatures by which the type of the place where a function stands declares it: `const f: (this: A) => B = ...`.
    *  There are several where the type has overloads, or lets in one function or another. */
   private declaredAs(n: ts.FunctionLikeDeclaration): readonly ts.Signature[] {
@@ -1754,7 +1749,7 @@ class Lowering {
         if (!(ts.isPropertyAccessExpression(o) || ts.isElementAccessExpression(o)) || o.expression.kind === K.SuperKeyword) return this.refuse(e, "deleting something else than a property");
         this.take(o, o.questionDotToken);
         if (/^process\.env\./.test(this.libraryPath(o) ?? "")) { this.takeAll(o); return this.prim("bool", e); }
-        this.emit(["delete", this.receiver(o.expression, "delete")], e);
+        this.emit(["delete", this.receiver(o.expression, "delete"), (ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression)) ?? null], e);
         push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.named(o.argumentExpression) });
         if (ts.isPropertyAccessExpression(o)) this.take(o.name); else this.coerce(this.index(o.argumentExpression), o);
         return this.prim("bool", e);
@@ -2004,8 +1999,8 @@ class Lowering {
       return d;
     }
     if (lib === "BigInt.prototype.constructor") { this.takeAll(e); return this.libraryValue("BigInt", e)!; }
-    // (what one of the library's classes has itself it has as any class does)
-    if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !libraryClasses.has(of!) || this.isValue(lib)) {
+    // (what one of the library's classes has itself it has as any class does, and so has its prototype)
+    if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !libraryClasses.has(of!) && !isTheirs(of) || this.isValue(lib)) {
       const v = this.libraryValue(lib!, e);
       if (v !== undefined) this.takeAll(e);
       return v ?? this.refuse(e, lib!);
@@ -2052,8 +2047,6 @@ class Lowering {
       const { up, theirs } = this.overHome(above, e);
       this.emit(["getSuper", d, this.self, up, k], e);
       if (theirs !== undefined) this.emit(objectMembers.has(k) ? ["get", d, theirs, k] : ["undef", d], e);
-      // (each of the library's errors has these two for its instances, beside its methods)
-      if ((k === "name" || k === "message") && above.parent !== null && this.lineFrom(above.parent).some((c) => c === this.libraryIds.get("Error"))) this.emit(["prim", d, "str"], e);
     } else return this.refuse(e, "super's property");
     return d;
   }
@@ -2207,8 +2200,9 @@ class Lowering {
       const f = this.libraryValue(before.path, c);
       if (f !== undefined) { this.takeAll(c); return this.withReceiver(before.k, f, this.given(e), e); }
     }
-    // (a method of a value that the library has is asked of that)
-    if (lib !== undefined && !(ts.isPropertyAccessExpression(c) && this.isValue(this.libraryPath(c.expression)))) return this.refuse(e, lib);
+    // (a method of a value that the library has is asked of that, and one of a class's prototype)
+    const owner = ts.isPropertyAccessExpression(c) ? this.libraryPath(c.expression) : undefined;
+    if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner)) return this.refuse(e, lib);
     const by = ts.isPropertyAccessExpression(c) ? c.name : ts.isElementAccessExpression(c) ? c.argumentExpression : undefined;
     const of = c as ts.PropertyAccessExpression | ts.ElementAccessExpression;
     if (by) {                                               // `a.b(...)` and `a[b](...)`: a is `this`

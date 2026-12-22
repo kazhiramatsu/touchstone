@@ -162,7 +162,7 @@ function ir(r: Random): { program: Program; places: number } {
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
       ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["home", q(), r.below(classes)], (): Instr => ["home", q(), r.below(classes)]] : []),
       () => ["getSuper", q(), q(), q(), k()], () => ["callSuper", q(), q(), q(), k(), ...given()], () => ["relink", q(), q()], () => ["relink", q(), q()], () => ["protoOf", q(), q()], () => ["target", q(), q()],
-      () => ["accessor", q(), q(), r.chance(0.3) ? null : k(), r.chance(0.5)], () => ["delete", q()],
+      () => ["accessor", q(), q(), r.chance(0.3) ? null : k(), r.chance(0.5)], () => ["delete", q(), r.chance(0.3) ? null : k()],
       () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["update", q(), q(), k(), q(), r.pick(["or", "and", "xor"])],
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
       () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["values", q(), q()],
@@ -186,7 +186,7 @@ function* without(c: Cert): Generator<[string, Cert]> {
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
   for (const list of ["getters", "setters"] as const) for (const [n, [o, k, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} of the ${list} .${k} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, k, t]) }))];
-  for (const [n, [o, s]] of c.links.entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} as the prototype of ${is(o)}`, less(s, i, (t) => ({ links: c.links.with(n, [o, t]) }))];
+  for (const list of ["links", "finds"] as const) for (const [n, [o, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} among the ${list} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, t]) }))];
   for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
   for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];

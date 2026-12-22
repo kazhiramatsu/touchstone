@@ -219,8 +219,8 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if leadsToPrototype k then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
     else .absent
-  | .cls c =>
-    if k = "prototype" then (if p.belowLibrary c then .unknown else .proto)
+  | .cls _ =>
+    if k = "prototype" then .proto
     else if leadsToPrototype k then .unknown
     else if functionMembers.contains k || objectMembers.contains k then .static
     else .own
@@ -262,8 +262,9 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
   | .fn | .outside => .unknown
-  -- (what is stored there every instance of the class finds, and every one of a class below it)
-  | .proto c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
+  -- (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
+  -- on one of its own it looks itself)
+  | .proto c => if k = "__proto__" || p.isLibrary c then .unknown else if p.isAccessor c k then .accessor else .field
 
 /-- May the object get a property of its own under the name? -/
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
@@ -272,14 +273,15 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   | .arr => isIndex k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
-  | .proto _ => k ≠ "__proto__"
+  | .proto c => k ≠ "__proto__" && !p.isLibrary c
   | _ => false
 
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
 def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
-  | .obj | .inst _ | .proto _ => k ≠ "__proto__"
+  | .obj | .inst _ => k ≠ "__proto__"
   | .cls c => !leadsToPrototype k && !p.isLibrary c
+  | .proto c => k ≠ "__proto__" && !p.isLibrary c
   | _ => false
 
 /-- What `Object.setPrototypeOf(o, s)` comes to, by the sorts of both. -/
@@ -298,13 +300,34 @@ def relinkOf (p : Program) (o s : VSort) : Relink :=
   match o, s with
   | .undef, _ | .prim _, _ | _, .prim _ => .nothing
   | .inst c, .proto q => if q = c then .nothing else .links
-  | .proto c, .proto q => if p.parent c = some q then .nothing else .links
+  | .proto c, .proto q => if p.parent c = some q then .nothing else if p.isLibrary c then .unknown else .links
   | .obj, .proto _ => .links
   | .obj, .undef => .nothing
   | .inst _, .undef | .inst _, .obj | .inst _, .inst _ => .links
-  | .proto _, .undef | .proto _, .obj | .proto _, .inst _ => .links
+  | .proto c, .undef | .proto c, .obj | .proto c, .inst _ => if p.isLibrary c then .unknown else .links
   | .obj, .obj | .obj, .inst _ => .links
   | _, _ => .unknown
+
+/-- What comes of deleting the property `k` of something, or one of which nobody knows the name. -/
+inductive Loss where
+  /-- nothing more than that there may be none: an object's own property and what the program has put on a prototype may not
+  have been there yet, and what is above is found in any case -/
+  | nothing
+  /-- a prototype loses what its class has declared, and who looks for it there finds what the class above has, or nothing -/
+  | above (q : Option ClassId)
+  /-- (or what all objects have from the library. And what the library has put on its own prototypes it looks for itself) -/
+  | unknown
+  deriving DecidableEq, Repr
+
+def lossOf (p : Program) (s : VSort) (k : Option Key) : Loss :=
+  match s with
+  | .proto c =>
+    if p.isLibrary c then .unknown
+    else if !k.all (p.declares c ·) then .nothing
+    else match p.parent c with
+      | some q => .above (some q)
+      | none => if k.all (objectMembers.contains ·) then .unknown else .above none
+  | _ => .nothing
 
 /-- `o[i]`, by the sorts of both. -/
 inductive Index where

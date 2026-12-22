@@ -121,11 +121,18 @@ export function prove(p: Program, { library = new Set(), apart = { fns: new Map(
   // (nothing is left but to say so)
   return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity)!, finished: false };
 }
+/** A prototype has lost something that its class has declared. Then whatever finds something in a prototype has to look where that
+ *  is found now, which costs time, and hardly any program does it: the search begins again, and looks. */
+const LOST = new Error("a prototype has lost something");
 /** (What is too much is let go of before the search begins again.) */
-function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number): Proof | undefined {
-  const s = new Prover(p, library, apart, way, Math.min(limit, room));
+function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, relinks = false): Proof | undefined {
+  const s = new Prover(p, library, apart, way, Math.min(limit, room), relinks);
   let enough = true;
-  try { s.run(); } catch (e) { if (e !== NO_ROOM) throw e; enough = false; }
+  try { s.run(); } catch (e) {
+    if (e === LOST) { s.drop(); return search(p, library, apart, way, limit, room, true); }
+    if (e !== NO_ROOM) throw e;
+    enough = false;
+  }
   if (enough && s.size < room) return s.proof();
   s.drop();
   return undefined;
@@ -192,10 +199,11 @@ class Prover {
   private readonly evals = new Map<number, Holder>();
   private readonly field = new Map<number, Map<string, Holder>>();
   private readonly elems = new Map<number, Holder>();
-  /** What the program has made the prototype of a thing, with all that is found from there; and what a thing finds so, itself or
-   *  by a prototype above it. (Only where the program has an instruction that does it.) */
+  /** What the program has made the prototype of a thing; that, with all that is found from there; and what a thing finds so,
+   *  itself or by a prototype above it. (Only where the program does anything of the kind.) */
   private readonly relinks: boolean;
   private readonly links = new Map<number, Holder>();
+  private readonly beyond = new Map<number, Holder>();
   private readonly finds = new Map<number, Holder>();
   /** The accessors that an object or a class has itself. */
   private readonly getters = new Map<number, Map<string, Holder>>();
@@ -241,11 +249,11 @@ class Prover {
   /** How what the step puts somewhere has come there (one for all that comes from one holder). */
   private origin = 0;
 
-  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number) {
+  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, relinks: boolean) {
     this.p = p;
     this.library = library;
     this.apart = apart;
-    this.relinks = p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
+    this.relinks = relinks || p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
     this.builds = new Set(p.classes.flatMap((c) => [c.ctor, c.init]).filter((f) => f !== null));
     const written = new Map<number, number>(), tests = new Set<number>();
     for (const { code } of p.fns) for (const i of code) { const q = target(i); if (q !== undefined) written.set(q, (written.get(q) ?? 0) + 1); if (i[0] === "assume" && i[3][0] === "value") tests.add(i[1]); }
@@ -315,18 +323,28 @@ class Prover {
       getters: named(this.getters),
       setters: named(this.setters),
       links: [...this.links].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
+      finds: [...this.beyond].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
       thrown: set(this.thrown),
       coerced: set(this.coerced),
       evals: [...this.evals].map(([c, h]) => [c, this.values.all(h)]),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
-    // (the thing itself, or the first of these classes' prototypes, that the program has given another one)
-    const linked = new Map(cert.links.map(([v]) => [this.vals[v]!.join(" "), v])), relinked = (v: AVal, up: readonly number[]): number | undefined => { const k = [v.join(" "), ...up.map((c) => `proto ${c}`)].find((k) => linked.has(k)); return k === undefined ? k : linked.get(k); };
-    const isOne = (v: AVal, classes: readonly number[]): boolean | Origin => {
-      const chain = v[0] === "inst" ? this.t.chain(v[1]) : [], up = chain.findIndex((c) => classes.includes(c)), of = up < 0 ? undefined : relinked(v, chain.slice(0, up));
-      return up >= 0 && (of === undefined || this.cameBy(this.arrived(this.links.get(of)!)[0]!));
+    const linked = new Map(cert.links.map(([v]) => [this.vals[v]!.join(" "), this.links.get(v)!]));
+    // (where the program has made something else its prototype than that of one of these classes)
+    const other = (v: AVal, classes: readonly (number | null)[]): Origin | undefined => {
+      const h = linked.get(v.join(" ")), at = h === undefined ? -1 : this.values.all(h).findIndex((b) => { const to = this.vals[b]!; return to[0] !== "proto" || !classes.includes(to[1]); });
+      return at < 0 ? undefined : this.cameBy(this.arrived(h!)[at]!);
     };
-    const seems = (v: AVal, classes: readonly number[]): boolean => relinked(v, v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]) : []) !== undefined || classes.some((c) => this.t.mayInst(v, ["cls", c], true));
+    const isOne = (v: AVal, classes: readonly number[]): boolean | Origin => {
+      const chain = v[0] === "inst" ? this.t.chain(v[1]) : [];
+      if (!linked.size) return chain.some((c) => classes.includes(c));
+      // (what inherits from the prototype of a class on the way up to one of them is one, where all on the way do as they are written)
+      let is: boolean | Origin = false;
+      for (const [up, c] of chain.entries()) if (is !== true && classes.includes(c)) is = other(v, chain.slice(0, up + 1)) ?? chain.slice(0, up).map((r) => other(["proto", r], [this.p.classes[r]!.parent])).find((o) => o !== undefined) ?? true;
+      return is;
+    };
+    const seems = (v: AVal, classes: readonly number[]): boolean =>
+      [v, ...(v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]).map((c): AVal => ["proto", c]) : [])].some((a) => linked.has(a.join(" "))) || classes.some((c) => this.t.mayInst(v, ["cls", c], true));
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
@@ -555,10 +573,17 @@ class Prover {
     return hs;
   }
   private linksOf(v: number): Holder { let h = this.links.get(v); if (!h) this.links.set(v, (h = this.holder())); return h; }
+  private beyondOf(v: number): Holder { let h = this.beyond.get(v); if (!h) this.beyond.set(v, (h = this.holder())); return h; }
   private findsOf(v: number): Holder {
     let h = this.finds.get(v);
-    if (!h) { this.finds.set(v, (h = this.holder())); for (const b of [v, ...this.protos(v)]) this.flow(this.linksOf(b), h); }
+    if (!h) { this.finds.set(v, (h = this.holder())); for (const b of [v, ...this.protos(v)]) this.flow(this.beyondOf(b), h); }
     return h;
+  }
+  /** The one is the prototype of the other from now on. */
+  private linked(v: number, b: number, from?: Holder): void {
+    this.put(this.linksOf(v), b, from);
+    this.put(this.beyondOf(v), b, from);
+    if (bag(this.vals[b]!)) this.flow(this.findsOf(b), this.beyondOf(v));
   }
   /** What else it finds something in: what the program has made its prototype. */
   private found(v: number): number[] { const a = this.vals[v]![0]; return this.relinks && (a === "obj" || a === "inst" || a === "proto") ? this.look(this.findsOf(v)) : []; }
@@ -827,7 +852,7 @@ class Prover {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
     if (!bag(a)) { if (a[0] !== "undef" && a[0] !== "const" && a[0] !== "prim") gap(); return; }
-    if (a[0] === "proto" || (a[0] === "cls" && (this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library)) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
+    if (((a[0] === "cls" || a[0] === "proto") && this.p.classes[a[1]]!.library) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     for (const k of this.accessorNames(v, w)) for (const g of this.accessors("setters", v, k)) this.enterFn(g, v, from, [[s]], undefined);
     this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
   }
@@ -1013,14 +1038,21 @@ class Prover {
         const a = this.vals[v]!, m = a[0] === "proto" ? this.t.method(a[1], i[3]) : undefined;
         if (m) this.bound(m[0], m[1], this.to(i[1]));
       } return;
-      // (what a prototype loses every instance does, and finds what is above: no rule follows that yet)
-      case "delete": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "proto") this.gap(`deleting a property of ${this.name(v)}`); return;
+      // (what a prototype has lost is looked for in the one above it, as if the program had made that one its prototype anew)
+      case "delete": for (const v of this.fresh(this.to(i[1]))) {
+        const now = this.t.loss(this.vals[v]!, i[2]);
+        if (now === "unknown") this.gap(`deleting a property of ${this.name(v)}`);
+        else if (now !== "nothing") {
+          if (!this.relinks) throw LOST;
+          this.linked(v, this.val(now));
+        }
+      } return;
       case "protoOf": for (const v of this.fresh(this.to(i[2]))) {
         const a = this.vals[v]!, d = this.to(i[1]), outside = this.val(["outside"]), parent = a[0] === "inst" || a[0] === "proto" || a[0] === "cls" ? this.p.classes[a[1]]!.parent : null;
         switch (a[0]) {
           case "undef": break;
-          // (that of one of the library's classes, or of a class below one, has what the library has put there)
-          case "inst": if (this.t.belowLibrary(a[1])) this.gap(`the prototype of ${this.name(v)}`); else this.put(d, this.val(["proto", a[1]])); break;
+          // (what these inherit from is another object than the class's prototype)
+          case "inst": if (this.p.classes[a[1]]!.hidden) this.gap(`the prototype of ${this.name(v)}`); else this.put(d, this.val(["proto", a[1]])); break;
           case "proto": case "cls": this.put(d, parent === null ? outside : this.val([a[0], parent])); break;
           // (one may have been made with no prototype, and one from outside may have a property of the name itself)
           case "obj": this.put(d, outside); this.put(d, this.val(["undef"])); break;
@@ -1031,7 +1063,7 @@ class Prover {
       } return;
       case "relink": { const s = this.to(i[2]); this.cross(this.to(i[1]), s, (v, b) => {
         switch (this.t.relink(this.vals[v]!, this.vals[b]!)) {
-          case "links": this.put(this.linksOf(v), b, s); if (bag(this.vals[b]!)) this.flow(this.findsOf(b), this.linksOf(v)); break;
+          case "links": this.linked(v, b, s); break;
           case "nothing": break;
           case "unknown": this.gap(this.vals[b]![0] === "undef" ? `leaving ${this.name(v)} without a prototype` : `making ${this.name(b)} the prototype of ${this.name(v)}`);
         }

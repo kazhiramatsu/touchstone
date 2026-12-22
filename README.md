@@ -161,15 +161,15 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is one in three: 330 of the
+A program that uses something without a rule gets "cannot tell", and today that is one in three: 324 of the
 984 in the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a
 module's namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a
-collection, methods and accessors with names that are made at run time, namespaces, tagged templates, `Proxy`, a prototype
-that is stored on under a name that is worked out or deleted from, another prototype for an array, a function or a class,
-the prototypes of the library's classes and of those below them, what a program defines or stores on one of the library's
-classes or as a promise's own `constructor`, an accessor that `Object.defineProperty` gives under a name that is worked out,
-an array's element or an object of the library's, regular expressions as more than things from outside, and of Node all but
-what programs for its command line use most (`src/node.ts`).
+collection, functions that are called with `new` or have properties of their own, methods and accessors with names that are
+made at run time, namespaces, tagged templates, `Proxy`, another prototype for an array, a function or a class, what a
+program stores on the library's classes and their prototypes, defines there or deletes from there, or stores as a promise's
+own `constructor`, a class's own `toString` that is deleted from a prototype with none above it, an accessor that
+`Object.defineProperty` gives under a name that is worked out, an array's element or an object of the library's, regular
+expressions as more than things from outside, and of Node all but what programs for its command line use most (`src/node.ts`).
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines

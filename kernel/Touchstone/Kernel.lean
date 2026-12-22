@@ -168,8 +168,10 @@ structure Cert where
   /-- the accessors that an object or a class has itself -/
   getters : Std.HashMap AVal (List (Key × List AVal))
   setters : Std.HashMap AVal (List (Key × List AVal))
-  /-- what the program has made the prototype of a thing, and all that is found from there -/
+  /-- what the program has made the prototype of a thing -/
   links : Std.HashMap AVal (List AVal)
+  /-- that, and all that is found from there -/
+  finds : Std.HashMap AVal (List AVal)
   thrown : List AVal
   coerced : List AVal
   /-- the contexts in which the class statement is evaluated -/
@@ -196,6 +198,7 @@ def getterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.gettersAt a).loo
 def settersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.setters.getD a []
 def setterAt (c : Cert) (a : AVal) (k : Key) : List AVal := ((c.settersAt a).lookup k).getD []
 def linksOf (c : Cert) (a : AVal) : List AVal := c.links.getD a []
+def findsOf (c : Cert) (a : AVal) : List AVal := c.finds.getD a []
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
 def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
@@ -319,11 +322,12 @@ def protosAbove (p : Program) : AVal → List AVal
 /-- Where else it finds what it has not itself: in what the program has made its prototype, or that of one of those, and so on
 from there. -/
 def found (p : Program) (c : Cert) (a : AVal) : List AVal :=
-  if c.links.isEmpty then [] else (a :: protosAbove p a).flatMap c.linksOf
+  if c.finds.isEmpty then [] else (a :: protosAbove p a).flatMap c.findsOf
 
 /-- What is found from there is found. (Whoever finds something is an object of properties, and so is that, or null.) -/
 def linksOk (p : Program) (c : Cert) : Bool :=
-  c.links.toList.all fun e => e.1.sort.bag && e.2.all fun b => (b.sort.bag || b == .undef) && allIn (found p c b) e.2
+  (c.links.toList.all fun e => allIn e.2 (c.findsOf e.1)) &&
+  c.finds.toList.all fun e => e.1.sort.bag && e.2.all fun b => (b.sort.bag || b == .undef) && allIn (found p c b) e.2
 
 /-- The names under which there may be something special: under any other the object has only what it may have under every
 name. -/
@@ -514,10 +518,10 @@ def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d :
 def superOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (b a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x b k d && callsOk p c x (some n) (gettersAll p c b k) a ⟨[], none⟩ (some d)
 
-/-- May it get a property of its own under a name that nobody knows? Not a prototype, nor one of the library's classes,
-which the library reads under some names itself. -/
+/-- May it get a property of its own under a name that nobody knows? Not one of the library's classes nor its prototype, which
+the library reads under some names itself. -/
 def definesAny (p : Program) (a : AVal) : Bool :=
-  a.sort.bag && match a with | .proto _ => false | .cls q => !p.isLibrary q | _ => true
+  a.sort.bag && match a with | .proto q | .cls q => !p.isLibrary q | _ => true
 
 /-- It stores what stands at `s` there. -/
 def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
@@ -547,7 +551,7 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
 /-- It stores under such a name. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
   if a.sort.bag then
-    (match a with | .cls q => !p.fromOutside q && !p.isLibrary q | .proto _ => false | _ => true) &&
+    (match a with | .cls q => !p.fromOutside q && !p.isLibrary q | .proto q => !p.isLibrary q | _ => true) &&
     (namesAll p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
@@ -669,7 +673,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k ++ protoMethods p c a (some k)) (c.seen p x d)
   | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b ++ protoAccessors p c a k b) (c.seen p x d)
   | .protoOf d o => (c.seen p x o).all fun a =>
-      (match a with | .inst q _ => !p.belowLibrary q | _ => true) && sub (protosOf p a) (c.seen p x d) &&
+      (match a with | .inst q _ => !p.isHidden q | _ => true) && sub (protosOf p a) (c.seen p x d) &&
       sub (c.linksOf a) (c.seen p x d)
   | .relink o s => (c.seen p x o).all fun a => (c.seen p x s).all fun b =>
       match relinkOf p a.sort b.sort with
@@ -680,7 +684,11 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .target d o => (c.seen p x o).all fun
       | .inst q _ => (c.seen p x d).contains (.cls q)
       | _ => true
-  | .delete o => (c.seen p x o).all fun a => !a.sort.isProto
+  | .delete o k => (c.seen p x o).all fun a =>
+      match lossOf p a.sort k with
+      | .nothing => true
+      | .above q => (c.linksOf a).contains (match q with | some q => .proto q | none => .undef)
+      | .unknown => false
   | .define o k s => (c.seen p x o).all fun a => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
   | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a =>
@@ -797,12 +805,17 @@ def check (p : Program) (c : Cert) : Bool :=
 def everywhere (c : Cert) : Std.HashMap PlaceId (List (List AVal)) :=
   c.place.toList.foldl (fun all e => all.insert e.1.2 (e.2 :: all.getD e.1.2 [])) ∅
 
-/-- Is it an instance of one of the classes, or undefined or null? (And nothing has been made its prototype instead, or that of
-one on the way to the class's.) -/
+/-- Is it the prototype of one of these classes? -/
+def isProtoOf (cs : List ClassId) : AVal → Bool
+  | .proto q => cs.contains q
+  | _ => false
+
+/-- Is it an instance of one of the classes, or undefined or null? (And nothing else has been made its prototype than that of a
+class on the way to that one, and nothing else that of any on the way.) -/
 def allowed (p : Program) (c : Cert) (cs : List ClassId) : AVal → Bool
   | .undef => true
-  | .inst r s => (c.linksOf (.inst r s)).isEmpty && cs.any fun q => p.isSub r q &&
-      ((p.chain r).takeWhile (· != q)).all fun r' => (c.linksOf (.proto r')).isEmpty
+  | .inst r s => cs.any fun q => p.isSub r q && (c.linksOf (.inst r s)).all (isProtoOf (q :: p.upTo r q)) &&
+      (p.upTo r q).all fun r' => (c.linksOf (.proto r')).all (isProtoOf (p.parent r').toList)
   | _ => false
 
 /-- A goal: whatever stands at the place, in any run of its function, is allowed there. -/

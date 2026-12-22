@@ -43,8 +43,8 @@ export type Instr =
   | ["home", number, number]
   /** `new.target`, with `this` at `i[2]` */
   | ["target", number, number]
-  /** `delete o.k`: the object's own property goes */
-  | ["delete", number]
+  /** `delete o.k`, of whatever name where there is none: the object's own property goes */
+  | ["delete", number, string | null]
   | ["define", number, string, number]
   // (what the library has given one of its classes before the program runs: the program's own definitions there have no rule)
   | ["preset", number, string, number]
@@ -97,6 +97,9 @@ export interface Class {
   /** One of the library's, written here: its prototype is the library's object, with what the library has put there. (Only
    *  there is it said, so that a kernel that knows of none reads what it is sent.) */
   library?: true;
+  /** And one that no program can name: its instances inherit from other objects (a generator from its function's `prototype`),
+   *  which nobody follows. */
+  hidden?: true;
 }
 
 export interface Program {
@@ -144,8 +147,9 @@ export interface Cert {
   /** The accessors that an object or a class has itself. */
   getters: [number, string, set: number][];
   setters: [number, string, set: number][];
-  /** What the program has made the prototype of a thing, and all that is found from there. */
+  /** What the program has made the prototype of a thing; that, and all that is found from there. */
   links: [number, set: number][];
+  finds: [number, set: number][];
   /** Two sets as well. */
   thrown: number;
   coerced: number;

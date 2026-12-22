@@ -119,7 +119,7 @@ def instr (j : Json) : M Instr := do
   | [.str "relink", o, s] => pure (.relink (← nat o) (← nat s))
   | [.str "home", d, c] => pure (.home (← nat d) (← nat c))
   | [.str "target", d, o] => pure (.target (← nat d) (← nat o))
-  | [.str "delete", o] => pure (.delete (← nat o))
+  | [.str "delete", o, k] => pure (.delete (← nat o) (← match k with | .null => pure none | k => some <$> k.getStr?))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
   | [.str "preset", o, .str k, s] => pure (.preset (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
@@ -155,13 +155,15 @@ def fn (j : Json) : M Fn := do
          params := ← list nat (← j.getObjVal? "params"), rest := ← opt (← j.getObjVal? "rest"),
          ret := ← nat (← j.getObjVal? "ret"), code := ← array instr (← j.getObjVal? "code") }
 
+def flag (j : Json) (k : String) : Bool := ((j.getObjVal? k).toOption.bind (·.getBool?.toOption)).getD false
+
 def cls (j : Json) : M Class := do
   pure { name := ← (← j.getObjVal? "name").getStr?, parent := ← opt (← j.getObjVal? "parent"),
          members := ← list member (← j.getObjVal? "members"), init := ← opt (← j.getObjVal? "init"),
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool?,
          outside := ← (← j.getObjVal? "outside").getBool?, born := ← list (·.getStr?) (← j.getObjVal? "born"),
          -- (written only where it is one: a checker that knows of none sends none)
-         library := ((j.getObjVal? "library").toOption.bind (·.getBool?.toOption)).getD false }
+         library := flag j "library", hidden := flag j "hidden" }
 
 def program (h : IO.FS.Handle) : IO Program := do
   pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat }
@@ -227,13 +229,14 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let getters ← named "getters"
   let setters ← named "setters"
   let links ← of "links"
+  let finds ← of "finds"
   let one (name : String) : IO (List AVal) := do part h name; IO.ofExcept (set (← line h))
   let thrown ← one "thrown"
   let coerced ← one "coerced"
   let evals ← rows "evals" (fun m r => match r with
     | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
     | _ => none) {}
-  pure { ctxs, enter, site, place, fields, elems, getters, setters, links, thrown, coerced, evals }
+  pure { ctxs, enter, site, place, fields, elems, getters, setters, links, finds, thrown, coerced, evals }
 
 -- the program as it was understood
 
@@ -289,7 +292,7 @@ def ofInstr : Instr → Json
   | .relink o s => row "relink" [ofNat o, ofNat s]
   | .home d c => row "home" [ofNat d, ofNat c]
   | .target d o => row "target" [ofNat d, ofNat o]
-  | .delete o => row "delete" [ofNat o]
+  | .delete o k => row "delete" [ofNat o, match k with | some k => .str k | none => .null]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .preset o k s => row "preset" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
@@ -324,7 +327,8 @@ def ofProgram (p : Program) : Json :=
     ("classes", .arr (p.classes.map fun c => Json.mkObj ([("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
-      ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else [])))),
+      ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
+      (if c.hidden then [("hidden", Json.bool true)] else [])))),
     ("home", .arr (p.home.map ofNat))]
 
 end Touchstone.Json

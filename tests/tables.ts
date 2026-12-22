@@ -58,7 +58,7 @@ const t = new Tables(PROGRAM), bad = new Map<string, string>();
 let asked = 0;
 const text = (v: unknown): string => (typeof v === "string" ? JSON.stringify(v) : typeof v === "function" ? `the function ${v.name}` : typeof v === "symbol" ? "a symbol" : Array.isArray(v) ? "an array" : typeof v === "object" && v !== null ? "an object" : String(v));
 const say = (what: string, said: string, v: unknown): void => { const k = `${what}: the table says ${said}`; if (!bad.has(k)) bad.set(k, v === THREW ? "it throws" : text(v)); };
-const THREW = Symbol("threw");
+const THREW = Symbol("threw"), { getOwnPropertyDescriptor: ownOf, defineProperty: define } = Object;
 const tried = (f: () => unknown): unknown => { try { return f(); } catch { return THREW; } };
 /** Something of the library's or a primitive, with nothing of the program's in it. */
 const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.some((c) => v instanceof c) &&
@@ -66,6 +66,13 @@ const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.som
 const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
 const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" || a[0] === "proto" ? t.method(a[1], k)?.[1] : undefined);
 const FNS = new Map<number, unknown>([[1, A.prototype.m], [2, B.prototype.m], [3, B.prototype.n], [4, C.prototype.toString], [5, C.prototype.valueOf], [6, D.prototype.constructor]]);
+/** Does the table say that reading the name gives that? (`own`: what the thing itself gives.) */
+function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
+  const read = t.read(a, k), m = method(a, k);
+  return read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
+    read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
+    read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
+}
 
 for (const [a, make] of VALUES) {
   const of = a.join(" ") + ` (${text(make())})`;
@@ -73,10 +80,7 @@ for (const [a, make] of VALUES) {
     // reading and calling by name
     const read = t.read(a, k), key = real(k), v = tried(() => (make() as any)[key]), m = method(a, k);
     asked++;
-    const fine = v === THREW || read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
-      read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
-      read === "own" ? v === undefined || (m !== undefined && v === FNS.get(m)) || v === (make() as any)?.[key] && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
-    if (!fine) say(`reading .${k} of ${of}`, read, v);
+    if (v !== THREW && !reads(a, k, v, (make() as any)?.[key])) say(`reading .${k} of ${of}`, read, v);
     const call = t.invoke(a, k);
     if (call !== "unknown" && m === undefined) for (const args of ARGS) {
       const o = make(), before = ran, r = tried(() => (o as any)[key](...args()));
@@ -108,6 +112,16 @@ for (const [a, make] of VALUES) {
       Object.setPrototypeOf(p, was);
       asked++;
       if (w === mark && !t.inherits(a, k)) say(`reading .${k} of ${of} that inherits from an object`, "nobody looks there", "it is found there");
+    }
+    // what is found there once it has been deleted: what the table says of a read still holds, or what it says of one in the
+    // prototype above, or there is nothing
+    const lost = t.loss(a, k), from = make() as any;
+    if (lost !== "unknown" && from !== undefined && from !== null) {
+      const was = ownOf(from, key), w = tried(() => { delete from[key]; return from[key]; });
+      // (some of them are one and the same for all the questions, `Object` itself among them)
+      if (was?.configurable) define(from, key, was);
+      asked++;
+      if (w !== THREW && !(lost !== "nothing" && (lost[0] === "proto" ? reads(lost, k, w, undefined) : w === undefined)) && !reads(a, k, w, w)) say(`reading .${k} of ${of} once it has been deleted`, lost === "nothing" ? lost : lost[0] === "proto" ? "what the class above has" : "there is nothing", w);
     }
     const here = tried(() => key in (make() as object));
     if (here !== THREW && !t.mayHave(a, k, here as boolean) && !(here === true && Object.hasOwn(make() as object, key))) say(`"${k}" in ${of}`, "the other answer", here);

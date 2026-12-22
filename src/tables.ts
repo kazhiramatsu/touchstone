@@ -79,8 +79,6 @@ export class Tables {
   /** The class and its ancestors, nearest first. */
   chain(c: number): number[] { return this.chains[c] ?? []; }
   isSub(c: number, of: number): boolean { return this.chain(c).includes(of); }
-  /** Is it one of the library's classes, or is one of them above it? */
-  belowLibrary(c: number): boolean { return this.chain(c).some((q) => this.p.classes[q]!.library); }
   /** What an instance finds under the name, behind the class that declares it. */
   member(c: number, k: string): [c: number, m: Member] | undefined { return this.found[c]!.get(k); }
   /** The names of the members that a class and those above it have for their instances, and those of accessors. */
@@ -105,8 +103,7 @@ export class Tables {
       case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "arr": return namesElement(k) ? "own" : k === "length" ? "size" : leadsToPrototype(k) ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
-      // (that of one of the library's, or of a class below one, has what the library has put there)
-      case "cls": return k === "prototype" ? (this.belowLibrary(a[1]) ? "unknown" : "proto") : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
+      case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "nums": return leadsToPrototype(k) ? "unknown" : (isIndex(k) && k.length <= 15) || k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "size" : "plain";
       case "fn": case "outside": return leadsToPrototype(k) ? "unknown" : "plain";
     }
@@ -122,8 +119,9 @@ export class Tables {
       case "cls": return leadsToPrototype(k) || functionMembers.has(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
       case "fn": case "outside": return "unknown";
-      // (what is stored there every instance of the class finds, and every one of a class below it)
-      case "proto": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
+      // (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
+      //  on one of its own it looks itself)
+      case "proto": return k === "__proto__" || this.p.classes[a[1]]!.library ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
     }
   }
   /** What comes of making the one the prototype of the other: from then on it finds what that has, or it has done so before (or
@@ -132,15 +130,32 @@ export class Tables {
     const none = (a: AVal): boolean => a[0] === "const" || a[0] === "prim";
     if (o[0] === "undef" || none(o) || none(s) || (o[0] === "obj" && s[0] === "undef")) return "nothing";
     if (o[0] !== "obj" && o[0] !== "inst" && o[0] !== "proto") return "unknown";
-    if (s[0] === "proto") return s[1] === (o[0] === "inst" ? o[1] : o[0] === "proto" ? this.p.classes[o[1]]!.parent : null) ? "nothing" : "links";
-    return s[0] === "undef" || s[0] === "obj" || s[0] === "inst" ? "links" : "unknown";
+    if (s[0] === "proto" && s[1] === (o[0] === "inst" ? o[1] : o[0] === "proto" ? this.p.classes[o[1]]!.parent : null)) return "nothing";
+    if (o[0] === "proto" && this.p.classes[o[1]]!.library) return "unknown";
+    return s[0] === "undef" || s[0] === "obj" || s[0] === "inst" || s[0] === "proto" ? "links" : "unknown";
+  }
+  /** What comes of deleting the property (of whatever name, where there is none): nothing more than that there may be none, or
+   *  a prototype loses what its class has declared, and who looks for it there finds what is here from then on. */
+  loss(a: AVal, k: string | null): "nothing" | "unknown" | AVal {
+    if (a[0] !== "proto") return "nothing";
+    const { library, parent, members } = this.p.classes[a[1]]!;
+    if (library) return "unknown";
+    if (k !== null && k !== "constructor" && !members.some(([m]) => m === k)) return "nothing";
+    return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["undef"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : this.accessors(a, k); }
-  accessors(a: AVal, k: string): boolean { return a[0] === "obj" || a[0] === "inst" || a[0] === "proto" ? k !== "__proto__" : a[0] === "cls" && !leadsToPrototype(k) && !this.p.classes[a[1]]!.library; }
-  /** May it get a property of its own under a name that nobody knows? (Not one of the library's classes, which the library reads
-   *  under some names itself.) */
-  definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || (a[0] === "cls" && !this.p.classes[a[1]]!.library); }
+  accessors(a: AVal, k: string): boolean {
+    switch (a[0]) {
+      case "obj": case "inst": return k !== "__proto__";
+      case "cls": return !leadsToPrototype(k) && !this.p.classes[a[1]]!.library;
+      case "proto": return k !== "__proto__" && !this.p.classes[a[1]]!.library;
+      default: return false;
+    }
+  }
+  /** May it get a property of its own under a name that nobody knows? (Not one of the library's classes nor its prototype, which
+   *  the library reads under some names itself.) */
+  definesAny(a: AVal): boolean { return a[0] === "obj" || a[0] === "inst" || ((a[0] === "cls" || a[0] === "proto") && !this.p.classes[a[1]]!.library); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
     const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
     if (o[0] === "undef") return "throws";

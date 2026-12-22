@@ -192,7 +192,8 @@ inductive Fact where
   /-- reading the object's property calls that function, and storing it calls that function -/
   | getter (o : Value) (k : Key) (g : FnId) (env : Act)
   | setter (o : Value) (k : Key) (g : FnId) (env : Act)
-  /-- the program has made `q`, or null, the prototype of `o` -/
+  /-- the program has made `q`, or null, the prototype of `o` (or `o`, a prototype, has lost something, which is looked for in
+  the one above it) -/
   | relinked (o q : Value)
   /-- so it has of `o` or of a prototype above that: what `o` has not itself it may find in `q`, or not at all -/
   | finds (o q : Value)
@@ -408,12 +409,17 @@ inductive May (p : Program) : Fact → Prop where
       p.protoGives v w → May p (p.holds a d w)
   | protoOfFound {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
       May p (relinked v w) → May p (p.holds a d w)
-  /-- the prototype of one of the library's classes, or of a class below one, has what the library has put there -/
-  | protoOfLibrary {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) →
-      May p (p.holds a o (.inst c i b m j)) → p.belowLibrary c = true → May p unknown
-  /-- what a prototype loses, every instance of its class does, and finds what the classes above have: no rule follows that -/
-  | deleteProto {a n o v} : May p (runs a) → p.instr a.fn n = some (.delete o) → May p (p.holds a o v) →
-      v.sort.isProto = true → May p unknown
+  /-- what the instances of these inherit from is another object than the class's prototype -/
+  | protoOfHidden {a n d o c i b m j} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) →
+      May p (p.holds a o (.inst c i b m j)) → p.isHidden c = true → May p unknown
+  /-- What a prototype has lost is looked for in the one above it, or is nowhere. That is what `relinked` says as well (for
+  every name, which is more than there is) -/
+  | deleteProto {a n o k v q j} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
+      lossOf p v.sort k = .above (some q) → May p (relinked v (.proto q j))
+  | deleteTop {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
+      lossOf p v.sort k = .above none → May p (relinked v .undef)
+  | deleteUnknown {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
+      lossOf p v.sort k = .unknown → May p unknown
   /-- what a prototype has itself: its class's methods, and their accessors -/
   | ownProto {a n d o k c i q g e} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o (.proto c i)) →
       p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
@@ -687,11 +693,14 @@ inductive May (p : Program) : Fact → Prop where
 
 /-- What a declared type asks of a value: an instance of one of the classes, or undefined or null (which the class
 question leaves out). A class in a function is a new one at every call, with one layout and one text; which of them made
-the instance is not asked, as TypeScript's types do not ask it: `instanceof` may still say no. But the program has not made
-something else the prototype of the instance, nor of one on the way from there to the class's: that would be none. (And what
-another way than the class's constructor has made is none, whatever its prototype is.) -/
+the instance is not asked, as TypeScript's types do not ask it: `instanceof` may still say no. But the program may have made
+something else its prototype. What inherits from a class on the way up to that one is still one, as the constructor of a class
+above leaves it (`Object.setPrototypeOf(this, Base.prototype)`); with anything else, and with a prototype on the way that
+inherits from something else, it is none. (And what another way than the class's constructor has made is none, whatever its
+prototype is. What the prototypes themselves have been given or have lost is not asked here.) -/
 def Program.isInstance (p : Program) (cs : List ClassId) (v : Value) : Prop :=
-  v = .undef ∨ ∃ c i a n j, v = .inst c i a n j ∧ (∀ w, ¬ May p (relinked v w)) ∧
-    ∃ q ∈ cs, q ∈ p.chain c ∧ ∀ r ∈ (p.chain c).takeWhile (· != q), ∀ i w, ¬ May p (relinked (.proto r i) w)
+  v = .undef ∨ ∃ c i a n j, v = .inst c i a n j ∧ ∃ q ∈ cs, q ∈ p.chain c ∧
+    (∀ w, May p (relinked v w) → ∃ r ∈ q :: p.upTo c q, ∃ j, w = .proto r j) ∧
+    ∀ r ∈ p.upTo c q, ∀ i w, May p (relinked (.proto r i) w) → ∃ q', p.parent r = some q' ∧ ∃ j, w = .proto q' j
 
 end Touchstone

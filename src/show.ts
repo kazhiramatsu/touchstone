@@ -34,7 +34,7 @@ export function show(l: Lowered): string {
       case "relink": return `the prototype of ${p(i[1])} := ${p(i[2])}`;
       case "home": return `${p(i[1])} = the prototype of the class ${classes[i[2]]!.name}`;
       case "target": return `${p(i[1])} = the class of ${p(i[2])}`;
-      case "delete": return `delete of ${p(i[1])}`;
+      case "delete": return `delete ${p(i[1])}.${i[2] ?? "*"}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
       case "preset": return `${p(i[1])}.${i[2]} := ${p(i[3])} (the library's)`;
       case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;

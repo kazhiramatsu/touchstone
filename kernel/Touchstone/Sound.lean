@@ -749,30 +749,34 @@ theorem held_inherited {o : Value} {q r : ClassId} {k : Key} {v : Value} (ho : o
 
 /-! ## What a thing finds in what the program has made its prototype -/
 
-theorem links_entry {a b : AVal} (h : b ∈ c.linksOf a) : (a, c.linksOf a) ∈ c.links.toList := by
-  unfold Cert.linksOf at h ⊢
+theorem in_table {m : Std.HashMap AVal (List AVal)} {a b : AVal} (h : b ∈ m.getD a []) : (a, m.getD a []) ∈ m.toList := by
   rw [Std.HashMap.getD_eq_getD_getElem?] at h ⊢
-  cases hL : c.links[a]? with
+  cases hL : m[a]? with
   | none => simp [hL] at h
   | some L => exact Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr hL
 
-theorem found_iff {a b : AVal} : b ∈ found p c a ↔ ∃ d ∈ a :: protosAbove p a, b ∈ c.linksOf d := by
+theorem found_iff {a b : AVal} : b ∈ found p c a ↔ ∃ d ∈ a :: protosAbove p a, b ∈ c.findsOf d := by
   unfold found
   split
   · rename_i h
     refine ⟨fun h => (by cases h), fun ⟨d, _, hb⟩ => ?_⟩
-    have := links_entry hb
+    have := in_table hb
     rw [← Std.HashMap.isEmpty_toList, List.isEmpty_iff] at h
     rw [h] at this
     cases this
   · exact List.mem_flatMap
+
+/-- What the program has made its prototype it finds. -/
+theorem link_found (hl : linksOk p c = true) {a b : AVal} (h : b ∈ c.linksOf a) : b ∈ c.findsOf a := by
+  simp only [linksOk, List.all_eq_true, Bool.and_eq_true] at hl
+  exact allIn_mem (hl.1 _ (in_table h)) b h
 
 /-- Whoever finds something is an object of properties, and so is that, or null; and what that finds is found as well. -/
 theorem found_ok (hl : linksOk p c = true) {a b : AVal} (h : b ∈ found p c a) :
     a.sort.bag = true ∧ (b.sort.bag = true ∨ b = .undef) ∧ ∀ d ∈ found p c b, d ∈ found p c a := by
   obtain ⟨d, hd, hb⟩ := found_iff.mp h
   simp only [linksOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hl
-  obtain ⟨hs, hl⟩ := hl _ (links_entry hb)
+  obtain ⟨hs, hl⟩ := hl.2 _ (in_table hb)
   refine ⟨?_, (hl b hb).1, fun e he => found_iff.mpr ⟨d, hd, allIn_mem (hl b hb).2 e he⟩⟩
   rcases List.mem_cons.mp hd with hd | hd
   · subst hd; exact hs
@@ -890,6 +894,9 @@ theorem setters_found (hl : linksOk p c = true) {a b f : AVal} {k : Key} (hb : b
   obtain ⟨d, hd, hf⟩ := List.mem_flatMap.mp h
   exact List.mem_flatMap.mpr ⟨d, all_found hl hb hd, hf⟩
 
+theorem lossOf_bag {s : VSort} {k : Option Key} {q : Option ClassId} (h : lossOf p s k = .above q) : s.bag = true := by
+  unfold lossOf at h
+  split at h <;> first | rfl | cases h
 theorem relinkOf_bag {s t : VSort} (h : relinkOf p s t = .links) : s.bag = true := by
   unfold relinkOf at h
   split at h <;> first | rfl | (simp at h; done) | (split at h <;> simp at h; done)
@@ -1831,8 +1838,11 @@ theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k
       · simp only [storeOf, hp, ite_false]; split <;> simp
       · rename_i q
         have ha : a = .proto q := by cases a <;> simp_all [AVal.sort]
-        subst ha
-        simp [storeAnyOk, AVal.sort, VSort.bag] at h
+        have : p.isLibrary q = false := by
+          subst ha
+          simp only [storeAnyOk, AVal.sort, VSort.bag, ite_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+          exact h.1.1
+        simp only [storeOf, hp, this, decide_false, Bool.false_or, Bool.false_eq_true, ite_false]; split <;> simp
       · simp [storeOf, hp]
   · rw [← hn.sort]
     simp only [storeAnyOk, hb, Bool.false_eq_true, ite_false] at h
@@ -2420,10 +2430,10 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     cases h
   | findsOwn _ ihl =>
     obtain ⟨b, hb, hnb⟩ := ihl.2
-    exact ⟨ihl.1, b, found_iff.mpr ⟨_, List.mem_cons_self, hb⟩, hnb⟩
+    exact ⟨ihl.1, b, found_iff.mpr ⟨_, List.mem_cons_self, link_found hlk hb⟩, hnb⟩
   | findsAbove ho hr _ ihl =>
     obtain ⟨b, hb, hnb⟩ := ihl.2
-    exact ⟨chainOf_bag ho, b, found_iff.mpr ⟨_, List.mem_cons_of_mem _ (proto_above ho hr), hb⟩, hnb⟩
+    exact ⟨chainOf_bag ho, b, found_iff.mpr ⟨_, List.mem_cons_of_mem _ (proto_above ho hr), link_found hlk hb⟩, hnb⟩
   | home _ hin ihr => exact put ihr (contains_in (hi ihr hin) names_proto)
   | target _ hin _ ihr iho =>
     have := hi ihr hin
@@ -2498,6 +2508,22 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have h := this b hb
     rw [hnb.sort, hv] at h
+    rw [hnb.name (bag_ne_prim (lossOf_bag hv))] at h
+    exact ⟨lossOf_bag hv, contains_in h names_proto⟩
+  | deleteTop _ hin _ hv ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have h := this b hb
+    rw [hnb.sort, hv] at h
+    rw [hnb.name (bag_ne_prim (lossOf_bag hv))] at h
+    exact ⟨lossOf_bag hv, contains_in h names_undef⟩
+  | deleteUnknown _ hin _ hv ihr iho =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have h := this b hb
+    rw [hnb.sort, hv] at h
     cases h
   | protoOf _ hin _ hg ihr iho =>
     have := hi ihr hin
@@ -2511,7 +2537,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hl := ihl.2
     rw [← hnb.name (bag_ne_prim ihl.1)] at hl
     exact put ihr (hl.sub (this b hb).2)
-  | protoOfLibrary _ hin _ hl ihr iho =>
+  | protoOfHidden _ hin _ hl ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -3475,12 +3501,17 @@ theorem proved_sound {p : Program} {c : Cert} (hc : check p c = true) {q : Place
   obtain ⟨S, hS, hb⟩ := everywhere_mem hb
   simp only [proved, provedIn, List.all_eq_true] at hg
   have h := hg S hS b hb
-  -- nothing has been made the prototype of what the certificate says that of
-  have none : ∀ {o w : Value}, (c.linksOf (c.name o)).isEmpty = true → ¬ May p (relinked o w) := by
-    intro o w he hr
-    obtain ⟨_, d, hd, _⟩ := covered hc hr
-    rw [List.isEmpty_iff.mp he] at hd
-    cases hd
+  -- what has been made the prototype of something is that of one of the classes that the certificate names
+  have proto : ∀ {o w : Value} {rs : List ClassId}, (∀ d ∈ c.linksOf (c.name o), isProtoOf rs d = true) →
+      May p (relinked o w) → ∃ r ∈ rs, ∃ j, w = .proto r j := by
+    intro o w rs h hr
+    obtain ⟨_, d, hd, hnd⟩ := covered hc hr
+    have hd := h d hd
+    cases d <;> simp only [isProtoOf, Bool.false_eq_true, List.contains_iff_mem] at hd
+    have hs := hnd.sort
+    cases w <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hs
+    cases hs
+    exact ⟨_, hd, _, rfl⟩
   cases b <;> first | (simp [allowed] at h; done) | skip
   · have hs := hnb.sort
     cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hs
@@ -3492,9 +3523,10 @@ theorem proved_sound {p : Program} {c : Cert} (hc : check p c = true) {q : Place
     simp only [Cert.name, AVal.inst.injEq] at hn
     obtain ⟨rfl, rfl⟩ := hn
     simp only [allowed, Bool.and_eq_true, List.any_eq_true, List.all_eq_true] at h
-    obtain ⟨h0, q, hq, hsub, h⟩ := h
-    refine Or.inr ⟨_, _, _, _, _, rfl, fun w => none (by simpa only [Cert.name] using h0), q, hq, ?_, fun r hr i w =>
-      none (by simpa only [Cert.name] using h r hr)⟩
-    simpa [Program.isSub] using hsub
+    obtain ⟨q, hq, ⟨hsub, h0⟩, h⟩ := h
+    refine Or.inr ⟨_, _, _, _, _, rfl, q, hq, by simpa [Program.isSub] using hsub,
+      fun w => proto (by simpa only [Cert.name] using h0), fun r hr i w hw => ?_⟩
+    obtain ⟨q', hq', hj⟩ := proto (o := .proto r i) (by simpa only [Cert.name] using h r hr) hw
+    exact ⟨q', by simpa using hq', hj⟩
 
 end Touchstone
