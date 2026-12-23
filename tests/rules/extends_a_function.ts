@@ -1,4 +1,4 @@
-// open: 8:53, 9:93, 11:206, 13:97, 15:169, 15:186, 15:206, 16:86, 16:119, 16:154, 17:106, 17:166, 19:50, 19:93, 19:140, 20:27, 20:37, 20:49, 20:61, 22:114, 23:62, 23:95, 25:113, 25:146, 27:185, 27:197, 27:219
+// open: 8:53, 9:93, 11:206, 13:97, 15:169, 15:186, 15:206, 16:86, 16:119, 16:154, 17:65, 17:98, 18:113, 19:106, 19:166, 21:50, 21:93, 21:140, 22:27, 22:37, 22:49, 22:61, 24:114, 25:62, 25:95, 27:113, 27:146, 29:185, 29:197, 29:219, 31:144, 31:265, 31:277
 // A class may extend a function: `super(...)` calls it for the instance, and what stands under its `prototype` is above that.
 const any = (x: any): any => x;
 let out = "";
@@ -14,6 +14,8 @@ const see = (x: any): void => { out += x === undefined ? "." : x instanceof A ? 
 // what it holds itself, whenever that came, under a name that is worked out too, and its getters
 { function F(this: any) { } any(F).s = new G(); class D extends any(F) { static own: any = new B(); static up(): any { return super.s; } } any(F).late = new H(); const x: H = any(D).s, y: G = any(D).late, z: H = any(D).up(); see(x); see(y); see(z); }
 { function F(this: any) { } any(F)["n" + out.length] = new G(); any(F)[3] = new H(); class D extends any(F) { } const x: B = any(D)["n" + (out.length)], y: B = any(D)[3]; see(x); see(y); }
+{ function F(this: any) { } any(F)["n" + out.length] = new G(); class D extends any(F) { } const x: B = any(D).n1; see(x); }
+{ function F(this: any) { } class D extends any(F) { } for (let i = 0; i < 2; i++) { any(F)[i] = new G(); const x: B = any(D)[i], y: G = any(D)[i]; see(x); see(y); } }
 { function F(this: any) { } Object.defineProperty(F, "g", { get(this: any): any { return this.own; } }); class D extends any(F) { static own: any = new G(); } const x: H = any(D).g; see(x); }
 // what it returns is what `new` gives, with the fields of the class, and of those below
 { function F(this: any): any { return new G(); } class D extends any(F) { d: any = new H(); constructor() { super(); this.e = new A(); } } class E extends D { f: any = new B(); }
@@ -25,4 +27,6 @@ const see = (x: any): void => { out += x === undefined ? "." : x instanceof A ? 
 { function F(this: any) { } class D extends any(F) { } const d = any(new D()); if (d instanceof any(F)) { const x: B = d; see(x); } else { const x: B = d; see(x); } }
 // one mixin on a function and on a class
 { function F(this: any) { this.v = new G(); } class P { v: any = new H(); } const mix = (C: any): any => class M extends C { }; const f: any = new (mix(F))(), p: any = new (mix(P))(), x: H = f.v, y: G = p.v, z: P = p, w: P = f; see(x); see(y); see(z); see(w); }
+// and that mixin on what it has made of the function
+{ function F(this: any) { this.v = new G(); } class P { v: any = new H(); } const mix = (C: any): any => class M extends C { me(): any { const x: P = this; see(x); return super.me; } }; const One = mix(F), Other = mix(P), Two = mix(One); const t: any = new Two(), x: A = t.v, y: A = t.me(); see(x); see(y); new Other().me(); }
 console.log(out);

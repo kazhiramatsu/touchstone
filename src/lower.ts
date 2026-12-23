@@ -124,8 +124,6 @@ const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
  *  that only the library can see in it (as an array has its length, and a map what it holds) and that a rule asks for. */
 const UNREAD: ReadonlySet<string> = new Set(["String", "node:events.EventEmitter"]);
-/** Under which nobody puts anything: what is found there stands under a name that was worked out. */
-const NOBODYS = "\ue001nobody";
 /** No program has this one, and what code from outside has got hold of may have something under it, as under any: an accessor, too. */
 const GONE = "\ue001gone";
 /** What the instruction looks into, or changes: where that comes from outside, code from there may run, or a proxy's trap. (Of what
@@ -676,10 +674,11 @@ class Lowering {
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {
     if (!this.aboveIs.size) return;
-    // (by all the names that are there, but for its `prototype`, of which the class has one of its own; and what is under none of them)
+    // (by all the names that are there, but for its `prototype`, of which the class has one of its own. What stands under a name that was worked out is found by each
+    //  of them, and by a number)
     const names = new Set(this.fns.flatMap(({ code }) => code.flatMap((i) => i.slice(1).filter((k) => typeof k === "string" && k !== "prototype" && !k.startsWith("\ue001")) as string[])));
     for (const [d, [f, n]] of this.belowAt) this.writing(this.places[d]!.home, () => {
-      for (const k of [...names, NOBODYS]) { const v = this.temp(n); this.emit(["own", v, f, k], n); this.emit(k === NOBODYS ? ["defineIndex", d, this.prim("str", n), v] : ["define", d, k, v], n); }
+      for (const k of names) { const v = this.temp(n); this.emit(["own", v, f, k], n); this.emit(["define", d, k, v], n); }
       const i = this.prim("num", n), v = this.temp(n);
       this.emit(["index", v, f, i], n);
       this.emit(["defineIndex", d, i, v], n);
@@ -3955,6 +3954,8 @@ class Lowering {
         if (sure) this.extending.set(t.expression.pos, sup);
       }
     }
+    // (where one of several has none, `super` finds what all objects have as well)
+    const parent = this.copiesOf(id).some((c) => this.classes[c]!.parent === null) ? null : cls.parent;
     // the code that runs for each instance, and the code that runs once for the class itself
     const body = (what: string, node: ts.Node, goal: number[] | undefined): number => {
       const f = this.fns.length, self = this.place("this", "this", node, goal, f);
@@ -3968,7 +3969,7 @@ class Lowering {
       this.self = this.fns[f]!.self;
       this.refined = this.constants();
       this.making = undefined;
-      this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
+      this.above = { parent, value: sup, fixed, home: ["class", id] };
       write(this.self);
       ({ fn: this.fn, self: this.self, refined: this.refined, making: this.making, above: this.above } = outer);
     };
@@ -3983,7 +3984,7 @@ class Lowering {
       if (ts.isSemicolonClassElement(m)) continue;
       if (ts.isIndexSignatureDeclaration(m) || (ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }
       if (ts.isClassStaticBlockDeclaration(m)) { this.take(m.body); inClass(() => this.block(m.body.statements)); continue; }
-      this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
+      this.above = { parent, value: sup, fixed, home: ["class", id] };
       if (ts.isConstructorDeclaration(m)) {
         if (!m.body) { this.takeAll(m); continue; }
         if (cls.ctor !== null) { this.refuse(m, "a constructor written twice"); continue; }
@@ -4003,7 +4004,7 @@ class Lowering {
         // (the name is worked out once, with the class: outside of it, where `super` is what it is there)
         this.above = above;
         const i = this.expr((m.name as ts.ComputedPropertyName).expression);
-        this.above = { parent: cls.parent, value: sup, fixed, home: ["class", id] };
+        this.above = { parent, value: sup, fixed, home: ["class", id] };
         if (!ts.isPropertyDeclaration(m)) {
           let on = d;
           if (!fixed) on = this.homeOf(id, m);

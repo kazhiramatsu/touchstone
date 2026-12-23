@@ -1,4 +1,4 @@
-// open: 9:31, 9:115, 12:36, 12:83, 12:120, 16:87, 20:59, 24:13, 24:94, 25:68, 27:102, 27:199, 29:194, 31:96, 34:51, 35:147
+// open: 9:31, 9:115, 12:36, 12:83, 12:120, 16:87, 20:59, 21:112, 25:13, 25:94, 26:68, 28:102, 28:199, 30:194, 32:96, 35:51, 36:147
 // A class may extend one of several, as that of a mixin does which is used for two: then it is as many classes, and an
 // instance has what stands above its own.
 const any = (x: any): any => x;
@@ -18,6 +18,7 @@ const see = (x: any): void => { out += x === undefined ? "." : x instanceof A ? 
 { class P { p = 1; } const mix = (C: any): any => class M extends C { m: any = new G(); };
   const One = mix(P), Two = mix(One); class L extends Two { l: any = new H(); }
   const l = any(new L()), x: P = l, y: G = l.m, z: L = l, w: L = new Two(); see(x); see(y); see(z); see(w); }
+{ class P { up(): any { return new G(); } } const mix = (C: any): any => class M extends C { up(): any { const x: G = super.up(); see(x); return new H(); } }; const One = mix(P), Two = mix(One); new Two().up(); }
 // an instance of one is none of the other
 { class P { p = 1; } class Q { q = 1; } const mix = (C: any): any => class M extends C { }; const x: any = new (mix(P))(), K = mix(Q); if (x instanceof P) { const y: P = x; see(y); } else { const y: P = x; see(y); } if (x instanceof K) { const y: Q = x; see(y); } }
 // getters, and a hook that a class below writes
