@@ -22,9 +22,11 @@ export class Maker {
   mark() { const m = `K${this.i}_${this.k++}`; this.marks.push(m); return `new ${m}()`; }
   /** A name by itself, and one that nobody knows before the program runs. */
   name() { return this.r.pick(["x", "x", "y", "m", "g", "1", "0", "length", "toString", "constructor"]); }
+  /** (That no text which a program makes as it runs is one of seven names is assumed, see DESIGN: `constructor` is one of them.) */
+  made() { const k = this.name(); return k === "constructor" ? "toString" : k; }
   key() {
     const r = this.r;
-    return r.pick([() => `named("${this.name()}")`, () => `named("${this.name()}")`, () => `"${this.name()}"`, () => `"${r.pick(["x", "y"])}" + (c < 0 ? "!" : "")`, () => "c", () => "c++ % 3", () => "c + 1", () => "1", () => "sym", () => "reg", () => "true", () => "undefined", () => "-1", () => "1n",
+    return r.pick([() => `named("${this.made()}")`, () => `named("${this.made()}")`, () => `"${this.name()}"`, () => `"${r.pick(["x", "y"])}" + (c < 0 ? "!" : "")`, () => "c", () => "c++ % 3", () => "c + 1", () => "1", () => "sym", () => "reg", () => "true", () => "undefined", () => "-1", () => "1n",
       () => `({ toString(): any { ${this.see("this")}; return "${r.pick(["x", "y", "1"])}"; } })`, () => `[named("${r.pick(["x", "y"])}")]`])();
   }
   body() {
