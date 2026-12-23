@@ -501,7 +501,7 @@ const oneOf = (rejects: boolean): LibraryCall => (o, [from], d) => {
   const r = promised(o);
   o.emit(["set", r.p, VALUES, eachAwaited(o, from)]);
   // (an AggregateError, whose `errors` are what the promises are rejected with)
-  if (rejects) { const e = o.temp(), why = o.temp(); o.emit(["new", e, o.classOf("Error"), [undef(o), undef(o)]]); o.emit(["catch", why]); o.emit(["set", e, "errors", listOf(o, why)]); o.emit(["throw", e]); }
+  if (rejects) { const e = o.temp(), why = o.temp(); o.emit(["catch", why]); o.emit(["new", e, o.classOf("AggregateError"), [listOf(o, why), undef(o), undef(o)]]); o.emit(["throw", e]); }
   o.emit(["copy", d, r.p]);
   return true;
 };
@@ -717,7 +717,7 @@ const array: LibraryCall = (o, args, d, said, more) => {
 
 export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView"];
 /** The classes of what is thrown. */
-export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError"];
+export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError"];
 /** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
  *  copied arrays, so that even a cycle, or two paths to the same copy, lead to the same stores. What stands in
  *  them is a copy in turn, never the original. Collections and dates keep the library's prototype. */
@@ -739,14 +739,14 @@ const clone: LibraryCall = (o, [from, options], d) => {
     return { is: c, q };
   });
   // (an error's copy is one of the library's: of which class its name says. That and its message become texts, as they have where
-  //  the error was made; of what else it has the stack and the cause go over. What is made as an object is none, nor a collection,
+  //  the error was made, and one of several errors is copied as a plain one; of what else it has the stack and the cause go over. What is made as an object is none, nor a collection,
   //  whatever it inherits from)
   if (ERRORS.some((k) => o.names(k))) {
     const things = o.temp(), errors = o.temp(), q = o.temp(), is = o.classOf("Error");
     o.emit(["assume", things, all, ["made", "literal"], false]);
     o.emit(["assume", errors, things, ["inst", is], true]);
     read(o, errors, "stack");
-    for (const k of ERRORS) if (k === "Error" || o.names(k)) o.emit(["new", q, o.classOf(k), [prim(o, "str")]]);
+    for (const k of ERRORS) if (k === "Error" || (k !== "AggregateError" && o.names(k))) o.emit(["new", q, o.classOf(k), [prim(o, "str")]]);
     o.emit(["set", q, "cause", copies]);
     kept.push({ is, q });
   }
@@ -1043,7 +1043,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   // (an array of numbers is shared by threads, and each of these gives what it has had there)
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, toNumber])),
   "Atomics.wait": toString, "Atomics.isLockFree": toBoolean,
-  ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, [message, options], d) => { o.emit(["new", d, o.classOf(k), [message ?? undef(o), options ?? undef(o)]]); return true; }])),
+  ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["new", d, o.classOf(k), (k === "AggregateError" ? [0, 1, 2] : [0, 1]).map((i) => args[i] ?? undef(o))]); return true; }])),
   ...Object.fromEntries(NUMBERS.flatMap((k): [string, LibraryCall][] => [
     [`${k}.from`, (o, [from, f, self], d) => {
       if (from === undefined) return false;
@@ -1707,6 +1707,15 @@ const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o
 
 /** An error's own property, which no accessor of a class below sees being made. */
 const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define", e, k, v]);
+/** What the constructor of every error does with a message and options. */
+function failed(o: Out, self: number, message: number, options: number): void {
+  const object = o.temp(), text = prim(o, "str");
+  o.emit(["coerce", message]);
+  for (const k of ["name", "message", "stack"]) has(o, self, k, text);
+  for (const t of ["object", "function"]) o.emit(["assume", object, options, ["typeof", t], true]);
+  has(o, self, "cause", read(o, object, "cause"));
+  headed(o, self);
+}
 /** The first line of a stack is made when somebody reads it, of the name and the message that are there then, as the text of
  *  the error is: so they are asked for at any time from here on. */
 function headed(o: Out, e: number): void { for (const k of ["name", "message"]) o.emit(["coerce", read(o, e, k)]); }
@@ -1726,16 +1735,11 @@ const constructors: LibraryFunction = [0, (o, self) => { const c = o.temp(); the
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
   ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"], texts: ["name", "message"],
-    ctor: [2, (o, self, [message, options]) => {
-      const object = o.temp(), text = prim(o, "str");
-      o.emit(["coerce", message!]);
-      for (const k of ["name", "message", "stack"]) has(o, self, k, text);
-      for (const t of ["object", "function"]) o.emit(["assume", object, options!, ["typeof", t], true]);
-      has(o, self, "cause", read(o, object, "cause"));
-      headed(o, self);
-    }],
+    ctor: [2, (o, self, [message, options]) => failed(o, self, message!, options!)],
     methods: [[["toString"], [0, (o, self, _args, d) => { headed(o, self); o.emit(["prim", d, "str"]); }]]] }],
-  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [] }]),
+  // (one of several errors puts what it iterates into an array of its own)
+  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [],
+    ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }) }]),
   ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],

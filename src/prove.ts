@@ -816,8 +816,8 @@ class Prover {
     const { x, f, n } = this, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
-    // (one of the library's classes: a `Map`, an iterator)
-    const collection = c !== undefined && this.p.classes[c]!.members.some((m) => m[1] === "method" && this.library.has(m[2])), deep = this.way.depth + (this.library.has(f) ? DEEPER : 0), text = `${f} ${n} in all`;
+    // (one of the library's classes: a `Map`, an iterator, an error)
+    const collection = c !== undefined && this.p.classes[c]!.library === true, deep = this.way.depth + (this.library.has(f) ? DEEPER : 0), text = `${f} ${n} in all`;
     // (what the library makes for one of its objects belongs to that one, however many there are)
     const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
     const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;

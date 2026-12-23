@@ -214,6 +214,8 @@ for (const c of ERRORS) program(`${c} and a class below it`, (m) => {
   for (const own of ["name: any = K;", "get name(): any { console.log(this.more); return K; }", "get message(): any { return K; } set message(v: any) { console.log(v); }", "get cause(): any { return K; }", "get stack(): any { return K; }", "errors: any = [K];", "toString(): any { return this.more; }"])
     m.line(`class Own extends ${c} { more: any = ${m.args(["K"])}; ${m.args([own])} } const e: any = new Own("a"); ${reads}`);
   m.line(`const e: any = new ${c}("a"); e.name = ${m.args(["K"])}; e.message = ${m.args(["K"])}; e.stack = ${m.args(["K"])}; ${reads.replace("console.log(e, [e], { in: e }, JSON.stringify(e)); ", "")}`);
+  if (c === "AggregateError") for (const how of ["new ", ""]) for (const [from] of ITERABLES) for (const as of [["K"], ["K", "{ cause: K }"], ["undefined", "ASKED(cause: K)"], []])
+    m.line(`const e: any = ${how}(${c} as any)(${filled(m, [from!, ...as])}); console.log(typeof e.errors, e.errors.length, typeof e.errors[0]); ${reads}`.replace(`(${c} as any)`, how ? `(${c} as any)` : c));
   m.line(`try { (undefined as any).x; } catch (e: any) { console.log(e instanceof ${c}, e.constructor === ${c}, typeof e.message); if (e instanceof ${c}) { const x: K1 = e as any; void x; } }`);
 });
 
