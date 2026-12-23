@@ -665,9 +665,10 @@ class Lowering {
       if (s.declarations[0] === n.parent) this.redeclared.add(n);
       else if (ts.isVariableDeclaration(of) && !(ts.getCombinedNodeFlags(of) & ts.NodeFlags.BlockScoped)) { one.set(n, s); this.redeclared.add(n); }
     }
-    if (!one.size) return;
-    const { checker } = this, at = checker.getSymbolAtLocation.bind(checker);
-    this.checker = Object.assign(Object.create(checker), { getSymbolAtLocation: (n: ts.Node) => one.get(n) ?? at(n) });
+    // (what a condition says is asked again wherever it is used: a name is asked for twenty times, and TypeScript looks it up each time)
+    const { checker } = this, asked = new Map<ts.Node, ts.Symbol | undefined>(one);
+    const at = (n: ts.Node): ts.Symbol | undefined => { let s = asked.get(n); if (s === undefined && !asked.has(n)) asked.set(n, (s = checker.getSymbolAtLocation(n))); return s; };
+    this.checker = Object.assign(Object.create(checker), { getSymbolAtLocation: at });
   }
 
   run(): Lowered {
