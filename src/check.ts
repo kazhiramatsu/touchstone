@@ -6,7 +6,7 @@ import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { ARRAY_GETTERS, ARRAY_SETTERS, calledFor, CUSTOM, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, calledFor, CUSTOM, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { asksArrays, plain } from "./tables.ts";
 
@@ -131,12 +131,13 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, extending, bases, classOf, copies }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && holds(proof, calledFor(i), theirs));
+  const through = behind(p, proxies, proof);
   const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
-    owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i)?.is === "member")) };
+    owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));
   for (const [d, c] of copies) numbers.get(c)!.push(d);
@@ -169,7 +170,7 @@ const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): b
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
 /** Where something from outside may be called for an array of numbers or one of the library's own things. It may put something on that under a name, for
  *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
-export function named({ program: p, at, prototypeAt }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
+export function named({ program: p, at, proxies, prototypeAt }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
   const bare = (v: AVal): boolean => v[0] === "nums" || v[0] === "shared" || ((v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
   const why = "calling something from outside for an array of numbers or one of the library's own things";
   // (and code that has got one of the library's prototypes, or anything that leads there, may put on that what every array finds)
@@ -180,18 +181,24 @@ export function named({ program: p, at, prototypeAt }: Lowered, proof: Proof): {
   const runs = p.fns.flatMap(({ code }, f) => (!proof.runs(f) ? [] : code)), own = new Set(runs.flatMap((i) => (i[0] === "define" && (i[2] === ARRAY_GETTERS || i[2] === ARRAY_SETTERS) ? proof.at(i[1]).flatMap(({ value: v }) => (v[0] === "arr" ? [JSON.stringify(v)] : [])) : [])));
   const inherited = (i: Instr): boolean => own.size > 0 && holds(proof, i[0] === "relink" ? i[2] : (i[0] === "set" || i[0] === "define" || i[0] === "preset") && (i[2] === "__proto__" || i[2] === "prototype") ? i[3] :
     (i[0] === "setIndex" || i[0] === "defineIndex") && holds(proof, i[2], (v) => v[0] === "const" && (v[2] === "__proto__" || v[2] === "prototype")) ? i[3] : undefined, (v) => own.has(JSON.stringify(v)));
+  const through = behind(p, proxies, proof);
   return lost.concat(p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
-    const put = given(proof, i, told);
-    return [...(callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [why] : []), ...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
+    const put = given(proof, i, through, told);
+    return [...(callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [why] : []), ...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
 }
+/** May an array stand behind a proxy? What is stored on that is stored on the array, if no trap takes it. */
+const behind = (p: Lowered["program"], proxies: boolean, proof: Proof): boolean => proxies && holds(proof, p.out, (v) => v[0] === "arr");
 type Given = { is: "member" | "symbol"; k?: string } | undefined;
 /** Does the program give an array something in place of what every array has? "member": in place of a method, or under a text of which
  *  nobody knows more. "symbol": under one of the language's symbols, by which whoever goes through the array would ask for it,
  *  or one that may be such (`told`). */
-function given(proof: Proof, i: Instr, told = false): Given {
-  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr")) return undefined;
-  const under = (k: string): Given => { const is = asksArrays(k); return is && { is, k }; };
+function given(proof: Proof, i: Instr, through: boolean, told = false): Given {
+  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr" || through && v[0] === "outside")) return undefined;
+  // (what is stored as an array's `constructor` the kernel refuses, but not behind a proxy. What Node shows an array by, it is shown by: `showThemselves` in lower.ts)
+  const under = (k: string): Given => { const is = through && k === "constructor" ? "symbol" : k === CUSTOM ? undefined : asksArrays(k); return is && { is, k }; };
+  // (above an array there may be nothing)
+  if (i[2] === ABOVE && !holds(proof, i[3], (v) => v[0] !== "undef" && v[0] !== "const" && v[0] !== "prim")) return undefined;
   if (typeof i[2] === "string") return under(i[2]);
   // (what is no primitive is asked for a text, and a symbol that the library has a name for stands there under that)
   const all = proof.at(i[2]).map(({ value: v }): Given => (v[0] === "const" ? under(v[2]) : told && (v[0] === "outside" || v[0] === "prim" && v[1] === "other") ? { is: "symbol" } : v[0] === "undef" || v[0] === "prim" && v[1] !== "str" ? undefined : { is: "member" }));

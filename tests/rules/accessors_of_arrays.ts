@@ -1,4 +1,4 @@
-// open: 10:6, 11:29, 12:29, 13:6, 14:28, 15:6, 18:60, 18:115, 22:54, 27:6, 31:6, 36:46, 37:48, 38:53, 39:44, 43:33
+// open: 10:6, 11:29, 12:29, 13:6, 14:28, 15:6, 18:60, 18:115, 22:54, 27:6, 31:6, 36:46, 37:48, 38:53, 39:44, 43:50, 44:44, 48:33
 // What an array's getter gives stands there for whoever goes through the array, and its setter is called with what is stored there.
 class A { a = 1; }
 class B { b = 1; }
@@ -37,6 +37,11 @@ if (p.a instanceof A) { void [...runs]; used(p.a); }
 if (p.b instanceof A) { const [x] = runs; used(p.b); }
 if (p.c instanceof A) { const x = { ...runs }; used(p.c); }
 if (p.d instanceof A) { runs.push(1); used(p.d); }
+const q: any = { a: new A(), b: new A() }, looked: any = [];
+Object.defineProperty(looked, 0, { get() { q.a = q.b = there; return 1; } });
+const steps: any = looked.values();
+if (q.a instanceof A) { looked.includes(1); used(q.a); }
+if (q.b instanceof A) { steps.next(); used(q.b); }
 let n = 0;
 const turns: any = [];
 Object.defineProperty(turns, 0, { get() { return n++ ? there : new A(); } });

@@ -1104,8 +1104,11 @@ is defined and in the trap of a proxy (`Reflect.set(t, k, v, r)`).
   some other place asks for one the rules cannot say, so this list is trusted, like the rest of what the library does.
 - **A text of an array is the kernel's** (`arrayCoercers`): wherever one is made of it, its own `[Symbol.toPrimitive]`, `valueOf`, `toString`
   and `join` are called.
+- **A proxy without a trap hands all on**: what the program stores on something from outside is taken for stored on every array that has gone
+  out, in a program that names `Proxy`. (That code from outside puts nothing there itself is still assumed.)
 - **Not under one of the language's symbols** (`xs[Symbol.iterator] = f`): each loop, spread and pattern would have to ask for it. A
-  proxy's trap may be told one and store under it, so what the program names anywhere, or a trap is told by the language, counts. Nor
+  proxy's trap may be told one and store under it, so what the program names anywhere, or a trap is told by the language, counts, and so
+  does what `Object.assign` and `Object.defineProperties` copy. Nor
   under `constructor`, by which the array's methods choose what they make.
 
 Asked of it: 9 new faults in the kernel and 14 in the checker, and a hundred small programs beside Node.
@@ -1157,7 +1160,7 @@ array, and needs none (`ofArrays` in src/library.ts):
   called once where it is defined, for no instruction has a time.
 - **The setter is called with all that the array may have there.** What is stored stays there as well, which is more than is true.
 - **It may run wherever an element is read or stored** (`effect`): what a test has said does not hold beyond a loop over an array, a
-  pattern or a spread, in a program that gives anything an accessor under a number.
+  pattern, a spread, a method that only compares the elements, or the next step of an iterator, in a program that gives anything an accessor under a number.
 - **Its `this` is the array.** Where something else asks, there is no rule: what inherits from such an array (`named` in check.ts) and
   `Reflect.get` and `Reflect.set` with a receiver. Code from outside, a proxy among it, finds the functions on the array under names of
   their own (ARRAY_GETTERS), and so does a descriptor.

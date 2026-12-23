@@ -674,6 +674,12 @@ function listed(o: Out, v: number, all?: true): number {
   unmade(o, v, all, under);
   return names;
 }
+/** Who copies all that the thing has takes what stands under the language's symbols as well. (Of an object nobody asks whether a text
+ *  may be one; of an array the lowering has to know, `given` in check.ts.) */
+function alsoSymbols(o: Out, names: number, v: number): number {
+  for (const k of o.symbols) { const own = o.temp(), t = o.temp(); o.emit(["own", own, v, k]); o.emit(["const", t, "str", k]); o.emit(["copy", names, where(o, t, own)]); }
+  return names;
+}
 function unmade(o: Out, v: number, all: true | undefined, each: (k: string, there: number) => void): void {
   if (all) {
     const proto = o.temp(), theirs = o.temp(), f = o.temp();
@@ -749,6 +755,8 @@ const clone: LibraryCall = (o, [from, options], d) => {
   o.emit(["obj", object]);
   o.emit(["defineIndex", object, prim(o, "str"), copies]);
   o.emit(["putNamed", array, copies]);
+  // (and there may be something in place of a method, which is no function)
+  if (o.owns) o.emit(["defineIndex", array, prim(o, "str"), copies]);
   const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
     const c = o.classOf(k), q = o.temp();
     o.emit(["new", q, c, []]);
@@ -942,7 +950,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["assume", other, to, ["made", "literal"], false]);
     for (const s of from) {
       copying(o, s);
-      const name = listed(o, s);
+      const name = alsoSymbols(o, listed(o, s), s);
       if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
       o.emit(["setIndex", other, name, owned(o, s)]);
     }
@@ -1002,7 +1010,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["copy", d, to ?? undef(o)]); return true; },
   "Reflect.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["prim", d, "bool"]); return true; },
   // (each of what the second has itself is a descriptor, under a name that nobody here knows)
-  "Object.defineProperties": (o, [to, all], d) => { defined(o, to ?? undef(o), all === undefined ? undef(o) : listed(o, all), undefined, owned(o, all ?? undef(o))); o.emit(["copy", d, to ?? undef(o)]); return true; },
+  "Object.defineProperties": (o, [to, all], d) => { defined(o, to ?? undef(o), all === undefined ? undef(o) : alsoSymbols(o, listed(o, all), all), undefined, owned(o, all ?? undef(o))); o.emit(["copy", d, to ?? undef(o)]); return true; },
   "Object.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
   "Reflect.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
   "Object.getOwnPropertyDescriptors": (o, [v], d) => { o.emit(["obj", d]); if (v !== undefined) { librarySymbols(o, v); o.emit(["setIndex", d, prim(o, "str"), descriptor(o, v, undefined, undefined)]); unmade(o, v, true, (k, there) => o.emit(["define", d, k, where(o, descriptor(o, v, undefined, k), there)])); } return true; },
@@ -1410,8 +1418,8 @@ const puts: ArrayCall = (o, a, args, d) => { for (const v of args) o.emit(["putE
 const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["elem", d, a]); };
 /** The same, and the others move. */
 const moving = (f: ArrayCall): ArrayCall => (o, a, args, d) => { moves(o, a); f(o, a, args, d); };
-/** Compared with ===; only the start index becomes a number. */
-const seeks = (k: PKind): ArrayCall => (o, _a, args, d) => { coerce(o, args.slice(1)); o.emit(["prim", d, k]); };
+/** Compared with ===; only the start index becomes a number. (The elements are read all the same, and one may have a getter.) */
+const seeks = (k: PKind): ArrayCall => (o, a, args, d) => { coerce(o, args.slice(1)); if (o.accessors.size) element(o, a); o.emit(["prim", d, k]); };
 const folds: ArrayCall = (o, a, args, d) => {
   const x = element(o, a);
   o.emit(["copy", d, args[1] ?? x]);

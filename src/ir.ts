@@ -214,6 +214,8 @@ export const DISPOSE = "\ue001dispose";
 export const ASYNC_DISPOSE = "\ue001asyncDispose";
 /** And the one of Node's under which it asks what it shows how to do that, `inspect.custom`. */
 export const CUSTOM = "\ue001custom";
+/** Where something from outside keeps what the program has put above it. */
+export const ABOVE = "\ue001above";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
 /** What the instances of the library's classes find, and nothing else. */

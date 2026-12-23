@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -51,6 +51,8 @@ export interface Lowered {
   apart: Apart;
   /** For a goal that names no class of the program, the type that asks for it. */
   unmet: Map<number[], string>;
+  /** Does the program name `Proxy`? */
+  proxies: boolean;
   /** Do the goals of casts, and of what generic functions give, stand for tests? */
   tested: boolean;
   /** Does it hold as well where code from outside has got hold of something that the program made? (`Meant.meets`) */
@@ -120,7 +122,6 @@ interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
  *  stores to `__proto__`.) */
 const BARE = "\ue001bare";
 /** And here stands what has become the prototype of something from outside. */
-const ABOVE = "\ue001above";
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
@@ -698,7 +699,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, prototypeAt: this.prototypeAt };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt };
   }
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {
@@ -795,6 +796,8 @@ class Lowering {
     const arrays = of(given, [["arr"], true]);
     say(["putElem", arrays, gone]);
     say(["putNamed", arrays, gone]);
+    // (behind a proxy without a trap an array takes what the program stores on the proxy, whatever name it has)
+    if (this.replaces && this.proxies) { const any = this.temp(n); say(["prim", any, "str"]); say(["defineIndex", arrays, any, gone]); }
     say(["throw", gone]);
     say(["catch", caught]);
     say(["assume", back, caught, ["there", given], true]);
@@ -1026,7 +1029,7 @@ class Lowering {
   /** And has it a `value` that is written there? */
   private hasValue(e: ts.Expression | undefined): boolean {
     e = e && bare(e);
-    return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => ts.isPropertyAssignment(p) && !isPrototype(p.name)) && e.properties.some((p) => this.nameOf(p.name!) === "value");
+    return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.some((p) => this.nameOf(p.name!) === "value") && e.properties.every((p) => ts.isPropertyAssignment(p) && !isPrototype(p.name));
   }
   private givesValues(e: ts.Expression | undefined): boolean {
     e = e && bare(e);
@@ -2194,8 +2197,8 @@ class Lowering {
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
-        // (the next step of a borrowed array iterator can run the receiver's getters)
-        const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
+        const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: SIZED.has(i[3]) ? ["size"] : [], guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
