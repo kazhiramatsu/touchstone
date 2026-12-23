@@ -6,17 +6,17 @@ array_alias_to_parameter.ts
   12:44 receiver .items: B (a consequence)
 
 generic_load_as_T.ts
-  6:15 parameter a: something from outside the program, the object made at 19:22
-  8:36 receiver .items: something from outside the program, the object made at 19:22 (a consequence)
-  16:7 variable loaded: something from outside the program
-  22:73 receiver .items: something from outside the program (a consequence)
+  6:15 parameter a: a string, a number, a boolean, the array made at 15:44, the object made at 15:44, the object made at 19:22
+  8:36 receiver .items: a string, a number, a boolean, the array made at 15:44, the object made at 15:44, the object made at 19:22 (a consequence)
+  16:7 variable loaded: a string, a number, a boolean, the array made at 15:44, the object made at 15:44
+  22:73 receiver .items: a string, a number, a boolean, the array made at 15:44, the object made at 15:44 (a consequence)
   22:136 receiver .items: the object made at 19:22
 
 generic_load_push.ts
-  10:16 parameter c: something from outside the program (a consequence)
-  12:33 receiver .names: something from outside the program (a consequence)
-  12:54 receiver .names: something from outside the program (a consequence)
-  18:7 variable c: something from outside the program
+  10:16 parameter c: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
+  12:33 receiver .names: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
+  12:54 receiver .names: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
+  18:7 variable c: a string, a number, a boolean, the array made at 9:44, the object made at 9:44
 
 in_narrowing_and_guard.ts
   13:55 receiver .items: the object made at 9:16

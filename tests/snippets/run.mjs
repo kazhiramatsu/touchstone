@@ -11,25 +11,27 @@
 // test of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say
 // what a thing is), born (what an instance has when code first sees it), called (functions called with a `this` that is given
 // to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
-// printing asks for), worked (members under names that are worked out, the library's symbols, `arguments`), yields (generators),
-// awaits (promises and async functions) or streams (async generators and `for await`). WHERE says in what each snippet is
-// written, where that is not a function of its own: one of `WHERE` below, or `all` for a batch in each.
+// printing asks for), worked (members under names that are worked out, the library's symbols, `arguments`), handed (what goes to
+// code that nobody has read and what comes from there, and proxies: with few in a batch, for all that goes there is put
+// together), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
+// in what each snippet is written, where that is not a function of its own: one of `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isGeneratorObject, isProxy } from "node:util/types";
 import vm from "node:vm";
 import { Console } from "node:console";
 import { Writable } from "node:stream";
 import ts from "typescript";
 import { load } from "../../src/check.ts";
-import { EACH, ERRORS } from "../../src/library.ts";
+import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
-import { answers, mayNumber } from "../../src/tables.ts";
+import { answers, mayNumber, plain } from "../../src/tables.ts";
 import "../sparing.ts";
 // (a promise that a snippet rejects and nobody catches is no fault of the snippet's)
 process.on("unhandledRejection", () => { });
-const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? 120);
+const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? (grammar === "handed" ? 4 : 120));
 const { Maker, HEAD: OWN, PRINTS = false } = await import(`./${grammar}.mjs`);
 // (what is printed goes nowhere, and Node looks at it all the same where that is asked for)
 const nowhere = new Writable({ write(_text, _as, done) { done(); } }), quiet = PRINTS ? new Console(nowhere, nowhere) : { log() { }, error() { } };
@@ -70,14 +72,29 @@ function moved(s, i, to) {
   return { ...s, text: s.text.slice(0, at) + WHERE[to](i, s.text.slice(at + start.length, -1)) };
 }
 const dir = mkdtempSync(join(tmpdir(), "touchstone-snippets-")), file = join(dir, "snippets.ts");
+/** What the library has itself in the place where a batch runs, with its name in a certificate. */
+const THEIRS = `(() => {
+  const all = new Map(), own = (x, k) => { for (; (typeof x === "object" || typeof x === "function") && x !== null && !all.has(x); x = Object.getPrototypeOf(x)) { all.set(x, k ?? "shared"); for (const d of Object.values(Object.getOwnPropertyDescriptors(x))) { own(d.value); own(d.get); own(d.set); } } };
+  const classes = Object.entries(Object.getOwnPropertyDescriptors(globalThis)).filter(([, d]) => typeof d.value === "function" && d.value.prototype);
+  for (const [k, d] of classes) if (k !== "Object" && !all.has(d.value.prototype)) { const up = Object.getPrototypeOf(d.value.prototype); own(up); own(d.value.prototype, "proto " + k); }
+  for (const x of [(function* () { })(), (async function* () { })()]) own(Object.getPrototypeOf(Object.getPrototypeOf(x)), "proto " + (Symbol.iterator in x ? "${GENERATOR}" : "${ASYNC_GENERATOR}"));
+  for (const x of [globalThis, new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator](), [].keys().map((x) => x), "".matchAll(/./g), (async () => { })]) own(Object.getPrototypeOf(x));
+  for (const [, d] of Object.entries(Object.getOwnPropertyDescriptors(globalThis))) own(d.value);
+  return all;
+})()`;
 
+/** (Where all that a batch hands out may be stored in all of it under any name, that is more than is worth waiting for: half of
+ *  the batch is less than half of that.) */
+const room = grammar === "handed" ? 2_000_000 : Infinity, proven = (l) => prove(l.program, { ...l, room, most: room });
 /** The snippets with what each `see` saw that the certificate lacks; undefined for a batch that is refused. */
 function run(snippets) {
   const text = HEAD + snippets.map((s) => `${s.text}\nfuel = 60; try { ${s.call}; } catch { }`).join("\n") + "\nexport {};\n";
   writeFileSync(file, text);
   const { program, source } = load(file);
   if (source.parseDiagnostics.length) return { refused: "parse: " + source.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ") + " at " + JSON.stringify(text.slice(Math.max(0, d.start - 60), d.start + 20)))[0] };
-  const l = lower(program, source), proof = prove(l.program, l);
+  let l = lower(program, source), proof = proven(l);
+  // (`check` in src/check.ts does the same)
+  if (!l.meets && proof.at(l.program.out).some(({ value }) => !plain(value))) { l = lower(program, source, { meets: true }); proof = proven(l); }
   if (!proof.finished) return { refused: "more than there is room for" };
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
   // what the certificate has at each `see`
@@ -98,8 +115,8 @@ function run(snippets) {
   // what it is given when the program runs
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   // (of an object whose prototype changes its class says what it is as it makes it, and an own `$` that it is none's)
-  const saw = new Map(), known = new WeakMap();
-  const kind = (v) => (v === undefined || v === null ? "undef" : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "made", "shown", "worked"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(madeBy(Object.getPrototypeOf(v)?.constructor)) ?? "obj");
+  const saw = new Map(), known = new WeakMap(), place = vm.createContext({ }, { microtaskMode: "afterEvaluate" }), theirs = vm.runInContext(THEIRS, place);
+  const kind = (v) => (v === undefined || v === null ? "undef" : isProxy(v) || known.get(v) === "outside" ? "outside" : isGeneratorObject(v) ? GENERATOR : typeof v === "object" && theirs.has(v) ? theirs.get(v) : typeof v === "object" && theirs.get(Object.getPrototypeOf(v)) === `proto ${GENERATOR}` ? `proto ${GENERATOR}` : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : "other"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "made", "shown", "worked"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(madeBy(Object.getPrototypeOf(v)?.constructor)) ?? "obj");
   // (what `new` makes of a function of the program's is of no class)
   const madeBy = (f) => (typeof f === "function" && !/^class\b|\{ \[native code\] \}$/.test(Function.prototype.toString.call(f)) ? "obj" : f?.name);
   // (what Node makes to show something is of a class that may be called anything there)
@@ -110,12 +127,14 @@ function run(snippets) {
   const body = js.replace(/const (see|known) = [^\n]*\n/g, "").replace("let fuel = 0;", "let fuel = 0; const setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;
   // (what waits runs when the rest has: then everything has been seen)
-  try { vm.runInNewContext(`"use strict"; (() => {\n${body}\n})();`, { see: record, known: (v, name) => known.set(v, name), console: quiet, TextEncoder, TextDecoder }, { timeout: snippets.length > 1 ? 10000 : 300, microtaskMode: "afterEvaluate" }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
+  Object.assign(place, { see: record, known: (v, name) => known.set(v, name), console: quiet, TextEncoder, TextDecoder });
+  try { vm.runInContext(`"use strict"; (() => {\n${body}\n})();`, place, { timeout: snippets.length > 1 ? 10000 : 300 }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
   const out = [];
   let seen = 0;
-  // (what comes from outside may be whatever the library makes of nothing of the program's)
-  const library = /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
-  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !(k[0] === "#" ? prim(k, c.prims) : c.has(k)) && !(c.has("outside") && library.test(k))) out.push({ id, saw: k, has: c ? [...c, ...c.prims.map((v) => v.join(" "))] : undefined }); }
+  // (what comes from outside may be whatever the library makes of nothing of the program's, and what it makes for code from there)
+  const library = grammar === "handed" ? /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|Map|Function|(proto )?\(generator\)|.*Iterator|)$/ : /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
+  const lies = (k, c) => c.has(k) || (c.has("outside") && library.test(k)) || (c.has("shared") && /^(proto .*|shared|fn)$/.test(k) && !/^proto [A-Z]\d/.test(k));
+  for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !(k[0] === "#" ? prim(k, c.prims) : lies(k, c))) out.push({ id, saw: k, has: c ? [...c, ...c.prims.map((v) => v.join(" "))] : undefined }); }
   return { misses: out, seen, sees: has.size, ran: saw.size };
 }
 

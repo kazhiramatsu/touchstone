@@ -8,6 +8,7 @@ import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { NUMBERED, SYMBOLS, sources, target, type AVal } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
+import { plain } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
@@ -71,6 +72,8 @@ export interface Result {
   gaps: { why: string; node: ts.Node }[];
   /** The kernel refused what the prover thought complete: a fault of this tool, not of the program. */
   fault: string | undefined;
+  /** Something that the program made has got to code from outside, and the lowering has taken for granted that nothing does. */
+  lets?: true;
 }
 
 /** Faults of the lowering that show in the program alone: a place that is read or asked about and that no instruction ever
@@ -105,9 +108,11 @@ export function position(n: ts.Node, end = false): string {
 }
 
 export function check(path: string, limit = Infinity, meant?: Meant): Result {
-  const { file, lowered } = read(path, meant);
-  letGo();
-  return answer(file, lowered, limit);
+  return twice((meets) => {
+    const { file, lowered } = read(path, { ...meant, meets });
+    letGo();
+    return answer(file, lowered, limit);
+  });
 }
 /** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
 function read(path: string, meant?: Meant): { file: ts.SourceFile; lowered: Lowered } {
@@ -116,7 +121,9 @@ function read(path: string, meant?: Meant): { file: ts.SourceFile; lowered: Lowe
   return { file: source, lowered: lower(program, source, meant) };
 }
 
-export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => answer(source, lower(program, source, meant), limit);
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => twice((meets) => answer(source, lower(program, source, { ...meant, meets }), limit));
+/** The answer, and where something of the program's has got to code from outside, that for the program written with that in mind. */
+function twice(answer: (meets: boolean) => Result): Result { const r = answer(false); return r.lets ? answer(true) : r; }
 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
@@ -124,6 +131,8 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit });
   const base = { file, lowered, proof };
   if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
+  // (all that gets there is in the certificate, or the kernel does not take it: if this says that nothing does, nothing does)
+  if (!lowered.meets && proof.at(p.out).some(({ value: v }) => !plain(v))) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, lets: true };
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
@@ -157,10 +166,10 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
       const else_ = proof.isOne(value, goal[1]), name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
       if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
     }
-    // (a value from outside may be a primitive too: one thing to say, when they come by one way)
-    const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join();
+    // (a value from outside may be a primitive too, and all that has got there: one thing to say, when they come by one way)
+    const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join(), theirs = [p.out, p.kept].map((q) => `\`${places[q]!.name}\``);
     const outside = told.find((s) => s.value[0] === "outside");
-    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", after: undefined, strays: told.filter((s) => !outside || s.value[0] !== "prim" || way(s) !== way(outside)) };
+    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", after: undefined, strays: told.filter((s) => !outside || s === outside || (s.value[0] !== "prim" || way(s) !== way(outside)) && !s.route.some((x) => theirs.includes(x.what))) };
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
@@ -229,5 +238,6 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]), i = l.program.fns[f]!.code[n]!; return i[0] === "fn" ? `the prototype of the function ${l.program.fns[i[2]]!.name}` : l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": return "an array of numbers of the library's";
     case "outside": return "something from outside the program";
+    case "shared": return "one of the library's own things";
   }
 }

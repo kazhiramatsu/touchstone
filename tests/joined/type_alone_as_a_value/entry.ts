@@ -1,4 +1,4 @@
-// no rule: entry.ts:7:16, entry.ts:7:20, entry.ts:10:16, entry.ts:10:20, entry.ts:13:19, entry.ts:13:23
+// no rule: entry.ts:7:20, entry.ts:10:20, entry.ts:13:23
 // A name that is imported for its type alone is not there as a value: what JavaScript finds under it is a global, or nothing.
 import type { Set } from "./types.ts";
 import type * as types from "./types.ts";

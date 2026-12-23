@@ -47,7 +47,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 235 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 267 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -55,10 +55,13 @@ large as the program; one theorem about the kernel covers them all.
 wrote `unknown` for. In the lowering every node that is translated is taken, and what is left untaken at the end is
 refused: a modifier or a token nobody thought of stops the program instead of passing as if it were not there.
 
-**Something from outside can be asked only what is known to be harmless.** `x.constructor` is `Object`, and with
-`Object.defineProperty`, with `f.call` or through a callback a program can change what every object has, or make code
-from a string. So the methods that may be called on a value from outside are listed (`dataMethods`), and calling such a
-value itself has no rule.
+**Something from outside is code that nobody here has read, and what that may do is written down.** Whatever goes out to it,
+as an argument, as a `this` or as what is stored in one of its things, stands at one place of the program from then on, and
+whatever comes from there may be any of that. What such code does with it is no rule of the kernel: the lowering writes it
+out in instructions, as it does with a function of the program's (`fromOutside` in `src/lower.ts`). What it is taken to leave
+alone is among the things that are assumed, below. Only the library's own things, which there is once for all of a program
+(`Object.prototype`, `Math`, `Object` itself), are another sort of value (`shared`): to call one or to store there has no rule,
+for `Object.defineProperty` is among them, and `Function`, which makes code of a text.
 
 **An instance of a class is one that its `class` statement has made, at whichever call.** A class in a function is a new
 class at every call, with the same fields and the same text. TypeScript's types do not tell the calls apart, so to ask
@@ -85,18 +88,35 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
 | the prover, the way shown for an open goal | nothing depends on them |
 
-**Two things are assumed, and nothing tests them.** No program makes the text `__proto__` or `prototype` as it runs and
-takes it for the name of a property (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could
-change what another object has, and no program that has one could be answered; where either name is written out there is no
-rule for it. (The names of a function, `prototype` among them, are refused to a program that asks for all. One that goes
-through the names of an object with a `prototype` of its own does make that text: the search then has what is kept there,
-but the kernel does not ask for it.) And no program gets at the symbols by which the library asks an object what it does but by writing their names:
+**Three things are assumed, and nothing tests them.** The first: no program makes one of seven texts as it runs and takes it for
+the name of a property, `__proto__`, `prototype`, `constructor`, and `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`
+and `__lookupSetter__` (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could change what
+another object has, and every `o[k]` could be one of the library's own things: no program that has one could be answered.
+What the program writes out is no such text. Nor are the names of a thing: where the program asks for all of them
+(`getOwnPropertyNames`, `getOwnPropertyDescriptors`, `ownKeys`) or reads a text of JSON that it does not write out, whatever
+lists names lists `prototype` and `constructor` too, if they stand there (`unmade` in `src/lower.ts`). A text that comes from
+anywhere else, out of a file or `process.argv`, is taken to be none of the seven.
+
+The second: no program gets at the symbols by which the library asks an object what it does but by writing their names:
 `Symbol("x").constructor[k]` with a `k` that was put together as it ran would be one. Written out, all but `Symbol.iterator`
 and `Symbol.asyncIterator` are refused, and so is `Symbol` as a value, but for those that are words of their own (`replace`,
 `split`, `match`, `matchAll`, `search`): `Symbol("x").constructor.replace` is that symbol. A function of the library that asks
 an object for one of those calls what the object has under a name that nobody knows (`byItsSymbol`), or has no rule for an
 object of the program. A text like `"hasInstance"` is followed, and has no rule where something from outside is asked for it:
-a compiler for JavaScript has such texts, and means no harm.
+a compiler for JavaScript has such texts, and means no harm. Node has symbols of its own (`inspect.custom`), which come to a
+program as any other thing of a module's does. Of those nothing is assumed: any symbol may be one.
+
+The third: code that nobody here has read does with what it gets hold of what `fromOutside` writes down, and no more. Such code
+is what a module without a source here has, what `new Function` makes, and every function of the library's that has no rule of
+its own. It reads and stores under any name, calls and makes whatever can be called, throws and catches, and does so at any
+time. But it gives nothing another prototype, changes no prototype and nothing of the library's, puts nothing on the
+program's things under one of the library's symbols (nor has a class of its own below one of the program's anything there), and
+gives an array no property with a name. It hands the program none of
+the seven texts and none of the library's own things, and neither does a proxy that it has made. A text that it runs has none
+of the program's names in it, and it imports nothing of the program's. The functions of the library's that do more have no
+rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`, `Object.setPrototypeOf`,
+`util.inherits`, all of `node:vm` and `node:module`, and a few more). Where the program lets one that has a rule get there,
+that is called with all that is there (`DOING_MORE`).
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
@@ -194,7 +214,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
 | the tables, every sort of value and every name | 258,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 702 programs, 341,000 values seen, none missing; with a function at every position 690 programs and 560,000 values |
-| the kernel | 894 lines, its rules, tables and the form of programs 1,665, the proof 3,833 |
+| the kernel | 969 lines, its rules, tables and the form of programs 1,795, the proof 4,212 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
@@ -805,7 +825,8 @@ too (*), and a ninth came out while they were mended:
 - **`finally` borrowed for what is no promise** makes an object of the class that this finds as its `constructor`: no rule.
 - **What every object inherits from** (*) comes from `Object.getPrototypeOf({ })` as something from outside. Of data from outside
   a program may delete, store by a number, and call `push`; done to that it changes every object. A program that asks what
-  something inherits from has no rule for these three on something from outside.
+  something inherits from has no rule for these three on something from outside. (Since "Code that nobody has read" it is a
+  value of its own, and these three have no rule for that one alone.)
 - **A function that was deleted from an object of the library's** (*; `delete Math.max`) was still taken to be there.
 
 The reviewer's random programs found the first, and those of `tests/snippets` had not: the grammar `linked` puts values over
@@ -902,6 +923,85 @@ made, in a program that names `hasInstance`; a private name in a literal; and `a
 block, where TypeScript does not take it either. Asked of it: 76 new faults in the checker and 22 in the kernel, the names in
 `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`worked`). Of the 984 programs 31 more
 are answered (cannot tell 301 to 270), none wrongly; tsc-ts keeps its answer, its time and its memory.
+
+**Code that nobody has read, as built** (2026-12-23): what comes from outside and what goes there, `Proxy`, and the library's functions
+that have no rule. (Until then whatever could have handed a function or an instance to such code had no answer.)
+
+- **What has gone out stands at one place** (`out` in `Program.lean`, E here), and what comes from outside is something of its own
+  or any of that. A call of something from outside hands it the `this` and the arguments, a store into one of its things what is
+  stored there, and it catches what the program throws.
+- **What it does with E the lowering writes out** as if it were a function of the program's (`fromOutside`): it reads what is there
+  under any name, through accessors too, and what each thing inherits from; calls all with all, for `this` and for the
+  arguments; says `new` to it; stores all in all; throws, and catches. What that gives is E's as well. The kernel has no rule
+  for this, and what it is taken to do can be read in twenty lines. They are written only for a program of which something
+  goes out that is more than plain, which is seen when the program has been looked at once: then it is lowered again (`twice`
+  in `src/check.ts`). Of tsc-ts nothing goes out that would ask for it.
+- **All such calls of a function are one context** (`outer` in the certificate). Told apart by what they hand over they came to
+  thousands, and none of them knows more than the others. What a call hands over and gives the kernel looks at once for all
+  that enter one context (`callAll`): a program of 55 lines in which 234 things go out has two million such calls, and with
+  each of them looked at by itself its answer took 46 seconds instead of two.
+- **A function that has gone out may be called with anything.** So its parameters and its `this` are open where they are typed
+  with a class. That is no fault of the checker's: nobody has read the code that calls it.
+- **What the library keeps is a place of its own** (`kept`, K): the function of a timer, a listener. The program can find it again
+  (`setTimeout(f)._onTimeout`), but nobody calls it with more than the library does.
+- **What comes from outside may be an instance of a class of the program's**, where the class has gone out: `x instanceof A` lets it
+  through, and `x` is still something from outside, which no class type takes. What such code has made of a class below one of
+  the program's is that too. But the program's constructor runs for it as well, and its methods find it at `this`: so what such
+  code makes with `new` may have another `constructor` and another prototype than the class has, and `new.target` is a class of
+  theirs, or the proxy through which it was called (`madeThere` in `src/lower.ts`).
+- **Whether anybody else's code is there makes a difference.** In a program that calls only what is known here, a thing from
+  outside is the library's, and its `map`, `concat` or `on` do what the library's do (`outsideCalls`). Where there is code that
+  nobody has read, they may do anything (`strangers`): a stream has a `map` that gives a stream.
+- **A function of the library's without a rule is such code** (`unwritten` in `src/library.ts`), called by its name or handed on as a
+  value. Every name of Node's modules is known by its path, for some do more than that ("What is trusted").
+- **A proxy is something from outside, too.** Its target has gone out. Its handler has not: whoever does something with the
+  proxy, its traps are called with the handler for `this`, the target, any name, and anything that has gone out, and what they
+  give comes out of the proxy (`proxied`). So a proxy passes `instanceof A` and no type takes it for an A, which is what the
+  slice R4 above wanted a sort of value and a rule for each instruction for. A proxy of a prototype, or of one of the library's own
+  things, has no rule: what is stored through it is stored there.
+- **Something new below an array, a function, a class or a thing from outside** (`Object.create(xs)`, `{ __proto__: f }`) is one
+  more thing from outside (`below`). So is what an accessor gives that comes from there, and it gets the object that it is asked
+  for.
+- **What a text of JSON says is known where the program writes the text out**, and any other says primitives, objects and arrays.
+  `process.env` has texts alone, whatever is stored there.
+- **Names that the library lists** are the texts that a program makes, and those two of the seven that may stand there. A
+  function has a `prototype` among them, a class's prototype a `constructor`.
+- **What a test has said of a property holds until somebody may have stored there, and code from outside may do that wherever it is
+  asked for anything.** `if (o.p === undefined) { x.now; f(o.p); }`: the getter of a thing from outside runs, or its `toString`, its
+  iterator, a trap of a proxy, and calls what of the program's it has got hold of; and so does `console.log`, which puts a
+  listener on its stream and calls the one that wants to know of such. So whatever is asked for something between a test and the
+  read behind it is asked whether it comes from there (`looksInto`, `runsTheirs`), and there is a place that has something in it
+  where the program has given such code anything to call (`ours`). What it has got hold of itself it may have given an accessor,
+  which gives something else at every read: of that a test says nothing at all (`unsteady`).
+- **What shows itself** (`shownByItself`): Node asks what it prints how that is to be done, under `inspect.custom`. The program gets that
+  symbol by its path, out of a pattern, by a text (`Symbol.for`), out of a list. So whatever is stored under a name that is worked out
+  and may be a symbol is stored under that one as well, where something is printed (`showThemselves`).
+- **What a module of Node's has under a name** may be a function, an object, or a text or a number, which is asked for by its path
+  when the program is read (`kindThere`). A text may be another one on another machine, or none.
+
+What was a wrong "proved" on the way, and was found by reading and by programs that were written to bring it about: a name out of
+`getOwnPropertyNames(A.prototype)` or out of JSON under which something is stored, where the program never writes that name;
+`util.inherits`, which was taken for a function like any other as long as no program here had named it; and
+`(() => 1).call.call(Object.setPrototypeOf, Object, o, B.prototype)`, in which the function gets to the library by a way that no text
+shows. Hence the lists of what does more, and hence every module of Node's is known by name. And `new.target`: the class itself,
+until the random programs written for this slice (`handed` in `tests/snippets`: real code from outside that plays with whatever it
+gets, and proxies with random traps) called a class through a proxy; reading on from there found the class of theirs below one
+of the program's. In the 2,000 snippets after that nothing was missing, and three more were found by reading: what a test had said of
+a property, a text of a module's that was taken for an object, and `inspect.custom` under another name. No snippet had a test,
+something in between and a read; the grammar has that now (`again`), and lists of ways to write each of the three, 1,200 programs, were
+run besides. A fourth came and went on the way: a proxy of something from outside, whose traps run though nothing of the program's
+has gone out.
+
+Where much goes out and each of it may have any function for an accessor under any name (a trap `defineProperty` that hands on
+to `Reflect.defineProperty` is enough), each read is one call for each two of them, and that for each of the names that it may ask
+for. One of the snippets did not end in eight minutes. Where a thing has more than eight a step of its own goes through them, once
+for all those names (`accessAt` in `src/prove.ts`), and it takes nine seconds. One value that stands for all that has gone out would
+do away with the rest; the certificate has none.
+
+Without a rule are still: a property with a name on an array; a class that extends something that is no class, and one whose
+constructor returns a value; the library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`,
+`Object.prototype.k = v`); a module as a value; a symbol of the language's that is not written out. Asked of it: 240 new
+faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 95 more are answered (cannot tell 270 to 175), none wrongly.
 
 ## Others
 

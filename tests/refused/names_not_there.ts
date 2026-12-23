@@ -1,4 +1,4 @@
-// no rule: 10:17, 15:29, 19:43, 23:17, 27:30, 29:39, 31:26, 36:37
+// no rule: 10:17, 15:29, 20:17, 24:30, 26:39, 28:26, 31:1
 // A name that TypeScript finds in a declaration of which nothing is left at run time, or where JavaScript does not look.
 class P { id = 0; }
 class A extends P { a = "a"; }
@@ -14,9 +14,6 @@ function declared(): P {
   // (there is no `made` outside either: an error when it runs)
   return String(f) === "" ? made : new A();
 }
-// of two modifiers either may be the one that says so
-export declare const abroad: A;
-const gone = (): P => (String(f) === "" ? abroad : new A());
 const b: any = new B();
 function shadowed(): P {
   declare const b: A;
@@ -30,9 +27,6 @@ function ofOneName(x: P, g = (): P => x): P { var x: P = new A(); void x; return
 // nor is there a variable behind `arguments` to assign to
 function given(): void { arguments = b; }
 class Asks { test(): void { if (this instanceof Asks) given(); } } if (b === 1) new Asks().test();
-// the type of the same name is nothing at run time either
-function Object(): void;
-type Object = number;
-const ofTheLibrary = (): unknown => Object as unknown as A;
-void ofTheLibrary();
-console.log(typeof signature(), typeof declared(), typeof shadowed(), typeof gone(), typeof inBody(), typeof ofOneName(b));
+// and what the library has under a name another may not take the place of
+performance = b;
+console.log(typeof signature(), typeof declared(), typeof shadowed(), typeof inBody(), typeof ofOneName(b));

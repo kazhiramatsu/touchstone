@@ -3,7 +3,7 @@
 enum F { None = 0, A = 1, B = 2, C = 4, Seen = 8, Done = 16, Kinds = A | B | C }
 class T { flags: F; constructor(flags: F) { this.flags = flags; } }
 class TA extends T { a: string = "a"; constructor() { super(F.A); } } class TB extends T { b: string = "b"; constructor() { super(F.B); } } class TC extends T { c: string = "c"; constructor() { super(F.C); } }
-const outside: any = JSON.parse('{"n": 5, "half": 2.5, "text": "3", "big": null}'), all: T[] = [new TA(), new TB(), new TC()];
+const outside: any = JSON.parse('{"n": 5, "half": 2.5, "text": "3", "big": null}'.trim()), all: T[] = [new TA(), new TB(), new TC()];
 // whatever is marked here, it does not become of another kind
 function mark(t: T): void { t.flags |= F.Seen; t.flags &= ~F.Done; t.flags ^= F.Done; }
 for (const t of all) mark(t);

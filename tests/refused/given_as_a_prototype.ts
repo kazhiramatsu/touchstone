@@ -1,7 +1,6 @@
-// no rule: 8:1, 9:1, 10:1, 11:1, 12:1, 12:26, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1, 19:1, 20:1, 20:15, 21:1, 22:8, 23:8, 24:8, 25:36, 26:1, 27:11, 28:11, 29:1, 30:29, 31:69, 32:38, 32:55, 33:1, 34:1, 35:1
+// no rule: 7:1, 8:1, 9:1, 10:1, 11:1, 11:26, 12:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:15, 19:8, 20:8, 21:36, 22:1, 23:11, 24:11, 25:1, 26:29, 27:69, 28:38, 28:55, 29:1
 // What has more than the program's own properties is no prototype here, and gets no other one: an array, a function, a class,
-// one of the library's things. A promise with another prototype has no species that anybody would know, and what is made by
-// `Reflect.construct` for another class than the one whose constructor runs is an instance of neither.
+// one of the library's things. A promise with another prototype has no species that anybody would know.
 class A { a: string = "a"; }
 class B extends A { b: string = "b"; }
 const a: any = new A(), list: any[] = [a], f: any = (): any => a, o: any = { }, found: any = "x".match(/x/);
@@ -16,10 +15,7 @@ Object.setPrototypeOf(list, a);
 Object.setPrototypeOf(f, a);
 Object.setPrototypeOf(B, a);
 Object.setPrototypeOf(B, null);
-Object.setPrototypeOf(found, a);
 Object.create(Array.prototype);
-Object.create(list);
-void { __proto__: f };
 void { ["__proto__"]: a };
 void { __proto__() { } };
 { const __proto__: any = a; void { __proto__ }; }
@@ -30,6 +26,4 @@ Reflect.set(o, "__proto__", a);
 { const name = "__proto__"; o[name] = a; }
 { const p: any = Promise.resolve(a); Object.setPrototypeOf(p, { }); await p; }
 { const p: any = Promise.resolve(a); p.__proto__ = o; p.then(f); }
-Reflect.construct(A, [], B);
-Reflect.construct(A, ...([[]] as [any]));
 Reflect.construct(f.bind(null), []);

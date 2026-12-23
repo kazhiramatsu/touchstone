@@ -1,4 +1,4 @@
-// no rule: 8:22, 12:20, 12:67, 15:1, 17:1, 18:1, 23:13, 25:7, 28:1, 29:1, 33:11, 34:1
+// open: 8:67, 9:13, 15:50, 15:85, 19:7, 20:13, 23:50, 23:85, 28:67, 29:82, 32:17, 32:47, 32:82, 32:100
 // Things of the program's go to functions of the library and Node that keep them, or ask them for more than is known here.
 import { Worker } from "node:worker_threads";
 class A { a: string = "a"; }

@@ -68,7 +68,7 @@ function refusals(met: ReadonlySet<string>): void {
   const walk = (n: ts.Node): void => {
     const what = ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "refuse" ? n.arguments[1]
       : ts.isArrayLiteralExpression(n) && n.elements[0] && ts.isStringLiteral(n.elements[0]) && n.elements[0].text === "norule" ? n.elements[1]
-      : ts.isReturnStatement(n) && ts.isMethodDeclaration(n.parent.parent) && n.parent.parent.name.getText() === "strange" ? n.expression : undefined;
+      : ts.isReturnStatement(n) && ts.isMethodDeclaration(n.parent.parent) && n.parent.parent.name.getText() === "noVariable" ? n.expression : undefined;
     if (what) for (const t of says(what)) patterns.set(t, file.getLineAndCharacterOfPosition(n.getStart()).line + 1);
     ts.forEachChild(n, walk);
   };
@@ -90,7 +90,7 @@ piece("the tables", () => {
     ["functionMembers", tables.functionMembers, own(Function.prototype, ...[...libraryClasses].flatMap(([k, c]) => { const f = (globalThis as unknown as Record<string, object>)[k]; return f ? [Object.fromEntries(own(f).filter((x) => !c.statics?.includes(x)).map((x) => [x, 0]))] : []; }))],
     // (those of the library's functions that a program can hold as a value)
     ["libraryStatics", tables.libraryStatics, [...libraryCalls.keys()].flatMap((k) => { const f = standing(k); return typeof f === "function" && !libraryClasses.has(k) ? own(f).filter((x) => typeof (f as unknown as Record<string, unknown>)[x] === "function" && !tables.functionMembers.has(x)) : []; })],
-    ["primToPrim", tables.primToPrim, []], ["dataMethods", new Set([...tables.dataMethods].filter((k) => !tables.primToPrim.has(k))), []],
+    ["primToPrim", tables.primToPrim, []], ["sharedNames", new Set(tables.sharedNames), []],
     ["numsToNums", tables.numsToNums, []], ["numsToPrim", tables.numsToPrim, []],
   ];
   for (const [name, copy, node] of of) {

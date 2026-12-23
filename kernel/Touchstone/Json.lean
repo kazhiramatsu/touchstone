@@ -36,6 +36,11 @@ def all (h : IO.FS.Handle) (name : String) (f : Json → M α) : IO (Array α) :
   part h name
   entries h (fun a j => do pure (a.push (← f j))) #[]
 
+/-- The part with this name that is one value. -/
+def one (h : IO.FS.Handle) (name : String) (f : Json → M α) : IO α := do
+  part h name
+  IO.ofExcept (f (← line h))
+
 def nat (j : Json) : M Nat := j.getNat?
 def opt (j : Json) : M (Option Nat) := if j.isNull then pure none else some <$> nat j
 def optKey (j : Json) : M (Option String) := if j.isNull then pure none else some <$> j.getStr?
@@ -83,11 +88,14 @@ def test (j : Json) : M Test := do
   | [.str "arr"] => pure .arr
   | [.str "typeof", .str t] => pure (.typeof t)
   | [.str "made", .str "outside"] => pure (.made .outside)
+  | [.str "made", .str "shared"] => pure (.made .shared)
   | [.str "made", .str "literal"] => pure (.made .literal)
   | [.str "made", .str "function"] => pure (.made .function)
   | [.str "made", .str "numbers"] => pure (.made .numbers)
   | [.str "made", .str "prototype"] => pure (.made .prototype)
   | [.str "made", .str "theirs"] => pure (.made .theirs)
+  | [.str "made", .str "library"] => pure (.made .library)
+  | [.str "made", .str "maker"] => pure (.made .maker)
   | _ => throw s!"not a test: {j.compress}"
 
 /-- The places of the arguments, and behind them that of the array whose elements follow, where there is one. -/
@@ -178,7 +186,8 @@ def cls (j : Json) : M Class := do
          library := flag j "library", hidden := flag j "hidden" }
 
 def program (h : IO.FS.Handle) : IO Program := do
-  pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat, hint := (← all h "hint" nat)[0]? }
+  pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat, hint := (← all h "hint" nat)[0]?,
+         out := ← one h "out" nat, kept := ← one h "kept" nat }
 
 /-- A goal: the place, and the classes one of which an instance there has to be of. -/
 def goal (j : Json) : M (PlaceId × List ClassId) := do
@@ -200,6 +209,7 @@ def aval (j : Json) : M AVal := do
   | [.str "arr", s] => pure (.arr (← nat s))
   | [.str "nums"] => pure .nums
   | [.str "outside"] => pure .outside
+  | [.str "shared"] => pure .shared
   | _ => throw s!"not a value: {j.compress}"
 
 /-- The certificate: its values in a table, the sets of them in another. (What has one set in the certificate has one list
@@ -227,6 +237,9 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let enter ← rows "enter" (fun m r => match r with
     | [x, n, f, e, a, y] => some do pure (m.insert (← nat x, ← opt n, ← nat f, ← nat e, ← val a) (← nat y))
     | _ => none) {}
+  let outer ← rows "outer" (fun m r => match r with
+    | [f, e, y] => some do pure (m.insert (← nat f, ← nat e) (← nat y))
+    | _ => none) {}
   let site ← rows "site" (fun m r => match r with
     | [x, n, s] => some do pure (m.insert (← nat x, ← nat n) (← nat s))
     | _ => none) {}
@@ -242,13 +255,12 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let setters ← named "setters"
   let links ← of "links"
   let finds ← of "finds"
-  let one (name : String) : IO (List AVal) := do part h name; IO.ofExcept (set (← line h))
-  let thrown ← one "thrown"
-  let coerced ← one "coerced"
+  let thrown ← one h "thrown" set
+  let coerced ← one h "coerced" set
   let evals ← rows "evals" (fun m r => match r with
     | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
     | _ => none) {}
-  pure { ctxs, enter, site, place, fields, elems, getters, setters, links, finds, thrown, coerced, evals }
+  pure { ctxs, enter, outer, site, place, fields, elems, getters, setters, links, finds, thrown, coerced, evals }
 
 -- the program as it was understood
 
@@ -278,7 +290,8 @@ def ofTest : Test → Json
   | .typeof t => row "typeof" [.str t]
   | .made m => row "made" [.str (match m with
       | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
-      | .prototype => "prototype" | .theirs => "theirs")]
+      | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker"
+      | .shared => "shared")]
 
 def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat
 
@@ -345,6 +358,6 @@ def ofProgram (p : Program) : Json :=
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
       ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
       (if c.hidden then [("hidden", Json.bool true)] else [])))),
-    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList)]
+    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept)]
 
 end Touchstone.Json

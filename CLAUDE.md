@@ -106,8 +106,9 @@ messages are in English.
   change of a test ask what it has seen before (`python3 tests/mutants.py --by refused/prototypes.ts`).
 - **The library reads some of its own objects without asking them**: a promise's `constructor` as `for await` takes it. What
   the program gives such an object of its own (an accessor by `Object.defineProperty`) is not seen there, and has no rule.
-- **The library may make the text `prototype`**, which `maySpell` assumes no program makes: `Object.getOwnPropertyNames` of
-  a function has it. What gives the names of a function has no rule where they are not counted ones.
+- **The library may make a text that `maySpell` assumes no program makes**: `Object.getOwnPropertyNames` of a function has
+  `prototype`, that of a class's prototype `constructor`, and a text of JSON whatever somebody wrote there. What makes texts out of
+  something that the program does not write out counts among the names that are written (`unmade` in `src/lower.ts`).
 - **A prototype has its class's members as its own**, where an instance has them from its class: what asks for an object's
   own properties (`own`, `values`, a descriptor's `get` and `set`) gives a prototype its class's methods and accessors, or
   what a descriptor of `C.prototype` gives is lost.
@@ -123,9 +124,19 @@ messages are in English.
 - **The library's prototypes hold more than is written here** (`src/library.ts`, `texts` for an error's `name` and `message`): its
   own symbols among it, and members that a copy takes along. What lists or copies what an object has itself
   (`Object.getOwnPropertySymbols`, `Object.assign`, a spread, `%o`) has a rule only where all of it is written.
-- **What every object inherits from is a value too.** `Object.getPrototypeOf({ })` gives it as something from outside, and what a
-  program may do to data from outside (a delete, a store by a number, `push`) it does there to every object. Where the library
-  hands over something of its own, ask what may be done to it.
+- **What every object inherits from is a value too.** `Object.getPrototypeOf({ })` gave it as something from outside, and what a
+  program may do to data from outside (a delete, a store by a number, `push`) it did there to every object. Where the library
+  hands over something of its own that others look into, it is `shared`.
+- **What nobody has written out is not harmless for that.** Functions of the library's without a rule are taken for code that
+  nobody has read, and some do more than such code is taken to do: `util.inherits`, all of `node:vm`. A name that is new in
+  Node, or that no program here has used, has to be looked at for that (`UNLIKE`), and not only what is called by its name: a
+  function gets to such code as a value, and to `f.call.call(g, o, x)` without a word in the text.
+- **What goes out goes out by one way in a test.** Once anything has gone out it is called with all that has, and a class that got
+  there twice hides the fault of either way. Each way of getting there gets a class of its own, and code from outside in a program
+  hides what goes wrong without any (`outsideCalls`): that needs a program in which nobody else's code is there.
+- **A line whose fault no program shows is not needless for that.** One in `runsTheirs` said that the traps of a proxy run though
+  nothing of the program's has gone out. No program needed it, for they all had a proxy of an object of their own, and it went;
+  a proxy of a `URL` was a wrong "proved" from then on. Before such a line goes, write the program that it was meant for.
 - **What a thing has from the beginning stands in no certificate**: a class's `name` and `length` and its prototype's `constructor`
   are answers to a read (`readOf` in the tables). A rule that lists, copies or counts what a thing has itself finds
   nothing of them, and has to ask for them by their names.

@@ -1,4 +1,4 @@
-// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 15:1, 18:43, 20:5, 21:5, 22:5, 23:5, 24:5, 25:5, 26:5, 26:13, 27:5, 28:5, 29:5, 29:19
+// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 15:1, 17:43, 19:5, 20:5, 21:5, 22:5, 23:5, 24:5, 25:5, 25:13, 26:5, 27:5, 27:19
 // Members that read as something else than they say, in JavaScript or in some of what makes JavaScript of them.
 const k = 1, name = "b";
 enum Parts { a }
@@ -14,7 +14,6 @@ enum Earlier { a = Earlier.b, b = 1 }
 enum Sorted { a = 5 }
 enum Borrowed { a = 1, b = Early.a }      // of another whose members are not known
 enum Indexed { a, b }
-declare enum Declared { a = 1 }
 enum Written { a = 1 } const other: any = Written;
 function say(v: unknown): void { void v; void other; }
 say(Parts.b);
@@ -24,6 +23,5 @@ say(Text.b);
 say(Endless.a);
 say(Proto.__proto__);
 say(Indexed[Indexed.a]);                  // the name of the member, "a"
-say(Declared.a);
 say(Written.a);                           // another name for the enum can write to it
 say(Early.a); say(Borrowed.b);

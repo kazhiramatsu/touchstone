@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import type { PKind } from "./ir.ts";
-import { cloned, data, forgets, later, libraryCalls, listener, listOf, numbers, others, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
+import { cloned, data, forgets, later, libraryCalls, listener, listOf, numbers, others, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "outside" | "numbers" | "texts" | "things";
@@ -33,7 +33,7 @@ const watches = (...gives: Gives[]): LibraryCall => (o, args, d) => {
     const f = o.temp(), other = o.temp();
     o.emit(["assume", f, a, ["made", "function"], true]);
     o.emit(["assume", other, a, ["made", "function"], false]);
-    later(o, f, [], unknown(o));
+    later(o, f, [], unknown(o), true);
     data(o, [other]);
   }
   for (const w of gives) give(o, d, w);
@@ -86,7 +86,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
       return asks("numbers")(o, args, d, []);
     },
   }),
-  ["setImmediate", (o, [f, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); o.emit(["lib", d, args]); return true; }], ["clearImmediate", forgets],
+  ["setImmediate", (o, [f, ...args], d, _said, more) => { timed(o, f, args, more, d); return true; }], ["clearImmediate", forgets],
   ...SHARED.flatMap((m) => of(m, { publish })),
 ]);
 
@@ -113,7 +113,7 @@ export const nodeNews = new Map<string, LibraryCall>([
 
 const constants = (module: string, kind: Constant, ...names: string[]): [string, Constant][] => names.map((n) => [`${module}.${n}`, kind]);
 export const nodeConstants = new Map<string, Constant>([
-  ["process", "outside"],
+  ["process", theirOwn],
   ...constants("process", "str", "execPath", "platform", "arch", "version", "title", "argv0"), ...constants("process", "num", "pid", "ppid"),
   ...constants("process", "outside", "exitCode", "env", "stdin", "stdout", "stderr", "versions", "release", "features"),
   ["process.argv", (o, d) => give(o, d, "texts")],
@@ -122,17 +122,21 @@ export const nodeConstants = new Map<string, Constant>([
   ...SHARED.map((m): [string, Constant] => [`${m}.sharesPublishedGraphs`, "bool"]),
 ]);
 
+/** The module's name with `node:` before it, where it is Node's. */
+export const moduleName = (text: string): string => (builtinModules.includes(text) && !text.startsWith("node:") ? `node:${text}` : text);
 /** Node's globals that TypeScript's own declarations do not have. */
 export const NODE = new Set(["process", "Buffer", "setImmediate", "clearImmediate"]);
-/** The modules with something here. An import of another is refused. */
+/** Node's modules, and those of others with something here. What another has is something of which nobody knows anything. */
 export const MODULES = new Set([...nodeCalls.keys(), ...nodeNews.keys(), ...nodeConstants.keys()].flatMap((k) => { const m = /^(node:\w+|@?[\w:/]+)\.\w/.exec(k)?.[1]; return m && /[:/]/.test(m) ? [m] : []; }));
-for (const m of ["node:process", "node:buffer", "node:perf_hooks", "node:timers"]) MODULES.add(m);
+for (const m of builtinModules) MODULES.add(moduleName(m));
 /** What stands under the path here in Node: a text, since the observer runs it too, in the process of the program. */
 export const STANDING = `(path) => {
-  const m = /^(node:\\w+)\\.(.*)$/.exec(path);
-  return (m ? m[2] : path).split(".").reduce((o, k) => o?.[k], m ? process.getBuiltinModule(m[1]) : globalThis);
+  const m = /^(node:[\\w/]+)(?:\\.(.*))?$/.exec(path), of = m ? process.getBuiltinModule(m[1]) : globalThis;
+  return m && !m[2] ? of : (m ? m[2] : path).split(".").reduce((o, k) => o?.[k], of);
 }`;
 export const standing = runInThisContext(STANDING) as (path: string) => unknown;
+/** What `typeof` says of it, or that there is nothing. (Some of what a path can spell throws when it is read.) */
+export const kindThere = (path: string): string => { try { const v = standing(path); return v === null ? "undefined" : typeof v; } catch { return "undefined"; } };
 const first = new Map<unknown, string>(), names = new Map<string, string>();
 for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {
   const f = standing(path);
@@ -142,8 +146,6 @@ for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {
 }
 /** The path of a function that has two, which is one function all the same. */
 export const oneName = (path: string): string => names.get(path) ?? path;
-/** The module's name with `node:` before it, where it is Node's. */
-export const moduleName = (text: string): string => (builtinModules.includes(text) && !text.startsWith("node:") ? `node:${text}` : text);
 /** What a module exports that is a global too: there it has its rules. */
 const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|set\w+|clear\w+)$)/;
 export const globalName = (path: string): string => { const m = GLOBAL.exec(path); return m ? m[1] ?? (m[2] ? `process.${m[2]}` : m[3]!) : path; };

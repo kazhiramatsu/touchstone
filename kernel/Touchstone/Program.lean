@@ -44,6 +44,12 @@ inductive Made where
   /-- the prototype of a class, and that of one of the library's -/
   | prototype
   | theirs
+  /-- a function or a class of the library's -/
+  | library
+  /-- of the program's: a class, or a function of which `new` makes objects -/
+  | maker
+  /-- one of the library's own things, into which others look -/
+  | shared
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, and `x >= n`. -/
@@ -121,7 +127,8 @@ inductive Instr where
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)
   | obj (d : PlaceId)
   | arr (d : PlaceId)
-  /-- a value from outside the program (JSON, an object of the library): nothing the program made is in it -/
+  /-- something of the library's or of other code outside the program (JSON, an object that the library makes): a value of its
+  own, or what has gone out before -/
   | outside (d : PlaceId)
   /-- an array of numbers of the library's (`new Int32Array(8)`): whatever is stored there becomes a number -/
   | nums (d : PlaceId)
@@ -258,6 +265,12 @@ structure Program where
   /-- the place of the module's own with the texts that say what primitive is wanted, one of which
   `[Symbol.toPrimitive]` is given -/
   hint : Option PlaceId := none
+  /-- the place of the module's own where all stands that code from outside has got hold of. What it does with that the
+  lowering writes out: it reads, stores, calls and makes instances, as any code can -/
+  out : PlaceId := 0
+  /-- the place of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from
+  outside too, but nobody has got hold of it there who would do anything with it -/
+  kept : PlaceId := 0
   deriving Repr, Inhabited
 
 namespace Program

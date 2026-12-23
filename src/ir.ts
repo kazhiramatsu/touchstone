@@ -8,7 +8,7 @@ export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
 export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs"];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
@@ -118,6 +118,12 @@ export interface Program {
   /** The place of the module's own with the texts that say what primitive is wanted, one of which `[Symbol.toPrimitive]` is
    *  given: where there is any. */
   hint: number[];
+  /** The place of the module's own where all stands that code from outside has got hold of. What it may do with that is written
+   *  out in the module's code. */
+  out: number;
+  /** And one of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from outside
+   *  too, but nobody has got hold of it there who would do anything with it. */
+  kept: number;
 }
 
 /** A value as a certificate names it: a function with the context that made it, an instance, an object and an array with
@@ -136,7 +142,9 @@ export type AVal =
   | ["obj", number]
   | ["arr", number]
   | ["nums"]
-  | ["outside"];
+  | ["outside"]
+  /** one of the library's own things, into which others look: `Object.prototype`, `Array`, `Math` */
+  | ["shared"];
 
 /** Values are told by their numbers in `vals`, contexts by theirs in `ctxs`, and sets of values by theirs in `sets`: what
  *  goes on from place to place is one set at all of them. (That of a large program has a set for a million places, and
@@ -148,6 +156,8 @@ export interface Cert {
   ctxs: [f: number, around: number][];
   /** Which context is entered when instruction `n` of context `x` calls function `f` made in context `e` with `self`. */
   enter: [x: number, n: number | null, f: number, e: number, self: number, y: number][];
+  /** And which one where that says nothing: the one in which code from outside runs what it has got hold of. */
+  outer: [f: number, e: number, y: number][];
   /** What the certificate calls the things that instruction `n` of context `x` makes. */
   site: [x: number, n: number, name: number][];
   place: [x: number, q: number, set: number][];
@@ -178,6 +188,8 @@ export const ASYNC_ITERATOR = "\ue001asyncIterator";
 export const TO_PRIMITIVE = "\ue001toPrimitive";
 export const TO_STRING_TAG = "\ue001toStringTag";
 export const HAS_INSTANCE = "\ue001hasInstance";
+/** And the one of Node's under which it asks what it shows how to do that, `inspect.custom`. */
+export const CUSTOM = "\ue001custom";
 /** The library's symbols that are names here, by how the library calls them. */
 export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE]]);
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such

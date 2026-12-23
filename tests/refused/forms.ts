@@ -1,27 +1,19 @@
-// no rule: 7:1, 8:1, 9:6, 10:6, 11:6, 12:8, 13:8, 14:6, 15:6, 16:6, 17:6, 18:6, 19:6, 20:6, 21:6, 22:6, 23:6, 24:6, 25:6, 26:27, 27:6, 28:18, 29:1, 30:6, 31:23, 32:1, 33:1, 35:3, 36:1, 37:1, 38:1, 39:1, 40:1, 41:1, 42:1, 43:1, 45:26, 46:27, 47:5, 48:34, 50:79, 51:21, 52:53, 53:18, 54:18, 55:29, 56:72, 57:13, 58:21, 59:61, 60:19, 61:19, 61:45, 62:39, 63:25, 64:1, 65:4, 66:1, 67:1, 68:6, 69:6, 70:6, 71:6, 72:28, 72:51, 73:33, 73:51, 73:67, 73:81, 73:113, 74:34, 74:49, 74:68, 75:38, 75:69, 75:95, 76:6, 77:1, 78:68, 79:21, 80:21, 81:15
+// no rule: 7:6, 8:6, 9:6, 10:8, 11:6, 12:6, 13:6, 14:6, 15:6, 16:6, 17:6, 18:27, 19:6, 20:18, 21:1, 22:6, 23:23, 24:1, 25:1, 27:3, 28:1, 29:1, 30:1, 31:1, 32:1, 33:1, 34:1, 36:26, 37:27, 38:5, 39:34, 41:79, 43:53, 44:18, 45:18, 46:29, 47:13, 48:21, 49:61, 50:19, 51:19, 51:45, 52:39, 53:25, 54:1, 55:4, 56:1, 57:6, 58:6, 59:6, 60:6, 61:28, 62:33, 62:51, 63:34, 63:49, 63:68, 64:38, 64:69, 64:95, 65:68, 66:21, 67:21, 68:15
 // Every form that the lowering has no translation for, a line each. One that is passed over without a word would make
 // whatever it does invisible, and the goals behind it proved.
 class Plain { a: string = "a"; m(): string { return this.a; } }
 const any: any = new Plain(), list: any[] = [any];
 // expressions
-new AggregateError(...(list as [any]));
-new Intl.Collator();
 void (function* () { }).prototype;
 void import("node:fs");
 void import.meta;
 void { #x: 1 };
-void { __proto__: list };
 void String.raw`a`;
-void globalThis;
-void Reflect;
-void Array.from;
+void Symbol;
 void Object.setPrototypeOf(list, null);
-void Symbol.for(any.a);
-void JSON.parse("1", (k: string, v: any): any => new Plain());
-void (Object.keys as any)();
+void Symbol.unscopables;
 void Math["max"](1);
 void (any as Plain)(1);
-void Reflect.construct(Plain, [], Plain);
 void any.#secret;
 void ({ m(): any { return super.toLocaleString(); } } as any).m();
 void nowhere;
@@ -37,7 +29,6 @@ for (using u of list) { }
 for await (await using u of list) { }
 namespace N { export const n: number = 1; }
 debugger;
-import http from "node:http";
 import same = N.n;
 export * from "node:fs";
 export default any;
@@ -53,7 +44,6 @@ class C6 extends Plain { n(k: string): any { return (super[k as "m"] as any)(); 
 class C8 extends (() => Plain)() { }
 class C9 extends RegExp { }
 class C10 { constructor() { return any; } } new C10();
-class C11 extends Plain { get n(): any { return 1; } o(): any { return (super.toLocaleString as any)(); } } new C11().o();
 class C12 { accessor x: number = 1; }
 class C13 { async *[Symbol.asyncDispose](): any { } }
 class C14 extends Plain { static override g(): any { return super.h; } static get h(): any { return 1; } } C14.g();
@@ -64,17 +54,14 @@ class C18 { constructor(private readonly { a }: any) { } } new C18(any);
 @any class C19 { }
 ({ m() { } } = any);
 for (const of list) { }
-([1] as any[]).map(...(list as [any]));
-void Object.create(...([list] as [any]));
-void Object.create(() => any);
-void Symbol.for("nodejs.util.inspect.custom");
+void Object.setPrototypeOf(...([any, list] as [any, any]));
+void Object.setPrototypeOf(any, () => any);
+void Symbol.species;
 void Symbol.isConcatSpreadable;
-const texts: any = String; texts.fromCharCode(1); new texts(1);
-const failing: any = TypeError; failing.mine = 1; failing[0] = 1; failing("x"); ({ m: failing } as any).m("x"); [1].map(Date as any);
+const texts: any = String; new texts(1);
+const failing: any = TypeError; failing.mine = 1; failing[0] = 1;
 const called: any = Object.keys; called[0] = 1; called[any.a] = 1; called[true as any] = 1;
 const bytes: any = new Int8Array(1); bytes[undefined as any] = any; bytes[true as any] = any; bytes[any.a] = any;
-void "a".slice(...list);
-list.splice(...(list as [any]));
 class C22 extends Plain { m(): any { return { toString(): string { super.a = any; return ""; } }; } } String(new C22().m());
 function* early(x = yield 1): any { } early();
 class Later extends Promise<any> { }

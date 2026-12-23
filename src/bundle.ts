@@ -35,6 +35,9 @@ export interface Joined {
   /** Where the text has what the entry exports as `then`, if it does: whoever imports the entry calls that. (The text itself
    *  exports nothing.) */
   then: number | undefined;
+  /** Where the imports begin that are left in the text though the module is one of the program's: of a namespace that is used
+   *  as a value. */
+  spaces: ReadonlySet<number>;
 }
 
 /** What the checker can do besides what its declarations say. */
@@ -398,6 +401,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
 
   const out: string[] = [], pieces: Piece[] = [], plain = new Map(files.map((f): [ts.SourceFile, Module] => [f, plainly(f)]));
   let length = 0;
+  const spaces: ts.ImportDeclaration[] = [];
   const write = (text: string, file: ts.SourceFile, pos: number, end?: number): void => { if (text) { pieces.push({ at: length, file: plain.get(file)!, pos, ...(end !== undefined && { end }) }); out.push(text); length += text.length; } };
   const bindings = new Map<string, Outside[]>();
   for (const o of imports.values()) bindings.set(o.module, [...(bindings.get(o.module) ?? []), o]);
@@ -439,7 +443,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
       if (modified(s, K.DeclareKeyword) && declared(s).length) { const text = s.getText(f).replace(/^export\s+/, "").replace(/\s+/g, " "); if (told.has(text)) { patch(s.getStart(f), s.getEnd(), ";"); continue; } told.add(text); }
       // (a `;` is left: the line above may have ended here without one. What has no rule is said by a name that nothing declares)
       if (otherwise.has(s)) { patch(s.getStart(f), s.getEnd(), `void ${noRule("what_node_runs_here_and_typescript_does_not")};`); continue; }
-      if (ts.isImportDeclaration(s)) { if (!spacesAsValues(s)) patch(s.getStart(f), s.getEnd(), ";"); continue; }
+      if (ts.isImportDeclaration(s)) { if (spacesAsValues(s)) spaces.push(s); else patch(s.getStart(f), s.getEnd(), ";"); continue; }
       if (ts.isExportDeclaration(s)) { patch(s.getStart(f), s.getEnd(), ";"); continue; }
       // (of a module that only types are taken from nothing runs: the text has its declarations for their types)
       if (still.has(f) && !inert(s, above(s))) patch(s.getStart(f), s.getStart(f), `void ${noRule("what_does_not_run_as_only_types_are_taken_from_its_module")}; `);
@@ -473,7 +477,8 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   }
   write("export { };\n", entry, entry.text.length, entry.text.length);
   const where = places(pieces, length), s = member(entry, "then"), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
-  return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0) };
+  return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0),
+    spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
 
   /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
   function spacesAsValues(s: ts.ImportDeclaration): boolean {

@@ -13,8 +13,8 @@ console.log(f1.a, f2.a, f3.a, f4.a, f5.a, f6.a, f7.a, g1, g2, g3, g4, g5, g6, g7
 // (what nobody is given by it is not there: of a text the method gives a text, and nothing else)
 let text = ""; for (const p of said.split(" ")) text += p.slice(0, 1) + p.length;
 const f8: A = rest(text); console.log(text, f8.a);
-// `typeof` says of something from outside what it may be
-const data: any = JSON.parse('{"a": [1, "s", true, null, {}]}'), kinds: string[] = [];
+// `typeof` says of what nobody knows what it may be
+const data: any = JSON.parse('{"a": [1, "s", true, null, {}]}'.trim()), kinds: string[] = [];
 for (const d of data.a) { const x: A | undefined = typeof d === "undefined" ? d : undefined; kinds.push(typeof d); if (typeof d !== "object" && typeof d !== "function") { const y: string | number | boolean = d; kinds.push(String(y)); } void x; }
 const h1: A | undefined = typeof data === "number" || typeof data === "string" ? data as any : undefined, h2: A = typeof data === "object" ? data : one;
 console.log(kinds.join(), h1, h2);

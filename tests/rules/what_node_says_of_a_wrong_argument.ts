@@ -1,4 +1,4 @@
-// no rule: 7:7, 8:7
+// open: 9:7, 9:36
 // Where Node takes a number or a text and gets something else it says what that is, and asks its class for its name.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

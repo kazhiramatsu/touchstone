@@ -18,9 +18,9 @@ import ts from "typescript";
 import { load } from "../src/check.ts";
 import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
-import { lower } from "../src/lower.ts";
+import { lower, type Meant } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
-import { answers, covers, leadsToPrototype, namesElement } from "../src/tables.ts";
+import { answers, covers, leadsToPrototype, namesElement, plain, unspelled } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
 import "./sparing.ts";
 
@@ -33,18 +33,20 @@ function fail(what: string, text: string): void {
 // ----- programs -----
 
 /** The expressions that the lowering has written, in the order of the text, and what can stand at each; and all nodes. */
-interface Answer { seen: ts.Node[]; at: Map<ts.Node, Set<string>>; nodes: ts.Node[] }
+interface Answer { seen: ts.Node[]; at: Map<ts.Node, Set<string>>; nodes: ts.Node[]; as: Meant }
 const around = (n: ts.Node): boolean => ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n);
 const literal = (n: ts.Node): boolean => ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) || n.kind === K.TrueKeyword || n.kind === K.FalseKeyword;
 const isNot = (n: ts.Node): boolean => ts.isPrefixUnaryExpression(n) && n.operator === K.ExclamationToken;
 
 /** What can stand at every expression, or undefined where something has no rule. What other ways to write a program add or
- *  move (parentheses, casts, literals, `!`) is left out of `seen`, types are nowhere. */
-function values(text: string, room = Infinity): Answer | undefined {
+ *  move (parentheses, casts, literals, `!`) is left out of `seen`, types are nowhere. (`as`: how it is translated, which is
+ *  how the checker does it where nothing is said.) */
+function values(text: string, room = Infinity, as: Meant = {}): Answer | undefined {
   writeFileSync(file, text);
   const { program, source } = load(file);
   if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
-  const l = lower(program, source), proof = prove(l.program, { ...l, room });
+  const l = lower(program, source, as), proof = prove(l.program, { ...l, room });
+  if (!l.meets && proof.at(l.program.out).some((h) => !plain(h.value))) return values(text, room, { meets: true });
   if (proof.gaps.length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
@@ -63,7 +65,7 @@ function values(text: string, room = Infinity): Answer | undefined {
   const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
-  return { seen, nodes, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
+  return { seen, nodes, as: { meets: l.meets, strangers: l.strangers }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
  *  round. (Any text has each in it, and it depends on which came first whether both are told.) */
@@ -127,7 +129,7 @@ function ofPrograms(seed: number): void {
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);
     const other = rewritten(text, r), again = values(other), w = again ? lacks(all, again, "seen", true) : "something has no rule";
     if (w) fail(`seed ${seed}: written in another way ${w}`, `${plain}\n// ----- and the other way:\n${other}`);
-    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), less = values(first, 0), more = values(plain, 0), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
+    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), more = values(plain, 0, { meets: true }), less = values(first, 0, more?.as ?? { meets: true }), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
     if (m) fail(`seed ${seed}: with more statements after it ${m}`, `${first}\n// ----- and then:\n${lines.slice(first.split("\n").length - 1).join("\n")}`);
   }
 }
@@ -142,7 +144,8 @@ function ir(r: Random): { program: Program; places: number } {
   const around = Array.from({ length: fns }, (_, f) => (f === 0 ? -1 : r.below(f))), of = Array.from({ length: classes }, () => r.below(fns));
   const inside = (f: number): number[] => around.flatMap((a, g) => (a === f ? [g] : []));
   const home = Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))), modules = home.flatMap((f, q) => (f === 0 ? [q] : []));
-  const program: Program = { fns: [], classes: [], hint: modules.length && r.chance(0.7) ? [r.pick(modules)] : [], home };
+  if (!modules.length) { home[0] = 0; modules.push(0); }
+  const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), home };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
     program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.2) ? { library: true as const } : {}),
@@ -170,7 +173,10 @@ function ir(r: Random): { program: Program; places: number } {
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
       () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
-    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), makes: r.pick(MAKES), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make)] });
+    // (in half of the programs there is code that nobody knows, with what stands at `out`: what the module does from there on is
+    //  taken for its doing)
+    const all = program.out, out: Instr[] = f === 0 && r.chance(0.5) ? [["outside", all], ...made.map((g): Instr => (r.chance(0.6) ? ["fn", all, g] : ["copy", all, q()])), ["call", all, all, all, [all]], ...Array.from({ length: r.below(4) }, make)] : [];
+    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), makes: r.pick(MAKES), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make), ...out] });
   }
   return { program, places };
 }
@@ -185,8 +191,8 @@ function* without(c: Cert): Generator<[string, Cert]> {
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || answers(v) !== undefined) && vs.some((j, n) => { const w = c.vals[j]!; return n !== i && w[0] === "prim" && w[1] === v[1] && covers(w, v); }); };
   const kept = new Set(c.field.flatMap(([, k, s]) => (leadsToPrototype(k) ? of(s) : [])));
   for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i) && !kept.has(of(s)[i]!)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
-  // (an object has under a number's name what it may have under any, or under any number's)
-  const anywhere = (o: number, k = ""): number[] => [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
+  // (an object has under a number's name what it may have under any, or under any number's; under some names not even that)
+  const anywhere = (o: number, k = ""): number[] => unspelled(c.vals[o]!, k) ? [] : [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
   // (and under a name what it may have under any)
@@ -196,6 +202,7 @@ function* without(c: Cert): Generator<[string, Cert]> {
   for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
   for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];
   for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
+  for (const [n, [f, e]] of c.outer.entries()) yield [`the context in which code from outside enters ${f}, made in ${e}`, { ...c, outer: c.outer.toSpliced(n, 1) }];
   for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
 }
 const kernel = { programs: 0, accepted: 0, coarse: 0, taken: 0 };

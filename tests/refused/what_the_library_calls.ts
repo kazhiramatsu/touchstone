@@ -1,15 +1,11 @@
-// no rule: 9:19, 11:19, 13:21, 20:29, 29:29
-// What the library calls has no rule where that is a class of its own or a function from outside, and where a class is
-// below `Promise`, whose methods make what its constructor makes.
+// no rule: 9:21, 16:29, 25:29
+// What the library calls has no rule where that is one of the library's own things, whichever, and where a class is below
+// `Promise`, whose methods make what its constructor makes.
 {
 class A1 { a = 1; }
 function use(x: A1) { return x.a; }
 
 async function main() {
-  const e = await Promise.resolve("boom").then(Error);
-  console.log("err:", e instanceof Error, use(e as unknown as A1));
-  const s = await Promise.resolve(1).then(Date);
-  console.log("date:", typeof s, use(s as unknown as A1));
   const arr = await Promise.resolve(new A1()).then([].constructor as unknown as (x: A1) => A1);
   console.log("arr:", Array.isArray(arr), arr instanceof A1, use(arr));
 }

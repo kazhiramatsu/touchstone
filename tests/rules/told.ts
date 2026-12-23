@@ -5,7 +5,7 @@ class A { a: string = "a"; [other: string]: any; } class Box<T> { v: T | undefin
 class B { b: string = "b"; me(): any { return this; } you(): void { } } class Sub extends A { }
 const made: any = new B(), list: any[] = [made], held: any = { it: made };
 // one of every sort; and of what comes from outside one thing is said, unless a primitive comes by a way of its own
-let v: A = new A(); const set = (x: any): void => { v = x; }, text = (): void => { v = `${v}` as any; }, parse = (): void => { v = JSON.parse("1"); };
+let v: A = new A(); const set = (x: any): void => { v = x; }, text = (): void => { v = `${v}` as any; }, parse = (): void => { v = process.release as any; };
 set(undefined); set(1); set("a"); set(true); set(10n); set(made); set([]); set({}); set(set); set(B); set(A); set(named);
 text(); parse(); function named(): void { }
 // a number and no string, whatever it is made of; what a function gave back, and an object that gave itself

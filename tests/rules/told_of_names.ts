@@ -40,7 +40,7 @@ the program: 14 goals, 1 proved, 1 never reached, 12 open
       and so is open: the object of `.a` 17:28
 
   16:7  the variable `above` has to be A
-      it can be something from outside the program
+      it can be one of the library's own things
         made 16:18
       it can be B
         made 16:54, inherited from 16:18

@@ -20,7 +20,7 @@ console.log((g1(new T()) as any)?.text, g1(new S(new A()))?.text, g2(new Q(new A
 // nor does anybody know of something from outside whether it gives the same again
 class One { kind: number = 1; one: string = "one"; }
 class Said { kind: number; constructor(kind: number) { this.kind = kind; } }
-const data: any = JSON.parse('{"k": 2}'), said = data.k === 2 ? new Said(data.k) : new Said(2), k = data.k, known = k === 2 ? new Said(k) : new Said(2);
+const data: any = process.release, said = data.k === 2 ? new Said(data.k) : new Said(2), k = data.k, known = k === 2 ? new Said(k) : new Said(2);
 function g4(n: One | Said): One | undefined { return n.kind === 1 ? n as any : undefined; }
 class Seen { kind: number; constructor(kind: number) { this.kind = kind === 2 ? kind : 2; } }
 function f3(n: One | Seen): One | undefined { return n.kind === 1 ? n as One : undefined; }

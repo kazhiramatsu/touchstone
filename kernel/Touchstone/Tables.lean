@@ -21,6 +21,9 @@ inductive VSort where
   /-- an array of numbers of the library's -/
   | nums
   | outside
+  /-- one of the library's own things, which there is once for all of the program: a prototype, a constructor, a namespace, and
+  what one of those has -/
+  | shared
   deriving DecidableEq, Repr
 
 namespace VSort
@@ -35,7 +38,7 @@ def isProto : VSort → Bool
   | _ => false
 
 /-- Holds nothing the program made and runs none of its code. -/
-def plain (s : VSort) : Bool := s.foreign || s = .nums
+def plain (s : VSort) : Bool := s.foreign || s = .nums || s = .shared
 
 /-- An instance, a prototype, an object literal's object, a class or a function: properties by name. -/
 def bag : VSort → Bool
@@ -104,10 +107,10 @@ def libraryStatics : List Key :=
   ["fromCharCode", "fromCodePoint", "raw", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt",
    "asUintN", "asIntN", "for", "keyFor"]
 
-/-- A primitive's methods that answer a primitive when their arguments are plain. -/
+/-- A primitive's methods that answer a primitive whatever they are given. (`search` asks what it is given for a method.) -/
 def primToPrim : List Key :=
-  ["toString", "valueOf", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes",
-   "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd", "padStart", "repeat", "search",
+  ["toString", "toLocaleString", "at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes",
+   "indexOf", "isWellFormed", "lastIndexOf", "localeCompare", "normalize", "padEnd", "padStart", "repeat",
    "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase",
    "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
 
@@ -124,22 +127,11 @@ def givenKinds (k : Key) : List PKind × Bool :=
   if ["toString", "toLocaleString", "charAt", "concat", "normalize", "padEnd", "padStart", "repeat", "slice", "substr",
       "substring", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "toLocaleLowerCase",
       "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision", "join"].contains k then ([.str], false)
-  else if ["charCodeAt", "indexOf", "lastIndexOf", "localeCompare", "search", "write"].contains k then ([.num], false)
+  else if ["charCodeAt", "indexOf", "lastIndexOf", "localeCompare", "write"].contains k then ([.num], false)
   else if ["endsWith", "includes", "isWellFormed", "startsWith", "hasOwnProperty", "isPrototypeOf",
       "propertyIsEnumerable"].contains k then ([.bool], false)
   else if k = "codePointAt" then ([.num], true)
   else ([.num, .str, .bool, .other], true)
-
-/-- What something from outside can be asked to do: the methods of strings, numbers, arrays, regular expressions, iterators,
-and of what Node's files, streams, processes and threads are, that work on their object alone and call nothing they are
-given that is no function of the library's. Any other name is refused. `x.constructor` gives a program
-`Object` or `Function`, and by `Object.defineProperty`, by `f.call` or by a callback
-(`[Object.prototype, data].reduce(Object.assign)`) it could change what every object has. -/
-def dataMethods : List Key :=
-  primToPrim ++ ["hasOwnProperty", "push", "pop", "shift", "unshift", "reverse", "splice", "fill", "copyWithin", "join",
-   "keys", "values", "entries", "flat", "toReversed", "toSpliced", "with", "test", "exec", "\uE001iterator", "next",
-   "return", "split", "match", "matchAll", "replace", "replaceAll", "getTime", "toISOString", "toJSON", "isDirectory",
-   "isFile", "isSymbolicLink", "write", "end", "close", "kill", "ref", "unref", "postMessage", "terminate"]
 
 /-- May an array keep an element, or what was stored under a computed index, by the name? (`xs["0"]`, `xs[-1]`) -/
 def namesElement (k : Key) : Bool :=
@@ -154,17 +146,23 @@ def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (
 numbers has one of its numbers there, or nothing, and keeps nothing else. -/
 def isShort (k : Key) : Bool := isIndex k && k.length ≤ 15
 
-/-- The two names that lead to a prototype. A store into one of the library's would show in every object, and no rule
-follows that: nothing here gives the program such an object. -/
+/-- The two names that lead to a prototype. (A store into one of the library's would show in every object. It is one of the
+library's own things, `shared`, and nothing is stored there.) -/
 def leadsToPrototype (k : Key) : Bool := k = "prototype" || k = "__proto__"
 
+/-- The names under which everything has one of the library's own things, or a function that gives one. -/
+def sharedNames : List Key :=
+  ["constructor", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]
+def leadsToShared (k : Key) : Bool := sharedNames.contains k
+
 /-- May a primitive of the kind have this text, when it has been made as the program ran? A number has a number's, and a text
-may be any but `__proto__` and `prototype`: that no program makes one of those and takes it for the name of a property is
-assumed, here and nowhere else. (Where it stands in the program there is no rule for it.) -/
+may be any but `__proto__`, `prototype` and `constructor` (and four that no program has used for long): that no program makes
+one of those and takes it for the name of a property is assumed, here and nowhere else. (Where it stands in the program it is
+followed, or there is no rule for it.) -/
 def maySpell (k : PKind) (t : Key) : Bool :=
   match k with
   | .num | .other => namesElement t
-  | .str => !leadsToPrototype t
+  | .str => !leadsToPrototype t && !leadsToShared t
   | .bool => true
 
 def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind = k) && maySpell k q.text
@@ -212,7 +210,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   match s with
   | .undef => .throws
   | .prim q =>
-    if leadsToPrototype k then .unknown
+    if k = "__proto__" then .unknown
     else if q = .str && k = "length" then .size
     -- (`"abc"["0"]` is a character)
     else if (primMembers q).contains k || objectMembers.contains k || q = .str && namesElement k then .plain
@@ -237,7 +235,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   | .arr =>
     if namesElement k then .own
     else if k = "length" then .size
-    else if leadsToPrototype k then .unknown
+    else if k = "__proto__" then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
     else .absent
   | .cls _ =>
@@ -246,7 +244,8 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if functionMembers.contains k || objectMembers.contains k then .static
     else .own
   | .nums =>
-    if leadsToPrototype k then .unknown
+    if k = "__proto__" then .unknown
+    else if k = "prototype" then .absent
     else if isShort k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
     else .plain
   | .fn f =>
@@ -254,7 +253,15 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if k = "__proto__" then .unknown
     else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .static
     else .own
-  | .outside => if leadsToPrototype k then .unknown else .plain
+  | .outside => if k = "__proto__" then .unknown else .plain
+  -- (nothing can be stored there, so its `prototype` may be told)
+  | .shared => if k = "__proto__" then .unknown else .plain
+
+/-- May the read give one of the library's own things? -/
+def sharedAt (p : Program) (s : VSort) (k : Key) : Bool :=
+  match readOf p s k with
+  | .library | .static | .plain => s = .shared || leadsToShared k
+  | _ => false
 
 /-- Does a read of the name find what the prototypes above have been given, where the object has nothing of its own there?
 (An instance's field that it is born with is its own.) -/
@@ -273,6 +280,8 @@ inductive Store where
   /-- an array of numbers, which keeps what is stored under a name that is no number's: a primitive has a rule, for that
   is what a read gives there anyway, and nobody can call it -/
   | flat
+  /-- something from outside: code from there has the value from then on -/
+  | out
   | throws
   | unknown
   deriving DecidableEq, Repr
@@ -283,14 +292,16 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .obj => if k = "__proto__" then .unknown else .field
   | .arr => if isIndex k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
-  -- (what every function has under these names cannot be stored there, and what comes from outside leads to a class of
-  -- the library's again: what the program had stored there would be found in it)
-  | .cls c => if leadsToPrototype k || functionMembers.contains k || p.fromOutside c || p.isLibrary c then .unknown else .field
+  -- (what comes from outside leads to a class of the library's again: what the program had stored there would be found in it)
+  | .cls c => if leadsToPrototype k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
-  -- (a function's name and length cannot be stored either, but what is said to be there then is more than there is. An arrow
-  -- function that has got a `prototype` could stand behind `instanceof`)
+  -- (the name and the length of a function and of a class cannot be stored, but what is said to be there then is more than
+  -- there is. An arrow function that has got a `prototype` could stand behind `instanceof`)
   | .fn f => if p.makes f = .library || k = "__proto__" || k = "prototype" && p.makes f ≠ .objects then .unknown else .field
-  | .outside => .unknown
+  -- (what others look into, a prototype of the library's, is one of its own things)
+  | .outside => if k = "__proto__" then .unknown else .out
+  -- (it would show in every object, or in what the library does)
+  | .shared => .unknown
   -- (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
   -- on one of its own it looks itself)
   | .proto c => if k = "__proto__" || p.isLibrary c then .unknown else if p.isAccessor c k then .accessor else .field
@@ -359,6 +370,10 @@ def lossOf (p : Program) (s : VSort) (k : Option Key) : Loss :=
     else match p.parent c with
       | some q => .above (some q)
       | none => if k.all (objectMembers.contains ·) then .unknown else .above none
+  -- (one of the library's prototypes loses a method then, and who looks for it there finds that of all objects, or nothing:
+  -- every read says that there may be nothing. With these an object of the program's behaves otherwise afterwards: a date's
+  -- `valueOf` gives the date, a promise is no longer waited for, and `__proto__` becomes a property like any other)
+  | .shared => if k.all (["__proto__", "constructor", "valueOf", "then"].contains ·) then .unknown else .nothing
   | _ => .nothing
 
 /-- `o[i]`, by the sorts of both. -/
@@ -398,8 +413,9 @@ inductive Iter where
   | chars
   | numbers
   | plain
+  /-- something that the library has there, be it another one of its own -/
+  | library
   | throws
-  | unknown
   deriving DecidableEq, Repr
 
 def iterOf : VSort → Iter
@@ -407,6 +423,7 @@ def iterOf : VSort → Iter
   | .prim .str => .chars
   | .nums => .numbers
   | .outside => .plain
+  | .shared => .library
   -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
   | .undef | .prim _ | .fn _ | .cls _ | .inst _ | .proto _ | .obj => .throws
 
@@ -420,8 +437,10 @@ inductive Invoke where
   | self
   /-- an array of numbers; plain arguments -/
   | nums
-  /-- a method of something from outside: plain arguments, something from outside back -/
+  /-- one that gives something new from outside; plain arguments -/
   | plain
+  /-- a method of something from outside, or one of the library's that has no rule of its own: code from outside is called -/
+  | out
   | unknown
   deriving DecidableEq, Repr
 
@@ -429,41 +448,57 @@ inductive Invoke where
 def invokeObject (k : Key) : Invoke :=
   if k = "toString" ∨ k = "hasOwnProperty" ∨ k = "isPrototypeOf" ∨ k = "propertyIsEnumerable" then .prim
   else if k = "valueOf" then .self
-  else if objectMembers.contains k then .unknown
+  else if objectMembers.contains k then .out
   else .throws
 
+/-- May it be a function, whose `constructor` makes code of a text? -/
+def mayBeFunction : VSort → Bool
+  | .fn _ | .cls _ | .outside => true
+  | _ => false
+
+/-- (What puts an accessor on something, or gives one, has no rule, nor has what makes code of a text. Else
+`x.constructor(y)` makes something of `y`. A primitive's `valueOf` may be that of all objects, where the program has deleted
+its own: it gives an object then.) -/
 def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
+  if s ≠ .undef && leadsToShared k && (k ≠ "constructor" || mayBeFunction s) then .unknown else
   match s with
   | .undef => .throws
   | .prim q =>
     if !((primMembers q).contains k || objectMembers.contains k) then .throws
     else if primToPrim.contains k then .prim
-    else .unknown
+    else if k = "valueOf" then .plain
+    else .out
   | .inst c | .proto c => if (p.member c k).isSome then .throws else invokeObject k
   | .obj => invokeObject k
   | .fn f =>
     if k = "toString" then .prim
     else if k = "valueOf" then .self
-    else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .unknown
+    else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .out
     else .throws
   | .cls _ =>
     if k = "toString" then .prim
     else if k = "valueOf" then .self
-    else if functionMembers.contains k || objectMembers.contains k then .unknown
+    else if functionMembers.contains k || objectMembers.contains k then .out
     else .throws
   -- (the lowering spells out the array's methods it knows and calls only the rest by name)
-  | .arr => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .unknown else .throws
+  | .arr => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .out else .throws
   | .nums =>
     if k = "valueOf" then .self
     else if numsToNums.contains k then .nums
     else if numsToPrim.contains k then .prim
     else if ["keys", "values", "entries", "\uE001iterator", "toJSON"].contains k then .plain
+    else .out
+  | .outside => .out
+  -- (which of them it is nobody knows, and one has `defineProperty`. These change nothing, whatever has them. The prototypes
+  -- of the iterators have `next`, `return` and `throw`, and are none themselves: what is given to those goes nowhere)
+  | .shared =>
+    if invokeObject k = .prim then .prim
+    else if ["toJSON", "\uE001iterator", "next", "return", "throw"].contains k then .plain
     else .unknown
-  | .outside => if dataMethods.contains k then .plain else .unknown
 
 /-- Is it a function of the library's that nobody knows more of? (Some of its classes can be called as well: `Error("x")`.) -/
 def callsLibrary (p : Program) : VSort → Bool
-  | .outside => true
+  | .outside | .shared => true
   | .cls c => p.fromOutside c
   | _ => false
 
@@ -476,20 +511,23 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   | .cls c, .inst c' => if p.isSub c' c then truth || !p.once c else !truth
   -- (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
   | .cls c, .proto c' => if p.isSub c' c && c' != c then truth || !p.once c else !truth
-  | .cls c, .outside => !truth || p.fromOutside c
-  | .fn _, .outside => true
+  | .cls c, .outside | .cls c, .shared => !truth || p.fromOutside c
+  | .fn _, .outside | .fn _, .shared => true
   | .fn f, _ => !truth || !v.noThing && p.makes f ≠ .nothing && p.makes f ≠ .library
   | .cls _, _ => !truth
-  | .outside, _ => true
+  | .outside, _ | .shared, _ => true
   | _, _ => false
 
 def isMade (p : Program) (v : VSort) : Made → Bool
-  | .outside => v = .outside
+  | .outside => v = .outside || v = .shared
+  | .shared => v = .shared
   | .literal => v = .obj
   | .function => match v with | .fn _ => true | _ => false
   | .numbers => v = .nums
   | .prototype => match v with | .proto _ => true | _ => false
   | .theirs => match v with | .proto c => p.isLibrary c | _ => false
+  | .library => match v with | .fn f => p.makes f = .library | .cls c => p.isLibrary c | _ => false
+  | .maker => match v with | .fn f => p.makes f = .objects | .cls c => !p.isLibrary c | _ => false
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
@@ -505,7 +543,7 @@ def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
 def mayArr (v : VSort) (truth : Bool) : Bool :=
   match v with
   | .arr => truth
-  | .outside => true
+  | .outside | .shared => true
   | _ => !truth
 
 /-- May `typeof v === t` come out as `truth`? (Undefined and null are one value here, and have two types.) -/
@@ -519,6 +557,6 @@ def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .fn _ | .cls _ => decide (t = "function") == truth
   | .inst _ | .proto _ | .obj | .arr | .nums => decide (t = "object") == truth
   -- (a primitive that came in is one like any other)
-  | .outside => !truth || t = "object" || t = "function"
+  | .outside | .shared => !truth || t = "object" || t = "function"
 
 end Touchstone

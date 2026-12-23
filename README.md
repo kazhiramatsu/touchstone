@@ -150,10 +150,11 @@ undefined or null. The proof uses no `sorry` and no axiom but Lean's three usual
 
 Two things it does not cover: that those rules are JavaScript's, and that the translation from the syntax tree says what
 the program says. Both are tested against Node. `--observe` runs the program with the value of every expression recorded
-and holds each against the answer, and runs it as Node itself translates it, which should do the same. Two things are
-assumed: that no program puts the text `__proto__` or `prototype` together as it runs and takes it for the name of a
-property, and that none gets at the library's own symbols but by writing their names. See [DESIGN.md](DESIGN.md), "What is
-trusted", for the whole list.
+and holds each against the answer, and runs it as Node itself translates it, which should do the same. Three things are
+assumed: that no program puts one of seven texts (`__proto__`, `prototype` and `constructor` among them) together as it runs
+and takes it for the name of a property, that none gets at the library's own symbols but by writing their names, and that code
+which nobody here has read calls, reads and stores what it likes, but gives nothing another prototype and changes nothing of the
+library's. See [DESIGN.md](DESIGN.md), "What is trusted", for the whole list.
 
 ## What it does not do yet
 
@@ -161,18 +162,20 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is one in four: 270 of the 984 in the
-conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
-namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a collection,
-`new` of what `bind` gives, a generator's `prototype`, the names that a function has itself
-(`Object.getOwnPropertyNames(f)`), an accessor that a function is given under a name that is worked out, namespaces, tagged
-templates, `Proxy`, the library's symbols but for the iterators', `toPrimitive`, `toStringTag` and `hasInstance`, another
-prototype for an array, a function or a class, what a program stores on the library's classes and their prototypes, defines
-there or deletes from there, or on what every object or array inherits from (`Object.getPrototypeOf({ })`), or stores as a
-promise's own `constructor`, a class's own `toString` that is deleted from a prototype with none above it, an accessor that
-`Object.defineProperty` gives an array's element or an object of the library's, regular expressions as more than things from
-outside, and of Node all but what programs for its command line use most (`src/node.ts`).
+A program that uses something without a rule gets "cannot tell", and today that is less than one in five: 175 of the 984 in
+the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
+namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a collection, a
+constructor that returns a value, `new` of what `bind` gives, namespaces, tagged templates, the library's symbols but for the
+iterators', `toPrimitive`, `toStringTag` and `hasInstance`, a property with a name on an array, another prototype for an array, a
+function or a class, a prototype of the library's as a value that all objects of a kind share (`Array.prototype`), what a program
+stores on the library's own things (`globalThis.x = 1`), on its classes or their prototypes, defines there or deletes from there,
+or stores as a promise's own `constructor`, a class's own `toString` that is deleted from a prototype with none above it, and an
+accessor that an array's element gets, an object of the library's, or a function under a name that is worked out.
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
+
+What comes from outside is not followed: the answer of a server, what a module without a source here has, and all of Node but
+what programs for its command line use most (`src/node.ts`). It may call what it has got hold of with anything else that it has,
+and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 50 seconds with 2 GB:
@@ -191,7 +194,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
-node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, made, shown, worked, yields, awaits, streams)
+node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, made, shown, worked, handed, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -31,8 +31,9 @@ type Where = string;
 const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
 /** A value as a run shows it: a function, a class, an instance, an object and an array by what made it. Of the library's
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
- *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. */
-type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr", Where] | ["step"] | ["nums"] | ["outside"];
+ *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. An object that nobody here has made and
+ *  that has what a class of the program's has is `["below", class]`: an instance of a class outside, or one with its prototype. */
+type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"];
 
 export interface Recording extends Outcome {
   /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
@@ -73,12 +74,13 @@ const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys
 export const RECORDER = `
 import { writeFileSync } from "node:fs";
 import process from "node:process";
+import { types } from "node:util";
 const call = Function.prototype.call, bound = (f) => call.bind(f);
 const sourceOf = bound(Function.prototype.toString), includes = bound(String.prototype.includes);
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
-const isView = ArrayBuffer.isView, isArray = Array.isArray, json = JSON.stringify, text = String, keys = Object.keys, ownKeys = Reflect.ownKeys;
+const isView = ArrayBuffer.isView, isArray = Array.isArray, isProxy = types.isProxy, isGenerator = types.isGeneratorObject, json = JSON.stringify, text = String, keys = Object.keys, ownKeys = Reflect.ownKeys;
 const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
 // (the library's symbols, by their names in the IR, and the names of members that the program has worked out, by where they stand)
 const symbols = [${[...SYMBOLS].map(([s, k]) => `[${JSON.stringify(k)}, Symbol.${s}]`).join(", ")}], worked = Object.create(null);
@@ -122,23 +124,31 @@ function name(v) {
     case "function": return hasOf(classes, v) ? ["cls", getOf(classes, v)] : hasOf(fns, v) ? ["fn", getOf(fns, v)] : ["outside"];
   }
   if (hasOf(made, v)) return getOf(made, v);
+  // (who asked it anything would run what the program has written)
+  if (isProxy(v)) return ["outside"];
   if (isArray(v)) return ["arr", "?"];
   // (a class's prototype is no instance of the class above it, whose prototype it has)
   if (hasOf(protos, v)) return ["proto", getOf(protos, v)];
   const p = proto(v);
+  // (nor is what a generator function has for the prototype of what it gives)
+  if ((p === generatorProto || p === asyncGeneratorProto) && !isGenerator(v)) return ["proto", getOf(protos, p)];
+  // (and one of a class of theirs, below one of the program's, looks like an instance of that)
+  const c = p !== null && hasOf(protos, p) ? own(v, "constructor") : undefined;
+  if (c !== undefined && typeof c.value === "function" && !hasOf(fns, c.value) && !hasOf(classes, c.value) && own(c.value, "prototype")?.value === v) return ["outside"];
   // (and that it stays, whatever the program makes its prototype later)
   if (p !== null && hasOf(protos, p)) { const d = ["inst", getOf(protos, p)]; setOf(made, v, d); return d; }
   // (a DataView, or one of a class below it, is a view too: ask for its class first)
   if (isView(v)) return ["nums"];
   if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
   if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];
+  for (let q = p; q !== null; q = proto(q)) if (hasOf(protos, q)) return ["below", getOf(protos, q)];
   const ks = keys(v);
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
 }
 export function $N(at, v) {
   // (nothing is read from the object: a class of the program's may have an accessor under any name. What a function of the
   //  library gives may be what was there before, as \`Promise.resolve(p)\` gives p)
-  const p = proto(v), c = p === null ? undefined : getOf(library, p);
+  const p = isProxy(v) ? null : proto(v), c = p === null ? undefined : getOf(library, p);
   if (c !== undefined && !hasOf(made, v) && !knownTo(met, v)) { setOf(made, v, ["inst", c + " " + at]); keep(v); }
   know(whole, v);
   return v;
@@ -490,16 +500,16 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" || l.argumentsAt.has(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
-        // (a cloned collection may be inside the result, or come from a call of structuredClone by another name:
+        // (a cloned collection, or an error, may be inside the result, or come from a call of structuredClone by another name:
         //  then no expression names the new instance)
-        if (own === undefined && CLONED_CLASSES.includes(name) && !ts.isNewExpression(node)) return [["inst", name], ["inst", `${name} ${at}`]];
+        if (own === undefined && (CLONED_CLASSES.includes(name) || ERRORS.includes(name)) && !ts.isNewExpression(node)) return [["inst", name], ["inst", `${name} ${at}`]];
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
-      case "outside": return OUTSIDE;
+      case "outside": case "shared": return OUTSIDE;
       default: return [v];
     }
   };
@@ -510,6 +520,8 @@ function among(v: Sight, vs: Sight[]): boolean {
   const same = (a: Sight): boolean => a.length === v.length && a.every((x, i) => x === v[i]);
   if (v[0] === "const") return vs.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1] && (answers(a as AVal) ?? []).every(([b, ...t]) => mayNumber(v as AVal, t, b))));
   if (v[0] === "prim") return vs.some((a) => (a[0] === "prim" || a[0] === "const") && a[1] === v[1]);
+  // (for the constructor of the class, which runs for it, it is an instance as any other)
+  if (v[0] === "below") return vs.some((a) => a[0] === "outside" || (a[0] === "inst" && `${a[1]} `.startsWith(`${v[1]} `)));
   return vs.some(same);
 }
 const push = <K, V>(m: Map<K, V[]>, k: K, vs: V[]): void => { const a = m.get(k); if (a) a.push(...vs); else m.set(k, vs); };
@@ -531,8 +543,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
   const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isParameter(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
   walk(r.file);
   const tell = (v: Sight): string => {
-    const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "proto" || v[0] === "fn") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
-    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "proto" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
+    const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "proto" || v[0] === "fn" || v[0] === "below") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
+    const n = v[0] === "fn" || v[0] === "cls" || v[0] === "proto" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" || v[0] === "below" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
     switch (v[0]) {
       case "undef": return "undefined";
       case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
@@ -542,6 +554,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
       case "proto": return `the prototype of ${name ?? "(class)"}`;
       case "inst": return at && n ? `the ${name} made at ${position(n)}` : name ?? "(class)";
       case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
+      case "below": return `something from outside that has the prototype of ${name ?? "(class)"}`;
       case "step": return "what an iterator gave";
       case "nums": return "an array of numbers of the library's";
       case "outside": return "something from outside the program";

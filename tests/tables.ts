@@ -27,6 +27,7 @@ const PROGRAM: Program = {
   fns: FNS.map(([, makes], f): Fn => ({ name: `f${f}`, self: 0, params: [], rest: null, ret: 0, makes, code: [] })),
   home: [],
   hint: [],
+  out: 0, kept: 0,
   classes: [
     { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false, born: [] },
     { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false, born: [] },
@@ -38,6 +39,7 @@ const PROGRAM: Program = {
 const CLASSES = [A, B, C, D, E];
 const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, A.prototype, B.prototype, C.prototype, own.prototype, some.prototype, each.prototype, ...FNS.flatMap(([f, makes]) => (makes === "library" ? [] : [f]))]);
 
+const up = (o: object): object => Object.getPrototypeOf(o) as object;
 /** Values of every sort, made anew for each question: what is asked may change them. */
 const VALUES: [AVal, () => unknown][] = [
   [["undef"], () => undefined], [["undef"], () => null],
@@ -53,8 +55,8 @@ const VALUES: [AVal, () => unknown][] = [
   [["obj", 0], () => ({})], [["obj", 0], () => ({ q: 1 })],
   [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
   [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
-  ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => ({}).constructor, () => [].constructor, () => own.constructor, () => "a".constructor,
-    () => (5).constructor, () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
+  ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
+  ...([Object, Function, Array, String, Number, Symbol, Map, Promise, Object.prototype, Function.prototype, Array.prototype, String.prototype, Number.prototype, Date.prototype, Error.prototype, Promise.prototype, Map.prototype, up([].values()), up(up([].values())), up(some.prototype), Math, JSON, Reflect] as unknown[]).map((v): [AVal, () => unknown] => [["shared"], () => v]),
 ];
 const protos = [Object, Function, Array, String, Number, Boolean, Symbol, BigInt, Error, RegExp, Map, Set, Date, Promise, Object.getPrototypeOf(Uint8Array) as { prototype: object }, Uint8Array, Buffer, ArrayBuffer, DataView, TextDecoder, TextEncoder].flatMap((c) => [c.prototype as object, c]);
 const NAMES = [...new Set([...protos.flatMap((o) => Object.getOwnPropertyNames(o)), "a", "b", "q", "f", "m", "n", "foo", "0", "1", "-1", "1.5", "NaN", "Infinity", "undefined", "null", "true", "then", "index", "input", "groups", "stack", "message", "next", "", " ", "toJSON", "callee", "lastIndex", "raw", "return", ...SYMBOLS.values()])];
@@ -68,20 +70,28 @@ const text = (v: unknown): string => (typeof v === "string" ? JSON.stringify(v) 
 const say = (what: string, said: string, v: unknown): void => { const k = `${what}: the table says ${said}`; if (!bad.has(k)) bad.set(k, v === THREW ? "it throws" : text(v)); };
 const THREW = Symbol("threw"), { getOwnPropertyDescriptor: ownOf, defineProperty: define } = Object;
 const tried = (f: () => unknown): unknown => { try { return f(); } catch { return THREW; } };
-/** Something of the library's or a primitive, with nothing of the program's in it. */
-const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !CLASSES.some((c) => v instanceof c) &&
+/** What the library has once for all of the program: its prototypes, constructors and namespaces. */
+const SHARED = new Set<unknown>(Object.values(Object.getOwnPropertyDescriptors(globalThis)).map((d) => d.value as unknown).filter((v) => typeof v === "object" ? v !== null : typeof v === "function" && "prototype" in v));
+for (const [a, make] of VALUES) if (a[0] !== "undef") for (let o = Object(make()) as object | null; (o = Object.getPrototypeOf(o) as object | null) !== null;) SHARED.add(o);
+for (const v of SHARED) for (const w of [Object.getPrototypeOf(v), tried(() => (v as Function).prototype), tried(() => (v as object).constructor)]) if ((typeof w === "object" && w !== null) || typeof w === "function") SHARED.add(w);
+for (const v of [...CLASSES, ...FNS.map(([f]) => f)]) { SHARED.delete((v as { prototype?: unknown }).prototype); SHARED.delete(v); }
+/** Something of the library's or a primitive, with nothing of the program's in it, nor any of the library's own things. */
+const foreign = (v: unknown, depth = 0): boolean => !MADE.has(v) && !SHARED.has(v) && !CLASSES.some((c) => v instanceof c) &&
   (typeof v !== "object" || v === null || depth > 3 || Object.values(v).every((x) => foreign(x, depth + 1)));
 const isPrim = (v: unknown): boolean => v === undefined || v === null || (typeof v !== "object" && typeof v !== "function");
 const method = (a: AVal, k: string): number | undefined => (a[0] === "inst" || a[0] === "proto" ? t.method(a[1], k)?.[1] : undefined);
+/** Is it one of the library's own things, where the table says that there may be one? */
+const theirs = (a: AVal, k: string, v: unknown): boolean => SHARED.has(v) && t.shared(a, k);
 /** Does the table say that reading the name gives that? (`own`: what the thing itself gives.) */
 function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   const read = t.read(a, k), m = method(a, k);
-  return read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) :
-    read === "library" ? v === undefined || (foreign(v) && typeof v === "function") : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
+  return read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
+    read === "library" ? v === undefined || (foreign(v) && typeof v === "function") || theirs(a, k, v) : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
     read === "born" ? v === itsPrototype :
     read === "own" ? v === undefined || (m !== undefined && v === FNS[m]![0]) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }
 
+process.noDeprecation = true;                               // (`Buffer.from("a").constructor("b")`)
 for (const [a, make] of VALUES) {
   const of = a.join(" ") + ` (${text(make())})`;
   for (const k of NAMES) {
@@ -93,10 +103,11 @@ for (const [a, make] of VALUES) {
     if (call !== "unknown" && m === undefined) for (const args of ARGS) {
       const o = make(), before = ran, r = tried(() => (o as any)[key](...args()));
       asked++;
-      // (an object's method may be asked with plain arguments only, where the table does not say that it throws)
-      const ok = r === THREW || (call === "prim" ? isPrim(r) : call === "self" ? r === o : call === "nums" ? ArrayBuffer.isView(r) && foreign(r) : call === "plain" ? foreign(r) : false);
+      // (an object's method may be asked with plain arguments only, where the table does not say that it throws; what goes out
+      //  may be handed back, and be called)
+      const ok = r === THREW || (call === "prim" ? isPrim(r) : call === "self" ? r === o : call === "nums" ? ArrayBuffer.isView(r) && foreign(r) : call === "plain" ? foreign(r) || a[0] === "shared" && SHARED.has(r) : call === "out" && !SHARED.has(r));
       if (!ok) say(`calling .${k}() of ${of}`, call, r);
-      if (ran !== before) say(`calling .${k}() of ${of}`, `${call}, nothing of the program's runs`, "a function of the program's ran");
+      if (ran !== before && call !== "out") say(`calling .${k}() of ${of}`, `${call}, nothing of the program's runs`, "a function of the program's ran");
     }
     // storing
     const store = t.store(a, k), o = make() as any;
@@ -107,10 +118,10 @@ for (const [a, make] of VALUES) {
       asked++;
       // (a class is one and the same for all the questions, and so are a function and a prototype, whose methods are put back)
       if (a[0] === "cls" && !had) delete o[key];
-      if (a[0] === "proto" || a[0] === "fn") { if (was) Object.defineProperty(o, key, was); else delete o[key]; }
-      // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word. A function's name is said to be
-      //  there once it has been stored, which throws)
-      const ok = store === "field" ? w === kept || a[0] === "fn" && w === THREW : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : w !== kept;
+      if (a[0] === "proto" || a[0] === "fn" || a[0] === "outside") { if (was) define(o, key, was); else delete o[key]; }
+      // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word. The name of a function or a class
+      //  is said to be there once it has been stored, which throws)
+      const ok = store === "field" ? w === kept || (a[0] === "fn" || a[0] === "cls") && w === THREW : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : store === "out" || w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);
     }
     // what is looked for in another prototype, once it has been given one (what has no rule in it nobody reads)
@@ -139,7 +150,7 @@ for (const [a, make] of VALUES) {
     if (index() === Symbol.iterator) continue;               // (which is no value for a program here)
     const how = t.index(a, b), i = index(), before = ran, v = tried(() => (make() as any)[i as string]);
     asked++;
-    if (b[0] === "outside" && !isPrim(i)) continue;
+    if ((b[0] === "outside" || b[0] === "shared") && !isPrim(i)) continue;
     const ok = v === THREW || (how === "elem" ? isPrim(v) : how === "char" ? v === undefined || (typeof v === "string" && v.length === 1) : how === "number" ? v === undefined || typeof v === "number" : how === "flat" ? isPrim(v) : how === "plain" ? foreign(v) : how === "key" ? true : false);
     if (!ok) say(`${of}[${text(i)}]`, how, v);
     // (an object on the right is asked for its text, and one on the left may have a getter there)
@@ -147,7 +158,7 @@ for (const [a, make] of VALUES) {
     // what is stored there: the table knows where it is kept, or says that it is not
     const o = make() as any, kept = {}, w = tried(() => { const at = index() as any; o[at] = kept; return o[at]; });
     asked++;
-    if (a[0] === "cls" || a[0] === "proto" || a[0] === "fn") for (const k of Reflect.ownKeys(o)) if (o[k] === kept) delete o[k];
+    if (a[0] === "cls" || a[0] === "proto" || a[0] === "fn" || a[0] === "outside" || a[0] === "shared") for (const k of Reflect.ownKeys(o)) if (ownOf(o, k)?.value === kept) delete o[k];
     if (a[0] !== "outside" && how !== "key" && (how === "elem" ? a[0] !== "arr" : how === "number" ? w === kept : how !== "flat" && w !== THREW)) say(`storing ${of}[${text(i)}]`, how, w === kept ? "it is kept" : w);
     // what makes the one the prototype of the other: where that is nothing, it inherits from what it has inherited from before
     // (an object may be left with nothing, as some are made)
@@ -171,14 +182,14 @@ for (const [a, make] of VALUES) {
     }
   }
   const each = t.iterate(a), xs = tried(() => [...(make() as any)]);
-  if (each === "throws" ? xs !== THREW : each === "chars" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "string") : each === "numbers" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "number") : each === "plain" ? xs !== THREW && !foreign(xs) : false) say(`iterating over ${of}`, each, xs);
+  if (each === "throws" ? xs !== THREW : each === "chars" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "string") : each === "numbers" ? xs === THREW || (xs as unknown[]).some((x) => typeof x !== "number") : each === "plain" ? xs !== THREW && !foreign(xs) : xs !== THREW && !(xs as unknown[]).every((x) => foreign(x) || SHARED.has(x))) say(`iterating over ${of}`, each, xs);
   for (const type of ["undefined", "object", "boolean", "number", "bigint", "string", "symbol", "function", "none"]) {
     const is = typeof make() === type;
     asked++;
     if (!mayTypeof(a, type, is)) say(`typeof ${of} === "${type}"`, "the other answer", is);
   }
   if (!mayArr(a, Array.isArray(make()))) say(`Array.isArray(${of})`, "the other answer", Array.isArray(make()));
-  if (plain(a) && !foreign(make())) say(of, "plain", make());
+  if (plain(a) && !foreign(make()) && !(a[0] === "shared" && SHARED.has(make()))) say(of, "plain", make());
 }
 /** How many questions, and where the table leaves something out. */
 export const answer = { asked, bad: [...bad].map(([k, v]) => `${k}; in Node: ${v}`) };
