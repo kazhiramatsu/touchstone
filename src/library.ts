@@ -1029,7 +1029,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d) => all(o, args, d, "other"),
   "Symbol.keyFor": (o, _args, d) => { o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; },
   "Date.UTC": toNumber, "Date.parse": toNumber, Date: (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
-  encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString,
+  encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString, atob: toString, btoa: toString,
   setTimeout: timer, setInterval: timer, clearTimeout: forgets, clearInterval: forgets,
   queueMicrotask: (o, [f], d) => { if (f !== undefined) later(o, f, []); o.emit(["undef", d]); return true; },
   // (an array of numbers is shared by threads, and each of these gives what it has had there)

@@ -1151,6 +1151,78 @@ that stands there but the classes, the library's among them (`put`). What a func
 or something from outside that becomes the prototype of an object that is there already has no rule: the kernel has none
 (`relinkOf`), and for `Object.create`, which makes the object, there was one before.
 
+**Enums that are objects, as built** (2026-12-23): an enum that is handed on or stored into, two declarations of one name, a member
+that is worked out. Until then a member was its constant and the enum itself was nothing.
+
+- **An enum is an object where somebody needs one** (`enumObject`): under each name the value, and under each number the name. A
+  second declaration fills in the object of the first. In a function there is another object for each call. As long as an enum is only
+  asked for its members, or looked into (`E[k]`, `Object.keys(E)`), its members stay the constants that they were.
+- **Before its statement has run it is undefined**, and so is a member that is not there yet.
+- **A member that is worked out is followed where both translations give the same** (`computes`): TypeScript and Node write another
+  text for `this`, for a member that is named before it is there, for one that ran something and is named again, and for a text that
+  is put together. Such a member has no rule, nor has an enum that is assigned.
+- A program that stores into its enum does something else in Node's own translation, which has the constant in the place
+  of `E.a` where TypeScript reads it. TypeScript's is checked, as everywhere.
+
+Asked of it: 22 new faults in the checker. Of the programs that had no answer for their enums alone 6 are proved.
+
+**Namespaces, as built** (2026-12-23): a namespace was a declaration without a rule.
+
+- **It is an object that its statement fills in** (`space`), as an enum is, and where a function, a class or an enum has the name
+  it fills that in (`filled`). One in another is a property, and so the declaration fills in what is there by that name, whoever put it
+  there.
+- **A variable that it exports is a property and nothing else** (`spaceOf`), whether it is read as `N.v` or as `v`. So every `v`
+  within is read from the object and stored into it, and `v()` is a call with the namespace for `this`. A function, a class or an enum that
+  it exports is a variable of the body too, and gets into the object where its statement stands.
+- **What the two translations write differently has no rule**: a bare name for what *another* declaration of the namespace exports
+  (TypeScript writes `N.v`, Node leaves the name, which is nothing), a namespace in a block, one with something in it that has its
+  name, a pattern whose names are exported (`const [a] = xs` is read by a number, or as an iterator does). Without one are also a
+  function that is exported and assigned, `export { a }`, and `import a = N.b`.
+
+Asked of it: 22 new faults in the checker, and the grammar `spaces`, whose snippets were run in both translations besides. 5 programs are
+proved by it.
+
+**Tagged templates, as built** (2026-12-23): a tag is called as any function is, with its `this` where it is a member (`call`). What it
+gets first is an array of the texts as they are read, with `raw`, another of them as they are written (`texts`). Both are made once for their
+place in the program, so the module makes them, not the function that they stand in. That they are frozen is not said: a store
+that throws in Node changes them here, which is more than is true. A text that cannot be read (`\u{}`) is undefined there. Of the
+library's functions `String.raw` alone is followed as a tag.
+
+Asked of it: 6 new faults in the checker, and tags in the grammar `spaces`. 2 programs are proved by it.
+
+**The library's functions by other names, as built** (2026-12-23): `const f = Math.max` and `[Object.keys].map((f) => f(o))` were followed
+already. Now a pattern takes them out of what has them as well (`const { keys } = Object`), a constant that holds `Object`, `Array` or
+`Number` calls them (`const O = Object; O.keys(o)`), and what the global object has is what its bare name says (`globalThis.Math`), as nobody
+can store either.
+
+- **Only those of a list** (`TAKEN`). For `defineProperty`, `setPrototypeOf`, `getOwnPropertySymbols` and their like the program is looked
+  through before anything of it is followed, for every place where they are named with what has them. One that comes by another way
+  would not be seen there, so it has no rule.
+- A library's class behind `globalThis` (`new globalThis.Map()`), and a function whose name is worked out (`Object[level](o)`), have none either.
+
+Asked of it: 4 new faults in the checker. 1 program is proved by it. The others that wait for such a call have the function from
+`({}).constructor`, from a prototype of the library's or under a name that is worked out.
+
+**Names on the global object, as built** (2026-12-23): `(globalThis as any).kept = x` had no rule, as `globalThis` is one of the library's own
+things. A name under which Node has nothing is the program's own (`ownName`), and what it puts there stands in an object of the checker's.
+
+- **Only where one sees all that is asked of the global object** (`seenThere`): a name that is written out, whether there is one (`"k" in g`),
+  or a constant that holds it. Whoever hands it on, works out a name or calls a function on it (which gets it for its `this`) finds what is
+  stored by a way that is not followed, and then nothing is stored there at all, as before. So does who asks a namespace for
+  such a constant that it exports (`N.g`).
+- **A bare name that is only declared** (`declare var told`) is the same property. The environment is said to have it, so what is read there may
+  come from outside as well. Without a declaration the bare name has no rule.
+- Code that nobody has read finds the global object by itself. Where there is some it is given what is stored, and what is read may be its own.
+
+Asked of it: 8 new faults in the checker. 9 programs are proved by it.
+
+**Small ones, as built** (2026-12-23): `import.meta` as a value is something from outside, one for the module. Where the program asks it only for
+`url`, `filename` or `dirname` these are texts, and where it hands it on or stores there they are what such an object has. `debugger` does
+nothing. `process.noDeprecation = true` is for Node alone (of another value than `true` or `false` there is no rule), and `atob` and `btoa` give a text.
+What the global object has of the library's is that by a constant and by a cast as well (`const g = globalThis as any; g.Math`).
+
+Asked of it: 5 new faults in the checker. 5 programs are proved by it.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
