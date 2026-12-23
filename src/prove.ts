@@ -415,7 +415,7 @@ class Prover {
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
-    return { cert, finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.all(h).indexOf(v); return i < 0 ? undefined : this.cameBy(this.arrived(h, i)[0]!); },
+    return { cert, finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.indexOf(h, v); return i < 0 ? undefined : this.cameBy(this.arrivedAs(h, i)); },
       runs: (f) => called.has(f), isOne, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
@@ -444,6 +444,13 @@ class Prover {
     let end = this.values.count(h);
     for (let a = this.holders.of[h * HOLDER + ARRIVED]! * ARRIVAL; end > from; a = of[a + BEFORE]! * ARRIVAL) for (const since = Math.max(from, of[a + SINCE]!); end > since; end--) how.push(of[a + HOW]!);
     return how.reverse();
+  }
+  /** The same of the one with that number in the list. */
+  private arrivedAs(h: Holder, i: number): number {
+    const { of } = this.arrivals;
+    let a = this.holders.of[h * HOLDER + ARRIVED]! * ARRIVAL;
+    while (of[a + SINCE]! > i) a = of[a + BEFORE]! * ARRIVAL;
+    return of[a + HOW]!;
   }
   private atOf(by: number): number { return by > 0 ? this.origins.of[2 * by]! : this.edges.of[-by * EDGE + AT]!; }
   private cameBy(by: number): Origin { return { ...this.instruction(this.atOf(by)), from: by > 0 ? this.origins.of[2 * by + 1]! : this.edges.of[-by * EDGE + FROM]! }; }

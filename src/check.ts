@@ -203,7 +203,7 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   // (what is called for something from outside may be `call` itself, where the program has got hold of it, and then it is that which is called, for one of the things that
   //  that are handed over or stored somewhere: `most.call.call(most, Map, 5)`. So it is where the things of a spread begin with whom it
   //  is called for. Without arguments it is called for nothing)
-  const running = done(p, at, proof).filter(({ i }) => callsOutside(proof, i));
+  const running = done(p, at, proof, (i, node) => (callsOutside(proof, i) ? [{ i, node }] : NONE));
   let some: boolean | undefined, taken: boolean | undefined;
   // (whatever code from outside reads stands at the whole file: that is taken not to do such a thing. And of what a function has itself
   //  none is `call`, but for what they all inherit from)
@@ -218,18 +218,23 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
     return [...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
 }
-/** The instructions that are ever done, and where they stand. */
-const done = (p: Lowered["program"], at: Lowered["at"], proof: Proof): { i: Instr; node: ts.Node }[] =>
-  p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.map((i, n) => ({ i, node: at[f]![n]! })) : []));
+const NONE: readonly never[] = [];
+/** The instructions that are ever done, and where they stand, one after the other (a large program has too many for a list), or what is
+ *  made of each. */
+function done<T>(p: Lowered["program"], at: Lowered["at"], proof: Proof, make: (i: Instr, node: ts.Node) => readonly T[]): T[] {
+  const all: T[] = [];
+  for (const [f, { code }] of p.fns.entries()) if (proof.runs(f)) for (let n = 0; n < code.length; n++) for (const x of make(code[n]!, at[f]![n]!)) all.push(x);
+  return all;
+}
 /** A text as `"__proto__"` that stands in the program is known wherever it goes, until a text is made of it (`String(k)`, `k + ""`, `k.trim()`) or an
  *  object gives it for its own (`toString`): what comes of that is any text, and of that it is assumed that it is none of these (`maySpell`).
  *  Here it may be one, so where such a program asks for a name that it has worked out there is no rule. (`prototype` and `constructor` are
  *  words that stand in many a message: of those it stays assumed.) */
 function spelledAnew(p: Lowered["program"], at: Lowered["at"], proof: Proof): { why: string; node: ts.Node }[] {
-  const all = done(p, at, proof);
   // (the library lists some of them itself: those that the program does not write are none that it hands on)
-  const written = new Set(all.flatMap(({ i, node }) => (i[0] === "const" && i[2] === "str" && i[3].startsWith("__") && (i[3] === "__proto__" || unmadeNames.has(i[3])) && ts.isStringLiteralLike(node) ? [i[3]] : [])));
+  const written = new Set(done(p, at, proof, (i, node) => (i[0] === "const" && i[2] === "str" && i[3].startsWith("__") && (i[3] === "__proto__" || unmadeNames.has(i[3])) && ts.isStringLiteralLike(node) ? [i[3]] : NONE)));
   if (!written.size) return [];
+  const all = done(p, at, proof, (i, node) => [{ i, node }]);
   const one = (v: AVal): boolean => v[0] === "const" && v[1] === "str" && written.has(v[2]), object = (v: AVal): boolean => v[0] === "outside" || !plain(v);
   // (an array's text is made of its elements)
   const lists = new Set<unknown>(), list = (v: AVal): boolean => v[0] === "arr" && lists.has(v[1]);
@@ -296,7 +301,10 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
-  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = [...named(lowered, proof, file), ...strayBases(lowered, proof)];
+  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
+  // (all that it was sent was text first)
+  letGo();
+  const more = [...named(lowered, proof, file), ...strayBases(lowered, proof)];
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
   if (!verdict.accepted || proof.gaps.length > 0 || more.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));

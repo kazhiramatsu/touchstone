@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { isFree } from "./common.ts";
+import { freeIn } from "./common.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
@@ -726,7 +726,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, free: (k) => isFree(k, this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, free: freeIn(this.program, this.file) };
   }
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {

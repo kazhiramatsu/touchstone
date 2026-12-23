@@ -135,6 +135,11 @@ export class Lists {
     for (let i = l + from, end = l + this.count(r); i < end; i++) out.push(this.of[i]!);
     return out;
   }
+  /** Its number among them, or -1. */
+  indexOf(r: number, v: number): number {
+    const l = this.list(r) + HEAD;
+    return this.of.subarray(l, l + this.count(r)).indexOf(v);
+  }
   /** Those from there on and up to there that the other row's list does not have. (Most often it has all of them.) */
   missing(r: number, from: number, to: number, other: number): readonly number[] {
     const { of } = this, l = this.list(r) + HEAD, m = this.list(other), k = of[m + 1]!, count = of[m]!, table = m + HEAD + ROOM[k]!, mask = TABLE[k]! - 1, shift = Math.clz32(mask);

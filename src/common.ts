@@ -42,9 +42,13 @@ function declares(f: ts.SourceFile): ReadonlySet<string> {
 let theirs: ReadonlySet<string> | undefined;
 /** Does the library look for the name nowhere, so that nothing of its own does another thing when the program puts something under it where
  *  everything finds it? (What it hands to code from outside that may look for it: `withCommon`. Of Node's modules nobody knows that.) */
-export function isFree(k: string, program: ts.Program, file: ts.SourceFile): boolean {
+function isFree(k: string, declarations: readonly ts.SourceFile[], file: ts.SourceFile): boolean {
   if (!/^([A-Za-z$]|__)[\w$]*$/.test(k) || /^(true|false)$/.test(k) || namesElement(k) || k in Object.prototype) return false;
   if (file.statements.some((s) => ts.isImportDeclaration(s) || ts.isImportEqualsDeclaration(s) || ts.isExportDeclaration(s) && s.moduleSpecifier)) return false;
   theirs ??= new Set([...reachable(), ...OPTIONS_OF_NODE, ...PRINTED, ...UNCAUGHT, ...OF_AN_ERROR]);
-  return !theirs.has(k) && !unmadeNames.has(k) && !program.getSourceFiles().some((f) => program.isSourceFileDefaultLibrary(f) && declares(f).has(k));
+  return !theirs.has(k) && !unmadeNames.has(k) && !declarations.some((f) => declares(f).has(k));
 }
+const declarationsOf = (program: ts.Program): ts.SourceFile[] => program.getSourceFiles().filter((f) => program.isSourceFileDefaultLibrary(f));
+const askedOf = (declarations: readonly ts.SourceFile[], file: ts.SourceFile) => (k: string): boolean => isFree(k, declarations, file);
+/** That question for one program. (Who asks it later holds the declarations by it, and neither the program nor the checker, which has all types.) */
+export const freeIn = (program: ts.Program, file: ts.SourceFile): ((k: string) => boolean) => askedOf(declarationsOf(program), file);

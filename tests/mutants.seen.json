@@ -768,6 +768,7 @@
  "a typed array has a push": "rules/typed_receiver.ts",
  "a union of sets has only what the first one has": "rules/sets_together.ts",
  "a use of a function that does more than any code may has a rule": "refused/functions_that_do_more.ts",
+ "a value came by what brought the first of all": "rules/told.ts",
  "a value is an instance though something else may say so": "rules/told_by_which_symbol.ts",
  "a value is said to have come as the one before it": "rules/accessors.ts",
  "a value that does more than any code may has a rule": "refused/functions_that_do_more.ts",

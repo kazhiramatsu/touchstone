@@ -223,7 +223,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the tables, every sort of value and every name | 350,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 695 programs, 344,000 values seen, none missing; with a function at every position 683 programs and 564,000 values |
 | the kernel | 1,114 lines, its rules, tables and the form of programs 1,834, the proof 4,734 |
-| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 34 seconds, of which the kernel has 5, and 2.1 GB |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 31 seconds, of which the kernel has 5, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
 
@@ -1374,7 +1374,7 @@ What the global object has of the library's is that by a constant and by a cast 
 
 Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 
-**A large program in less time, as built** (2026-12-24): tsc-ts took 59 seconds, and takes 34 with the same answer.
+**A large program in less time, as built** (2026-12-24): tsc-ts took 59 seconds with 2.2 GB, and takes 31 with 1.8 GB. The answer is the same.
 
 - **The kernel goes through the contexts side by side** (`checkBy`): each context is asked by itself, so four hands take them. `checkBy_eq` proves
   that together they say what `check` says, and `proved_sound` is as it was. A small program has one hand.
@@ -1383,6 +1383,8 @@ Asked of it: 5 new faults in the checker. 5 programs are proved by it.
   themselves, and what is not plain is still TypeScript's to say. `which imports stay` in tests/parts.ts holds the one to the other.
 - **The search asks less often** what cannot have changed: a test of a property that has let a value through once always will, and most instances have
   been given no accessor. A program of more than 500,000 instructions begins with the way that has room for it.
+- **How a value came is looked up without a copy** of all that stand beside it (`came`): that was 2.5 of the 3.6 seconds that the report took.
+- **Nothing of the lowering holds TypeScript's checker** once it is done (`freeIn`): one question that is asked later did, and 300 MB with it.
 
 TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
 that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
