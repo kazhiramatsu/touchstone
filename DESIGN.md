@@ -210,16 +210,16 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | | |
 |---|---|
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
-| garnet's conformance fixtures, 994 programs | 792 answered, none wrongly (5,307 goals, 4,745 proved or never reached; 4,040,000 values seen); 174 "cannot tell"; 28 do not run by themselves. 66 of the 792 have open goals |
+| garnet's conformance fixtures, 994 programs | 821 answered, none wrongly (5,533 goals, 4,871 proved or never reached; 4,508,000 values seen); 152 "cannot tell"; 21 do not run by themselves. 70 of the 821 have open goals |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
 | random snippets, each object of its own class, in functions, methods, constructors, fields and other places | 45,000 with 770,000 values seen, none missing; then 18,000 with 290,000 for the numbers of bits (`flags` among them), 1,900 with 19,000 for generators (`yields`), 1,800 with 17,000 for promises (`awaits`), 7,200 with 50,000 for async generators and `for await` (`streams`), 2,600 with 41,000 for functions called with a `this` that is given to them (`called`), 5,500 with 31,000 for objects given another prototype (`linked`), 2,100 with 9,000 for what functions make (`made`), 5,000 with 1,300 for what is printed (`shown`, of which Node asks for little), and 2,700 with 17,000 for names that are worked out (`worked`) |
-| TypeScript's own test programs, with calls added | 5,084 compared, 928,000 values seen, none missing |
+| TypeScript's own test programs, with calls added | 5,100 compared, 934,000 values seen, none missing |
 | random programs held to themselves (`tests/properties.ts`) | 1,600, and 26,000 of the IR: nothing changes the answer that must not |
 | random programs of several modules whose names meet | 1,200, none of which does something else as one text |
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
-| the tables, every sort of value and every name | 349,000 questions to Node, nothing left out |
+| the tables, every sort of value and every name | 350,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 691 programs, 342,000 values seen, none missing; with a function at every position 679 programs and 562,000 values |
-| the kernel | 1,084 lines, its rules, tables and the form of programs 1,795, the proof 4,524 |
+| the kernel | 1,093 lines, its rules, tables and the form of programs 1,810, the proof 4,578 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
