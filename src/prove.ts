@@ -98,6 +98,9 @@ interface Way {
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
+/** The search with calls told apart is given up as well where it only looks again and again at what there is: so many times, and
+ *  so many more for each value that it has put somewhere. (Of a program of 180,000 lines it looks at each three times.) */
+const LOOKS = 20_000_000, AGAINST = 50;
 /** Of so many numbers that a test lets through each is told by itself. */
 const FEW = 8;
 /** So many accessors of a thing are gone through for each name. */
@@ -139,7 +142,7 @@ function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way
     if (e !== NO_ROOM) throw e;
     enough = false;
   }
-  if (enough && s.size < room) return s.proof();
+  if (enough && s.size < room && !s.lost) return s.proof();
   s.drop();
   return undefined;
 }
@@ -270,6 +273,7 @@ class Prover {
   private readonly passing = [this.takers, this.readers, this.turned, this.steps, this.laid, this.needed, this.rested, this.accessed];
   private readonly lasting = [this.holders, this.values, this.arrivals, this.edges, this.origins, this.slots, this.enters];
   size = 0;
+  private looks = 0;
   private grown: Holder[] = [];
   private waiting: number[] = [];
   /** The step that is done now: its context, its function, the instruction in that and among all. */
@@ -320,11 +324,13 @@ class Prover {
     this.flat = this.outside.slice(1);
   }
 
+  /** Has it looked at things too often? (What tells nothing apart goes on to the end.) */
+  get lost(): boolean { return this.way.calls > 0 && this.looks > LOOKS + AGAINST * this.size; }
   run(): void {
     this.begin(0, 0, 0, "", undefined);
     this.gone = this.in(0, this.p.out);
     this.keeps = this.in(0, this.p.kept);
-    while (this.waiting.length > 0 && this.size < this.limit) {
+    while (this.waiting.length > 0 && this.size < this.limit && !this.lost) {
       const steps = this.waiting;
       this.waiting = [];
       for (const s of steps) {
@@ -332,6 +338,7 @@ class Prover {
         if ((of[i + STATE]! & AGAIN) !== 0) of[i + DONE] = of[i + DONE + 1] = 0;
         of[i + STATE] = 0;
         this.turnTo(s);
+        if (this.lost) break;
         if (v === 0) this.step(this.p.fns[this.f]!.code[this.n]!); else if (v > 0) this.primitive(v - 1); else this.rests[-v - 1]!();
       }
       // (first everything goes as far as it does by itself)
@@ -363,6 +370,7 @@ class Prover {
       place: this.ctxs.flatMap((c, x) => this.placesIn(c, x).filter(full).map((h): [number, number, number] => [x, this.holders.of[h * HOLDER + IS]! >> 3, set(h)])),
       field: named(this.field),
       elems: [...this.elems].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
+      anys: [...this.anys].map(([v, h]): [number, number] => [v, set(h)]),
       getters: named(this.getters),
       setters: named(this.setters),
       links: [...this.links].filter(([, h]) => full(h)).map(([v, h]): [number, number] => [v, set(h)]),
@@ -528,7 +536,7 @@ class Prover {
   private wake(s: number): void { const { of } = this.steps, i = s * STEP + STATE; if ((of[i]! & WAITING) === 0) { of[i]! |= WAITING; this.waiting.push(s); } }
   private wakeAnew(s: number): void { this.steps.of[s * STEP + STATE]! |= AGAIN; this.wake(s); }
   /** The values there. Who asks so begins anew when there are more. */
-  private look(h: Holder): number[] { this.readers.add(h, this.now); return this.values.all(h); }
+  private look(h: Holder): number[] { this.readers.add(h, this.now); this.looks += this.values.count(h) + 1; return this.values.all(h); }
   /** Is there any? */
   private any(h: Holder): boolean { this.readers.add(h, this.now); return this.values.count(h) > 0; }
   /** Those there that the step has not been through yet, and it will come back for more. (`i`: the first or the second of the
@@ -537,6 +545,7 @@ class Prover {
     this.takers.add(h, this.now);
     const { of } = this.steps, d = this.now * STEP + DONE + i, vs = this.values.all(h, of[d]!);
     of[d] = this.values.count(h);
+    this.looks += vs.length + 1;
     return vs;
   }
   /** Does it once for each two of the values there. */
@@ -955,8 +964,10 @@ class Prover {
     if (w === "str") for (const b of all) this.flow(this.anything(b), to);
     else {
       this.put(to, this.flat[0]!);
-      for (const c of all) for (const b of [c, ...this.above(c), ...this.protos(c)]) this.flow(this.numbered(b), to);
-      for (const k of new Set(all.flatMap((b) => this.special(b, w)))) this.readInto(d, v, k, from);
+      for (const c of all) {
+        for (const b of [c, ...this.above(c), ...this.protos(c)]) this.flow(this.numbered(b), to);
+        for (const k of this.special(c, w)) if (!this.itself(c, k, (u) => this.put(to, u), (h) => this.flow(h, to), (q, f) => this.bound(q, f, to))) this.gap(`reading .${k} of ${this.name(c)}`);
+      }
     }
     this.accessAny("getters", v, w, from, [[]], d);
   }

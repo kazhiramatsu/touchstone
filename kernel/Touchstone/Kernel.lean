@@ -170,6 +170,9 @@ structure Cert where
   fields : Std.HashMap AVal (List (Key × List AVal))
   /-- what an object may keep under any name, and an array at any index -/
   elems : Std.HashMap AVal (List AVal)
+  /-- all that reading an object under any name gives, but for what its getters do and what it finds: of those where many
+  instructions ask for that, which is gone through once -/
+  anys : Std.HashMap AVal (List AVal)
   /-- the accessors that an object or a class has itself -/
   getters : Std.HashMap AVal (List (Key × List AVal))
   setters : Std.HashMap AVal (List (Key × List AVal))
@@ -222,6 +225,7 @@ def findsOf (c : Cert) (a : AVal) : List AVal := c.finds.getD a []
 def stands (c : Cert) (x : Ctx) (q : PlaceId) : List AVal := c.place.getD (x, q) []
 def fieldsOf (c : Cert) (a : AVal) : List (Key × List AVal) := c.fields.getD a []
 def elemsOf (c : Cert) (a : AVal) : List AVal := c.elems.getD a []
+def anysOf (c : Cert) (a : AVal) : Option (List AVal) := c.anys[a]?
 def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbered).getD []
 /-- No text spells the name that is made as the program runs (see `maySpell`), and what is stored under such a text is not kept
 there. (An object that a literal has made can have it all the same, with what is copied from something from outside.) -/
@@ -232,6 +236,11 @@ def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
   if a.sort = .arr && !namesElement k then [] else
     cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
       cat (c.elemsOf a) (if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []))
+/-- Those by themselves. -/
+def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
+  if a.sort = .arr && !namesElement k then [] else
+    ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
+      [c.elemsOf a, if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -363,8 +372,11 @@ def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
       | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
-/-- The same, with those of what is found. -/
-def namesAll (p : Program) (c : Cert) (a : AVal) : List Key := (a :: found p c a).flatMap (namesOf p c)
+/-- And those under which it may have an accessor. -/
+def callNames (p : Program) (c : Cert) (a : AVal) : List Key :=
+  "constructor" ::
+    ((match a with | .inst q _ | .proto q => memberNames p q | _ => []) ++
+      (lookedUp p a).flatMap fun b => (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1))
 
 /-- What the object holds under the name, a class also what those above it do. -/
 def heldOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
@@ -374,6 +386,10 @@ def heldOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
 
 /-- What the prototypes above hold under the name. -/
 def inherited (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal := (protosAbove p a).flatMap (c.fieldOf · k)
+
+/-- What of both comes together, as the certificate has it: many things have one list. -/
+def heldParts (p : Program) (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
+  (lookedUp p a).flatMap (c.fieldParts · k)
 
 /-- The functions that a class has made, for what one of its members says: wherever the class was evaluated. -/
 def madeBy (c : Cert) : Option (ClassId × FnId) → List AVal
@@ -494,6 +510,39 @@ def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId)
   | some S => sub S (c.seen p x d)
   | none => false
 
+/-- What `readSet` puts together, by itself, as the certificate has it: many things have one list. -/
+def readParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
+  match readOf p a.sort k with
+  | .own => some ([.undef] :: methodVals p c a k :: heldParts p c a k)
+  | .library => some ([.undef, .outside] :: sharedOf p a k :: heldParts p c a k)
+  | .static => some (foreignVals :: sharedOf p a k :: heldParts p c a k)
+  | _ => (readSet p c a k).map ([·])
+
+/-- And what `readAll` does. -/
+def readAllParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
+  if (found p c a).isEmpty || !inheritsAt p a.sort k then readParts p c a k
+  else if (a :: found p c a).all fun b => (readParts p c b k).isSome then
+    some ([.undef] :: (a :: found p c a).flatMap fun b => (readParts p c b k).getD [])
+  else none
+
+/-- So many are looked at one by one, and of more what they have in common first. -/
+def few : Nat := 32
+
+/-- Are they the same? (Nobody looks at what is one list in memory.) -/
+def alike (S T : List AVal) : Bool := withPtrEq S T (fun _ => S == T) fun h => by simp [h]
+
+/-- `a` comes to those that have the list, where it is one of the first so many. -/
+def joined (S : List AVal) (a : AVal) : Nat → List (List AVal × List AVal) → Option (List (List AVal × List AVal))
+  | n + 1, (T, A) :: l => if alike S T then some ((T, a :: A) :: l) else (joined S a n l).map ((T, A) :: ·)
+  | _, _ => none
+
+/-- The lists, with all that have them. (One that comes back after many others is there again: nobody looks through them all.) -/
+def gathered (l : List (List AVal × AVal)) : List (List AVal × List AVal) :=
+  l.foldl (fun g e => (joined e.1 e.2 16 g).getD ((e.1, [e.2]) :: g)) []
+
+/-- The lists by themselves, and most of them once. -/
+def distinct (l : List (List AVal)) : List (List AVal) := (gathered (l.map (·, .undef))).map (·.1)
+
 /-- All of these may be turned into a primitive. -/
 def coercible (c : Cert) (S : List AVal) : Bool := sub (S.filter (!·.sort.plain)) c.coerced
 
@@ -600,6 +649,14 @@ def getsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (
 def getOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x a k d && callsOk p c x (some n) (gettersAll p c a k) a ⟨[], none⟩ (some d)
 
+/-- It reads the property of each of these. Where they are many, what they have there is looked at once for all that have one
+list. -/
+def getEach (p : Program) (c : Cert) (x : Ctx) (n : Nat) (S : List AVal) (k : Key) (d : PlaceId) : Bool :=
+  if S.length ≤ few then S.all fun a => getOk p c x n a k d else
+    let all := S.map fun a => readAllParts p c a k
+    all.all (·.isSome) && (distinct (all.flatMap (·.getD []))).all (sub · (c.seen p x d)) &&
+    S.all fun a => callsOk p c x (some n) (gettersAll p c a k) a ⟨[], none⟩ (some d)
+
 /-- It reads `super.k`: what `b` has there, whose getter runs with `a` for `this`. -/
 def superOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (b a : AVal) (k : Key) (d : PlaceId) : Bool :=
   readOk p c x b k d && callsOk p c x (some n) (gettersAll p c b k) a ⟨[], none⟩ (some d)
@@ -612,9 +669,8 @@ def definesAny (p : Program) (a : AVal) : Bool :=
 /-- May it get an accessor under such a name? A function may not, which has `call`, `apply` and `bind`. -/
 def accessorsAny (p : Program) (a : AVal) : Bool := definesAny p a && !isFn a
 
-/-- It stores what stands at `s` there. -/
-def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
-  callsOk p c x (some n) (settersAll p c a k) a ⟨[s], none⟩ none &&
+/-- What stands at `s` is stored there, where no setter takes it. -/
+def keepsOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
   match storeOf p a.sort k with
   | .field => sub (c.seen p x s) (c.fieldOf a k)
   | .accessor =>
@@ -625,23 +681,48 @@ def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s
   | .throws => true
   | .unknown => false
 
+/-- It stores what stands at `s` there. -/
+def storeOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
+  callsOk p c x (some n) (settersAll p c a k) a ⟨[s], none⟩ none && keepsOk p c x a k s
+
 /-- The kind of the text that an index spells, where nobody knows more of it. -/
 def kindOf : AVal → PKind
   | .prim w => w
   | .like _ => .num
   | _ => .str
 
-/-- It reads a property whose name nobody knows, only the kind of the index that spells it. (Each may spell `0`, where all the
-accessors are that may stand under a name that is not listed.) -/
+/-- Is all in `D` that the object itself gives under any name of the kind, but for what its getters do? -/
+def anyIn (p : Program) (c : Cert) (a : AVal) (w : PKind) (D : List AVal) : Bool :=
+  let named := ((namesOf p c a).filter (maySpell w)).map (readParts p c a)
+  D.contains .undef && named.all (·.isSome) &&
+  (distinct (named.flatMap (·.getD []) ++ (lookedUp p a).flatMap fun b => [c.elemsOf b, c.numberedOf b])).all (sub · D)
+
+/-- The certificate's sets of all that is there have all of it. -/
+def anysOk (p : Program) (c : Cert) : Bool := c.anys.toList.all fun e => e.1.sort.bag && anyIn p c e.1 .str e.2
+
+/-- Is it in `D`? (Where the certificate says what it is, that has been looked at.) -/
+def anyOk (p : Program) (c : Cert) (a : AVal) (w : PKind) (D : List AVal) : Bool :=
+  match w, c.anysOf a with
+  | .str, some S => sub S D
+  | _, _ => anyIn p c a w D
+
+/-- The accessors that `b` has under any name of the kind, as `fs` gives them of each, run with `a` for `this`. (Every kind may
+spell `0`, where all are that may stand under a name that is not listed.) -/
+def callsAny (p : Program) (c : Cert) (x : Ctx) (n : Nat) (fs : AVal → Key → List AVal) (a b : AVal) (w : PKind) (args : Args)
+    (d : Option PlaceId) : Bool :=
+  callsOk p c x (some n) (fs b "0") a args d &&
+  (callNames p c b).all fun k => !maySpell w k || callsOk p c x (some n) (fs b k) a args d
+
+/-- It reads a property whose name nobody knows, only the kind of the index that spells it. (What the thing finds is gone through
+once, whatever the names are that each has.) -/
 def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (d : PlaceId) : Bool :=
   if a.sort.bag then
-    (namesAll p c a).all (fun k => !maySpell w k || getOk p c x n a k d) && (c.seen p x d).contains .undef &&
-    callsOk p c x (some n) (gettersAll p c a "0") a ⟨[], none⟩ (some d) &&
-    ((a :: found p c a).flatMap (lookedUp p)).all fun b =>
-      sub (c.elemsOf b) (c.seen p x d) && sub (c.numberedOf b) (c.seen p x d)
+    (a :: found p c a).all fun b =>
+      anyOk p c b w (c.seen p x d) && callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d)
   else (a.sort != .arr || everyElem c a (sub · (c.seen p x d))) && sub (answer p c a) (c.seen p x d)
 
-/-- It stores under such a name. -/
+/-- It stores under such a name: what it stores is among all that may stand under any, so of those that are listed it is only asked
+whether anybody knows what a store under them does. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
   if a.sort.bag then
     (match a with
@@ -649,8 +730,8 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
       | .proto q => !p.isLibrary q
       | .fn f _ => p.makes f != .library
       | _ => true) &&
-    (namesAll p c a).all (fun k => !maySpell w k || storeOk p c x n a k s) &&
-    callsOk p c x (some n) (settersAll p c a "0") a ⟨[s], none⟩ none &&
+    (namesOf p c a).all (fun k => !maySpell w k || storeOf p a.sort k != .unknown) &&
+    (a :: found p c a).all (fun b => callsAny p c x n (settersOf p c) a b w ⟨[s], none⟩ none) &&
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
   else match a.sort with
     | .undef | .prim _ => true
@@ -658,11 +739,26 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .outside => sub (c.seen p x s) (c.outs p)
     | _ => false
 
-/-- The call of the method `k` that `a` has, where the program has changed no prototype, with `b` for `this`. -/
-def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k : Key) (args : Args)
+/-- Reads under such a name of each of these objects, as `getAnyOk` has it of one. What many of them find is gone through once,
+and so is where among that there are accessors at all. -/
+def getAnyEach (p : Program) (c : Cert) (x : Ctx) (n : Nat) (S : List AVal) (w : PKind) (d : PlaceId) : Bool :=
+  let all := (Std.HashSet.ofList (S.flatMap fun a => a :: found p c a)).toList
+  let asked := all.filter fun b =>
+    !(gettersOf p c b "0").isEmpty || (callNames p c b).any fun k => maySpell w k && !(gettersOf p c b k).isEmpty
+  all.all (fun b => anyOk p c b w (c.seen p x d)) &&
+  (asked.isEmpty || S.all fun a => (a :: found p c a).all fun b =>
+    !asked.contains b || callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d))
+
+/-- The kinds of names among these under which that has been looked at for all objects among those, where they are many. -/
+def anyKinds (p : Program) (c : Cert) (x : Ctx) (n : Nat) (S T : List AVal) (d : PlaceId) : List PKind :=
+  let those := S.filter (·.sort.bag)
+  if those.length ≤ few then [] else
+    ([.num, .str, .bool, .other] : List PKind).filter fun w =>
+      T.any (fun j => (keysOf j).isNone && kindOf j == w) && getAnyEach p c x n those w d
+
+/-- What the method `k` of `a` does, called with `b` for `this`, but for what `a` holds under the name. -/
+def invokeRest (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k : Key) (args : Args)
     (d : Option PlaceId) : Bool :=
-  outsideOk p c x (heldOf p c a k ++ inherited p c a k) b args d &&
-  callsOk p c x n (heldOf p c a k ++ inherited p c a k) b args d &&
   callsOk p c x n (methodVals p c a k) b args d && getsOk p c x n (gettersOf p c a k) b args d &&
   (k != "toString" || callsOk p c x n (gettersAll p c b toStringTag) b ⟨[], none⟩ none) &&
   match invokeOf p a.sort k with
@@ -674,10 +770,27 @@ def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k
   | .out => handedOk p c x b args d
   | .unknown => false
 
+/-- The call of the method `k` that `a` has, where the program has changed no prototype, with `b` for `this`. -/
+def invokeOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k : Key) (args : Args)
+    (d : Option PlaceId) : Bool :=
+  outsideOk p c x (heldOf p c a k ++ inherited p c a k) b args d &&
+  callsOk p c x n (heldOf p c a k ++ inherited p c a k) b args d && invokeRest p c x n a b k args d
+
 /-- And of one that it finds. -/
 def invokeAll (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) (k : Key) (args : Args)
     (d : Option PlaceId) : Bool :=
   (a :: found p c a).all (invokeOk p c x n · b k args d)
+
+/-- The call of the method that each of these has, with itself for `this`. Where they are many, what they hold under the name is
+looked at once for all that hold one list there: so it is with what code from outside has got hold of. -/
+def invokeEach (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (k : Key) (args : Args)
+    (d : Option PlaceId) : Bool :=
+  if S.length ≤ few then S.all fun a => invokeAll p c x n a a k args d else
+    (gathered (S.flatMap fun a => (a :: found p c a).flatMap fun b => (heldParts p c b k).map (·, a))).all (fun e =>
+      outsideAll p c x e.1 e.2 args d && e.1.all fun
+        | .fn g i => callAll p c x n g i e.2 args d
+        | _ => true) &&
+    S.all fun a => (a :: found p c a).all (invokeRest p c x n · a k args d)
 
 /-- Instruction `n` of context `x` runs the constructor that makes an instance of the class, with `a` for `this`. -/
 def ctorOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (q : ClassId) (a : AVal) (args : Args) : Bool :=
@@ -794,7 +907,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       sub (c.comes p) (c.seen p x d)
   | .copy d s => sub (c.seen p x s) (c.seen p x d)
   | .assume d s t b => (c.seen p x s).all (hasRule p c · t) && sub (passed p c x b (c.seen p x s) t) (c.seen p x d)
-  | .get d o k => (c.seen p x o).all fun a => getOk p c x n a k d
+  | .get d o k => getEach p c x n (c.seen p x o) k d
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
   | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k ++ protoMethods p c a (some k)) (c.seen p x d) &&
       (a.sort != .shared || sub sharedVals (c.seen p x d))
@@ -828,7 +941,9 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .setter o k s => (c.seen p x o).all fun a => if a.sort = .outside then sub (c.seen p x s) (c.outs p) else
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o u k => (c.seen p x u).all fun b => b.sort.upper && (c.seen p x o).all fun a => superOk p c x n b a k d
-  | .index d o i => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
+  | .index d o i =>
+      let known := anyKinds p c x n (c.seen p x o) (c.seen p x i) d
+      (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem => (c.seen p x d).contains .undef &&
           match j with
@@ -837,7 +952,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .key => (c.seen p x d).contains .undef && coercible c [j] &&
           match keysOf j with
           | some ks => ks.all (getOk p c x n a · d)
-          | none => getAnyOk p c x n a (kindOf j) d
+          | none => a.sort.bag && known.contains (kindOf j) || getAnyOk p c x n a (kindOf j) d
       | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
       | .number => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .num)
       | .flat => sub flatVals (c.seen p x d)
@@ -900,7 +1015,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       (c.seen p x g).all fun
       | .fn h e => callAll p c x (some n) h e (c.seen p x self) args (some d)
       | _ => true
-  | .callm d o k args => (c.seen p x o).all fun a => invokeAll p c x (some n) a a k args (some d)
+  | .callm d o k args => invokeEach p c x (some n) (c.seen p x o) k args (some d)
   | .callSuper d o u k args => (c.seen p x u).all fun b => b.sort.upper && (c.seen p x o).all fun a =>
       invokeAll p c x (some n) b a k args (some d)
   | .new d g args => (c.seen p x g).all fun
@@ -942,7 +1057,7 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
     | none => true
 
 def check (p : Program) (c : Cert) : Bool :=
-  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && (List.range c.ctxs.size).all (ctxOk p c)
+  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c && (List.range c.ctxs.size).all (ctxOk p c)
 
 /-- What stands at each place, context by context. -/
 def everywhere (c : Cert) : Std.HashMap PlaceId (List (List AVal)) :=

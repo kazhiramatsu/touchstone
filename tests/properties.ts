@@ -194,6 +194,7 @@ function* without(c: Cert): Generator<[string, Cert]> {
   // (an object has under a number's name what it may have under any, or under any number's; under some names not even that)
   const anywhere = (o: number, k = ""): number[] => unspelled(c.vals[o]!, k) ? [] : [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
+  for (const [n, [o, s]] of c.anys.entries()) for (const i of of(s).keys()) if (!spare(of(s), i) && !kept.has(of(s)[i]!)) yield [`${is(of(s)[i]!)} under any name of ${is(o)}`, less(s, i, (t) => ({ anys: c.anys.with(n, [o, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];
   // (and under a name what it may have under any)
   const under = (list: "getters" | "setters", o: number, k: string): number[] => c[list].flatMap(([v, l, s]) => (v === o && l !== k && (l === ANY_NAME || l === NUMBERED && namesElement(k)) ? of(s) : []));

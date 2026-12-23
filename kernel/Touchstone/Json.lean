@@ -251,6 +251,7 @@ def cert (h : IO.FS.Handle) : IO Cert := do
     | _ => none) {}
   let fields ← named "field"
   let elems ← of "elems"
+  let anys ← of "anys"
   let getters ← named "getters"
   let setters ← named "setters"
   let links ← of "links"
@@ -260,7 +261,7 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let evals ← rows "evals" (fun m r => match r with
     | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
     | _ => none) {}
-  pure { ctxs, enter, outer, site, place, fields, elems, getters, setters, links, finds, thrown, coerced, evals }
+  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals }
 
 -- the program as it was understood
 

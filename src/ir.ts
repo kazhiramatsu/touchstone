@@ -165,6 +165,8 @@ export interface Cert {
   field: [number, string, set: number][];
   /** What may stand at any index of an array, or under any name of an object. */
   elems: [number, set: number][];
+  /** All that reading an object under any name gives, but for what its getters do and what it finds, where that is asked. */
+  anys: [number, set: number][];
   /** The accessors that an object or a class has itself. */
   getters: [number, string, set: number][];
   setters: [number, string, set: number][];
