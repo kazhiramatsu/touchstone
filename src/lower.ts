@@ -566,8 +566,6 @@ class Lowering {
   /** Where a property has been read as a test had let it through (`settle`); what is deleted; and what each function does. */
   private readonly again: Again[] = [];
   private readonly deletes = new Map<number, { node: ts.Node; name: string | undefined }[]>();
-  /** The declarations with `using`, and the block or the loop at the end of which their things are asked to let go. */
-  private readonly disposing = new Map<ts.Node, ts.Node>();
   /** What is asked for something without an instruction that says so: the calls, and what `in`, `instanceof` and a `for`..`in` look
    *  into. */
   private readonly looks = new Map<number, { node: ts.Node; of: number | undefined }[]>();
@@ -2052,9 +2050,6 @@ class Lowering {
   private writing(fn: number, write: () => void): void { const outer = this.fn, refined = this.refined; this.fn = fn; this.refined = []; write(); this.fn = outer; this.refined = refined; }
   /** May what happens at `n` happen between the test and the read at `at`? */
   private between(n: ts.Node, { from, tests, region }: Refined, at: ts.Node): boolean {
-    // (what happens at the end of a block does so before whatever stands outside of it. Of modules that are joined each has its own end)
-    const scope = this.disposing.get(n);
-    if (scope) return ts.isSourceFile(scope) ? joinOf(this.file) !== undefined : ![at, ...tests].every((t) => inside(t, scope));
     for (let p: ts.Node | undefined = at; p && !tests.every((t) => inside(t, p!)); p = p.parent) if (inside(n, p) && this.before(n, p, at)) return true;
     // (a `for` goes on behind its body)
     const loop = ts.findAncestor(at, (p) => p.parent !== undefined && ts.isForStatement(p.parent) && p.parent.incrementor === p)?.parent as ts.ForStatement | undefined;
@@ -4389,13 +4384,11 @@ class Lowering {
       this.askedAgain(d);
     }
   }
-  /** `using x = v`: at the end of what is around it the thing is asked to let go, whatever has been thrown there. By then anything may
-   *  have happened. */
+  /** `using x = v`: at the end of what is around it the thing is asked to let go, whatever has been thrown there. (It may as well be where
+   *  it is declared: no test inside of the block holds behind it, and between one in front and a read behind stand both.) */
   private disposes(l: ts.VariableDeclarationList, v: number, at: ts.Node): void {
     const waits = (l.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.AwaitUsing;
     if (waits && !this.awaits()) { this.refuse(l, "await outside of an async function"); return; }
-    this.disposing.set(l, ts.isVariableStatement(l.parent) ? l.parent.parent : l.parent);
-    push(this.deletes, this.fn, { node: l, name: undefined });
     disposed(this.out(at, true), v, waits);
   }
   /** `var x: any; var x: A;` is one variable, and each of its declarations asks for what it says. */

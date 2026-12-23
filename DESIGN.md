@@ -935,8 +935,9 @@ are answered (cannot tell 301 to 270), none wrongly; tsc-ts keeps its answer, it
 **`using`, as built** (2026-12-23): `using x = v` asks v for its `[Symbol.dispose]` and calls it for v (`disposed`), `await using` for its
 `[Symbol.asyncDispose]` first, whose promise it waits for.
 
-- **When that happens is said of what a test knows only**: at the end of the block or of the round of the loop, whichever way that is left. So for a
-  read behind the block anything may have changed, and nothing for one inside of it, behind the declaration (`disposing`).
+- **When that happens needs no word**: at the end of the block or of the round of the loop, whichever way that is left, and it stands where the
+  thing is declared. What a test inside of the block has found out holds no longer than the block, and between a test in front of it and a
+  read behind stand both places.
 - **What is thrown there may come with what was being thrown before**: an Error whose `error` and `suppressed` may be whatever is
   thrown anywhere, as an AggregateError's `errors` are.
 - **An iterator and an async generator have one from the library**, which calls their `return`.
@@ -946,7 +947,7 @@ not have (`Symbol.observable`) is undefined; and `Symbol.species` is a symbol li
 library would ask for it, an array, a promise, a buffer or a pattern, has the library's own constructor or no rule. **Who gives one of
 those a constructor of the program's, or lets a class extend it, has to follow what stands under `Symbol.species` there.**
 
-Asked of it: 13 new faults in the checker. 5 programs are proved by it.
+Asked of it: 10 new faults in the checker. 5 programs are proved by it.
 
 **Small forms, as built** (2026-12-23):
 

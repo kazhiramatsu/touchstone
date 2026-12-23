@@ -1,7 +1,7 @@
-// open: 7:9, 12:40
+// open: 4:1, 7:9, 12:40
 // Where the program gives something another prototype, an accessor is still one of its own things': the library's have a mark.
 class A { a = 1; } class B { b = 2; } class C { c = 3; } class D { d = 4; } class E { e = 5; } class F { f = 6; }
-const plain: any = { e: new E(), known: new Map([[1, new E()]]) };
+class Bare { } const plain: any = new Bare(); console.log(new Map([[1, new E()]]).size);
 Object.setPrototypeOf(plain, F.prototype);
 Object.defineProperty(plain, "one", { get: () => new B() });
 { const x: A = plain.one; console.log(x); }
