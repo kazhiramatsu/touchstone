@@ -204,6 +204,15 @@ messages are in English.
 - **A step that waits for something to appear waits in `lacking`.** A second set for the steps that wait for a prototype to be
   given something cost tsc-ts 4% of its time, an insertion at every read of every instance; the steps that wait for an
   accessor are the same steps.
+- **To show that something does not go out takes an object of no class**: `const x: any = { p: 1 }; ...; const a: A | undefined =
+  x.q;`. Once x is out there something from outside stands under each of its names, and the goal is open. An instance of a class shows
+  nothing, for it goes out with whatever holds it, and what comes from outside passes `instanceof` as well.
+- **A handler hears what the program never writes.** The library asks a proxy for its symbols, and a trap that stores under the key
+  it was told (`o[k] = f`) has made of `o` something that `instanceof` asks. Whoever takes for granted that a name has to be
+  written has to ask who else says it.
+- **What the kernel does for each two things of a set it has to do for the set.** Of a program of 55 lines the prover had its answer in
+  two seconds, and the kernel took a minute to check it: it looked at every pair of what had gone out, for every name. After a change that
+  puts more into sets measure the kernel by itself.
 - **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
   the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
   ten minutes), not only those of the change.

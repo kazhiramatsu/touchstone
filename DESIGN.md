@@ -97,23 +97,26 @@ What the program writes out is no such text. Nor are the names of a thing: where
 lists names lists `prototype` and `constructor` too, if they stand there (`unmade` in `src/lower.ts`). A text that comes from
 anywhere else, out of a file or `process.argv`, is taken to be none of the seven.
 
-The second: no program gets at the symbols by which the library asks an object what it does but by writing their names:
-`Symbol("x").constructor[k]` with a `k` that was put together as it ran would be one. Written out, all but `Symbol.iterator`
-and `Symbol.asyncIterator` are refused, and so is `Symbol` as a value, but for those that are words of their own (`replace`,
-`split`, `match`, `matchAll`, `search`): `Symbol("x").constructor.replace` is that symbol. A function of the library that asks
-an object for one of those calls what the object has under a name that nobody knows (`byItsSymbol`), or has no rule for an
-object of the program. A text like `"hasInstance"` is followed, and has no rule where something from outside is asked for it:
-a compiler for JavaScript has such texts, and means no harm. Node has symbols of its own (`inspect.custom`), which come to a
-program as any other thing of a module's does. Of those nothing is assumed: any symbol may be one.
+The second: no program gets at the symbols by which the library asks an object what it does but by writing their names, or as
+the trap of a proxy, which is told them: that is followed ("Code that nobody has read, as built"). `Symbol("x").constructor[k]`
+with a `k` that was put together as it ran would be another way, and so would code from outside that hands over one that the
+program does not write. Written out, all but the six that are names here (`SYMBOLS` in `src/ir.ts`) are refused, and so is
+`Symbol` as a value, but for those that are words of their own (`replace`, `split`, `match`, `matchAll`, `search`):
+`Symbol("x").constructor.replace` is that symbol. A function of the library that asks an object for one of those calls what the
+object has under a name that nobody knows (`byItsSymbol`), or has no rule for an object of the program. A text like
+`"hasInstance"` is followed, and has no rule where something from outside is asked for it: a compiler for JavaScript has such
+texts, and means no harm. Node has symbols of its own (`inspect.custom`), which come to a program as any other thing of a
+module's does. Of those nothing is assumed: any symbol may be one.
 
 The third: code that nobody here has read does with what it gets hold of what `fromOutside` writes down, and no more. Such code
 is what a module without a source here has, what `new Function` makes, and every function of the library's that has no rule of
 its own. It reads and stores under any name, calls and makes whatever can be called, throws and catches, and does so at any
-time. But it gives nothing another prototype, changes no prototype and nothing of the library's, puts nothing on the
-program's things under one of the library's symbols (nor has a class of its own below one of the program's anything there), and
-gives an array no property with a name. It hands the program none of
-the seven texts and none of the library's own things, and neither does a proxy that it has made. A text that it runs has none
-of the program's names in it, and it imports nothing of the program's. The functions of the library's that do more have no
+time. But it gives nothing another prototype, and changes nothing of the library's and no prototype but one that the program
+hands it itself (`stub(A.prototype, "m", f)`): there it adds and replaces under any name, and takes nothing away. It puts
+nothing on the program's things under one of the library's symbols (nor has a class of its own below one of the program's anything
+there), and gives an array no property with a name. It hands the program none of the seven texts and none of the library's own
+things, and neither does a proxy that it has made. A text that it runs has none of the program's names in it, and it imports
+nothing of the program's. The functions of the library's that do more have no
 rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`, `Object.setPrototypeOf`,
 `util.inherits`, all of `node:vm` and `node:module`, and a few more). Where the program lets one that has a rule get there,
 that is called with all that is there (`DOING_MORE`).
@@ -906,8 +909,8 @@ answer.)
 - **`arguments` is one object for every call, there from the beginning on.** It has what the parameters were given, and what
   came beyond them, by numbers; asking for its `callee` throws. An arrow function sees that of the function around it. What is
   stored in it does not come back into the parameters, for modules are strict.
-- **Five of the library's symbols are names** (`SYMBOLS` in `src/ir.ts`): those of the two kinds of iterators, `toPrimitive`,
-  `toStringTag` and `hasInstance`. Where the program puts one in a variable, every symbol that nobody knows may be it
+- **Six of the library's symbols are names** (`SYMBOLS` in `src/ir.ts`): those of the two kinds of iterators, `toPrimitive`,
+  `toStringTag`, `hasInstance` and `isConcatSpreadable`. Where the program puts one in a variable, every symbol that nobody knows may be it
   (`aliased` in `src/lower.ts`).
 - **`[Symbol.toPrimitive]` is asked beside `toString` and `valueOf`** wherever an object becomes a primitive (`coercers`). It is
   told which one is wanted, and that is one of three texts in a place of the module's own (`hint`). **`[Symbol.toStringTag]`** is
@@ -918,7 +921,7 @@ answer.)
   an instance of it. The grammar `shown` found that, and that Node makes an object of its own to show a `TextEncoder` by.
 
 Without a rule are still: an accessor that a function gets under a name that is worked out; the other symbols (`species`,
-`unscopables`, `isConcatSpreadable`, `asyncDispose` and so on), and `const { iterator } = Symbol`; `instanceof` with what `bind`
+`unscopables`, `asyncDispose` and so on), and `const { iterator } = Symbol`; `instanceof` with what `bind`
 made, in a program that names `hasInstance`; a private name in a literal; and `arguments` in a field's initializer or a static
 block, where TypeScript does not take it either. Asked of it: 76 new faults in the checker and 22 in the kernel, the names in
 `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`worked`). Of the 984 programs 31 more
@@ -959,6 +962,14 @@ that have no rule. (Until then whatever could have handed a function or an insta
   give comes out of the proxy (`proxied`). So a proxy passes `instanceof A` and no type takes it for an A, which is what the
   slice R4 above wanted a sort of value and a rule for each instruction for. A proxy of a prototype, or of one of the library's own
   things, has no rule: what is stored through it is stored there.
+- **A trap is told the library's symbols**, for whoever asks the proxy what it does asks for them: `Symbol.toPrimitive` where it
+  becomes a text, `isConcatSpreadable` where it is added to an array. No text of the program has them, and what a handler stores
+  under one may say of an object what it is (`o[k] = f` in a trap, and then `x instanceof o`). So a program with a proxy has a place for
+  these symbols (`saying` in `src/lower.ts`), and what is stored under a name that may come from there stands under each of them
+  (`sayThemselves`).
+- **A prototype that the program hands to such code** in a call, as `this`, as an argument or among the elements of a list, may get
+  anything there, accessors too (`handOver`, `changed`). Whoever only has one hands it to nobody: `instanceof`, what Node shows, a
+  method that the library calls on the thing itself (`LOOKING`).
 - **Something new below an array, a function, a class or a thing from outside** (`Object.create(xs)`, `{ __proto__: f }`) is one
   more thing from outside (`below`). So is what an accessor gives that comes from there, and it gets the object that it is asked
   for.
@@ -972,7 +983,10 @@ that have no rule. (Until then whatever could have handed a function or an insta
   listener on its stream and calls the one that wants to know of such. So whatever is asked for something between a test and the
   read behind it is asked whether it comes from there (`looksInto`, `runsTheirs`), and there is a place that has something in it
   where the program has given such code anything to call (`ours`). What it has got hold of itself it may have given an accessor,
-  which gives something else at every read: of that a test says nothing at all (`unsteady`).
+  which gives something else at every read: of that a test says nothing at all (`unsteady`). A thing of the library's does more by
+  itself than its name says: `url.hash = o` makes a text of `o`, and `re.flags` asks for `re.global`, which the program may have given an
+  accessor. Such a store or read counts as running anything, in a program that has stored an object in something from outside, or has given
+  something from outside an accessor or another prototype (`writeRare`).
 - **What shows itself** (`shownByItself`): Node asks what it prints how that is to be done, under `inspect.custom`. The program gets that
   symbol by its path, out of a pattern, by a text (`Symbol.for`), out of a list. So whatever is stored under a name that is worked out
   and may be a symbol is stored under that one as well, where something is printed (`showThemselves`).
@@ -995,13 +1009,17 @@ has gone out.
 Where much goes out and each of it may have any function for an accessor under any name (a trap `defineProperty` that hands on
 to `Reflect.defineProperty` is enough), each read is one call for each two of them, and that for each of the names that it may ask
 for. One of the snippets did not end in eight minutes. Where a thing has more than eight a step of its own goes through them, once
-for all those names (`accessAt` in `src/prove.ts`), and it takes nine seconds. One value that stands for all that has gone out would
-do away with the rest; the certificate has none.
+for all those names (`accessAt` in `src/prove.ts`), and it takes nine seconds. The kernel had the same to do, and took a minute for
+what the prover had found in two seconds. It looks once at what many things have in common now: what a thing gives under any name is a set
+that the certificate says (`anys`) and the kernel checks by itself, and where more than thirty-two things are asked for a name the
+lists that they have there are gone through, most of them once (`getEach`, `invokeEach`, `getAnyEach`). A way that asks more than so much of
+the prover it gives up (`LOOKS` in `src/prove.ts`), and tries one that tells less apart. One value that stands for all that has gone
+out would do away with the rest; the certificate has none.
 
 Without a rule are still: a property with a name on an array; a class that extends something that is no class, and one whose
 constructor returns a value; the library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`,
 `Object.prototype.k = v`); a module as a value; a symbol of the language's that is not written out. Asked of it: 240 new
-faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 95 more are answered (cannot tell 270 to 175), none wrongly.
+faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 97 more are answered (cannot tell 270 to 173), none wrongly.
 
 ## Others
 

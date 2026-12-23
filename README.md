@@ -152,9 +152,9 @@ Two things it does not cover: that those rules are JavaScript's, and that the tr
 the program says. Both are tested against Node. `--observe` runs the program with the value of every expression recorded
 and holds each against the answer, and runs it as Node itself translates it, which should do the same. Three things are
 assumed: that no program puts one of seven texts (`__proto__`, `prototype` and `constructor` among them) together as it runs
-and takes it for the name of a property, that none gets at the library's own symbols but by writing their names, and that code
-which nobody here has read calls, reads and stores what it likes, but gives nothing another prototype and changes nothing of the
-library's. See [DESIGN.md](DESIGN.md), "What is trusted", for the whole list.
+and takes it for the name of a property, that none gets at the library's own symbols but by writing their names or in the traps of
+a proxy, and that code which nobody here has read calls, reads and stores what it likes, but gives nothing another prototype and
+changes nothing of the library's, and no class's prototype but one that the program hands it. See [DESIGN.md](DESIGN.md), "What is trusted", for the whole list.
 
 ## What it does not do yet
 
@@ -162,11 +162,11 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is less than one in five: 175 of the 984 in
+A program that uses something without a rule gets "cannot tell", and today that is less than one in five: 173 of the 984 in
 the conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
 namespace as a value, classes that extend something else than a class of the text, an error, a `Date` or a collection, a
 constructor that returns a value, `new` of what `bind` gives, namespaces, tagged templates, the library's symbols but for the
-iterators', `toPrimitive`, `toStringTag` and `hasInstance`, a property with a name on an array, another prototype for an array, a
+iterators', `toPrimitive`, `toStringTag`, `hasInstance` and `isConcatSpreadable`, a property with a name on an array, another prototype for an array, a
 function or a class, a prototype of the library's as a value that all objects of a kind share (`Array.prototype`), what a program
 stores on the library's own things (`globalThis.x = 1`), on its classes or their prototypes, defines there or deletes from there,
 or stores as a promise's own `constructor`, a class's own `toString` that is deleted from a prototype with none above it, and an
