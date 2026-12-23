@@ -591,7 +591,7 @@
  "a program without all of its tests is written": "touchstone check --write",
  "a promise of any is rejected with a plain error": "rules/errors_of_several.ts",
  "a promise that a function of the library makes is taken for the result under Node": "rules/promises.ts",
- "a promise that has been given another prototype is waited for as before": "refused/given_as_a_prototype.ts",
+ "a promise that has been given another prototype is waited for as before": "refused/a_promise_with_another_prototype.ts",
  "a promise's own `then` that is no function is not looked at": "rules/promises.ts",
  "a promise's own constructor is asked for nothing": "refused/species_of_a_promise.ts",
  "a property of a name that nobody knows is undefined": "rules/fields_with_computed_names.ts",
