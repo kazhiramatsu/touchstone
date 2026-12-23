@@ -9,7 +9,7 @@ import ts from "typescript";
 import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -66,6 +66,8 @@ export interface Lowered {
   strangers: boolean;
   /** And where the program puts something on what comes from outside? (`Meant.puts`) */
   puts: boolean;
+  /** And where it gives an array something in place of what every array has? (`Meant.owns`) */
+  owns: boolean;
   /** Where the program has a prototype of the library's as a value that no class here has. */
   prototypeAt: ts.Node | undefined;
 }
@@ -334,11 +336,14 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  `puts`: the program puts something on a thing from outside. That may be a function of the library's, which there is once, and which
  *  the program finds by another way as well: with `[].push.k = v` something stands under `Array.prototype.push.k`. As with `meets` it is
  *  taken for granted at first that it does no such thing.
+ *  `owns`: the program gives an array something under a name that every array has from the library, or under a text that nobody knows,
+ *  which may be such a name. Then what a method is called for calls what stands there as well, and so does whoever makes a text of
+ *  an array. Few programs do that, and none is taken to.
  *  `bases`: the classes that stand where a class extends something that the text does not name as one (`extends mixin(B)`), by where the
  *  two begin (`based`), or by the name of the library's; `FUNCTION` for every function that `new` makes something of; and "" for all that cannot be extended, where that throws. The certificate
  *  says which they are. For another that gets there as well as a single one the kernel has no rule, and where there are several the
  *  certificate is asked for others (`strayBases` in src/check.ts): so nothing depends on this being right. */
-export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; bases?: Bases }
+export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; bases?: Bases }
 export type Bases = ReadonlyMap<number, readonly string[]>;
 export const FUNCTION = "(function)";
 /** How `Bases` calls a class of the program's: by where it begins, and by which of its parents, if it has several. */
@@ -429,6 +434,7 @@ class Lowering {
   private readonly circles = new Map<number, readonly number[]>();
   private readonly strangers: boolean;
   private readonly puts: boolean;
+  private readonly replaces: boolean;
   /** Has it come upon code that nobody knows? */
   strange = false;
   /** Has the program got one of `FILLING`, to call it with a `this` of its own? */
@@ -606,12 +612,13 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false, bases = new Map() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false, owns = false, bases = new Map() }: Meant) {
     this.bases = bases;
     this.program = program;
     this.tested = tested;
     this.strangers = strangers;
     this.puts = puts;
+    this.replaces = owns;
     this.meets = this.constructs = meets;
     this.checker = program.getTypeChecker();
     this.file = file;
@@ -689,7 +696,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, prototypeAt: this.prototypeAt };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, prototypeAt: this.prototypeAt };
   }
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {
@@ -966,6 +973,8 @@ class Lowering {
       }
       this.symbolsListed(lib);
     }
+    // (and what the program stores somewhere under one, a proxy's trap may store under it somewhere else)
+    if (this.proxies) for (const k of this.symbols) this.aliased.add(k);
     // (a proxy's trap is told by which of its symbols the library asks. What stands under these may be asked for so)
     if (this.proxies) for (const k of [TO_PRIMITIVE, TO_STRING_TAG, SPREADABLE]) this.symbols.add(k);
   }
@@ -1270,7 +1279,7 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes,
-      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
+      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },
@@ -3068,6 +3077,7 @@ class Lowering {
       const some = this.temp(e), rest = this.temp(e);
       this.emit(["assume", some, o, test, true], e);
       this.emit(["copy", d, where(this.out(e), this.libraryValue(path, e)!, some)], e);
+      if (this.replaces && from === "Array") this.emit(["own", d, some, k], e);
       this.emit(["assume", rest, o, test, false], e);
       o = rest;
     }
@@ -3351,6 +3361,8 @@ class Lowering {
         this.emit(["assume", a, o, test, true], e);
         if (method) {
           method(this.out(e), a, this.oneByOne(args, e)[0].map(there), r);
+          // (its result apart: what the library makes for the method it goes on writing to)
+          if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);
           this.emit(["copy", d, there(r)], e);
         } else this.emit(["callm", d, a, k!, ...args], e);
         this.emit(["assume", rest, o, test, false], e);

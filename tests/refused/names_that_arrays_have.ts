@@ -1,6 +1,6 @@
-// no rule: 7:1, 8:1, 9:1, 10:1, 11:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1, 19:1
-// What an array has from the library is written out where it is used, and nobody asks the array whether it has something else
-// there. So it is given nothing under such a name, nor under one that is worked out and may be one.
+// no rule: 9:1, 10:1, 11:1, 14:1, 17:1
+// Who goes through an array asks it for the language's symbols, and its methods ask for its `constructor`: that is written out where it is
+// used, and nobody looks whether the array has something else there. (For its methods they do: rules/names_in_place_of_an_arrays_own.ts.)
 import { inspect } from "node:util";
 class B { b = 1; }
 const xs: any = [1], there: any = new B(), k: string = ["m", "ap"].join("");

@@ -177,9 +177,15 @@ def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator
 for one of the language's symbols: the lowering writes out what the methods of an array do, and what goes through one, and
 asks no array for its own. -/
 def arrayKeeps (k : Key) : Bool := namesElement k || !(arrayMembers.contains k || objectMembers.contains k || isPrivate k)
+/-- May the program give it something there? Under every name but its length and those that lead to what is the library's own.
+(A read finds that. Whether a method, or what goes through the array, would ask for it is the lowering's affair: it looks for
+functions under the names that those ask for, `named` in check.ts.) -/
+def arrayTakes (k : Key) : Bool := !(k = "length" || k = "__proto__" || leadsToShared k)
 
 /-- The names under which an object is asked for the primitive that it becomes. -/
 def coercers : List Key := ["toString", "valueOf", toPrimitive]
+/-- And an array: its own `toString`, or that of every array, which asks for `join`. -/
+def arrayCoercers : List Key := "join" :: coercers
 
 /-- Reading a property by its name. (Where there is a getter it gives what that gives as well.) -/
 inductive Read where
@@ -191,7 +197,7 @@ inductive Read where
   /-- the object's own property, or a function that every object has from the library, or undefined: behind an accessor of
   its own without a getter -/
   | library
-  /-- the object's own property, or anything that a function has from the library -/
+  /-- the object's own property, or anything that a function or an array has from the library -/
   | static
   /-- an instance's `constructor`: its class, unless the object has a property of the name -/
   | made
@@ -241,11 +247,10 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
   -- (what is stored under a name that hides something `storeOf` refuses, and of an array of numbers what is no number either)
   | .arr =>
-    if arrayKeeps k then .own
-    else if k = "length" then .size
+    if k = "length" then .size
     else if k = "__proto__" then .unknown
-    else if arrayMembers.contains k || objectMembers.contains k then .plain
-    else .absent
+    else if arrayMembers.contains k || objectMembers.contains k then .static
+    else .own
   | .cls _ =>
     if k = "prototype" then .proto
     else if leadsToPrototype k then .unknown
@@ -298,7 +303,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   match s with
   | .inst c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
   | .obj => if k = "__proto__" then .unknown else .field
-  | .arr => if arrayKeeps k then .field else if k = "length" then .length else .unknown
+  | .arr => if arrayTakes k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
   -- (what comes from outside leads to a class of the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || p.fromOutside c || p.isLibrary c then .unknown else .field
@@ -318,7 +323,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .inst _ | .obj => k ≠ "__proto__"
-  | .arr => arrayKeeps k
+  | .arr => arrayTakes k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c

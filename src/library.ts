@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Instr, type PKind } from "./ir.ts";
+import { ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind } from "./ir.ts";
 import { sharedNames } from "./tables.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
@@ -36,6 +36,8 @@ export interface Out {
   saying(): number | undefined;
   /** Is there code that nobody knows? What comes from outside need not be the library's then. */
   readonly strangers: boolean;
+  /** Does the program give an array something in place of what every array has (`Meant.owns`)? */
+  readonly owns: boolean;
   /** The value that was read under the name, with what the program has put on it by another name for it (`Meant.puts`). */
   alsoPut(v: number, k: string | undefined): number;
   /** Something from outside as such: nothing that has gone there. */
@@ -1408,13 +1410,22 @@ const changed = (start: number): ArrayCall => (o, a, args, d) => {
   for (const v of start === 1 ? [args[1] ?? undef(o)] : args.slice(2)) o.emit(["putElem", r, v]);
   o.emit(["copy", d, r]);
 };
-const arrayText: ArrayCall = (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); };
+/** What an array has itself in place of the method is called, where the program gives any array something so. */
+export function ownly(o: Out, a: number, k: string, [args, more]: Args, d: number): void {
+  if (!o.owns) return;
+  const f = o.temp();
+  o.emit(["own", f, a, k]);
+  o.emit(more === undefined ? ["call", d, f, a, args] : ["call", d, f, a, args, more]);
+}
+/** (The library's own `toString` gives what an array's own `join` gives.) */
+const arrayText: ArrayCall = (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, "str"]); ownly(o, a, "join", [[]], d); };
 const localeText: ArrayCall = (o, a, args, d) => {
   // (the same two arguments go all the way down into arrays. Each other element gives what goes into
   //  the text by its own method, which can give something still to be turned into a text)
   const x = element(o, a), arrays = o.temp(), other = o.temp(), r = o.temp();
   o.emit(["assume", arrays, x, ["arr"], true]);
   o.emit(["elem", x, arrays]);
+  ownly(o, arrays, "toLocaleString", [args.slice(0, 2)], r);
   o.emit(["assume", other, x, ["arr"], false]);
   o.emit(["callm", r, other, "toLocaleString", args.slice(0, 2)]);
   // (where the program has deleted that from what every array inherits from, they find what every object has, which asks for the array's text)
@@ -1980,6 +1991,7 @@ const asksFor = (k: string): ArrayCall => (o, v, _args, d) => {
   o.emit(["assume", other, v, ["arr"], false]);
   o.emit(["coerce", a]);
   o.emit(["prim", d, "str"]);
+  for (const own of new Set([k, "join"])) ownly(o, a, own, [[]], d);
   asksTag(o, other);
   o.emit(["callm", d, other, k, []]);
 };

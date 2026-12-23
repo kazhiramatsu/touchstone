@@ -1085,13 +1085,31 @@ rule.)
   certificate has two sets for what stands where nobody knows: under any number, as before, and under any other name
   (`looseOf`). What a number, undefined or null spells is always a name of an element (`namesElement`): `xs[-1]` and `xs[0.5]`
   are among them, which is more than is true.
-- **It is given nothing under a name that every array has** (`arrayKeeps`): what `push`, `for..of` or `String(xs)` do is written out where
-  they are used, and nobody asks the array for a `map` of its own. So there is no rule for `xs.map = f`, nor for a name that is worked
-  out and may be such a one. `toJSON`, `then` and `next`, which no array has, are asked for as of any object.
+- **It was given nothing under a name that every array has** (`arrayKeeps`): what `push`, `for..of` or `String(xs)` do is written out where
+  they are used, and nobody asked the array for a `map` of its own. So there was no rule for `xs.map = f`, nor for a name that is worked
+  out and may be such a one (they have one now, below). `toJSON`, `then` and `next`, which no array has, are asked for as of any object.
 - **Code from outside may put anything it has on an array** and on an array of numbers (`putNamed`, `numsGiven`), but under those names.
 
 Asked of it: 27 new faults in the kernel and 10 in the checker, the tables, the random programs of the IR, and the grammar `handed`, whose code
 from outside gives arrays names now. Of the 984 programs 18 more are answered (cannot tell 173 to 155, before the functions of the library's were followed), none wrongly.
+
+**What stands in place of an array's method, as built** (2026-12-23): `xs.map = f`, `xs[k] = v` with a text that nobody knows, also where it
+is defined and in the trap of a proxy (`Reflect.set(t, k, v, r)`).
+
+- **A text may be any name**: an element's, one that every array has, its length, or another. What is stored so gets to all four
+  (`takesAny`), and as a length it is asked for a number. What stands under a name that arrays have is kept apart from the others (`taken`,
+  and TAKEN in src/ir.ts), for only the program puts anything there: that code from outside does not is assumed, as before.
+- **The program is written again for it.** The certificate says whether any array gets something in place of what every array has
+  (`given` in check.ts, `Meant.owns`). If one does, whoever calls an array's method calls what the array has itself as well (`ownly`): also
+  who reads the method first, `String(xs)` its `join`, `toLocaleString` that of the arrays inside, and `Buffer.from(xs)` its `valueOf`. That
+  some other place asks for one the rules cannot say, so this list is trusted, like the rest of what the library does.
+- **A text of an array is the kernel's** (`arrayCoercers`): wherever one is made of it, its own `[Symbol.toPrimitive]`, `valueOf`, `toString`
+  and `join` are called.
+- **Not under one of the language's symbols** (`xs[Symbol.iterator] = f`): each loop, spread and pattern would have to ask for it. A
+  proxy's trap may be told one and store under it, so what the program names anywhere, or a trap is told by the language, counts. Nor
+  under `constructor`, by which the array's methods choose what they make.
+
+Asked of it: 9 new faults in the kernel and 14 in the checker, and a hundred small programs beside Node.
 
 **The rest of `super`, as built** (2026-12-23): `super.k = v`, `super[k]` with a name that is worked out, and an accessor in what is
 static. All of it is the lowering's, and the kernel knows nothing more than before.
@@ -1134,8 +1152,7 @@ value is asked for a number, and whoever gives it an accessor gets an error. An 
 would get a property of its own that hides it, so that stays refused.
 
 Of what else arrays may be given these are refused still, for the tables that the kernel shares do not allow them: an accessor on an
-array under any name (every method of arrays would have to run it), a name that is worked out and may be one that arrays have (`xs[k] = v`
-with a text, also in the trap of a proxy: `Reflect.set(t, k, v, r)`), and any name on an array of numbers.
+array under any name (every method of arrays would have to run it), and any name on an array of numbers.
 
 **What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
 makes it the `this` of every constructor below. This is the lowering's alone too.

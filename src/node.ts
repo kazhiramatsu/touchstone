@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import type { PKind } from "./ir.ts";
-import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, others, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
+import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, others, ownly, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "outside" | "numbers" | "texts" | "things";
@@ -82,7 +82,9 @@ export const nodeCalls = new Map<string, LibraryCall>([
       const list = o.temp(), other = o.temp();
       if (from !== undefined) for (const [q, is] of [[list, true], [other, false]] as const) o.emit(["assume", q, from, ["arr"], is]);
       numbers(o, list);
-      o.emit(["lib", o.temp(), [other]]);
+      const its = o.temp();
+      ownly(o, list, "valueOf", [[]], its);
+      o.emit(["lib", o.temp(), o.owns ? [other, its] : [other]]);
       return asks("numbers")(o, args, d, []);
     },
   }),

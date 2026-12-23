@@ -625,7 +625,7 @@ theorem fits_at (q : PlaceId) : (a : Act) → Fits c a → Fits c (p.at q a)
     · exact fits_at q env h.2.2
 
 /-- Something that keeps properties under this name: an object under any, an array where that hides nothing. -/
-def Keeps (s : VSort) (k : Key) : Prop := s.bag = true ∨ s = .arr ∧ arrayKeeps k = true
+def Keeps (s : VSort) (k : Key) : Prop := s.bag = true ∨ s = .arr ∧ arrayTakes k = true
 
 /-- What the certificate says of a fact. -/
 def Covered (p : Program) (c : Cert) : Fact → Prop
@@ -1187,8 +1187,12 @@ theorem heldParts_mem {a b : AVal} {k : Key} (h : b ∈ heldOf p c a k ++ inheri
         rw [ite_eq_right hu]
         by_cases hs : a.sort = .arr
         · rw [ite_eq_left hs]
-          exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, h⟩
+          refine ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, ?_⟩
+          by_cases hk : arrayKeeps k = true
+          · simpa [hs, hk] using h
+          · simpa [hs, hk] using h
         · rw [ite_eq_right hs]
+          rw [ite_eq_right (fun h => hs h.1)] at h
           simp only [Cert.looseOf, ite_eq_right hs, cat_eq, List.mem_append] at h
           rcases h with h | h
           · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, h⟩
@@ -1344,7 +1348,29 @@ theorem isIndex_names {k : Key} (h : isIndex k = true) : namesElement k = true :
   exact h.1.1
 
 /-- An element's name hides nothing of an array's. -/
-theorem names_kept {k : Key} (h : namesElement k = true) : arrayKeeps k = true := by simp [arrayKeeps, h]
+theorem names_kept {k : Key} (h : namesElement k = true) : arrayTakes k = true := by
+  have hl : k ≠ "length" := by intro hk; subst hk; simp [namesElement] at h
+  have hp : k ≠ "__proto__" := by intro hk; subst hk; simp [namesElement] at h
+  have hs : leadsToShared k = false := by
+    by_cases hk : leadsToShared k = true
+    · simp only [leadsToShared, sharedNames, List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at hk
+      rcases hk with hk | hk | hk | hk | hk <;> subst hk <;> simp [namesElement] at h
+    · simpa using hk
+  simp [arrayTakes, hl, hp, hs]
+
+/-- What code from outside may put on an array the program may, too. -/
+theorem keeps_takes {k : Key} (h : arrayKeeps k = true) : arrayTakes k = true := by
+  by_cases hn : namesElement k = true
+  · exact names_kept hn
+  · simp only [arrayKeeps, hn, Bool.false_or, Bool.not_eq_true', Bool.or_eq_false_iff] at h
+    have hl : k ≠ "length" := by intro hk; subst hk; simp [arrayMembers] at h
+    have hp : k ≠ "__proto__" := by intro hk; subst hk; simp [objectMembers] at h
+    have hs : leadsToShared k = false := by
+      by_cases hk : leadsToShared k = true
+      · simp only [leadsToShared, sharedNames, List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at hk
+        rcases hk with hk | hk | hk | hk | hk <;> subst hk <;> simp [objectMembers] at h
+      · simpa using hk
+    simp [arrayTakes, hl, hp, hs]
 
 /-- What a list of names has under one of them stands in an entry of it. -/
 theorem lookup_entry {l : List (Key × List AVal)} {k : Key} {b : AVal} (h : b ∈ (l.lookup k).getD []) :
@@ -1425,6 +1451,9 @@ theorem names_no_shared {k : Key} (h : namesElement k = true) : leadsToShared k 
 /-- What a text that is made as the program runs may be. -/
 def Followed (k : Key) : Prop := leadsToPrototype k = false ∧ leadsToShared k = false
 
+theorem followed_proto {k : Key} (h : Followed k) : k ≠ "__proto__" := by
+  intro hc; have := h.1; simp [hc, leadsToPrototype] at this
+
 theorem names_followed {k : Key} (h : namesElement k = true) : Followed k := ⟨names_no_prototype h, names_no_shared h⟩
 
 theorem followed_spelled {a : AVal} {k : Key} (h : a.sort ≠ .obj → Followed k) : Cert.unspelled a k = false := by
@@ -1432,16 +1461,19 @@ theorem followed_spelled {a : AVal} {k : Key} (h : a.sort ≠ .obj → Followed 
   · simp [Cert.unspelled, ha]
   · simp [Cert.unspelled, (h ha).1, (h ha).2]
 
-/-- What may stand under any name of the kind may stand under this one. -/
-theorem in_loose {a : AVal} {k : Key} {v : Value} (hf : a.sort ≠ .obj → Followed k)
+theorem names_keeps {k : Key} (h : namesElement k = true) : arrayKeeps k = true := by simp [arrayKeeps, h]
+
+/-- What may stand under any name of the kind may stand under this one: of an array, if it has nothing from the library there. -/
+theorem in_loose {a : AVal} {k : Key} {v : Value} (hk : a.sort = .arr → arrayKeeps k = true) (hf : a.sort ≠ .obj → Followed k)
     (h : In c (c.looseOf a (namesElement k)) v) : In c (c.fieldOf a k) v := by
   obtain ⟨b, hb, hn⟩ := h
-  exact ⟨b, by simp [Cert.fieldOf, followed_spelled hf, hb], hn⟩
+  have hk : ¬(a.sort = .arr ∧ arrayKeeps k = false) := fun h => by rw [hk h.1] at h; cases h.2
+  exact ⟨b, by simp only [Cert.fieldOf, followed_spelled hf, cat_eq, List.mem_append, Bool.false_eq_true, ite_false, ite_eq_right hk]; exact Or.inr hb, hn⟩
 
 /-- What may stand under any name may stand under this one: of an array, if it is one of an element. -/
 theorem in_elems {a : AVal} {k : Key} {v : Value} (hk : a.sort = .arr → namesElement k = true)
     (hf : a.sort ≠ .obj → Followed k) (h : In c (c.elemsOf a) v) : In c (c.fieldOf a k) v := by
-  refine in_loose hf ?_
+  refine in_loose (fun h => names_keeps (hk h)) hf ?_
   obtain ⟨b, hb, hn⟩ := h
   refine ⟨b, ?_, hn⟩
   unfold Cert.looseOf
@@ -1452,7 +1484,7 @@ theorem in_elems {a : AVal} {k : Key} {v : Value} (hk : a.sort = .arr → namesE
 /-- What an object may have under any number it may have under this one. -/
 theorem in_numbered {a : AVal} {k : Key} {v : Value} (ha : a.sort ≠ .arr) (hk : namesElement k = true)
     (h : In c (c.numberedOf a) v) : In c (c.fieldOf a k) v := by
-  refine in_loose (fun _ => names_followed hk) ?_
+  refine in_loose (fun h => absurd h ha) (fun _ => names_followed hk) ?_
   obtain ⟨b, hb, hn⟩ := h
   exact ⟨b, by simp [Cert.looseOf, ha, hk, hb], hn⟩
 
@@ -1461,20 +1493,28 @@ element has been named, or may stand under any name that is none of an element.)
 theorem field_entry {a : AVal} {k : Key} {b : AVal} (h : b ∈ c.fieldOf a k) :
     (∃ S, (k, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨ b ∈ c.elemsOf a ∨
       (a.sort ≠ .arr ∧ namesElement k = true ∧ ∃ S, (Cert.numbered, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨
-      (a.sort = .arr ∧ namesElement k = false ∧ ∃ S, (Cert.anyName, S) ∈ c.fieldsOf a ∧ b ∈ S) := by
+      (a.sort = .arr ∧ namesElement k = false ∧ ∃ j S, (j = Cert.anyName ∨ j = Cert.taken) ∧ (j, S) ∈ c.fieldsOf a ∧ b ∈ S) := by
   unfold Cert.fieldOf at h
   rw [cat_eq] at h
   rcases List.mem_append.mp h with h | h
   · exact Or.inl (lookup_entry h)
   split at h
   · cases h
+  split at h
+  · rename_i ha
+    obtain ⟨S, hS, hb⟩ := lookup_entry h
+    refine Or.inr (Or.inr (Or.inr ⟨ha.1, ?_, _, S, Or.inr rfl, hS, hb⟩))
+    cases hn : namesElement k
+    · rfl
+    · rw [names_keeps hn] at ha; cases ha.2
   unfold Cert.looseOf at h
   split at h
   · rename_i ha
     split at h
     · exact Or.inr (Or.inl h)
     · rename_i hk
-      exact Or.inr (Or.inr (Or.inr ⟨ha, by simpa using hk, lookup_entry h⟩))
+      obtain ⟨S, hS, hb⟩ := lookup_entry h
+      exact Or.inr (Or.inr (Or.inr ⟨ha, by simpa using hk, _, S, Or.inl rfl, hS, hb⟩))
   · rename_i ha
     rw [cat_eq] at h
     rcases List.mem_append.mp h with h | h
@@ -1489,7 +1529,7 @@ theorem every_in {a : AVal} {k : Key} {v : Value} {f : List AVal → Bool} (hf :
     (h : In c (c.fieldOf a k) v) : ∃ S, f S = true ∧ In c S v := by
   simp only [everyValue, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨b, hb, hn⟩ := h
-  rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨_, _, S, hS, hb⟩ | ⟨_, _, S, hS, hb⟩
+  rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨_, _, S, hS, hb⟩ | ⟨_, _, _, S, _, hS, hb⟩
   · exact ⟨S, hf.2 (k, S) hS, b, hb, hn⟩
   · exact ⟨_, hf.1, b, hb, hn⟩
   · exact ⟨S, hf.2 (_, S) hS, b, hb, hn⟩
@@ -1551,7 +1591,9 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hp : rea
       · cases o <;> simp only [Value.sort, VSort.bag, readOf] at hb ⊢ <;> (first | contradiction | skip) <;>
           (repeat' split) <;> simp
       · rw [hb]
-        simp [readOf, hk]
+        have hl : k ≠ "length" := by intro hc; subst hc; simp [arrayTakes] at hk
+        simp only [readOf, hl, ite_false]
+        (repeat' split) <;> simp
     simpa [hp] using hr
   unfold readSet at hS
   rcases hr with hr | hr | hr | hr | hr | hr <;> rw [hr] at hS <;>
@@ -2127,23 +2169,24 @@ theorem read_plain {a : AVal} {k : Key} (hb : a.sort.bag = false) (ha : a.sort �
 theorem read_arr {a : AVal} {k : Key} (ha : a.sort = .arr) (hk : Followed k) :
     readOf p a.sort k ≠ .unknown ∧
       ∀ S, readSet p c a k = some S → ∀ b ∈ S, b ∈ answer p c a ∨ b ∈ c.fieldOf a k := by
-  have hr : readOf p a.sort k = .own ∨ readOf p a.sort k = .size ∨ readOf p a.sort k = .absent ∨
-      readOf p a.sort k = .plain := by
+  have hr : readOf p a.sort k = .own ∨ readOf p a.sort k = .size ∨ readOf p a.sort k = .static := by
     have hp : k ≠ "__proto__" := by intro hc; have := hk.1; simp [hc, leadsToPrototype] at this
     rw [ha]
     simp only [readOf, hp, ite_false]
     (repeat' split) <;> simp
-  refine ⟨by rcases hr with h | h | h | h <;> simp [h], fun S hS b hb => ?_⟩
-  rcases hr with h | h | h | h <;> simp only [readSet, h, Option.some.injEq] at hS <;> subst hS
+  refine ⟨by rcases hr with h | h | h <;> simp [h], fun S hS b hb => ?_⟩
+  rcases hr with h | h | h <;> simp only [readSet, h, Option.some.injEq] at hS <;> subst hS
   · cases a <;> simp only [AVal.sort, reduceCtorEq] at ha
     simp only [methodVals, heldOf, inherited, protosAbove, List.flatMap_nil, List.append_nil, List.nil_append,
       List.mem_cons] at hb
     exact hb.imp (fun h => by subst h; exact answer_flat (by simp [foreignVals, flatVals])) id
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
     rcases hb with hb | hb <;> subst hb <;> exact Or.inl (answer_flat (by simp [foreignVals, flatVals]))
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
-    subst hb; exact Or.inl (answer_flat (by simp [foreignVals, flatVals]))
-  · exact Or.inl ((List.mem_append.mp hb).elim (shared_answer hk) fun hb => by simp [givenTo, ha] at hb)
+  · have hs : sharedOf p a k = [] := by simp only [sharedOf, sharedAt, h, hk.2]; simp [ha]
+    rw [hs, List.append_nil] at hb
+    refine (List.mem_append.mp hb).imp answer_flat fun hb => ?_
+    cases a <;> simp only [AVal.sort, reduceCtorEq] at ha
+    exact hb
 
 /-- All that it gives itself under such a name is there. -/
 theorem anyIn_read {a : AVal} {w : PKind} {k : Key} {D : List AVal} (hb : a.sort.bag = true ∨ a = .undef)
@@ -2339,21 +2382,36 @@ theorem storeAny_names {x : Ctx} {n : Nat} {a : AVal} {w : PKind} {k : Key} {s :
     bne_iff_ne] at h
   exact (h.1.1.2 k hm).resolve_left (by simp [hk])
 
-/-- An array takes nothing under such a name, so what does is an object of properties. -/
+/-- What an array takes under such a name it may have under each. -/
+theorem takesAny_in {a : AVal} {v : Value} {k : Key} {S : List AVal} (hl : Followed k) (h : takesAny c a S = true)
+    (hv : In c S v) : In c (c.fieldOf a k) v := by
+  simp only [takesAny, Bool.and_eq_true] at h
+  by_cases hk : a.sort = .arr ∧ arrayKeeps k = false
+  · obtain ⟨b, hb, hn⟩ := hv.sub h.1.2
+    exact ⟨b, by simp only [Cert.fieldOf, followed_spelled (fun _ => hl), cat_eq, List.mem_append, Bool.false_eq_true, ite_false, ite_eq_left hk]; exact Or.inr hb, hn⟩
+  refine in_loose (fun h => by simpa [h] using hk) (fun _ => hl) ?_
+  cases namesElement k
+  · exact hv.sub h.1.1.2
+  · exact hv.sub h.1.1.1
+
+theorem takesAny_length {a : AVal} {v : Value} {S : List AVal} (h : takesAny c a S = true) (hv : In c S v) :
+    Covered p c (coerced v) := by
+  simp only [takesAny, Bool.and_eq_true] at h
+  exact coercible_in h.2 hv
+
 theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId}
     (hn : Names c a o) (hw : maySpell w k = true) (hl : Followed k) (hv : In c (c.seen p x s) v)
     (hf : storeOf p o.sort k = .field ∨ storeOf p o.sort k = .accessor) (h : storeAnyOk p c x n a w s = true) :
     Covered p c (field o k v) := by
-  have hb : a.sort.bag = true := by
-    rw [hn.sort]
-    cases ho : o.sort <;> rw [ho] at hf <;> first
-      | rfl
-      | (simp only [storeOf, reduceCtorEq, or_self] at hf; done)
-      | (simp only [storeOf] at hf; split at hf <;> simp at hf; done)
-      | (rw [← hn.sort] at ho; simp [storeAnyOk, ho, VSort.bag] at h)
   have hk := storeOf_keeps hf
   refine ⟨hk, ?_⟩
   rw [← hn.name (keeps_ne_prim hk)]
+  by_cases ha : a.sort = .arr
+  · simp only [storeAnyOk, ha, VSort.bag, Bool.false_eq_true, ite_false] at h
+    exact takesAny_in hl h hv
+  have hb : a.sort.bag = true := by
+    rw [hn.sort] at ha ⊢
+    exact hk.resolve_right fun h => ha h.1
   simp only [storeAnyOk, hb, ite_true, Bool.and_eq_true] at h
   have hne : a.sort ≠ .arr := fun ha => by rw [ha] at hb; cases hb
   obtain ⟨b, hbm, hbn⟩ := hv.sub h.2
@@ -2392,7 +2450,8 @@ theorem any_there {a : AVal} {o v : Value} {w : PKind} {k : Key} {S : List AVal}
     exact hb.imp id fun h => ⟨h.1, names_kept (number_names hw h.2)⟩
   refine ⟨hk, ?_⟩
   rw [← hn.name (keeps_ne_prim hk)]
-  refine in_loose (fun _ => hl) ?_
+  refine in_loose (fun ha => ?_) (fun _ => hl) ?_
+  · exact names_keeps (number_names hw (hb.resolve_left (fun h => by rw [ha] at h; cases h)).2)
   obtain ⟨b, hbm, hbn⟩ := hv.sub h
   refine ⟨b, ?_, hbn⟩
   by_cases hq : w = .num ∨ w = .other
@@ -2467,6 +2526,12 @@ theorem storeAny_flat {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {
   simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false] at h
   exact flat_in (hv.sub h)
 
+/-- And only an array's length becomes a number. -/
+theorem store_length {s : VSort} {k : Key} (h : storeOf p s k = .length) : s = .arr := by
+  cases s <;> simp only [storeOf] at h <;> try (first | (cases h; done) | (split at h <;> cases h; done) |
+    (split at h <;> first | cases h | (split at h <;> first | cases h | (split at h <;> cases h))))
+  all_goals rfl
+
 /-- Only of something from outside does the tables' answer say so. -/
 theorem store_out {s : VSort} {k : Key} (h : storeOf p s k = .out) : s = .outside := by
   cases s <;> simp only [storeOf] at h <;> try (first | (cases h; done) | (split at h <;> cases h; done) |
@@ -2482,8 +2547,9 @@ theorem storeAny_out {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k
   exact hv.sub h
 
 theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} (hn : Names c a o)
-    (hk : maySpell w k = true) (hl : leadsToPrototype k = false) (h : storeAnyOk p c x n a w s = true) :
+    (hk : maySpell w k = true) (hf : Followed k) (h : storeAnyOk p c x n a w s = true) :
     storeOf p o.sort k ≠ .unknown := by
+  have hl := hf.1
   by_cases hb : a.sort.bag = true
   · by_cases hm : k ∈ namesOf p c a
     · intro hu
@@ -2521,7 +2587,8 @@ theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k
   · rw [← hn.sort]
     simp only [storeAnyOk, hb, Bool.false_eq_true, ite_false] at h
     have hp : k ≠ "__proto__" := by intro hc; subst hc; simp [leadsToPrototype] at hl
-    cases hs : a.sort <;> rw [hs] at h <;> simp only [Bool.false_eq_true] at h <;> simp [storeOf, hl, hp]
+    cases hs : a.sort <;> rw [hs] at h <;> simp only [Bool.false_eq_true] at h <;> simp only [storeOf, hl, hp] <;>
+      (repeat' split) <;> simp_all [arrayTakes, hf.2]
 
 /-- An object can have a property of any name. -/
 theorem obj_any {a : AVal} {o : Value} {k : Key} (hn : Names c a o) (hv : o.sort = .obj) :
@@ -2549,7 +2616,7 @@ theorem kept_in {t : AVal} {j k : Key} {v : Value} (ht : t.sort = .obj)
   · rename_i ha
     rcases hj with hj | hj | ⟨hj, hk⟩
     · rwa [hj] at h
-    · exact absurd hj ha
+    · exact absurd (Or.inl hj) ha
     · obtain ⟨b, hb, hn⟩ := h
       have hb : b ∈ c.numberedOf t ∨ b ∈ c.elemsOf t := by
         simpa [hj, Cert.fieldOf, Cert.looseOf, hne, Cert.unspelled, ht, Cert.numberedOf,
@@ -2564,11 +2631,13 @@ theorem assignOk_field {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} {k : Ke
   have hne : t.sort ≠ .arr := by rw [ht]; simp
   simp only [assignOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.contains_iff_mem, bne_iff_ne] at h
   obtain ⟨b, hb, hn⟩ := hv
-  rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨_, hkn, S, hS, hb⟩ | ⟨_, _, S, hS, hb⟩
-  · exact kept_in ht (Or.inl rfl) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => hk h.1.1)))
+  rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨_, hkn, S, hS, hb⟩ | ⟨_, _, j, S, hj, hS, hb⟩
+  · exact kept_in ht (Or.inl rfl) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => hk h.1.1.1)))
   · exact in_elems (fun h => absurd h hne) (fun h => absurd ht h) (In.sub ⟨b, hb, hn⟩ h.1.1.1.1.1.1)
-  · exact kept_in ht (Or.inr (Or.inr ⟨rfl, hkn⟩)) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => h.2 rfl)))
-  · exact kept_in ht (Or.inr (Or.inl rfl)) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => h.1.2 rfl)))
+  · exact kept_in ht (Or.inr (Or.inr ⟨rfl, hkn⟩)) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => h.1.2 rfl)))
+  · have h := In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => hj.elim h.1.1.2 h.2))
+    rw [keptAt, ite_eq_left hj] at h
+    exact in_elems (fun h => absurd h hne) (fun h => absurd ht h) h
 
 /-- And its own accessors have been called for what they give. -/
 theorem assignOk_getter {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} {k : Key} {g : FnId} {e : Ctx}
@@ -3770,6 +3839,23 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       exact ⟨ihr, storeOk_call hnb ihg h⟩
     · rename_i hks
       exact ⟨ihr, storeAny_call hnb (any_spells hnj hks hsp).1 ihg h⟩
+  | setIndexLength _ hin _ _ _ hx hsp hf ihr iho ihi ihs =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨j, hj, hnj⟩ := see ihr ihi
+    have h := this b hb j hj
+    rw [hnb.sort, hnj.sort, hx] at h
+    simp only [Bool.and_eq_true] at h
+    have h := h.2
+    split at h
+    · rename_i ks hks
+      simp only [List.all_eq_true] at h
+      exact storeOk_length hnb (see ihr ihs) hf (h _ (keys_spell hnj hks hsp))
+    · have ha := store_length hf
+      rw [← hnb.sort] at ha
+      simp only [storeAnyOk, ha, VSort.bag, Bool.false_eq_true, ite_false] at h
+      exact takesAny_length h (see ihr ihs)
   | setIndexKeyUnknown _ hin _ _ hx hsp hu ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -3785,7 +3871,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       have h := h _ (keys_spell hnj hks hsp)
       exact storeOk_known hnb h hu
     · rename_i hks
-      exact storeAny_known hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2.1 h hu
+      exact storeAny_known hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 h hu
   | setIndexOut _ hin _ _ _ hx hsp hf ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -3860,11 +3946,17 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := h.resolve_left (by rw [hnb.sort]; intro ho; rw [ho] at hd; cases hd)
     split at h
     · rename_i ks hks
-      simp only [List.all_eq_true, Bool.and_eq_true] at h
+      simp only [List.all_eq_true] at h
+      have h := h _ (keys_spell hnj hks hsp)
+      rw [ite_eq_right (fun hc => by rw [← hnb.sort, hc.1, hc.2] at hd; simp [definesOn, arrayTakes] at hd), Bool.and_eq_true] at h
       refine ⟨definesOn_keeps hd, ?_⟩
       rw [← hnb.name (keeps_ne_prim (definesOn_keeps hd))]
-      exact (see ihr ihs).sub (h _ (keys_spell hnj hks hsp)).2
+      exact (see ihr ihs).sub h.2
     · rename_i hks
+      split at h
+      · refine ⟨definesOn_keeps hd, ?_⟩
+        rw [← hnb.name (keeps_ne_prim (definesOn_keeps hd))]
+        exact takesAny_in (any_spells hnj hks hsp).2 h (see ihr ihs)
       simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
       exact any_there hnb (h.1.imp definesAny_bag id) (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) h.2
   | defineIndexOut _ hin _ _ ho ihr iho ihs =>
@@ -3872,7 +3964,28 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     exact ((see ihr ihs).sub (by simpa [hnb.sort, ho] using (this b hb).1))
-  | defineIndexUnknown _ hin _ _ hsp hd ho ihr iho ihi =>
+  | defineIndexLength _ hin _ _ _ ha hsp ihr iho ihi ihs =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨j, hj, hnj⟩ := see ihr ihi
+    have h := ((this b hb).2 j hj).2
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+    have h := h.resolve_left (by rw [hnb.sort, ha]; simp)
+    have hb : b.sort = .arr := hnb.sort.trans ha
+    split at h
+    · rename_i ks hks
+      simp only [List.all_eq_true] at h
+      have h := h _ (keys_spell hnj hks hsp)
+      rw [ite_eq_left ⟨hb, rfl⟩] at h
+      exact coercible_in h (see ihr ihs)
+    · rename_i hks
+      split at h
+      · exact takesAny_length h (see ihr ihs)
+      · rename_i hq
+        have hq := number_names (any_spells hnj hks hsp).1 (Classical.byContradiction fun hn => hq ⟨hb, decide_eq_false hn⟩)
+        simp [namesElement] at hq
+  | defineIndexUnknown _ hin _ _ hsp hd ho hl ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -3882,11 +3995,18 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := h.resolve_left (by rw [hnb.sort]; exact ho)
     split at h
     · rename_i ks hks
-      simp only [List.all_eq_true, Bool.and_eq_true] at h
-      have h := (h _ (keys_spell hnj hks hsp)).1
-      rw [hnb.sort, hd] at h
+      simp only [List.all_eq_true] at h
+      have h := h _ (keys_spell hnj hks hsp)
+      rw [ite_eq_right (fun hc => hl (hnb.sort.symm.trans hc.1) hc.2), hnb.sort, hd] at h
       cases h
     · rename_i hks
+      split at h
+      · rename_i ha
+        have hp := (any_spells hnj hks hsp).2
+        rw [← hnb.sort, ha.1] at hd
+        have hd : arrayTakes _ = false := hd
+        simp only [arrayTakes, hl (hnb.sort.symm.trans ha.1), followed_proto hp, hp.2] at hd
+        cases hd
       simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
       rcases h.1 with h | ⟨ha, hq⟩
       · have h := bag_defines (p := p) h (any_spells hnj hks hsp).2.1
@@ -4018,9 +4138,9 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true, Bool.or_eq_true, bne_iff_ne] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have h := (this b hb).resolve_left (fun h => h (hnb.sort.trans hv))
-    refine ⟨Or.inr ⟨hv, hk⟩, ?_⟩
+    refine ⟨Or.inr ⟨hv, keeps_takes hk⟩, ?_⟩
     rw [← hnb.name (arr_ne_prim hv)]
-    refine in_loose (fun _ => by simpa [maySpell, Followed] using hs) ?_
+    refine in_loose (fun _ => hk) (fun _ => by simpa [maySpell, Followed] using hs) ?_
     rw [hne]
     exact (see ihr ihs).sub h
   | putElemUnknown _ hin _ hx ihr iho =>
@@ -4200,8 +4320,30 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       rw [← hnb.name (arr_ne_prim hs)] at he
       rcases (hco b hb).1 with h | h
       · rw [hnb.sort, hs] at h; simp at h
-      · obtain ⟨S, hS, hw⟩ := elem_in h (hnb.sort.trans hs) (isIndex_names hk) he
+      · obtain ⟨S, hS, hw⟩ := elem_in h.1 (hnb.sort.trans hs) (isIndex_names hk) he
         exact coercible_in hS hw
+  | coerceArr _ hs hk _ ihc ihf =>
+    rcases ihc with h | ⟨b, hb, hnb⟩
+    · rw [Value.plain, hs] at h; simp [VSort.plain, VSort.foreign] at h
+    · simp only [coercedOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true] at hco
+      have hf := ihf.2
+      rw [← hnb.name (arr_ne_prim hs)] at hf
+      rcases (hco b hb).1 with h | h
+      · rw [hnb.sort, hs] at h; simp at h
+      · obtain ⟨g, hg, hng⟩ := hf
+        obtain ⟨hg', hfe⟩ := names_fn hng
+        subst hg'
+        exact ⟨trivial, hfe, b, hnb, by simpa [Cert.ctx] using callsOk_call (h.2 _ hk).2 hg⟩
+  | coerceArrOutside _ hs hk _ hl ihc ihf =>
+    rcases ihc with h | ⟨b, hb, hnb⟩
+    · rw [Value.plain, hs] at h; simp [VSort.plain, VSort.foreign] at h
+    · simp only [coercedOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true] at hco
+      have hf := ihf.2
+      rw [← hnb.name (arr_ne_prim hs)] at hf
+      rcases (hco b hb).1 with h | h
+      · rw [hnb.sort, hs] at h; simp at h
+      · obtain ⟨g, hg, hng⟩ := hf
+        exact handed_in trivial hnb (by simpa [Cert.ctx] using (h.2 _ hk).1) hg hng hl
   | coerceBag _ hb hk ihc =>
     rcases ihc with h | ⟨b, hbm, hnb⟩
     · rename_i v _ _

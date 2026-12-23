@@ -214,6 +214,9 @@ def numbered : Key := "\uE001#"
 /-- And where the accessors that it has under a name of which nothing is known, and what an array has under one that is none of
 an element. -/
 def anyName : Key := "\uE001*"
+/-- And what an array has under a text of which nothing is known where that is a name that it has from the library, too: only
+the program puts anything there. -/
+def taken : Key := "\uE001+"
 /-- Those of a list that may be under any name of the kind. -/
 def loose (l : List (Key × List AVal)) (num : Bool) : List AVal :=
   cat ((l.lookup anyName).getD []) (if num then (l.lookup numbered).getD [] else [])
@@ -235,13 +238,15 @@ def unspelled (a : AVal) (k : Key) : Bool := decide (a.sort ≠ .obj) && (leadsT
 def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
   if a.sort = .arr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
   else cat (c.elemsOf a) (if num then c.numberedOf a else [])
+def takenOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup taken).getD []
 /-- What it may hold under the name, with what it may hold under any. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
-  cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else c.looseOf a (namesElement k))
+  cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
+    if a.sort = .arr ∧ arrayKeeps k = false then c.takenOf a else c.looseOf a (namesElement k))
 /-- Those by themselves. -/
 def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
   ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
-    if a.sort = .arr then [c.looseOf a (namesElement k)] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
+    if a.sort = .arr then [if arrayKeeps k then c.looseOf a (namesElement k) else c.takenOf a] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -729,6 +734,10 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
   else (a.sort != .arr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
     sub (answer p c a) (c.seen p x d)
 
+/-- The array takes these under a name that is a text of which nobody knows more: an element's, its length, or another. -/
+def takesAny (c : Cert) (a : AVal) (S : List AVal) : Bool :=
+  sub S (c.looseOf a true) && sub S (c.looseOf a false) && sub S (c.takenOf a) && coercible c S
+
 /-- It stores under such a name: what it stores is among all that may stand under any, so of those that are listed it is only asked
 whether anybody knows what a store under them does. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
@@ -745,6 +754,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .undef | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals
     | .outside => sub (c.seen p x s) (c.outs p)
+    | .arr => takesAny c a (c.seen p x s)
     | _ => false
 
 /-- Reads under such a name of each of these objects, as `getAnyOk` has it of one. What many of them find is gone through once,
@@ -825,12 +835,12 @@ def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) 
   | .library | .unknown => false
 
 /-- Where the object keeps what it is given under the name, or under any. -/
-def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal := if k = Cert.anyName then c.elemsOf t else c.fieldOf t k
+def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal := if k = Cert.anyName ∨ k = Cert.taken then c.elemsOf t else c.fieldOf t k
 
 /-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
 def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   sub (c.elemsOf u) (c.elemsOf t) &&
-  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || sub e.2 (keptAt c t e.1)) &&
+  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered && e.1 != Cert.taken || sub e.2 (keptAt c t e.1)) &&
   (c.gettersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || e.2.all fun
     | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
         match p.fns[g]? with
@@ -983,9 +993,11 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .defineIndex o i s => (c.seen p x o).all fun a =>
       (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
       (decide (a.sort = .outside) || match keysOf j with
-      | some ks => ks.all fun k => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+      | some ks => ks.all fun k => if a.sort = .arr ∧ k = "length" then coercible c (c.seen p x s) else
+          definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
       | none => let num := decide (kindOf j = .num ∨ kindOf j = .other)
-          (definesAny p a || a.sort = .arr && num) && sub (c.seen p x s) (c.looseOf a num))
+          if a.sort = .arr ∧ num = false then takesAny c a (c.seen p x s) else
+            (definesAny p a || a.sort = .arr && num) && sub (c.seen p x s) (c.looseOf a num))
   | .accessorIndex o i s get => (c.seen p x o).all fun a =>
       (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
       (decide (a.sort = .outside) ||
@@ -1048,7 +1060,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 /-- What is turned into a primitive: an array asks its elements, an object its methods. -/
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
-    (a.sort != .arr || everyElem c a (coercible c)) &&
+    (a.sort != .arr || everyElem c a (coercible c) && arrayCoercers.all fun k =>
+      outsideOk p c 0 (c.fieldOf a k) a (p.hinted k) none && callsOk p c 0 none (c.fieldOf a k) a (p.hinted k) none) &&
     (!a.sort.bag || coercers.all fun k => invokeAll p c 0 none a a k (p.hinted k) none)
 
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=

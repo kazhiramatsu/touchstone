@@ -579,6 +579,9 @@ inductive May (p : Program) : Fact → Prop where
   | setIndexOut {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .out → May p (gone w)
+  | setIndexLength {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
+      x.spells k = true → storeOf p v.sort k = .length → May p (coerced w)
   | setIndexKeyUnknown {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       storeOf p v.sort k = .unknown → May p unknown
@@ -605,7 +608,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a s w) → v.sort = .outside → May p (gone w)
   | defineIndexUnknown {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → definesOn p v.sort k = false →
-      v.sort ≠ .outside → May p unknown
+      v.sort ≠ .outside → (v.sort = .arr → k ≠ "length") → May p unknown
+  /-- an array's length becomes a number however it is given -/
+  | defineIndexLength {a n o i s v x w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → v.sort = .arr → x.spells "length" = true →
+      May p (coerced w)
   | defineIndexAsks {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
   | getterIndex {a n o i s v x k g e} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s true) →
@@ -700,6 +707,11 @@ inductive May (p : Program) : Fact → Prop where
   -- for this, which is told what is wanted
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
   | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → isIndex k = true → May p (field v k w) → May p (coerced w)
+  /-- (what the program has given it in place of those that it has from the library, whose text is made of its elements) -/
+  | coerceArr {v k g e} : May p (coerced v) → v.sort = .arr → k ∈ arrayCoercers → May p (field v k (.fn g e)) →
+      May p (call .main none g e v (p.hinted k) none)
+  | coerceArrOutside {v k w} : May p (coerced v) → v.sort = .arr → k ∈ arrayCoercers → May p (field v k w) →
+      callsLibrary p w.sort = true → May p (handed w .main v (p.hinted k) none)
   | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k ∈ coercers →
       May p (invoke .main none v v k (p.hinted k) none)
   -- calls

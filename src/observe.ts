@@ -16,14 +16,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { ANY_NAME, NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
+import { ANY_NAME, NUMBERED, SYMBOLS, TAKEN, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
-import { answers, mayNumber, namesElement } from "./tables.ts";
+import { answers, arrayKeeps, mayNumber, namesElement } from "./tables.ts";
 import { javascript, nodes } from "./translations.ts";
 
 /** Something that is written in the text, by where it stands. */
@@ -613,7 +613,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [ANY_NAME] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

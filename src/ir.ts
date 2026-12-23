@@ -224,6 +224,9 @@ export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERAT
  *  a name; and where the accessors under a name of which nothing is known. (No property has one of these names.) */
 export const NUMBERED = "\ue001#";
 export const ANY_NAME = "\ue001*";
+/** And where what the program has stored on an array under a text of which nothing is known, for the names that an array has from the
+ *  library. (Under any other it is among those: `arrayKeeps`.) */
+export const TAKEN = "\ue001+";
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */
