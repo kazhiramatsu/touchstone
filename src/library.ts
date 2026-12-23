@@ -1188,9 +1188,9 @@ export const UNLIKE = /^(eval|(Object|Reflect)\.setPrototypeOf|Object\.prototype
 export const DOING_MORE: ReadonlySet<string> = new Set(["Object.setPrototypeOf", "Reflect.setPrototypeOf", "Object.assign", "Object.defineProperty", "Object.defineProperties", "Reflect.defineProperty", "Reflect.set", "Reflect.construct"]);
 export function unwritten(o: Out, path: string, args: readonly number[], d: number): void {
   // (nothing that the language itself has puts anything on its `this` but what is in the list above. Others do (`EventEmitter.call(x)`):
-  //  it is as if something from outside were called for that)
-  for (const q of !OF_THE_LANGUAGE.test(path) && /\.(call|apply|bind)$/.test(path) ? args.slice(0, 1) : []) {
-    o.emit(["call", o.temp(), o.nobodys(), q, []]);
+  //  it is as if something from outside were called for that. And `Function.prototype.call.bind(f)` calls whatever it is given)
+  for (const q of (!OF_THE_LANGUAGE.test(path) || path.startsWith("Function.prototype.")) && /\.(call|apply|bind)$/.test(path) ? args.slice(0, 1) : []) {
+    o.emit(["call", o.temp(), o.nobodys(), q, [...args]]);
   }
   o.stranger();
   o.emit(["lib", d, [...args]]);

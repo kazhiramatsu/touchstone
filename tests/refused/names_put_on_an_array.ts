@@ -1,4 +1,4 @@
-// no rule: 9:1, 11:1, 13:1, 15:1, 16:1
+// no rule: 9:1, 11:1, 13:1, 15:1, 16:1, 18:1, 25:1, 26:11, 27:1, 28:1
 // `Reflect.set` with a receiver puts something under a name on that, and Node's constructors do so on their `this`, and their methods.
 // Where nobody has written out how, a function of the library's does what any code may do, and such code is not taken to put a name on
 // an array of numbers or one of the library's own things. So none of them has a rule where something from outside is called for one. (An
@@ -22,3 +22,7 @@ class C { static k = 1; }
 most.call(C, 1);
 EventEmitter.call({} as any, list);
 most.call({}, 1);
+most.call(...([numbers, 1] as [any, any]));
+const h = Function.prototype.call.bind(most); h(list, 5); h(Map, 5);
+Function.prototype.call.call(most, numbers, 1);
+(0, most.call).apply(most, [Map, 5]);

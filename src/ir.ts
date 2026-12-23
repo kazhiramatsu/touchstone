@@ -139,10 +139,25 @@ export function putsOn(i: Instr): number | undefined {
 }
 
 /** The place of what the instruction calls something for, as the program or a rule has it (`f.call(x)`, `xs.map(f, x)`): its `this`.
- *  (The things of a spread may begin with it.) */
+ *  (Where the things of a spread begin with it, `beginsWithSpread` says so.) */
 export function calledFor(i: Instr): number | undefined {
-  return i[0] === "call" ? i[3] : i[0] === "callm" && /^(call|apply|bind)$/.test(i[3]) ? i[4][0] ?? i[5] : undefined;
+  return i[0] === "call" ? i[3] : i[0] === "callm" && receives(i[3]) ? i[4][0] : undefined;
 }
+export const beginsWithSpread = (i: Instr): boolean => i[0] === "callm" && receives(i[3]) && !i[4].length && i[5] !== undefined;
+/** What the instruction hands to something that it calls, or stores in something. */
+export function handsOn(i: Instr): readonly number[] {
+  const given = (fixed: readonly number[], more: number | undefined): number[] => (more === undefined ? [...fixed] : [...fixed, more]);
+  switch (i[0]) {
+    case "call": case "callm": return given(i[4], i[5]);
+    case "callSuper": return given(i[5], i[6]);
+    case "new": case "super": return given(i[3], i[4]);
+    case "lib": return i[2];
+    case "set": case "define": case "preset": case "setIndex": case "defineIndex": return [i[3]];
+    case "putElem": case "putNamed": return [i[2]];
+    default: return [];
+  }
+}
+export const receives = (k: string): boolean => /^(call|apply|bind)$/.test(k);
 
 /** A value as a certificate names it: a function with the context that made it, an instance, an object and an array with
  *  the certificate's name for what made them. */
