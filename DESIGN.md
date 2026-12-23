@@ -1040,7 +1040,7 @@ lists that they have there are gone through, most of them once (`getEach`, `invo
 the prover it gives up (`LOOKS` in `src/prove.ts`), and tries one that tells less apart. One value that stands for all that has gone
 out would do away with the rest; the certificate has none.
 
-Without a rule are still: a class that extends something that is no class, and one whose constructor returns a value; the
+Without a rule are still: a class that extends something that is no class, and one whose constructor returns a value (which has one now, below); the
 library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`, `Object.prototype.k = v`); a module
 as a value; a symbol of the language's that is not written out. Asked of it: 240 new faults in the checker and 32 in the
 kernel, and the grammar `handed`. Of the 984 programs 98 more are answered (cannot tell 270 to 172), none wrongly.
@@ -1074,6 +1074,24 @@ static. All of it is the lowering's, and the kernel knows nothing more than befo
 
 Asked of it: 22 new faults in the checker, every form in which something is stored (`tests/forms.ts`), and stores through `super` in the
 grammar `classes`.
+
+**What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
+makes it the `this` of every constructor below. This is the lowering's alone too.
+
+- **The class keeps what its constructor returns, under a name of its own** (`RETURNS`), and a class below finds that as it
+  finds what is static. Every `new` of such a class may give what is there, or the instance: which of them, and by which call,
+  nobody says. What is no object is left out: it changes nothing, or is an error in a class with one above it.
+- **In a constructor below, `this` is a place of its own** (`thisOf`): the instance, or what was returned for it. The constructor
+  above is still given the instance.
+- **What was returned gets the fields and the private members of the classes below**, and is no instance of any. So what is
+  known of an instance that has just been made is not said of it: its fields are stored on an object that may have had them.
+  A private accessor may run on it, and is therefore not taken to give the same twice.
+- `Reflect.construct` gives it as `new` does. Code that nobody has read is given all that a class has, and so this too.
+
+An array that is returned to a class with private names stays without a rule, as anything else that is to have one there.
+
+Asked of it: 12 new faults in the checker, and a grammar, `returned`: the classes of `classes`, of which some have a constructor
+that returns an instance of another, what it was given, an object written there or a primitive.
 
 ## Others
 

@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, prototypeOf, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -45,6 +45,8 @@ export interface Lowered {
   argumentsAt: ReadonlyMap<ts.Node, ts.Node>;
   /** The functions of the library's classes, which no text of the program is. */
   library: Set<number>;
+  /** The place of `this` in a constructor that is given something else for it by the one above. */
+  thisOf: ReadonlyMap<ts.Node, number>;
   /** The functions and the classes whose types leave open what they hold. */
   apart: Apart;
   /** For a goal that names no class of the program, the type that asks for it. */
@@ -326,6 +328,8 @@ function isReceived(e: ts.Expression): boolean {
 }
 /** Is there a function around the node that stands in the class, and is no member of it? */
 const isFunctionInside = (e: ts.Node, n: ts.ClassLikeDeclaration): boolean => ts.findAncestor(e, (p) => p === n || (isFunction(p) && p.parent !== n)) !== n;
+/** Does it give a value back anywhere, as a constructor may? */
+const givesInside = (s: ts.Node): boolean => (ts.isReturnStatement(s) ? s.expression !== undefined : !isFunction(s) && !ts.isClassLike(s) && (ts.forEachChild(s, (c) => givesInside(c) || undefined) ?? false));
 /** Can the statement leave the function before its end? */
 const leavesInside = (s: ts.Node): boolean => ts.isReturnStatement(s) || (!isFunction(s) && (ts.forEachChild(s, (c) => leavesInside(c) || undefined) ?? false));
 
@@ -392,6 +396,10 @@ class Lowering {
   private readonly classIds = new Map<ts.Declaration | undefined, number>();
   /** The class that each extends, as the text names it: only what a type asks for is found by it. */
   private readonly extended = new Map<number, number>();
+  /** The classes whose constructor returns something, and those below them: what it returns `new` gives, and `super(...)`. */
+  private readonly returning = new Set<number>();
+  /** The place of `this` in the constructors in which that may be such a thing. */
+  private readonly thisOf = new Map<ts.Node, number>();
   private readonly variables = new Map<ts.Declaration | undefined, number>();
   /** The other way round: what stands at a variable's place. */
   private readonly declaredAt = new Map<number, ts.Declaration>();
@@ -545,7 +553,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, strangers: this.strangers, puts: this.puts };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, strangers: this.strangers, puts: this.puts };
   }
   /** The place of all that code from outside has got hold of. */
   private get gone(): number { return this.goneAt ??= this.place("code from outside", "outside", this.file, undefined, 0); }
@@ -591,7 +599,7 @@ class Lowering {
     say(["copy", gone, kept]);
     say(["prim", names, "str"]);
     // What the program has given it. (Of what the library has it knows all, and gets nothing new there. A function of the
-    // library's does no more for it than what is written here.)
+    // library's does no more for it than what is written here. What a constructor has returned it finds with the rest of the class.)
     const given = of(gone, [["made", "outside"], false], [["has", "toString"], true], [theirs, false], [["made", "theirs"], false]), code = of(given, [callable, true]);
     say(["index", found, given, names]);
     for (const get of [true, false]) say(["accessor", found, given, null, get]);
@@ -730,6 +738,8 @@ class Lowering {
       const p = this.classNamed(t.expression);
       if (p !== undefined) this.extended.set(this.classOf.get(d)!, p);
     }
+    const returns = decls.filter((d) => d.members.some((m) => ts.isConstructorDeclaration(m) && m.body !== undefined && givesInside(m.body))).map((d) => this.classOf.get(d)!);
+    for (const c of returns.length ? this.classOf.values() : []) if (returns.some((r) => this.isBelow(c, r))) this.returning.add(c);
     for (const at of this.mentions.values()) at.sort((a, b) => a - b);
     // (with a third argument the object inherits from what stands under `prototype` there. As a value it may be called with any)
     for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Reflect.construct") makers.push(c.arguments.length === 2 && !c.arguments.some(ts.isSpreadElement) ? c.arguments[0] : undefined);
@@ -741,6 +751,8 @@ class Lowering {
     for (const n of accessors) {
       const k = this.nameOf(n), c = n.parent.parent;
       if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined);
+      // (what stands for an instance gets these as its own)
+      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k);
       else if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) { this.accessors.add(k); push(this.classAccessors, k, c); } else loose(k);
     }
     // (what the library gives an accessor of its own)
@@ -767,6 +779,17 @@ class Lowering {
     }
     // (a proxy's trap is told by which of its symbols the library asks. What stands under these may be asked for so)
     if (this.proxies) for (const k of [TO_PRIMITIVE, TO_STRING_TAG, SPREADABLE]) this.symbols.add(k);
+  }
+  /** May the constructor above that of the class return something else than the instance? */
+  private returnsAbove(c: number | undefined): boolean { const up = c === undefined ? undefined : this.extended.get(c); return up !== undefined && this.returning.has(up); }
+  /** What the constructor of the class at `f`, or of one above it, has returned, where that is an object: `new` and `super(...)`
+   *  give that, and not the instance. (Which one it was, and for which call, nobody says.) */
+  private instead(d: number, f: number, n: ts.Node): void {
+    if (!this.returning.size) return;
+    const mine = this.temp(n), v = this.temp(n);
+    this.emit(["assume", mine, f, ["made", "outside"], false], n);
+    this.emit(["get", v, mine, RETURNS], n);
+    this.emit(["assume", d, v, ["has", "toString"], true], n);
   }
   /** Is it a function of the library's that makes something the prototype of an object? (`Object.create(null)` gives one none.) */
   private relinking(e: ts.PropertyAccessExpression): boolean {
@@ -1019,7 +1042,7 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, describes: this.describes,
-      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, keep: (v) => this.emit(["copy", this.keeps, v], n),
+      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },
@@ -2141,6 +2164,7 @@ class Lowering {
         const f = this.expr(c.expression);
         const d = this.temp(e);
         this.emit(["new", d, f, ...this.given(c)], e);
+        this.instead(d, f, e);
         return d;
       }
       case K.MetaProperty: {
@@ -2148,12 +2172,12 @@ class Lowering {
         const m = e as ts.MetaProperty;
         if (m.keywordToken !== K.NewKeyword) return this.refuse(e, kind(e));
         this.take(m.name);
-        const made = this.fns[this.places[this.self]!.home]!.makes === "objects";
+        const { makes, self } = this.fns[this.places[this.self]!.home]!, made = makes === "objects";
         if (this.making === undefined && !made) return this.undef(e);
         const d = this.temp(e);
-        this.emit(["target", d, this.self], e);
+        this.emit(["target", d, self], e);
         if (made) this.emit(["undef", d], e);
-        madeOutside(this.out(e), d, this.self);
+        madeOutside(this.out(e), d, self);
         return d;
       }
       case K.YieldExpression: return this.yield(e as ts.YieldExpression);
@@ -2666,6 +2690,7 @@ class Lowering {
           const maker = o.temp(), v = o.temp();
           o.emit(["assume", maker, f, ["made", "maker"], true]);
           o.emit(["new", v, maker, args, fn.rest!]);
+          o.instead(v, maker);
           o.emit(["lib", o.temp(), [v]]);
         }
       }, "unknown");
@@ -2708,7 +2733,8 @@ class Lowering {
       this.take(c);
       if (this.making === undefined) return this.refuse(e, "super(...) outside a constructor");
       const args = this.given(e), above = this.classes[this.making]!.parent;
-      if (above !== null) this.emit(["super", this.self, above, ...args], e);
+      // (the constructor above is given the instance, whatever another one has returned for it)
+      if (above !== null) this.emit(["super", this.fns[this.places[this.self]!.home]!.self, above, ...args], e);
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     this.take(e.questionDotToken);
@@ -3208,7 +3234,8 @@ class Lowering {
     const id = this.fns.length, arrow = ts.isArrowFunction(n);
     const thisParam = n.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this"), as = this.declaredAs(n);
     const name = (n.name ? n.name.getText(this.file) : ts.isConstructorDeclaration(n) ? "constructor" : "(function)");
-    const self = this.place("this", "this", thisParam ?? n, thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? (fixed ? undefined : [cls]) : arrow ? undefined : this.thisAt(n, as), id);
+    const other = ts.isConstructorDeclaration(n) && this.returnsAbove(cls);      // (`this` may be what the constructor above has returned)
+    const self = this.place("this", "this", thisParam ?? n, other ? undefined : thisParam ? this.goalOf(this.typeOf(thisParam)) : cls !== undefined ? (fixed ? undefined : [cls]) : arrow ? undefined : this.thisAt(n, as), id);
     // (what a getter gives may be said by the setter alone)
     const said = n.type ?? (ts.isGetAccessor(n) ? this.checker.getSymbolAtLocation(n.name)?.declarations?.find(ts.isSetAccessor)?.parameters[0]?.type : undefined);
     const placed = ts.isAccessor(n) ? this.placedAs(n) : undefined;      // (what it gives, or is given)
@@ -3222,6 +3249,11 @@ class Lowering {
     this.fn = id;
     if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = home === undefined ? undefined : { parent: null, value: null, fixed: false, home: ["object", home] }; }
     this.refined = this.constants();
+    if (other) {
+      this.thisOf.set(n, this.self = this.place("this", "this", n, [cls!], id));
+      this.emit(["copy", this.self, self], n);
+      this.instead(this.self, this.above!.value!, n);
+    }
     this.takeModifiers(n);
     if (arrow) this.take(n.equalsGreaterThanToken);
     const given: [ts.ParameterDeclaration, number][] = [];
@@ -3241,7 +3273,7 @@ class Lowering {
     for (const [p, q] of given) {
       if (p.initializer) this.emit(["copy", q, this.expr(p.initializer)], p);
       if (!ts.isIdentifier(p.name)) this.bindName(p.name, q, p);
-      else if (ts.isParameterPropertyDeclaration(p, n)) this.emit(["set", self, p.name.text, q], p);
+      else if (ts.isParameterPropertyDeclaration(p, n)) this.emit(["set", this.self, p.name.text, q], p);
     }
     const generator = this.generator, waiting = this.waiting, asyncGenerator = this.asyncGenerator;
     this.generator = this.waiting = undefined;
@@ -3456,6 +3488,18 @@ class Lowering {
     this.above = above;
     inInit((self) => this.fields(n, cls, self));
     this.emit(["cls", d, id, sup], n);
+    // (what a constructor above has returned gets this class's fields and private members, as if it were the instance)
+    if (this.returnsAbove(id)) {
+      const o = this.temp(n), t = this.temp(n);
+      this.instead(o, sup!, n);
+      this.emit(["fn", t, init], n);
+      this.emit(["call", this.temp(n), t, o, []], n);
+      for (const m of n.members) if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword) && this.fnOf.has(m)) {
+        const f = this.temp(m);
+        this.emit(["fn", f, this.fnOf.get(m)!], m);
+        this.emit([ts.isMethodDeclaration(m) ? "define" : ts.isGetAccessor(m) ? "getter" : "setter", o, this.privateName(m.name)!, f], m);
+      }
+    }
     const there = this.classPlaces.get(id);
     if (there !== undefined) this.emit(["copy", there, d], n); else this.classValues.set(id, d);
     if (own !== undefined) { const t = this.temp(n); this.emit(["fn", t, own], n); this.emit(["call", this.temp(n), t, d, []], n); }
@@ -3611,8 +3655,10 @@ class Lowering {
       case K.ReturnStatement: {
         const r = s as ts.ReturnStatement;
         const f = ts.findAncestor(s, isFunction);
-        if (r.expression && f && ts.isConstructorDeclaration(f)) { this.refuse(s, "a constructor that returns a value"); return; }
-        this.returned(this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s), s);
+        const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);
+        // (what is no object is none to `new`, or an error)
+        if (r.expression && f && ts.isConstructorDeclaration(f)) this.emit(["define", this.classPlace(this.making!, s), RETURNS, v], s);
+        else this.returned(v, s);
         return;
       }
       case K.ThrowStatement: {

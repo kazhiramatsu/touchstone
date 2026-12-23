@@ -6,7 +6,7 @@ const KIND: Record<string, string> = { this: "`this` of", parameter: "the parame
 
 function title(r: Result, g: GoalResult): string {
   const p = g.place;
-  const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns.find((f) => f.self === g.id || f.ret === g.id)!.name : p.name;
+  const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns[p.home]!.name : p.name;
   return `${KIND[p.kind]} \`${name}\``;
 }
 /** What a goal asks for. */

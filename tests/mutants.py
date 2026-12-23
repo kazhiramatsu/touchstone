@@ -366,7 +366,7 @@ MUTANTS = [
     ("what an accessor makes of `|=` does not come out", L, '      this.emit(["copy", d, y], t);\n    }\n    return true;', "    }\n    return true;"),
     ("`~` of a bigint is a number", L, '      this.emit(["assume", d, big, ["typeof", "bigint"], true], e);\n', ""),
     ("behind `else if` the first test says nothing", L, "        c = ran;\n", "        c = undefined;\n"),
-    ("a branch that returns is entered in any case", L, '        this.returned(this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s), s);', '        this.returned(r.expression ? this.expr(r.expression) : this.undef(s), s);'),
+    ("a branch that returns is entered in any case", L, 'const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);', 'const v = r.expression ? this.expr(r.expression) : this.undef(s);'),
     ("what is made in a branch is made in any case", L, 'if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {', "if (false) {"),
     ("a known number is the only one", T, "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return cut(t[2], u[2]) === u[2] ?", "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return true ?"),
     ("what a getter calls is forgotten", L, "for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);", ""),
@@ -1077,7 +1077,7 @@ MUTANTS = [
     ("code from outside makes no instances", L, '    say(["new", this.madeThere, of(code, [["made", "maker"], true]), [], more]);\n', '    say(["undef", this.madeThere]);\n'),
     ("what code from outside makes of a class it does not have", L, '    say(["copy", back, this.madeThere]);\n', ''),
     ("a class of theirs below the program's leaves `constructor` as it was", L, '    say(["define", things(of(this.madeThere, [["made", "outside"], false], [["has", "toString"], true])), "constructor", of(gone, [callable, true])]);\n', ''),
-    ("`new.target` is a class of the program's, whoever makes the object", L, '        madeOutside(this.out(e), d, this.self);\n', ''),
+    ("`new.target` is a class of the program's, whoever makes the object", L, '        madeOutside(this.out(e), d, self);\n', ''),
     ("what code from outside makes inherits from the prototype of a class of the program's", B, '  madeOutside(o, d, v);\n', ''),
     ("code from outside stores nothing in a function", L, 'for (const q of [code, things(given)])', 'for (const q of [things(given)])'),
     ("code from outside stores nothing in an object", L, 'for (const q of [code, things(given)])', 'for (const q of [code])'),
@@ -1350,6 +1350,18 @@ MUTANTS = [
     ("a class with none above it has no method of a function's", L, '? this.libraryOwn(e) : this.undef(e);\n    return this', '? this.undef(e) : this.undef(e);\n    return this'),
     ("a class with none above it has no name", L, 'else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);', 'else if (k === "name" || k === "length") return k === "length" ? this.prim("num", e) : this.undef(e);'),
     ("a class with none above it has no length", L, 'else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);', 'else if (k === "name" || k === "length") return k === "name" ? this.prim("str", e) : this.undef(e);'),
+    ("`new` gives the instance, whatever the constructor returns", L, "        this.instead(d, f, e);\n", ""),
+    ("`super(...)` leaves `this` as it was", L, "      this.instead(this.self, this.above!.value!, n);\n", ""),
+    ("`super(...)` gives another `this`, and never the instance", L, '      this.emit(["copy", this.self, self], n);\n', ""),
+    ("only the class whose constructor returns something is one of those", L, "if (returns.some((r) => this.isBelow(c, r))) this.returning.add(c);", "if (returns.includes([...this.classOf].find(([, v]) => v === c)![1])) this.returning.add(c);"),
+    ("a returned object is what `new` gives only if no literal made it", L, 'this.emit(["get", v, mine, RETURNS], n);\n    this.emit(["assume", d, v, ["has", "toString"], true], n);', 'this.emit(["get", v, mine, RETURNS], n);\n    this.emit(["assume", d, v, ["made", "literal"], false], n);'),
+    ("what a constructor has returned gets no fields of the class below", L, '      this.emit(["call", this.temp(n), t, o, []], n);\n      for', '      for'),
+    ("what a constructor has returned gets no private method", L, "if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name)", "if (ts.isAccessor(m) && ts.isPrivateIdentifier(m.name)"),
+    ("what a constructor has returned gets no private accessor", L, "if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name)", "if (ts.isMethodDeclaration(m) && ts.isPrivateIdentifier(m.name)"),
+    ("a private getter gives the same as before on what a constructor has returned", L, "      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k);\n", ""),
+    ("`new.target` asks the `this` that the constructor above gave", L, 'this.emit(["target", d, self], e);', 'this.emit(["target", d, this.self], e);'),
+    ("a parameter's property goes to the instance only", L, 'this.emit(["set", this.self, p.name.text, q], p);', 'this.emit(["set", self, p.name.text, q], p);'),
+    ("`Reflect.construct` gives the instance, whatever the constructor returns", B, "    o.instead(d, f);\n", ""),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -1406,7 +1418,7 @@ def seen_by(work, name):
                 hints[name] = first[1]
             return f"{first[1] if first else 'tests/run.ts'}{' under Node' if 'under Node' in run.stdout else ''}", None
         return ("the places of tests/forms.ts", None) if fails(work, "tests/forms.ts", "plain") else (None, None)
-    for grammar in ("flow", "names", "data", "classes", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "handed"):
+    for grammar in ("flow", "names", "data", "classes", "returned", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "handed"):
         if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "60" if grammar == "handed" else "8"))):
             return f"random snippets ({grammar})", command
     for first in range(1, 201, 100):

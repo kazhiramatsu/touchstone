@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { calledFor, NUMBERED, putsOn, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { calledFor, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { plain } from "./tables.ts";
 
@@ -221,7 +221,7 @@ function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: numbe
 /** Where the object has it. (`#x` has its class before it.) */
 function kept(k: string): string {
   for (const [symbol, name] of SYMBOLS) if (name === k) return `kept in [Symbol.${symbol}]`;
-  return k === NUMBERED ? "kept under a number or a symbol" : `kept in .${k.replace(/^\ue001\d+/, "")}`;
+  return k === RETURNS ? "given back by the constructor" : k === NUMBERED ? "kept under a number or a symbol" : `kept in .${k.replace(/^\ue001\d+/, "")}`;
 }
 
 /** The way to the place at the node. */
