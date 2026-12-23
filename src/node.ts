@@ -142,7 +142,9 @@ export const kindThere = (path: string): string => { try { const v = standing(pa
  *  from what these two have). A program that has got one as a value could put something else there. (What has a constant has a
  *  function too that is known.) */
 export const KNOWN_PATHS = [...new Set(["Function", "Iterator", ...libraryNews.keys(), ...nodeNews.keys(), ...[...libraryCalls.keys(), ...nodeCalls.keys()].map((path) => path.slice(0, Math.max(path.lastIndexOf("."), 0)))])].filter((path) => path !== "");
-const KNOWN = new Set(KNOWN_PATHS.map(standing));
+// (and what one of them inherits from: what is put on `EventEmitter` stands under `Worker` too)
+const above = (f: unknown): unknown[] => (typeof f === "function" ? [f, ...above(Object.getPrototypeOf(f))] : [f]);
+const KNOWN = new Set(KNOWN_PATHS.flatMap((path) => above(standing(path))));
 export const isKnown = (path: string): boolean => KNOWN.has(standing(path));
 const first = new Map<unknown, string>(), names = new Map<string, string>();
 for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {

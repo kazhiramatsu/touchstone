@@ -972,9 +972,9 @@ that have no rule. (Until then whatever could have handed a function or an insta
 - **A function of the library's is there once**, and something from outside may be another name for it: after `[].push.k = v` there is
   something under `Array.prototype.push.k`. In a program that puts anything on a thing from outside, itself or by a call of such code
   for one (`puts`), every function of the library's that is read may be something from outside as well (`alsoPut`).
-- **What is called for an array or for one of the library's own things may put a name on it** (`EventEmitter.call([])`), and an array has
-  no names here. So a call of something from outside with one of these for its `this` has no rule (`named` in `src/check.ts`). Only the
-  certificate knows where that is so, and the kernel does not ask. What the language itself has and is called by its path puts
+- **What is called for an array of numbers or for one of the library's own things may put a name on it** (`EventEmitter.call(bytes)`), and
+  these have no names here. So a call of something from outside with one of them for its `this` has no rule (`named` in
+  `src/check.ts`); any other array keeps what it is given. Only the certificate knows where that is so, and the kernel does not ask. What the language itself has and is called by its path puts
   nothing there (`OF_THE_LANGUAGE`).
 - **A proxy is something from outside, too.** Its target has gone out. Its handler has not: whoever does something with the
   proxy, its traps are called with the handler for `this`, the target, any name, and anything that has gone out, and what they

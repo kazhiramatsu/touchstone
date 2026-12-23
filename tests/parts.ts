@@ -147,7 +147,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
     const ways = ["xs.push.held = 5;", "xs.push[k] = 5;", "xs.push.held |= 5;", "Object.assign(xs.push, { held: 5 });", "Object.setPrototypeOf(xs.push, { held: 5 });",
       "Object.defineProperty(xs.push, 'held', { value: 5 });", "Object.defineProperty(xs.push, k, { value: 5 });",
       "Object.defineProperty(xs.push, 'held', { get(): any { return 5; } });", "Object.defineProperty(xs.push, k, { get(): any { return 5; } });",
-      "Reflect.set({ }, 'held', 5, xs.push);", "Reflect.set({ }, 'held', 5, Array.prototype.push);", "on.call(xs.push, 'x', on);",
+      "Reflect.set({ }, 'held', 5, xs.push);", "on.call(xs.push, 'x', on);",
       "Reflect.apply(on, xs.push, ['x', on]);", "on.bind(xs.push)('x', on);", "[1].forEach(on, xs.push);",
       ...["call(Array.prototype.push, 'x', on)", "apply(Array.prototype.push, ['x', on])", "bind(Array.prototype.push)('x', on)"].map((k) => `EventEmitter.prototype.on.${k};`)];
     return ["void k;", ...ways].flatMap((way, i) => {

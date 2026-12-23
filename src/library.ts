@@ -995,21 +995,24 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.getOwnPropertySymbols": (o, [v], d) => { if (v !== undefined) librarySymbols(o, v); o.emit(["copy", d, listOf(o, ownSymbolsOf(o, v))]); return true; },
   "Reflect.ownKeys": (o, [v], d) => { if (v === undefined) return false; librarySymbols(o, v); o.emit(["copy", d, listOf(o, copied(o, listed(o, v, true), ownSymbolsOf(o, v)))]); return true; },
   "Reflect.has": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
-  // (with a receiver of its own a getter would get another `this`)
+  // (with a receiver of its own a getter gets another `this`: that is left to what calls all that has gone out. But what is read may
+  //  be one of the library's own things, which no such code hands on)
   "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {
-    if (v === undefined || rest.length) return false;
+    if (v === undefined) return false;
     const k = keys?.[1];
     const x = o.temp();
     o.emit(k !== undefined ? ["get", x, v, k] : ["index", x, v, key ?? undef(o)]);
     o.emit(["copy", d, o.alsoPut(x, k)]);
-    return true;
+    return !rest.length;
   },
+  // (and with one of its own it is that which gets the property, whatever setter it has. The setters of the object are left to the same)
   "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {
-    if (v === undefined || rest.length) return false;
-    const k = keys?.[1], w = value ?? undef(o);
-    o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
+    if (v === undefined) return false;
+    const k = keys?.[1], w = value ?? undef(o), [to] = rest;
+    if (to === undefined) o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
+    else { const on = objectsOf(o, to); o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); }
     o.emit(["prim", d, "bool"]);
-    return true;
+    return !rest.length;
   },
   // (what is deleted the lowering has been told of)
   "Reflect.deleteProperty": (o, args, d, _said, _more, keys) => { o.emit(["delete", args[0] ?? undef(o), keys?.[1] ?? null]); coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
@@ -1143,16 +1146,14 @@ export const OF_THE_LANGUAGE = /^(?:Array|ArrayBuffer|Atomics|BigInt|BigInt64Arr
  *  whatever is their `this`, run a text that may see the program's own variables, hand out the library's own modules, or make a
  *  symbol that the library asks for. */
 export const UNLIKE = /^(eval|(Object|Reflect)\.setPrototypeOf|Object\.prototype\.__define[GS]etter__|Buffer\.prototype\.(swap|write)\w+|node:diagnostics_channel\.Channel\.prototype\.(subscribe|bindStore)|process\.(getBuiltinModule|binding|_linkedBinding|dlopen|mainModule)|node:(util\.(inherits|_extend)|(module|vm|repl|inspector|test)\b.*))(\.(call|apply|bind))*$/;
-/** And this puts something under a name on what it is given (with a receiver on that), be it one of the library's own things, as
- *  others do on their `this` (`EventEmitter.call(x)`). It is as if something from outside were called for that. */
-const NAMING = "Reflect.set";
 /** What these do no code from outside is taken to do of itself: they give something another prototype, be it as they make it, or
  *  put a name on whatever it is. Where the program lets one get there (`f.call.call(Object.setPrototypeOf, Object, x, y)`), it is
  *  called with all that is there, like a function of the program's. */
 export const DOING_MORE: ReadonlySet<string> = new Set(["Object.setPrototypeOf", "Reflect.setPrototypeOf", "Object.assign", "Object.defineProperty", "Object.defineProperties", "Reflect.defineProperty", "Reflect.set", "Reflect.construct"]);
 export function unwritten(o: Out, path: string, args: readonly number[], d: number): void {
-  // (nothing that the language itself has puts anything on its `this` but what is in the list above)
-  for (const q of path === NAMING ? args : !OF_THE_LANGUAGE.test(path) && /\.(call|apply|bind)$/.test(path) ? args.slice(0, 1) : []) {
+  // (nothing that the language itself has puts anything on its `this` but what is in the list above. Others do (`EventEmitter.call(x)`):
+  //  it is as if something from outside were called for that)
+  for (const q of !OF_THE_LANGUAGE.test(path) && /\.(call|apply|bind)$/.test(path) ? args.slice(0, 1) : []) {
     o.emit(["call", o.temp(), o.nobodys(), q, []]);
   }
   o.stranger();
