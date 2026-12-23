@@ -1,5 +1,5 @@
-// no rule: 3:14, 5:15, 7:11, 9:11, 11:11
-// A name that gives away a prototype could be used to write it too.
+// no rule: 4:1, 6:1, 10:1, 12:1
+// A name for a prototype is as good as the prototype to put something there, and looking at it is nothing.
 const list = Array.prototype;
 list.push(1);
 const proto = Object.prototype;

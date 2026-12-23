@@ -142,10 +142,12 @@ const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): b
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
 /** Where something from outside may be called for an array or one of the library's own things. It may put something on that under a name, for
  *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
-export function named({ program: p, at }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
+export function named({ program: p, at, prototypeAt }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
   const bare = (v: AVal): boolean => v[0] === "arr" || v[0] === "nums" || v[0] === "shared" || ((v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
   const why = "calling something from outside for an array or one of the library's own things";
-  return p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => (callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [{ why, node: at[f]![n]! }] : [])));
+  // (and code that has got one of the library's prototypes, or anything that leads there, may put on that what every array finds)
+  const lost = prototypeAt && holds(proof, p.out, (v) => v[0] === "shared") ? [{ why: "code from outside that has got one of the library's own things, in a program that has a prototype of the library's", node: prototypeAt }] : [];
+  return lost.concat(p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => (callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [{ why, node: at[f]![n]! }] : []))));
 }
 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */

@@ -20,6 +20,8 @@ export interface Out {
   readonly accessors: { has(k: string): boolean; readonly size: number };
   /** The library's symbols that the program names, by their names here. */
   readonly symbols: ReadonlySet<string>;
+  /** The names under which the program deletes something, undefined among them where one is worked out. */
+  readonly deleted: { has(k: string | undefined): boolean };
   /** Does it name `bind`? */
   readonly binds: boolean;
   /** Was the program seen to give something an accessor by a descriptor under a name that is worked out? */
@@ -50,6 +52,10 @@ export interface Out {
    *  object is left with none. */
   readonly relinks: boolean;
   relink(to: number, by?: number): void;
+  /** Who asks a proxy gets this from the program. */
+  given(v: number): void;
+  /** The object that has just been made inherits from what stands at `from`. */
+  under(made: number, from: number): void;
   /** What stands at `by`, an accessor, comes to stand on what stands at `to`: where that is one of the library's things, the library
    *  may find it there. */
   gives(by: number, to: number): void;
@@ -667,6 +673,12 @@ export function everyName(o: Out, v: number): number {
   o.emit(["assume", all, copied(o, v, chain(o, v)), ["made", "shared"], false]);
   return listed(o, all);
 }
+/** Code from outside has got hold of what these are of the library's own things. (What such code is handed goes there by itself.) */
+export function holding(o: Out, vs: readonly number[]): void {
+  const own = o.temp();
+  for (const v of vs) o.emit(["assume", own, v, ["made", "shared"], true]);
+  o.emit(["call", o.temp(), o.nobodys(), undef(o), [own]]);
+}
 const itsArgument: LibraryCall = (o, [v], d) => { o.emit(v === undefined ? ["undef", d] : ["copy", d, v]); return true; };
 /** A question that turns nothing into a primitive. */
 const isIt: LibraryCall = (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; };
@@ -807,7 +819,11 @@ const proxied: LibraryCall = (o, [to, by], d) => {
     const names = o.temp(), more = [...(ASKING.includes(m) ? ["constructor"] : []), ...o.unmade].filter((k) => k !== "prototype");
     o.emit(["copy", names, KEYED.includes(m) ? keys : all]);
     if (ASKING.includes(m) || o.unmade.has("prototype")) o.emit(["const", names, "str", "prototype"]);
-    o.emit(["lib", o.temp(), [asked(names)]]);
+    const gives = asked(names);
+    o.emit(["lib", o.temp(), [gives]]);
+    // (that may be one of the library's own things, and does not look like any other for that. What the proxy itself inherits from is said
+    //  by whoever asks for it)
+    if (m !== "getPrototypeOf") o.given(gives);
     if (!more.length) continue;
     // (what is found there may be the library's: that everything from outside has under these names in any case)
     const others = o.temp(), mine = o.temp();
@@ -835,6 +851,7 @@ export function below(o: Out, d: number, from: number): void {
   o.relink(d, mine);
   // (what the library has gives by its names what anything from outside gives by them)
   o.emit(["assume", given, other, ["made", "shared"], false]);
+  o.under(d, other);
   // (and is asked, and called, for the object itself)
   o.emit(["lib", o.temp(), [given, where(o, d, given)]]);
   opaque(o, thing);
@@ -1351,6 +1368,8 @@ const localeText: ArrayCall = (o, a, args, d) => {
   o.emit(["elem", x, arrays]);
   o.emit(["assume", other, x, ["arr"], false]);
   o.emit(["callm", r, other, "toLocaleString", args.slice(0, 2)]);
+  // (where the program has deleted that from what every array inherits from, they find what every object has, which asks for the array's text)
+  if (o.deleted.has("toLocaleString") || o.deleted.has(undefined)) o.emit(["coerce", a]);
   o.emit(["coerce", r]);
   o.emit(["prim", d, "str"]);
 };

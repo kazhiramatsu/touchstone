@@ -1,4 +1,4 @@
-// no rule: 6:18, 7:17, 8:49, 9:47, 10:17, 10:33, 11:57, 13:17
+// no rule: 6:18, 7:17, 8:49, 9:47, 10:17, 11:57, 13:17
 // Who asks for the symbols of a prototype of the library's, or of an object that has some of the library's, gets hold of those
 // under which the library looks: what is put there runs without a call, and what stands there nobody here knows.
 class C { c = 1; }

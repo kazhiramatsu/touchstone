@@ -1075,6 +1075,28 @@ static. All of it is the lowering's, and the kernel knows nothing more than befo
 Asked of it: 22 new faults in the checker, every form in which something is stored (`tests/forms.ts`), and stores through `super` in the
 grammar `classes`.
 
+**The library's prototypes as values, as built** (2026-12-23): `Object.prototype`, `Array.prototype`, `Function.prototype` and those of the
+primitives, and of the other classes that every engine has and nobody has written out here. The kernel knows nothing new.
+
+- **Such a prototype is one of the library's own things**, as `Object.getPrototypeOf([])` was before. It can be read, compared, kept, handed
+  to functions of the program and asked for its methods. To store anything on it has no rule, by whatever name one got it: every array and
+  every object would find that. So most of the programs that name one remain without an answer: they change it.
+- **Code from outside is not to have it.** Such code may do with it what the program may, and nobody would see it. What the program hands
+  to such code, puts into something that has gone out, gives back to it or throws at it is looked at for the library's own things
+  (`fromOutside`), and where it has got one the answer is "cannot tell" (`named` in src/check.ts). The same goes for a function of the
+  library's without a rule, and for what a proxy's trap gives (`holding`). That last was a fault before: a trap could give away
+  `Object.getPrototypeOf([])`, and what was stored on it then was taken for something stored on a thing from outside.
+- **What is made from one by `Object.create` is an object of the program's** that finds more above it. The methods it has from there put
+  things on it (`Object.create(Array.prototype).push(x)`), and so code from outside has got hold of it.
+- **A method called for the prototype by its path** (`Array.prototype.push(x)`) puts its arguments on the prototype. It had none for its
+  `this` before.
+- **What an array has lost it finds in `Object.prototype`.** Only `toLocaleString` is another there: it asks for the array's text, and that
+  asks each element for its `toString`. Nobody had followed that before. All the others give what the arrays' own do, or throw.
+
+Refused still: `WeakRef.prototype`, `EventEmitter.prototype` and the like, whose class is code that nobody has read, so that they can be got
+from there without anyone knowing them for the library's; and to make such a prototype the prototype of an object that is there already, for
+which the kernel would need a rule.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
