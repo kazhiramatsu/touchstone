@@ -43,13 +43,17 @@ export class Maker {
     if (r.chance(0.25)) parts.push(`static one: any = ${r.pick(["undefined", "this", `(${this.see("this")}, 1)`])}; static of(x?: any): any { ${this.see("this")}; ${r.chance(0.5) ? "this.one = x; " : ""}return ${r.pick(["this.one", "this", "x", "new this(x)"])}; }`);
     if (r.chance(0.1)) parts.push(`static { const it: any = this; ${this.see("it")}; it.two = it.one; }`);
     if (parent && r.chance(0.3)) parts.push(`up(x?: any): any { ${this.see("super.look()")}; const f = (): any => super.look(); return x ? f() : [super.held2, super["look"]][0]; }`);
+    // (what is stored through `super`, by a setter there or as a property of its own)
+    const k = () => r.pick(["held", "held2", "kind", "look2", "more"]), of = (k) => r.pick([`.${k}`, `.${k}`, `["${k}"]`, `[x ? "${k}" : "none"]`]);
+    if (parent && r.chance(0.3)) { const a = k(); parts.push(`over(x?: any): any { super${of(a)} ${r.pick(["=", "=", "??="])} ${r.pick(["x", "this", this.tag()])}; ${this.see(`this.${r.pick([a, k()])}`)}; ${this.see(`super${of(k())}`)}; return ${r.pick([`this.${a}`, `super${of("look")}()`, `super${of(a)}`])}; }`); }
+    if (parent && r.chance(0.2)) { const a = r.pick(["one", "two"]); parts.push(`static over(x?: any): any { super${of(a)} = ${r.pick(["x", "this", "super.of?.(x)"])}; ${this.see(`this.${a}`)}; return ${r.pick(["super.one", `super${of("two")}`, "this.one"])}; }`); }
     if (!parent || r.chance(0.3)) parts.push(`look(): any { ${this.see("this")}; ${r.chance(0.5) ? `if (this.kind === ${this.tag()}) { ${this.see("this")}; } else { ${this.see("this")}; }` : ""} return ${r.pick(["this", "this.held"])}; }`);
     this.cs.push(name);
     return `class ${name}${parent ? ` extends ${parent}` : ""} { ${parts.join(" ")} }`;
   }
   v() { return this.r.pick(this.vs); }
   make() { const r = this.r, c = r.pick(this.cs), a = () => r.pick([this.tag(), this.vs.length ? this.v() : this.tag(), this.tag()]); return `new ${c}(${r.pick(["", a(), `${a()}, ${a()}`])})`; }
-  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `${this.v()}.${r.pick(["held2", "look2", "look2?.()", "up?.()", "up?.(1)", `mine?.(${this.v()})`])}`, () => `(${r.pick(this.cs)} as any).${r.pick(["one", "two", "of?.()", `of?.(${this.v()})`])}`, () => `new (class N${this.i}_${this.n++} extends ${r.pick(this.cs)} { f: any = ${this.v()}; look(): any { return [super.look(), this.f][${r.pick([0, 1])}]; } } as any)(${this.tag()}).look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`,
+  value() { const r = this.r; return r.pick([() => this.v(), () => this.v(), () => this.make(), () => `${this.v()}.held`, () => `${this.v()}.look()`, () => `${this.v()}.${r.pick(["held2", "look2", "look2?.()", "up?.()", "up?.(1)", "over?.()", `over?.(${this.v()})`, "more", `mine?.(${this.v()})`])}`, () => `(${r.pick(this.cs)} as any).${r.pick(["one", "two", "of?.()", `of?.(${this.v()})`, `over?.(${this.v()})`])}`, () => `new (class N${this.i}_${this.n++} extends ${r.pick(this.cs)} { f: any = ${this.v()}; look(): any { return [super.look(), this.f][${r.pick([0, 1])}]; } } as any)(${this.tag()}).look()`, () => `new (${this.v()}.constructor)(${r.pick(["", this.tag()])})`,
     // (a class's prototype, what a value inherits from, and a method with a prototype for \`this\`)
     () => `${r.pick(this.cs)}.prototype`, () => `Object.getPrototypeOf(${this.v()})`, () => `(${this.v()} as any).__proto__`, () => `Object.getPrototypeOf(${r.pick(this.cs)})`,
     () => `(${r.pick(this.cs)}.prototype as any).look()`])(); }

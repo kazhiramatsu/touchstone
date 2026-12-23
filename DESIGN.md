@@ -428,8 +428,7 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
 - **An object may lack what its class has.** A private method comes to an instance when the classes above have made it, so
   `#m in this` can be false in their constructors, and it is for what another evaluation of the class has made.
 - `super.k` is what the prototype of the class above has (`getSuper`), and `super.k()` a call of that (`callSuper`), with
-  `this` as it is. In what is static it is a read of the class above, and where an accessor has the name it is refused,
-  since its `this` would be the wrong class.
+  `this` as it is. In what is static it is a read of the class above.
 
 ## Rest and spread
 
@@ -1061,6 +1060,20 @@ rule.)
 
 Asked of it: 27 new faults in the kernel and 10 in the checker, the tables, the random programs of the IR, and the grammar `handed`, whose code
 from outside gives arrays names now. Of the 984 programs 18 more are answered (cannot tell 173 to 155, before the functions of the library's were followed), none wrongly.
+
+**The rest of `super`, as built** (2026-12-23): `super.k = v`, `super[k]` with a name that is worked out, and an accessor in what is
+static. All of it is the lowering's, and the kernel knows nothing more than before.
+
+- **`super.k = v` is not `this.k = v`.** What it asks for a setter is what stands above the method's home. Where nothing there has one
+  `this` gets a property of its own, and an accessor that its class has under the name is not asked. The IR says both of every
+  such store (`superStore`): which it is depends on what stands above when it runs.
+- **What stands above is walked through, one after the other** (`allOver`): the setter may stand two above, and have come there
+  by `Object.defineProperty`, which no instruction for a class knows.
+- **A name that is worked out may be any that is there.** `super[k]()` may call what all objects have from the library, and that
+  asks `this`: a getter under `Symbol.toStringTag`, a `toString` of its own (`LOOKING`).
+
+Asked of it: 22 new faults in the checker, every form in which something is stored (`tests/forms.ts`), and stores through `super` in the
+grammar `classes`.
 
 ## Others
 

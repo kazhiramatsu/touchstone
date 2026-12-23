@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
+import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, prototypeOf, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
@@ -128,6 +128,8 @@ function looksInto(i: Instr, made: boolean): readonly number[] {
     case "relink": case "spread": case "assign": return made ? [i[2]] : [i[1], i[2]];
   }
 }
+/** What all objects have to be asked for themselves. */
+const LOOKING = ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "toLocaleString", "valueOf"];
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
 /** Names that the program gives something. Where it works one out (`undefined`) any may be among them. */
 class Names {
@@ -2513,16 +2515,63 @@ class Lowering {
     this.emit(["assume", up, all, ["made", "outside"], false], e);
     return { up, theirs };
   }
-  /** `super.k`: what is found there, for `this`; or in what is static what the class above has itself. */
-  private superMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, k: string): number {
+  /** What `super` finds in, one thing after the other: the prototypes above the method's home, or the classes above the class;
+   *  but for what the library has at the top. */
+  private allOver({ value, fixed, home: [of, home] }: NonNullable<Lowering["above"]>, e: ts.Node): number {
+    const all = this.temp(e), up = this.temp(e);
+    if (!fixed) { let h = home; if (of === "class") this.emit(["home", h = this.temp(e), home], e); this.emit(["protoOf", all, h], e); }
+    else if (value !== null) this.emit(["copy", all, value], e);
+    this.emit(["assume", up, all, ["made", "outside"], false], e);
+    this.emit(["protoOf", all, up], e);
+    return up;
+  }
+  /** `super.k = v`: a setter that `super` finds runs for `this`. Where it finds none `this` gets a property of its own, and an
+   *  accessor of its class is not asked. */
+  private superStore(k: string | number, v: number, e: ts.Expression): void {
+    const above = this.above;
+    if (above === undefined) { this.refuse(e, "what is stored in super's property"); return; }
+    if (k === "__proto__") { this.put(this.self, k, v, e); return; }      // (which all objects have from the same prototype)
+    // (what is no object cannot be given one, which throws)
+    const some = this.temp(e), o = this.temp(e);
+    for (const t of ["object", "function"]) this.emit(["assume", some, this.self, ["typeof", t], true], e);
+    for (const truth of [true, false]) this.emit(["assume", o, some, ["has", "toString"], truth], e);
+    this.emit(typeof k === "string" ? ["define", o, k, v] : ["defineIndex", o, k, v], e);
+    this.overs(this.temp(e), above, k, false, [v], e);
+  }
+  /** Runs the getters, or the setters, that `super` finds under the name, or under any where it is worked out. */
+  private overs(d: number, above: NonNullable<Lowering["above"]>, k: string | number, get: boolean, args: number[], e: ts.Node): void {
+    if (typeof k === "string" ? !this.accessors.has(k) : !this.accessors.size) return;
+    const f = this.temp(e);
+    this.emit(["accessor", f, this.allOver(above, e), typeof k === "string" ? k : null, get], e);
+    this.emit(["call", d, f, this.self, args], e);
+  }
+  /** `super.k`: what is found there, for `this`; or in what is static what the class above has. `called`: without what all
+   *  objects have, where the name is worked out. */
+  private superMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, k: string | undefined, called = false): number {
     const above = this.above, d = this.temp(e);
     this.take(e.expression);
-    if (above?.fixed && above.value !== null && !this.accessors.has(k)) this.emit(["get", d, above.value, k], e);      // (a getter would run for the class below)
-    else if (above && !above.fixed) {
+    if (k === undefined) {
+      const i = this.index((e as ts.ElementAccessExpression).argumentExpression);
+      if (above === undefined || (above.fixed && above.value === null)) return this.refuse(e, "super's property by a computed name");
+      this.emit(["undef", d], e);
+      this.overs(d, above, i, true, [], e);
+      // (a getter there runs for the thing above as well, which is more than is true)
+      if (above.fixed) this.emit(["index", d, above.value!, i], e);
+      else { const { up, theirs } = this.overHome(above, e); for (const o of called ? [up] : [up, theirs]) if (o !== undefined) this.emit(["index", d, o, i], e); }
+      return this.alsoPut(d, undefined, e);
+    }
+    if (above?.fixed && above.value !== null) {
+      this.emit(["get", d, above.value, k], e);
+      // (which asks a getter there for the class above, and it runs for this one)
+      this.overs(d, above, k, true, [], e);
+    } else if (above && !above.fixed) {
       const { up, theirs } = this.overHome(above, e);
       this.emit(["getSuper", d, this.self, up, k], e);
       if (theirs !== undefined) this.emit(objectMembers.has(k) ? ["get", d, theirs, k] : ["undef", d], e);
-    } else return this.refuse(e, "super's property");
+    } else if (above === undefined) return this.refuse(e, "super's property");
+    // (where no class is above, it is what all functions have from the library)
+    else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);
+    else return k !== "prototype" && (functionMembers.has(k) || objectMembers.has(k)) ? this.libraryOwn(e) : this.undef(e);
     return this.alsoPut(d, k, e);
   }
   private element(e: ts.ElementAccessExpression): number {
@@ -2532,7 +2581,7 @@ class Lowering {
     const path = this.methodPath(e);
     if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.alsoPut(this.libraryValue(path, e)!, undefined, e); }
     const k = this.named(e.argumentExpression);
-    if (e.expression.kind === K.SuperKeyword && k !== undefined) { this.takeAll(e.argumentExpression); return this.superMember(e, k); }
+    if (e.expression.kind === K.SuperKeyword) { if (k !== undefined) this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
     const d = this.temp(e), i = this.index(e.argumentExpression);
     const known = this.narrowed(e);
@@ -2696,18 +2745,21 @@ class Lowering {
       let k = ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : this.named(of.argumentExpression);
       this.take(of, of.questionDotToken);
       if (of.expression.kind === K.SuperKeyword) {
-        if (k === undefined) return this.refuse(e, "super's property by a computed name");
-        this.takeAll(by);
+        if (k !== undefined) this.takeAll(by);
         this.take(of.expression);
-        const above = this.above, args = this.given(e), d = this.temp(e);
-        if (above === undefined || above.fixed) this.emit(["call", d, this.superMember(of, k), this.self, ...args], e);
-        else {
-          const { up, theirs } = this.overHome(above, e);
-          this.emit(["callSuper", d, this.self, up, k, ...args], e);
-          // (what all objects have from the library asks `this`; what none of them has would throw)
-          const all = borrowed.get(`Object.prototype.${k}`);
-          if (theirs !== undefined && all) all.method(this.out(e), this.self, this.oneByOne(args, e)[0], d);
-          else if (theirs !== undefined && objectMembers.has(k)) this.emit(["callSuper", d, this.self, theirs, k, ...args], e);
+        const above = this.above, d = this.temp(e);
+        // (the name is worked out before what is handed over)
+        const f = above === undefined || above.fixed || k === undefined ? this.superMember(of, k, true) : undefined, args = this.given(e);
+        // (what all objects have from the library asks `this`)
+        const top = (k: string): boolean => { const all = borrowed.get(`Object.prototype.${k}`); all?.method(this.out(e), this.self, this.oneByOne(args, e)[0], d); return all !== undefined; };
+        if (f !== undefined) {
+          this.emit(["call", d, f, this.self, ...args], e);
+          if (k === undefined && !above?.fixed && above?.parent === null) LOOKING.forEach(top);
+        } else {
+          const { up, theirs } = this.overHome(above!, e);
+          this.emit(["callSuper", d, this.self, up, k!, ...args], e);
+          // (what none of them has would throw)
+          if (theirs !== undefined && !top(k!) && objectMembers.has(k!)) this.emit(["callSuper", d, this.self, theirs, k!, ...args], e);
         }
         if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
         return d;
@@ -2998,6 +3050,14 @@ class Lowering {
     // (of something that is no number Node says what it is, and asks its class for its name)
     if (/^(Error\.stackTraceLimit|process\.exitCode)$/.test(this.libraryPath(t) ?? "")) { this.takeAll(t); const v = value(); this.emit(["lib", this.temp(t), [v]], t); return v; }
     const name = ts.isPropertyAccessExpression(t) ? this.nameOf(t.name) : undefined;
+    if ((ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) && t.expression.kind === K.SuperKeyword) {
+      const k = name ?? (ts.isElementAccessExpression(t) ? this.named(t.argumentExpression) : undefined);
+      this.take(t.expression);
+      if (k !== undefined) this.takeAll(t);
+      const i = k ?? this.index((t as ts.ElementAccessExpression).argumentExpression), v = value();
+      this.superStore(i, this.stored(t, v), t);
+      return v;
+    }
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`), v = value();
