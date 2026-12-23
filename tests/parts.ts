@@ -107,7 +107,7 @@ export const parts: Record<string, () => string[]> = {
     const whys = (text: string): string[] => { const { source, made } = lowered(text); return answer(source, made).gaps.map((g) => `${position(g.node)} ${g.why}`); };
     const cases: [string, ...string[]][] = [
       // (in the order of the text, whatever runs first)
-      ["const f = (): any => { import(\"x\"); }; void delete f(); f();", "1:24 ImportKeyword", "1:45 deleting something else than a property"],
+      ["const f = (): any => { import(\"x\"); }; void delete f(); f();", "1:24 import() of what may be a module of the program's or of Node's", "1:45 deleting something else than a property"],
       ["import a = b.c;", "1:1 ImportEqualsDeclaration"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
       ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(x = yield 1): any { } f();", "1:23 yield outside of a generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["function f(): void { for await (const x of [1]) void x; } f();", "1:22 for await outside of an async function"],
       ["void { #x: 1 };", "1:8 a private name in an object literal"],

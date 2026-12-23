@@ -216,6 +216,8 @@ export const ASYNC_DISPOSE = "\ue001asyncDispose";
 export const CUSTOM = "\ue001custom";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
+/** What the instances of the library's classes find, and nothing else. */
+export const THEIRS = "\ue001theirs";
 /** The library's symbols that are names here, by how the library calls them. */
 export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE], ["isConcatSpreadable", SPREADABLE], ["dispose", DISPOSE], ["asyncDispose", ASYNC_DISPOSE]]);
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such

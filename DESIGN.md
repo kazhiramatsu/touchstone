@@ -483,7 +483,7 @@ reads one text.
   lines is compared. Where a name may mean another thing than in its module, an inner one, an enum's member or a global, it
   is another name as well.
 - **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this` (by a
-  `this` parameter too, and in what a class in it runs as it is made), and `import()`. A module of which only types are
+  `this` parameter too, and in what a class in it runs as it is made), and `import()` of what may be a module of the program's or of Node's. A module of which only types are
   used does not run, and stands in front: what in it would do something that anyone could see has no rule. The modules
   run in the order of TypeScript's translation, which leaves out an import of which nothing is used as a value; Node's
   keeps it (`import { type T }`, `import {}`) and runs the module there. Where that module has not run yet and does
@@ -947,6 +947,21 @@ library would ask for it, an array, a promise, a buffer or a pattern, has the li
 those a constructor of the program's, or lets a class extend it, has to follow what stands under `Symbol.species` there.**
 
 Asked of it: 13 new faults in the checker. 5 programs are proved by it.
+
+**Small forms, as built** (2026-12-23):
+
+- **`import(name)`** of what no module of the program's or of Node's can be (`cloudflare:workers`): it comes from outside, or the promise is
+  rejected. Under a path or a bare name may stand a module of the program's, and what Node's have is known by their names: neither has a rule.
+- **A name that nothing declares** may be assigned: in a module that throws, and in a script it is a name on the global object from then on.
+- **A class whose name is assigned** has what is static itself (`classLike`): until then it was put on whatever the name stood for.
+- **An accessor where the program gives something another prototype**: all that has got one passes the test for an instance of any class, so
+  every accessor there was refused as one of the library's. Its classes have a mark now that their instances alone find (`THEIRS`).
+- **`Object.getOwnPropertyDescriptors(f)`** shows a function's `prototype`.
+- **`Object.getOwnPropertySymbols(x).length`** gets hold of no symbol, so x may be one of the library's own things.
+
+Without a rule stay: an own property with the name `__proto__` (`{ ["__proto__"]: x }`), which the kernel has not got: a spread copies it and
+`Object.assign` gives another prototype by it; `prototype` of a generator function, which it has not got either; and an accessor on a
+thing of the library's own, which the library may read itself. Asked of it: 10 new faults in the checker. 6 programs are proved by it.
 
 **Code that nobody has read, as built** (2026-12-23): what comes from outside and what goes there, `Proxy`, and the library's functions
 that have no rule. (Until then whatever could have handed a function or an instance to such code had no answer.)

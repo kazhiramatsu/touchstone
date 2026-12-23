@@ -415,7 +415,7 @@ export const PROMISE = "Promise", RESOLVE = "\ue001resolve", REJECT = "\ue001rej
 export const MADE = "(a function of the library's)";
 interface Settled { p: number; resolve: number; reject: number }
 /** A promise that the library makes, and its functions. */
-function promised(o: Out): Settled {
+export function promised(o: Out): Settled {
   const p = o.temp();
   o.emit(["new", p, o.classOf(PROMISE), []]);
   return { p, resolve: read(o, p, RESOLVE), reject: read(o, p, REJECT) };

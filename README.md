@@ -163,7 +163,7 @@ known to make something else of it, it has no rule: a power in an enum, a variab
 its `;` that goes on when Node blanks out the types below it.
 
 A program that uses something without a rule gets "cannot tell", and today that is one in ten: 100 of the 994 in the
-conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
+conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()` of a module that the program or Node may have, a module's
 namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `dispose` and `asyncDispose`, what an array is given under a name that
 every array has (`xs.map = f`), another prototype for an array, a function or a class, what a program stores on the library's

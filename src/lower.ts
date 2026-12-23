@@ -6,10 +6,10 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -660,11 +660,20 @@ class Lowering {
     this.refuseTheRest();
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
     //  outside are the library's too)
+    // (where the program gives something another prototype, all that has got one may be an instance of any class. So each class of the
+    //  library's has a mark for its instances, which nothing else finds)
+    const mark = this.relinks && this.theirs.length && this.libraryIds.size ? this.place("", "value", this.file, undefined, 0) : undefined;
+    if (mark !== undefined) this.writing(0, () => {
+      this.emit(["const", mark, "other", THEIRS], this.file);
+      for (const c of this.libraryIds.values()) { const home = this.temp(this.file); this.emit(["home", home, c], this.file); this.emit(["preset", home, THEIRS, mark], this.file); }
+    });
     for (const { fn, node, v, d } of this.theirs) this.writing(fn, () => {
       let thing = v;
       // (what is made as an object is none, whatever it inherits from)
       if (this.relinks) this.emit(["assume", thing = this.temp(node), v, ["made", "literal"], false], node);
-      for (const c of this.libraryIds.values()) this.emit(["assume", d, thing, ["inst", this.classPlace(c, node)], true], node);
+      const its = mark === undefined ? d : this.temp(node);
+      for (const c of this.libraryIds.values()) this.emit(["assume", its, thing, ["inst", this.classPlace(c, node)], true], node);
+      if (mark !== undefined) this.emit(["assume", d, its, ["tag", THEIRS, mark], true], node);
       for (const m of ["numbers", "outside"] as const) this.emit(["assume", d, v, ["made", m], true], node);
     });
     const hint = this.symbols.has(TO_PRIMITIVE) ? [this.place("", "value", this.file, undefined, 0)] : [];
@@ -923,6 +932,7 @@ class Lowering {
     for (const d of many) for (const c of this.copiesOf(this.classOf.get(d)!)) this.decls[c] = d;
     for (const at of this.mentions.values()) at.sort((a, b) => a - b);
     // (with a third argument the object inherits from what stands under `prototype` there. As a value it may be called with any)
+    for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Object.getOwnPropertyDescriptors" && c.arguments[0] && this.typeOf(c.arguments[0]).getCallSignatures().length) makers.push(undefined);
     for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Reflect.construct") makers.push(c.arguments.length === 2 && !c.arguments.some(ts.isSpreadElement) ? c.arguments[0] : undefined);
     if (values.some((e) => this.libraryPath(e) === "Reflect.construct")) makers.push(undefined);
     // (what such an object inherits is what the program puts on the function's `prototype`)
@@ -3175,6 +3185,23 @@ class Lowering {
     });
     return d;
   }
+  /** `import(name)` of what is no module of the program's: it comes from outside, or there is none and the promise is rejected. (Only where
+   *  the name says that by itself: `cloudflare:workers`. Under a path, or a bare name, may stand one of the program's, and what the
+   *  modules of Node's have is known by their names.) */
+  private imported(e: Call, c: ts.Expression): number {
+    const [of, ...more] = argumentsOf(e), name = of && this.constantOf(of);
+    if (typeof name !== "string" || more.length || !/^[a-z][\w+.-]*:/.test(name) || /^(node|file|data|blob):/.test(name)) return this.refuse(e, "import() of what may be a module of the program's or of Node's");
+    this.take(c);
+    this.expr(of!);
+    const o = this.out(e, true), p = promised(o);
+    settle(o, p, this.stranger(e));
+    return p.p;
+  }
+  /** Is it asked for its length where it stands, and for nothing else? */
+  private isCounted(e: ts.Expression): boolean {
+    while (isAround(e.parent)) e = e.parent;
+    return ts.isPropertyAccessExpression(e.parent) && e.parent.expression === e && e.parent.name.text === "length" && !this.overwritten.has(e.parent);
+  }
   private call(e: Call): number {
     push(this.looks, this.fn, { node: e, of: undefined });
     let c: ts.Expression = calleeOf(e);
@@ -3199,6 +3226,7 @@ class Lowering {
       return this.self;                          // (the value of `super(...)` is `this`)
     }
     if (ts.isCallExpression(e)) this.take(e.questionDotToken);
+    if (c.kind === K.ImportKeyword) return this.imported(e, c);
     const lib = this.libraryPath(c), known = lib === undefined || ts.isTaggedTemplateExpression(e) ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (lib === "String.raw" && ts.isTaggedTemplateExpression(e)) {      // (it makes texts of the values, in their order)
       this.takeAll(c);
@@ -3208,6 +3236,15 @@ class Lowering {
     }
     // (what the library does with its arguments is looked up in the text of a call)
     if (ts.isTaggedTemplateExpression(e) && lib !== undefined) return this.refuse(e, "one of the library's own functions as a tag");
+    // (whoever asks only how many there are gets hold of none of the library's symbols, whatever they are of)
+    if ((lib === "Object.getOwnPropertySymbols" || lib === "Reflect.ownKeys") && argumentsOf(e).length === 1 && this.isCounted(e)) {
+      this.takeAll(c);
+      const d = this.temp(e);
+      this.given(e);
+      this.out(e).emit(["arr", d]);
+      for (const k of ["str", "other"] as const) this.emit(["putElem", d, this.prim(k, e)], e);
+      return d;
+    }
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
@@ -3556,6 +3593,8 @@ class Lowering {
       const s = this.symbol(t);
       const v = value(), why = this.noVariable(t, s);
       if (s && !why) this.emit(["copy", this.variable(s), v], t);
+      // (what nothing declares is an error in a module, and a name on the global object where Node takes the text for a script)
+      else if (!s && !(t.text in globalThis) && !this.meaning(t) && !ownSymbols.has(t.text) && !unmadeNames.has(t.text) && (this.isModule || !this.globalGoes)) { if (!this.isModule) this.putGlobal(t.text, v, t); }
       else if (t.text in globalThis || this.elsewhere(t, s) === undefined) this.refuse(t, `an assignment to ${t.text}, ${why}`);
       else this.emit(["lib", this.temp(t), [v]], t);
       return v;
@@ -3934,7 +3973,8 @@ class Lowering {
   /** Writes the class, and gives the place of its value. */
   private classLike(n: ts.ClassLikeDeclaration): number {
     const id = this.classOf.get(n)!, cls = this.classes[id]!, s = n.name && this.checker.getSymbolAtLocation(n.name);
-    const d = s ? this.variable(s) : this.temp(n);
+    // (where the program assigns its name, what is put on the class is not put on whatever else stands there)
+    const name = s && this.variable(s), d = name !== undefined && !this.assigned.has(key(s!)) ? name : this.temp(n);
     this.takeModifiers(n);
     this.take(n.name);
     const made = new Map<number, number>();
@@ -4119,6 +4159,7 @@ class Lowering {
       if (!this.aboveIs.has(c)) continue;
       this.belowThem(cls, c, q, n);
     }
+    if (name !== undefined && name !== d) this.emit(["copy", name, d], n);
     // (what a constructor above has returned gets this class's fields and private members, as if it were the instance)
     if (this.returnsAbove(id)) {
       const o = this.temp(n), t = this.temp(n);
