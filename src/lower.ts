@@ -224,6 +224,10 @@ const isName = (n: ts.StringLiteralLike): boolean => {
 /** A signature's `this`, which is not among its parameters. */
 const thisOf = (s: ts.Signature | undefined): ts.Symbol | undefined => (s as unknown as { thisParameter?: ts.Symbol } | undefined)?.thisParameter;
 
+/** A call that is written with parentheses, or as a template after a tag: that hands over the texts, and what stands between them. */
+type Call = ts.CallExpression | ts.TaggedTemplateExpression;
+const calleeOf = (e: Call | ts.NewExpression): ts.Expression => (ts.isTaggedTemplateExpression(e) ? e.tag : e.expression);
+const argumentsOf = (e: Call | ts.NewExpression): readonly ts.Expression[] => (!ts.isTaggedTemplateExpression(e) ? e.arguments ?? [] : [e.template, ...(ts.isTemplateExpression(e.template) ? e.template.templateSpans.map((s) => s.expression) : [])]);
 const inside = (n: ts.Node, of: ts.Node): boolean => n.pos >= of.pos && n.end <= of.end;
 /** Does the namespace leave anything at run time? (TypeScript itself says so: one of types alone does not.) */
 const leavesSpace = (n: ts.ModuleDeclaration): boolean => (ts as unknown as { getModuleInstanceState(n: ts.ModuleDeclaration): number }).getModuleInstanceState(n) !== 0;
@@ -2009,8 +2013,8 @@ class Lowering {
   /** The arguments of a call. One is asked for what the parameter's type is for this call, unless the function asks the same
    *  itself: in `new Box<A>(x)` the parameter is a `T`, an overload's signature is not the function that runs, and behind a
    *  method or a function's type any function may stand. From a spread on they are the elements of an array. */
-  private given(e: ts.CallExpression | ts.NewExpression): Args {
-    const ps = this.checker.getResolvedSignature(e)?.getParameters() ?? [], args = e.arguments ?? [], spread = args.findIndex(ts.isSpreadElement), known = spread < 0 ? args.length : spread;
+  private given(e: Call | ts.NewExpression): Args {
+    const ps = this.checker.getResolvedSignature(e)?.getParameters() ?? [], args = argumentsOf(e), spread = args.findIndex(ts.isSpreadElement), known = spread < 0 ? args.length : spread;
     const end = ps[ps.length - 1], by = end?.valueDeclaration, rest = by && ts.isParameter(by) && by.dotDotDotToken ? end : undefined, own = rest ? ps.length - 1 : ps.length;
     const ask = (q: number, at: ts.Node, p: ts.Symbol, types: readonly ts.Type[]): number => {
       const goal = this.goalOf(...types), of = p.valueDeclaration;
@@ -2025,7 +2029,7 @@ class Lowering {
     const count = args.reduce((n, a) => n + (ts.isSpreadElement(a) ? this.lengthOf(this.typeOf(a.expression)) : 1), 0);
     const front = rest ? this.inFront(typeOf(rest)) : 0, behind = (j: number): ts.Type[] => this.restOf(typeOf(rest!), j, count - own, j >= front && count === Infinity);
     const fixed = args.slice(0, known).map((a, i) => {
-      const q = this.expr(a), p = ps[i];
+      const q = i === 0 && ts.isTaggedTemplateExpression(e) ? this.texts(e.template) : this.expr(a), p = ps[i];
       return i < own && p ? ask(q, a, p, [typeOf(p)]) : rest ? ask(q, a, rest, behind(i - own)) : q;
     });
     if (spread < 0) return [fixed];
@@ -2073,7 +2077,7 @@ class Lowering {
     this.emit(["putElem", d, this.iterated(o, [this.typeOf(e)], e, x, index === undefined ? iterate : byIterator)], x);
   }
   /** The object before the dot, at `o`, is given to the call as well: it is asked for what the signature's `this` is. */
-  private givenThis(e: ts.CallExpression, object: ts.Expression, o: number): number {
+  private givenThis(e: Call, object: ts.Expression, o: number): number {
     const p = thisOf(this.checker.getResolvedSignature(e)), goal = p && this.goalOf(this.checker.getTypeOfSymbolAtLocation(p, e));
     if (!goal || goal.join() === this.places[o]!.goal?.join()) return o;
     const d = this.place("this", "argument", object, goal);
@@ -2082,9 +2086,9 @@ class Lowering {
   }
   /** Is the function that the checker finds for the call the one that runs? (Else its parameters say nothing of this call:
    *  a method can be another class's, a variable can have another function, and what is a `typeof C` another class.) */
-  private runs(f: ts.Node, e: ts.CallExpression | ts.NewExpression): boolean {
+  private runs(f: ts.Node, e: Call | ts.NewExpression): boolean {
     if (!isFunction(f) || !f.body) return false;
-    let c: ts.Expression = e.expression;
+    let c: ts.Expression = calleeOf(e);
     while (ts.isParenthesizedExpression(c)) c = c.expression;
     const s = ts.isIdentifier(c) ? this.symbol(c) : undefined, d = s && key(s);
     if (c === f || c.kind === K.SuperKeyword) return true;      // (what `extends` names is a class of the program)
@@ -2157,6 +2161,7 @@ class Lowering {
         for (const s of t.templateSpans) { this.take(s, s.literal); this.coerce(this.expr(s.expression), s); }
         return this.prim("str", e);
       }
+      case K.TaggedTemplateExpression: return this.call(e as ts.TaggedTemplateExpression);
       case K.ThisKeyword: return this.read(this.self, e);
       case K.Identifier: return this.identifier(e as ts.Identifier);
       case K.FunctionExpression: case K.ArrowFunction: {
@@ -2777,7 +2782,7 @@ class Lowering {
   }
   /** Hand over the receiver separately. A bound function keeps both the receiver and the
    *  arguments given now. Those that it gets at its call follow them. */
-  private withReceiver(k: Receiving, f: number, [fixed, more]: Args, e: ts.CallExpression): number {
+  private withReceiver(k: Receiving, f: number, [fixed, more]: Args, e: Call): number {
     const d = this.temp(e);
     let self = fixed[0];
     const args = fixed.slice(1);
@@ -2840,9 +2845,28 @@ class Lowering {
     return d;
   }
   private lookedInto(node: ts.Node, of: number): number { push(this.looks, this.fn, { node, of }); return of; }
-  private call(e: ts.CallExpression): number {
+  /** What a tag gets first: an array of the texts as they are read, with another of them as they are written. Both are made once for
+   *  their place in the program, before it runs, however often that comes by there, and nobody can change them. (A text that
+   *  cannot be read is undefined.) */
+  private texts(t: ts.TemplateLiteral): number {
+    const parts = ts.isTemplateExpression(t) ? [t.head, ...t.templateSpans.map((s) => s.literal)] : [t];
+    this.take(t, ...parts, ...(ts.isTemplateExpression(t) ? t.templateSpans : []));
+    const d = this.place("", "value", t, undefined, 0), raw = this.place("", "value", t, undefined, 0);
+    this.writing(0, () => {
+      this.emit(["arr", d], t);
+      this.emit(["arr", raw], t);
+      this.emit(["set", d, "raw", raw], t);
+      parts.forEach((p, i) => {
+        const wrong = ((p as unknown as { templateFlags?: number }).templateFlags ?? 0) !== 0, written = p.getText(this.file).replace(/^[`}]|(`|\$\{)$/g, "").replace(/\r\n?/g, "\n");
+        this.emit(["define", d, String(i), wrong ? this.undef(p) : this.constant("str", p.text, p)], p);
+        this.emit(["define", raw, String(i), this.constant("str", written, p)], p);
+      });
+    });
+    return d;
+  }
+  private call(e: Call): number {
     push(this.looks, this.fn, { node: e, of: undefined });
-    let c: ts.Expression = e.expression;
+    let c: ts.Expression = calleeOf(e);
     // (`(a.b)()`, `(a.b as F)()` and `a.b!()` call b with a for `this`; `(0, a.b)()` does not)
     while (isAround(c)) {
       if ("type" in c && this.goalOf(this.checker.getTypeFromTypeNode(c.type))) return this.refuse(e, "a call of what is cast to a class");
@@ -2856,8 +2880,16 @@ class Lowering {
       if (above !== null) this.emit(["super", this.self, above, ...args], e);
       return this.self;                          // (the value of `super(...)` is `this`)
     }
-    this.take(e.questionDotToken);
-    const lib = this.libraryPath(c), known = lib === undefined ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    if (ts.isCallExpression(e)) this.take(e.questionDotToken);
+    const lib = this.libraryPath(c), known = lib === undefined || ts.isTaggedTemplateExpression(e) ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    if (lib === "String.raw" && ts.isTaggedTemplateExpression(e)) {      // (it makes texts of the values, in their order)
+      this.takeAll(c);
+      const [[, ...values]] = this.given(e);
+      for (const v of values) this.coerce(v, e);
+      return this.prim("str", e);
+    }
+    // (what the library does with its arguments is looked up in the text of a call)
+    if (ts.isTaggedTemplateExpression(e) && lib !== undefined) return this.refuse(e, "one of the library's own functions as a tag");
     if (known) {
       this.takeAll(c);
       const d = this.temp(e);
@@ -2867,7 +2899,7 @@ class Lowering {
       if (lib === "Object.create") this.makers.set(e, "obj");
       return known(this.out(e), args, d, this.saidOf(e), more, keys) ? d : this.asUnwritten(lib!, args, d, e, `this use of ${lib}`);
     }
-    if (lib === "Reflect.apply" && e.arguments[0]) {
+    if (lib === "Reflect.apply" && argumentsOf(e).length) {
       this.takeAll(c);
       const [args] = this.oneByOne(this.given(e), e);
       return this.withReceiver("apply", args[0]!, [args.slice(1)], e);
@@ -2986,9 +3018,9 @@ class Lowering {
   }
 
   /** The names of properties that the arguments spell, where those are written out. */
-  private keysOf(e: ts.CallExpression | ts.NewExpression): (string | undefined)[] {
-    const args = e.arguments ?? [], spread = args.findIndex(ts.isSpreadElement);
-    return args.slice(0, spread < 0 ? args.length : spread).map((a) => this.keyOf(a));
+  private keysOf(e: Call | ts.NewExpression): (string | undefined)[] {
+    const args = argumentsOf(e), spread = args.findIndex(ts.isSpreadElement);
+    return args.slice(0, spread < 0 ? args.length : spread).map((a) => (ts.isTaggedTemplateExpression(a.parent) ? undefined : this.keyOf(a)));
   }
   /** The name of a property that the expression spells, where that is written out: a text, a number, a constant of either,
    *  or a symbol of the library's. */
@@ -2999,9 +3031,9 @@ class Lowering {
     return v === undefined ? undefined : String(v);
   }
   /** The arguments' texts, up to where a spread says which is which. */
-  private saidOf(e: ts.CallExpression | ts.NewExpression): (string | null | undefined)[] {
-    const args = e.arguments ?? [], spread = args.findIndex(ts.isSpreadElement);
-    return args.slice(0, spread < 0 ? args.length : spread).map((a) => (bare(a).kind === K.NullKeyword ? null : this.said(a)));
+  private saidOf(e: Call | ts.NewExpression): (string | null | undefined)[] {
+    const args = argumentsOf(e), spread = args.findIndex(ts.isSpreadElement);
+    return args.slice(0, spread < 0 ? args.length : spread).map((a) => (bare(a).kind === K.NullKeyword ? null : ts.isTaggedTemplateExpression(a.parent) ? undefined : this.said(a)));
   }
   /** The text of a string that is written out, "" for what is no string in any case; undefined when it may be any. */
   private said(e: ts.Expression): string | undefined {

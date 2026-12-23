@@ -8,7 +8,7 @@ void (function* () { }).prototype;
 void import("node:fs");
 void import.meta;
 void { #x: 1 };
-void String.raw`a`;
+void (Object.keys as any)`a`;
 void Symbol;
 void Object.setPrototypeOf(list, null);
 void Symbol.unscopables;

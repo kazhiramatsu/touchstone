@@ -1106,6 +1106,14 @@ Asked of it: 22 new faults in the checker. Of the programs that had no answer fo
 Asked of it: 22 new faults in the checker, and the grammar `spaces`, whose snippets were run in both translations besides. 5 programs are
 proved by it.
 
+**Tagged templates, as built** (2026-12-23): a tag is called as any function is, with its `this` where it is a member (`call`). What it
+gets first is an array of the texts as they are read, with `raw`, another of them as they are written (`texts`). Both are made once for their
+place in the program, so the module makes them, not the function that they stand in. That they are frozen is not said: a store
+that throws in Node changes them here, which is more than is true. A text that cannot be read (`\u{}`) is undefined there. Of the
+library's functions `String.raw` alone is followed as a tag.
+
+Asked of it: 6 new faults in the checker, and tags in the grammar `spaces`. 2 programs are proved by it.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

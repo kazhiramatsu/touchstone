@@ -21,9 +21,11 @@ export class Maker {
   read(ns) { const r = this.r, n = r.pick(ns); return this.known.some((s) => s.has(n)) && r.chance(0.65) ? n : r.chance(0.2) ? `${this.path()}?.["${n}"]` : `${this.path()}?.${n}`; }
   value() {
     const r = this.r;
-    return r.pick([() => this.alloc(), () => this.alloc(), () => this.read(this.vars), () => this.read(this.vars), () => `${this.read(this.funs)}${r.pick(["", "?."])}()`, () => this.read(this.funs), () => `${this.path()}`, () => `(${this.read(this.enums)} as any)?.a${this.ms}`,
+    return r.pick([() => this.alloc(), () => this.alloc(), () => this.read(this.vars), () => this.read(this.vars), () => `${this.read(this.funs)}${r.pick(["", "?."])}()`, () => this.tagged(), () => this.read(this.funs), () => `${this.path()}`, () => `(${this.read(this.enums)} as any)?.a${this.ms}`,
       () => `(${this.path()} as any)?.[${r.pick([0, 1, `"a${this.ms}"`, `"b${this.ms}"`])}]`, () => (this.deep ? `(${this.store()})` : this.alloc())])();
   }
+  /** (A tag is called as a function is, and gets one array for its place.) */
+  tagged() { const n = this.r.pick(this.funs), f = this.known.some((s) => s.has(n)) && this.r.chance(0.7) ? n : `(${this.spaces[0]} as any).${n}`; return `${f}\`a${this.r.chance(0.5) ? "" : `\${${this.alloc()}}b`}\``; }
   store() {
     const r = this.r, n = r.pick(this.vars), t = this.known.some((s) => s.get(n) === "let") && r.chance(0.6) ? n : `(${this.spaces[0]} as any).${n}`;
     return r.pick([() => `${t} = ${this.value()}`, () => `${t} ??= ${this.alloc()}`, () => `[${t}] = [${this.value()}]`, () => `({ q: ${t} } = { q: ${this.value()} } as any)`, () => `(${this.path()} ?? {}).b = ${this.alloc()}`])();
@@ -34,7 +36,7 @@ export class Maker {
       () => `{ const v: any = ${this.value()}; if (v instanceof A) ${this.see("v")}; else ${this.see("v")}; }`])()} } catch { }`;
   }
   enumeration(n) { const r = this.r, c = this.ms = (this.ms ?? 0) + 1, worked = () => (r.chance(0.3) ? ` = (${this.see(this.value())}, 3) as any` : r.chance(0.2) ? " = \"t\"" : ""); return `enum ${n} { a${c}${worked()}, b${c} = ${r.pick(["1", "\"b\"", `a${c}`])} }`; }
-  fun(n) { this.deep++; try { return `function ${n}(this: any): any { if (--fuel < 0) return; ${this.use()} ${this.r.chance(0.3) ? this.see("this") + ";" : ""} return ${this.value()}; }`; } finally { this.deep--; } }
+  fun(n) { this.deep++; try { return `function ${n}(this: any, s?: any, v?: any): any { if (--fuel < 0) return; ${this.r.chance(0.3) ? `${this.see("v")}; ${this.see("s?.raw")}; ${this.see("s?.[0]")};` : ""} ${this.use()} ${this.r.chance(0.3) ? this.see("this") + ";" : ""} return ${this.value()}; }`; } finally { this.deep--; } }
   space(N, d) {
     this.at.push(N);
     // (what an earlier declaration of the namespace exports has a name here too, but one that Node knows nothing of)
