@@ -150,6 +150,8 @@ function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way
   return undefined;
 }
 
+/** (Nobody adds to it.) */
+const NONE: number[] = [];
 class Prover {
   private readonly p: Program;
   private readonly library: ReadonlySet<number>;
@@ -169,6 +171,7 @@ class Prover {
   private readonly vals: AVal[] = [];
   /** Of each value what it is without a literal's text. */
   private readonly whole: number[] = [];
+  private readonly covered = new Uint32Array(1 << 17);
   private readonly ids = new Map<string, number>();
   private readonly ctxs: Context[] = [];
   private readonly ctxOf = new Map<string, number>();
@@ -448,6 +451,15 @@ class Prover {
     if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) && asksArrays(v[2]) !== "symbol" ? this.val(["prim", v[1]]) : answers(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
+  /** Is every number that is called so among those of the other? (It is asked of the same two again and again: what was asked last stands here.) */
+  private covers(by: number, v: number): boolean {
+    const { covered } = this, i = ((Math.imul(by, 0x9e3779b1) ^ Math.imul(v, 0x85ebca6b)) >>> 16) * 2;
+    if (covered[i] === by + 1 && covered[i + 1]! >>> 1 === v) return (covered[i + 1]! & 1) === 1;
+    const is = covers(this.vals[by]!, this.vals[v]!);
+    covered[i] = by + 1;
+    covered[i + 1] = v * 2 + (is ? 1 : 0);
+    return is;
+  }
   private holder(is = 0, of = 0): Holder { const h = this.holders.add(); this.holders.of[h * HOLDER + IS] = of << 3 | is; return h; }
   private newStep(x: number, at: number, value: number): number { const s = this.steps.add(), i = s * STEP, { of } = this.steps; of[i + CONTEXT] = x; of[i + WHERE] = at; of[i + VALUE] = value; return s; }
   private turnTo(s: number): void { const { of } = this.steps, i = s * STEP; this.now = this.asker = s; this.x = of[i + CONTEXT]!; this.here = of[i + WHERE]!; this.f = this.inside[this.here]!; this.n = this.here - this.begins[this.f]!; }
@@ -472,7 +484,7 @@ class Prover {
       if (this.values.has(h, whole)) v = whole; else {
         const likes = this.likes.get(h);
         // (a number is there already among those like it)
-        if (number && likes?.some((l) => covers(this.vals[l]!, a))) return;
+        if (number && likes?.some((l) => this.covers(l, v))) return;
         // (where there are many, what they have in common is known of one more)
         if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.values.all(h).reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
         if (answers(this.vals[v]!) && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
@@ -620,7 +632,7 @@ class Prover {
     if (h) this.flow(h, to); else if (all) all.push({ by: this.now, to }); else this.later.set(v, [{ by: this.now, to }]);
   }
   /** Where it finds one: a class also in the classes above it. */
-  private held(v: number, k: string): Holder[] { return [...this.kept(v, k), ...this.above(v).flatMap((c) => this.kept(c, k))]; }
+  private held(v: number, k: string): Holder[] { return this.vals[v]![0] !== "cls" ? this.kept(v, k) : [...this.kept(v, k), ...this.above(v).flatMap((c) => this.kept(c, k))]; }
   /** The prototypes of an instance's or a prototype's class and of the classes above it, as values: what they have been given
    *  it finds where it has nothing of its own. */
   private protos(v: number): number[] {
@@ -672,11 +684,16 @@ class Prover {
    *  and those of another thing. */
   private declared(of: "getters" | "setters", v: number, k: string): number[] {
     const a = this.vals[v]!, m = a[0] !== "inst" && a[0] !== "proto" ? null : of === "getters" ? this.t.getter(a[1], k) : this.t.setter(a[1], k);
-    return m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : [];
+    return m ? this.look(this.evalsOf(m[0])).map((e) => this.val(["fn", m[1], e])) : NONE;
   }
   private given(of: "getters" | "setters", v: number, k: string): Holder[] {
     const a = this.vals[v]!, under = this.under(k);
-    if (a[0] === "inst" || a[0] === "proto") return [v, ...this.protos(v)].flatMap((b) => under.flatMap((j) => this.ownOf(of, b, j)));
+    if (a[0] === "inst" || a[0] === "proto") {
+      // (most have been given none, and it is asked very often)
+      const ps = this.protos(v);
+      if (!this[of].has(v) && !ps.some((b) => this[of].has(b))) { this.lacking.add(this.now); return NONE; }
+      return [v, ...ps].flatMap((b) => under.flatMap((j) => this.ownOf(of, b, j)));
+    }
     return bag(a) ? [v, ...this.above(v)].flatMap((o) => under.map((j) => this.own(of, o, j))) : [];
   }
   /** They run, with `self` for `this`. Where a thing has been given many, a step of its own goes through them, once for all the
@@ -893,7 +910,9 @@ class Prover {
     const more = this.t.inherits(this.vals[v]!, k) ? this.found(v) : [];
     // (it may have lost what it had, where it finds something else)
     if (more.length) one(this.flat[0]!);
-    return [v, ...more].map((b) => this.itself(b, k, one, all, method)).every((ruled) => ruled);
+    let ruled = this.itself(v, k, one, all, method);
+    for (const b of more) if (!this.itself(b, k, one, all, method)) ruled = false;
+    return ruled;
   }
   /** The same where the program has changed no prototype. */
   private itself(v: number, k: string, one: (w: number) => void, all: (h: Holder) => void, method: (c: number, f: number) => void): boolean {
