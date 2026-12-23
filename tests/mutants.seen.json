@@ -1351,6 +1351,7 @@
  "what is made is one for all calls": "rules/calls_told_apart.ts",
  "what is made with the library's `new` calls nothing that it keeps": "rules/a_proxy_after_a_test.ts",
  "what is never called may put a name on an array": "rules/put_on_a_function_by_nobody.ts",
+ "`f.call(...xs)` puts nothing on the first of them that is from outside": "rules/put_on_a_function_out_of_a_spread.ts",
  "what is never called puts something on what is from outside": "rules/put_on_a_function_by_nobody.ts",
  "what is no object gets a property all the same": "rules/defined_by_descriptors.ts",
  "what is no thing may be an instance of a function": "rules/instances_of_functions.ts",
