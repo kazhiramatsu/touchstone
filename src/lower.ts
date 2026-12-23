@@ -2368,10 +2368,14 @@ class Lowering {
     if (ts.isPrivateIdentifier(n)) return this.privateName(n);
     return ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isComputedPropertyName(n) ? this.named(n.expression) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text;
   }
-  /** `#x`: a name that only one class has. */
+  /** `#x`: a name that only one class has, the nearest around it that declares one, whatever the type of the object. (What a
+   *  class extends stands outside of it.) */
   private privateName(n: ts.PrivateIdentifier): string | undefined {
-    const c = this.checker.getSymbolAtLocation(n)?.declarations?.[0]?.parent, id = c && this.classOf.get(c);
-    return id === undefined ? undefined : `\ue001${id}${n.text}`;
+    for (let from: ts.Node = n, c = n.parent as ts.Node | undefined; c; from = c, c = c.parent) {
+      if (!ts.isClassLike(c) || ts.isHeritageClause(from) || !c.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && m.name.text === n.text)) continue;
+      return `\ue001${this.classOf.get(c)!}${n.text}`;
+    }
+    return undefined;
   }
   /** The name of the property that an index writes out. */
   private named(e: ts.Expression): string | undefined {

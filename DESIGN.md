@@ -1093,6 +1093,12 @@ An array that is returned to a class with private names stays without a rule, as
 Asked of it: 12 new faults in the checker, and a grammar, `returned`: the classes of `classes`, of which some have a constructor
 that returns an instance of another, what it was given, an object written there or a primitive.
 
+**A private name on anything, as built** (2026-12-23). `o.#x` and `#x in o` had a rule only where TypeScript knew the type of `o`.
+They mean the nearest class around them that declares the name, which the text says by itself, so that is what is asked now.
+(What a class extends stands outside of it.) All that a class in a function makes, however often it is evaluated, has one name:
+that `#x in o` is false therefore says nothing of an instance, as before. Without a rule stays a name in an object literal, and
+an array that is given one.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

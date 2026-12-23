@@ -251,7 +251,7 @@ MUTANTS = [
     ("`super.m()` has no `this`", L, 'this.emit(["callSuper", d, this.self, up, k!, ...args], e);', 'this.emit(["callSuper", d, this.undef(e), up, k!, ...args], e);'),
     ("what a getter behind `super` gives is called with no `this`", L, 'this.emit(["call", d, f, this.self, ...args], e);\n          if (k === undefined', 'this.emit(["call", d, f, this.undef(e), ...args], e);\n          if (k === undefined'),
     ("`super.toString()` is the library's whatever stands above", L, 'this.emit(["callSuper", d, this.self, up, k!, ...args], e);', 'if (k === "toString") this.emit(["prim", d, "str"], e); else this.emit(["callSuper", d, this.self, up, k!, ...args], e);'),
-    ("a private name is the same in every class", L, "`\\ue001${id}${n.text}`", "`\\ue001${n.text}`"),
+    ("a private name is the same in every class", L, "`\\ue001${this.classOf.get(c)!}${n.text}`", "`\\ue001${n.text}`"),
     ('a class is not asked for its iterator', B, 'it = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'it = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
     ('a class is not asked for its async iterator', B, 'r = o.temp();\n  for (const t of ["object", "function"]) o.emit(["assume", object, e', 'r = o.temp();\n  for (const t of ["object"]) o.emit(["assume", object, e'),
     ('one map is as good as another', P, 'collection && this.way.sites > 0 ? COLLECTIONS :', 'collection && this.way.sites > 0 ? 1 :'),
@@ -1362,6 +1362,8 @@ MUTANTS = [
     ("`new.target` asks the `this` that the constructor above gave", L, 'this.emit(["target", d, self], e);', 'this.emit(["target", d, this.self], e);'),
     ("a parameter's property goes to the instance only", L, 'this.emit(["set", this.self, p.name.text, q], p);', 'this.emit(["set", self, p.name.text, q], p);'),
     ("`Reflect.construct` gives the instance, whatever the constructor returns", B, "    o.instead(d, f);\n", ""),
+    ("`#x` is a name only where TypeScript knows the type of the object", L, "      return `\\ue001${this.classOf.get(c)!}${n.text}`;\n    }", "      return this.checker.getSymbolAtLocation(n) && `\\ue001${this.classOf.get(c)!}${n.text}`;\n    }"),
+    ("`#x` is a name of the nearest class, whether that has one or not", L, " || !c.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && m.name.text === n.text)) continue;", ") continue;"),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
