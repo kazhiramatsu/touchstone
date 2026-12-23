@@ -1287,6 +1287,7 @@ class Lowering {
     };
     const put = (o: number, k: string, s: number): void => { there(s, theirs(o), this.commonAt(k).value); };
     switch (i[0]) {
+      // (`x.k |= y` is written as a read and a store for such a name: `inOne`)
       // (none of the library's own things has anything by the name but what stands there)
       case "get":
         if (!is(i[3])) break;
@@ -1310,16 +1311,6 @@ class Lowering {
         put(i[1], i[2], i[3]);
         say(["call", this.temp(node), this.commonAt(i[2]).setter, i[1], [i[3]]]);
         return;
-      case "update": {
-        const [, d, o, k, y, op] = i;
-        if (!is(k)) break;
-        const x = this.temp(node), z = this.temp(node);
-        this.withCommon(["get", x, o, k], node);
-        say(["bitwise", z, x, y, op]);
-        say(["copy", d, z]);
-        this.withCommon(["set", o, k, z], node);
-        return;
-      }
       case "define":
         if (!is(i[2])) break;
         this.write(["define", others(i[1]), i[2], i[3]], node);

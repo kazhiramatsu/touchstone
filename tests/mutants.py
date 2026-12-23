@@ -1593,7 +1593,6 @@ MUTANTS = [
     ("what has been put on one of the library's classes is lost", L, 'const THEIR_OWN = ["shared", "theirs", "library"] as const;', 'const THEIR_OWN = ["shared"] as const;'),
     ("a test of what everything has says what it asked", L, ' && is(t[1])) say(["copy", i[1], i[2]]); return; }', " && is(t[1])) return; }"),
     ("code from outside does not find what everything has", L, ' this.write(["copy", this.gone, q], this.file); } });', " } });"),
-    ("`x.k |= y` does not find what everything has", L, '        this.withCommon(["get", x, o, k], node);', '        this.write(["get", x, o, k], node);'),
     ("`super.k` does not find what everything has", L, '    if (k !== undefined && this.everywhere.has(k)) this.emit(["getSuper", d, this.self, this.undef(e), k], e);\n', ""),
     ("`super[k]` does not find what everything has", L, '      for (const c of this.everywhere) this.emit(["getSuper", d, this.self, this.undef(e), c], e);\n', ""),
     ("`super.k()` does not find what everything has", L, '          if (this.everywhere.has(k!)) this.emit(["callSuper", d, this.self, this.undef(e), k!, ...args], e);\n', ""),

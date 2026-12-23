@@ -51,6 +51,8 @@ export interface Proof {
   cert: Cert;
   /** Is it all that there is? Not where there was no room for that. */
   finished: boolean;
+  /** Which of the ways to tell calls apart has come to an end: the later ones tell less apart. */
+  way: number;
   /** How many values it has put somewhere. */
   size: number;
   gaps: Gap[];
@@ -403,7 +405,7 @@ class Prover {
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
-    return { cert, finished: true, size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.all(h).indexOf(v); return i < 0 ? undefined : this.cameBy(this.arrived(h, i)[0]!); },
+    return { cert, finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.all(h).indexOf(v); return i < 0 ? undefined : this.cameBy(this.arrived(h, i)[0]!); },
       runs: (f) => called.has(f), isOne, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */

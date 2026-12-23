@@ -3,13 +3,13 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, checkSource, load, position, type Result } from "../src/check.ts";
-import { SYMBOLS, sources, target, type Args, type AVal, type Instr } from "../src/ir.ts";
+import { SYMBOLS, sources, target, type Args, type AVal, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
 import { isKnown, kindThere, nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
 import { compare, instrument, record } from "../src/observe.ts";
-import type { Held } from "../src/prove.ts";
+import { prove, type Held } from "../src/prove.ts";
 import { causes, json, report } from "../src/report.ts";
 import { nodes, unlike } from "../src/translations.ts";
 
@@ -234,5 +234,13 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     const warn = process.emitWarning, is = (text: string, mode: "strip" | "transform"): string | null => nodes(text, mode)?.trim().split("\n")[0] ?? null;
     return [...same("types blanked out", is("const a: B = 1;", "strip"), "const a    = 1;"), ...same("an enum has none to blank out", is("enum E { a }", "strip"), null),
       ...same("an enum translated", /^(var|let) E/.test(is("enum E { a }", "transform") ?? ""), true), ...same("no program", is("const const", "transform"), null), ...same("what warns is put back", process.emitWarning === warn, true)];
+  },
+  // (the lowering writes no such thing: what the program puts on the library's functions has places of its own)
+  "an accessor on a function"() {
+    const gaps = (makes: Makes): number => {
+      const code: Instr[] = [["fn", 1, 1], ["getter", 1, "k", 1]], fn = (name: string, self: number, ret: number, code: Instr[], makes: Makes): Fn => ({ name, self, params: [], rest: null, ret, code, makes });
+      return prove({ fns: [fn("module", 0, 2, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [], home: [0, 0, 0, 0, 0, 1, 1], hint: [], out: 3, kept: 4 }).gaps.length;
+    };
+    return [...same("the program's", gaps("nothing"), 0), ...same("the library's", gaps("library"), 1)];
   },
 };
