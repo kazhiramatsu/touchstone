@@ -1153,12 +1153,17 @@ gives. A class has one parent in the IR, and the kernel accepts a class only whe
   `prototype` is above that of the class. In the IR the class has no parent, so it is given what the function holds, name by name,
   and whoever asks what it inherits from is given the function (`foundAbove`).
 
+- **`EventEmitter` and `String` above a class** (`UNREAD`): nobody has read them, so what they are called for, `super(...)` among it, is a
+  call of something from outside with the instance, and under any name the class, its prototype and `super` have anything that is from
+  outside (`hasAnything`). That their constructors give back the instance is taken from what they are, so it is these two alone, where
+  the class names them itself: an array, a pattern or an object of the library's has more to it that a rule asks for.
+
 What it does not tell apart: `super.m()` in a mixin calls the method of each class above for all the instances, so `this` there may be said to
 be an instance of the other. Without a rule stay a proxy, what `bind` gives, what comes from outside, null, and a function whose
 `prototype` may be null. Of the library's classes those that had none
 have none now: arrays, promises, typed arrays, `RegExp`, `String`.
 
-Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`. Of what may be one of several, or a function: 23 more faults.
+Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`. Of what may be one of several, a function, or one that nobody has read: 30 more faults.
 
 **The `prototype` of a class is written, as built** (2026-12-23). `C.prototype = v` throws in a module, so the store is for all
 that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. A function, an array

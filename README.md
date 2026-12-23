@@ -164,7 +164,7 @@ its `;` that goes on when Node blanks out the types below it.
 
 A program that uses something without a rule gets "cannot tell", and today that is one in ten: 100 of the 994 in the
 conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()`, a module's
-namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date` or a collection, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
+namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance` and `isConcatSpreadable`, what an array is given under a name that
 every array has (`xs.map = f`), another prototype for an array, a function or a class, what a program stores on the library's
 own things, their prototypes among them (`Array.prototype.x = 1`; on `globalThis` where the program hands that on),

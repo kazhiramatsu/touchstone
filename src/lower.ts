@@ -121,6 +121,9 @@ const BARE = "\ue001bare";
 const ABOVE = "\ue001above";
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
+/** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
+ *  that only the library can see in it (as an array has its length, and a map what it holds) and that a rule asks for. */
+const UNREAD: ReadonlySet<string> = new Set(["String", "node:events.EventEmitter"]);
 /** Under which nobody puts anything: what is found there stands under a name that was worked out. */
 const NOBODYS = "\ue001nobody";
 /** No program has this one, and what code from outside has got hold of may have something under it, as under any: an accessor, too. */
@@ -408,6 +411,8 @@ class Lowering {
   private readonly bases: Bases;
   private readonly extending = new Map<number, number>();
   private readonly belowFunctions = new Set<number>();
+  /** And of those above which something of the library's stands that nobody has read (`UNREAD`). */
+  private readonly belowUnread = new Set<number>();
   /** Of the classes that are made with a function above them, by their numbers, the place of what that may be. */
   private readonly aboveIs = new Map<number, number>();
   /** And the places of those classes, each with that of the function. */
@@ -900,6 +905,7 @@ class Lowering {
       else for (const [n, by] of (all ?? []).entries()) { const p = this.basedOn(by); if (p !== undefined) this.extended.set(this.copiesOf(c)[n]!, p); }
     }
     for (const d of decls) for (const [n, by] of (this.baseList(d) ?? []).entries()) if (by === FUNCTION) { this.constructs = true; this.relinks = true; this.belowFunctions.add(this.copiesOf(this.classOf.get(d)!)[n]!); }
+    for (const d of decls) { const up = extendedBy(d), path = up && this.libraryPath(up); if (path !== undefined && UNREAD.has(path)) this.belowUnread.add(this.classOf.get(d)!); }
     const returns = decls.filter((d) => d.members.some((m) => ts.isConstructorDeclaration(m) && m.body !== undefined && givesInside(m.body))).map((d) => this.classOf.get(d)!).concat([...this.belowFunctions]);
     for (const c of returns.length ? this.classes.keys() : []) if (returns.some((r) => this.isBelow(c, r))) this.returning.add(c);
     for (const d of many) for (const c of this.copiesOf(this.classOf.get(d)!)) this.decls[c] = d;
@@ -2905,6 +2911,13 @@ class Lowering {
     const theirs = this.temp(e), up = this.temp(e);
     this.emit(["assume", theirs, all, ["made", "outside"], true], e);
     this.emit(["assume", up, all, ["made", "outside"], false], e);
+    if (of === "class" && this.belowUnread.has(home)) {
+      // (an object that has it under any name: `super` finds nothing in what is from outside)
+      const has = this.temp(e);
+      this.emit(["obj", has], e);
+      this.hasAnything(has, home, e);
+      this.emit(["copy", up, has], e);
+    }
     return { up, theirs };
   }
   /** What `super` finds in, one thing after the other: the prototypes above the method's home, or the classes above the class;
@@ -3668,11 +3681,33 @@ class Lowering {
   private superFunction(c: number, self: number, args: Args, e: ts.Node): void {
     const r = this.temp(e), o = this.temp(e);
     this.emit(["call", r, this.aboveIs.get(c)!, self, ...args], e);
+    if (this.belowUnread.has(c)) return;                    // (which gives back the instance)
     for (const t of ["object", "function"]) this.emit(["assume", o, r, ["typeof", t], true], e);
     this.emit(["define", this.classPlace(c, e), RETURNS, o], e);
   }
+  /** Under any name the thing has what the library's own class above that of the program may have there: itself something from outside, or a text. */
+  private hasAnything(o: number, c: number, n: ts.Node): void {
+    const v = this.temp(n);
+    this.emit(["copy", v, this.aboveIs.get(c)!], n);
+    for (const kind of ["str", "num", "bool", "other"] as const) this.emit(["prim", v, kind], n);
+    this.emit(["undef", v], n);
+    for (const kind of ["str", "num", "other"] as const) this.emit(["defineIndex", o, this.prim(kind, n), v], n);
+  }
+  private belowThem(cls: Class, c: number, d: number, n: ts.Node): void {
+    this.belowFunction(c, d, n);
+    // (a class that says nothing of its constructor hands on what it is given)
+    if (cls.ctor === null) this.classes[c]!.ctor = this.libraryCode(`${cls.name}.constructor`, 0, true, (_o, fn) => { this.superFunction(c, fn.self, [[], fn.rest!], n); this.emit(["undef", fn.ret], n); }, "nothing");
+  }
   /** The class below a function finds there what it has not itself, and so do its instances in what stands under its `prototype`. */
   private belowFunction(c: number, d: number, n: ts.Node): void {
+    if (this.belowUnread.has(c)) {
+      // (whatever nobody knows stands under any name in the class and in its prototype, as if they had it themselves: another
+      //  prototype for that would be one that a promise may have as well)
+      const home = this.temp(n);
+      this.emit(["home", home, c], n);
+      for (const o of [home, d]) this.hasAnything(o, c, n);
+      return;
+    }
     const f = this.aboveIs.get(c)!, home = this.temp(n), proto = this.temp(n), some = this.temp(n), none = this.temp(n), name = this.prim("str", n);
     this.emit(["home", home, c], n);
     this.emit(["own", proto, f, "prototype"], n);
@@ -3887,6 +3922,14 @@ class Lowering {
           continue;
         }
         if (lib !== undefined && libraryClasses.has(lib)) this.libraryClass(lib);
+        if (this.belowUnread.has(id)) {
+          // (it has no parent here, and the library's own function for what it inherits from, as any class without one)
+          const theirs = this.temp(t);
+          this.takeAll(t.expression);
+          this.emit(["assume", theirs, this.stranger(t), ["made", "outside"], true], t);
+          this.aboveIs.set(id, sup = theirs);
+          continue;
+        }
         const p = lib !== undefined ? this.libraryIds.get(lib) : this.classNamed(t.expression);
         if (p === undefined) {
           // (what stands there the certificate says, and this is written again with that: `Meant.bases`)
@@ -4005,7 +4048,11 @@ class Lowering {
     }
     this.above = above;
     inInit((self) => this.fields(n, cls, self));
-    if (checked) { this.emit(["cls", d, id, sup], n); this.mark(d, id, n); }
+    if (checked) {
+      this.emit(["cls", d, id, this.belowUnread.has(id) ? null : sup], n);
+      this.mark(d, id, n);
+      if (this.belowUnread.has(id)) this.belowThem(cls, id, d, n);
+    }
     else for (const [k, c] of this.copiesOf(id).entries()) {
       Object.assign(this.classes[c]!, cls, { parent: parents[k]! });
       const any = this.temp(n), q = this.temp(n);
@@ -4015,9 +4062,7 @@ class Lowering {
       this.mark(q, c, n);
       made.set(c, q);
       if (!this.aboveIs.has(c)) continue;
-      this.belowFunction(c, q, n);
-      // (a class that says nothing of its constructor hands on what it is given)
-      if (cls.ctor === null) this.classes[c]!.ctor = this.libraryCode(`${cls.name}.constructor`, 0, true, (_o, fn) => { this.superFunction(c, fn.self, [[], fn.rest!], n); this.emit(["undef", fn.ret], n); }, "nothing");
+      this.belowThem(cls, c, q, n);
     }
     // (what a constructor above has returned gets this class's fields and private members, as if it were the instance)
     if (this.returnsAbove(id)) {
