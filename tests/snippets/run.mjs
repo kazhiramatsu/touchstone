@@ -104,7 +104,7 @@ function run(snippets) {
   }
   if (!proof.finished) return { refused: "more than there is room for" };
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
-  for (const g of unruled(l, proof)) return { refused: `${g.why} in ${g.node.getText(source).slice(0, 80)}` };
+  for (const g of unruled(l, proof, source)) return { refused: `${g.why} in ${g.node.getText(source).slice(0, 80)}` };
   // what the certificate has at each `see`
   const has = new Map();
   // (what an iterator gives is itself here, and an object in Node)
