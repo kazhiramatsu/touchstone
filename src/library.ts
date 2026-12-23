@@ -677,6 +677,7 @@ export function everyName(o: Out, v: number): number {
 }
 /** Code from outside has got hold of what these are of the library's own things. (What such code is handed goes there by itself.) */
 export function holding(o: Out, vs: readonly number[]): void {
+  if (!vs.length) return;
   const own = o.temp();
   for (const v of vs) o.emit(["assume", own, v, ["made", "shared"], true]);
   o.emit(["call", o.temp(), o.nobodys(), undef(o), [own]]);
