@@ -894,7 +894,7 @@ The first try put these facts on every function, which cost tsc-ts 23 MB. They a
 something that is not named as a class, or takes the name `prototype` for a property of such a thing (a variable called so, or
 a text that is compared with it, as a compiler has them, is not that): what else a function may be asked for has a rule anyway.
 
-Without a rule are still: a class that extends a function; `Reflect.construct` with a third argument; an array, a function, a class
+Without a rule are still: a class that extends a function (which has one now, below); `Reflect.construct` with a third argument; an array, a function, a class
 or something from outside as a function's `prototype`, as for any object; and the names that a function has itself
 (`Object.getOwnPropertyNames(f)`), `prototype` among them. Asked of it: 47 new faults in the checker and 13 in the kernel, the
 functions of every kind in `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`made`). Of the
@@ -1139,12 +1139,26 @@ gives. A class has one parent in the IR, and the kernel accepts a class only whe
 - **A function whose end is never reached gives no undefined** from there any more. (Undefined is null here, and null can be
   extended, by a class without a parent that behaves like no other.)
 
-Without a rule stays a class that extends one of several: a mixin that is used for two classes, or twice on one. Its instances are of
-as many sorts, and the program would need a copy of the class for each. So do those that extend what may be undefined (a property that
-is read, a parameter with a default), a function, a proxy, and what comes from outside. Of the library's classes those that had none
+**What is extended may be one of several, or a function, as built** (2026-12-23). `Meant.bases` is a list now.
+
+- **A class for each class above it** (`copies`): a mixin that is used for two classes is two, which have everything in common but their
+  parent. `super(...)` hands each constructor the instances of its own. Which of them is made where, the class above says by a hidden name
+  (`IS`), as it has to be told apart there and not by the kernel. Twelve at most: a mixin that is used in a loop on what it gives has no rule.
+- **The kernel does not ask what else is extended there**, as it does for a class with one parent, so the checker does (`strayBases`): null
+  (which is undefined here), something from outside, a proxy have no rule. What cannot be extended throws, and makes no class.
+- **A property that is extended** (`extends N.C`) is asked for what somebody has put there (`extendable`). Where that is nothing yet it is
+  undefined, and extending it throws; null would have been put there.
+- **A class that extends itself**, or one that extends it, is never made, as long as nothing else gets into the circle.
+- **A function above a class** (`belowFunction`): `super(...)` calls it for the instance, and what it returns is what `new` gives. Its
+  `prototype` is above that of the class. In the IR the class has no parent, so it is given what the function holds, name by name,
+  and whoever asks what it inherits from is given the function (`foundAbove`).
+
+What it does not tell apart: `super.m()` in a mixin calls the method of each class above for all the instances, so `this` there may be said to
+be an instance of the other. Without a rule stay a proxy, what `bind` gives, what comes from outside, null, and a function whose
+`prototype` may be null. Of the library's classes those that had none
 have none now: arrays, promises, typed arrays, `RegExp`, `String`.
 
-Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`.
+Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`. Of what may be one of several, or a function: 23 more faults.
 
 **The `prototype` of a class is written, as built** (2026-12-23). `C.prototype = v` throws in a module, so the store is for all
 that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. A function, an array

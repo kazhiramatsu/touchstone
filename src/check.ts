@@ -2,7 +2,7 @@
 import { dirname, relative } from "node:path";
 import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
-import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
+import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
@@ -131,18 +131,38 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, extending, bases, classOf }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, extending, bases, classOf, copies }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && holds(proof, calledFor(i), theirs));
   const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)) };
-  // (one class for each: where there are several, a class has several parents, for which there is no rule)
-  const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos]));
+  // (what has been found stays in its place, for a class is known by that)
+  const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));
+  for (const [d, c] of copies) numbers.get(c)!.push(d);
+  let more = false;
   for (const [at, q] of extending) {
-    const [c, ...more] = [...new Set(proof.at(q).flatMap(({ value: v }) => (v[0] === "cls" ? [v[1]] : [])))];
-    if (c !== undefined && !more.length && !holds(proof, q, (v) => v[0] === "outside")) found.set(at, p.classes[c]!.library ? p.classes[c]!.name : begins.get(c)!);
+    const all = new Set(found.get(at) ?? []), before = found.has(at) ? all.size : -1, here = proof.at(q).map(({ value: v }) => v), rest = here.filter((v) => v[0] !== "cls");
+    for (const [, c] of here.filter((v) => v[0] === "cls")) all.add(p.classes[c]!.library ? p.classes[c]!.name : based(begins.get(copies.get(c) ?? c)!, numbers.get(copies.get(c) ?? c)!.indexOf(c)));
+    if (rest.some((v) => throwsExtended(p, v))) all.add("");
+    if (rest.some((v) => v[0] === "fn" && makesObjects(p, v[1]))) all.add(FUNCTION);
+    // (where something comes that has no rule it is of no use to look for more of them)
+    if (all.size === before || all.size > PARENTS || (before < 0 &&  !all.size)) continue;
+    found.set(at, [...all]);
+    more = true;
   }
-  return now.meets === meets && now.puts === puts && found.size === bases.size ? undefined : { ...now, bases: found };
+  return now.meets === meets && now.puts === puts && !more ? undefined : { ...now, bases: found };
+}
+/** Of how many classes a class may extend one. */
+const PARENTS = 12;
+/** Is it something that no class can extend? That throws. (Undefined may be null here, which can be.) */
+const throwsExtended = (p: Lowered["program"], v: AVal): boolean => ["prim", "const", "obj", "arr", "nums", "inst", "proto"].includes(v[0]) || (v[0] === "fn" && (p.fns[v[1]]!.makes === "nothing" || p.fns[v[1]]!.makes === "generators"));
+const makesObjects = (p: Lowered["program"], f: number): boolean => p.fns[f]!.makes === "objects" || p.fns[f]!.makes === "unknown";
+/** What stands where a class extends one of several and is none of them. (Where it is a single one the kernel asks.) */
+export function strayBases(l: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
+  const { program: p, extending, bases, classOf, copies, circles, places } = l, begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), sure = (all: readonly string[]): boolean => all.length === 1 && all[0] !== "" && all[0] !== FUNCTION;
+  const known = (c: number, all: readonly string[]): boolean => { if (p.classes[c]!.library) return all.includes(p.classes[c]!.name); const of = copies.get(c) ?? c; return all.includes(based(begins.get(of)!, [of, ...[...copies].filter(([, by]) => by === of).map(([d]) => d)].indexOf(c))); };
+  const outOf = [...circles].flatMap(([q, all]) => proof.at(q).filter(({ value: v }) => !(v[0] === "cls" && all.includes(v[1]))).map(({ value }) => ({ why: `extending ${describe(value, l, proof)}`, node: places[q]!.node })));
+  return outOf.concat([...extending].flatMap(([at, q]) => { const all = bases.get(at); return !all || sure(all) ? [] : proof.at(q).filter(({ value: v }) => !(v[0] === "cls" ? known(v[1], all) : throwsExtended(p, v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "objects" && all.includes(FUNCTION)))).map(({ value }) => ({ why: `extending ${describe(value, l, proof)}`, node: places[q]!.node })); }));
 }
 const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): boolean => q !== undefined && proof.at(q).some(({ value }) => is(value));
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
@@ -168,7 +188,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
-  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = named(lowered, proof);
+  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = [...named(lowered, proof), ...strayBases(lowered, proof)];
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
   if (!verdict.accepted || proof.gaps.length > 0 || more.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));

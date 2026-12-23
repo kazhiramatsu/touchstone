@@ -192,7 +192,8 @@ export function $G(f, v, name) {
   if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); know(firsts, p); setOf(protos, p, f); keep(p); }
   return $F(f, v, name);
 }
-export function $B(f, v, target) { if (target !== undefined && !hasOf(made, v)) { setOf(made, v, ["inst", f]); keep(v); } return v; }
+// (what \`new\` makes of a class below the function is an instance of that)
+export function $B(f, v, target) { if (target !== undefined && !hasOf(classes, target) && !hasOf(made, v)) { setOf(made, v, ["inst", f]); keep(v); } return v; }
 export function $C(c, v, ms, fixed, name) {
   setOf(classes, v, c); setOf(protos, v.prototype, c); keep(v);
   methods(v.prototype, ms);
@@ -456,6 +457,7 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   if (!l.tested) return new Map();
   const { classes } = l.program, isSub = (c: number, of: number): boolean => { for (let q: number | null = c, n = 0; q !== null && n <= classes.length; q = classes[q]!.parent, n++) if (q === of) return true; return false; };
   const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)]));
+  for (const [c, of] of l.copies) names.set(c, names.get(of)!);
   return new Map(l.places.flatMap((p): [ts.Node, string[]][] => ((p.kind === "claim" || p.kind === "given") && p.goal ? [[p.node, classes.flatMap((k, c) => (p.goal!.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []))]] : [])));
 }
 
@@ -506,6 +508,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   const fns = new Map<number, Where>(), classes = new Map<number, Where>(), { program: p } = l;
   for (const [n, f] of l.fnOf) fns.set(f, where(n));
   for (const [n, c] of l.classOf) classes.set(c, where(n));
+  for (const [c, of] of l.copies) classes.set(c, classes.get(of)!);
   // (what several methods of a class of the library's do alike is written once, and a run names the one that it saw)
   const alike = new Map<number, Sight[]>();
   for (const c of p.classes) if (c.library) for (const [k, kind, f] of c.members) if (kind === "method" && f !== null) push(alike, f, [["fn", `${c.name}.${k}`]]);

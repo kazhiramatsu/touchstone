@@ -142,7 +142,7 @@ export function withTests(r: Result): Written {
   const one = (place: Place): void => {
     // (the classes are asked for in the order of their numbers, which is that of the statements that make them: where an
     //  instance of one is asked for, those before it have been made)
-    const of = tested(place.node as ts.Expression, l), goal = place.goal!.filter((c) => !below(c, place.goal!)), all = goal.map((c) => named(decls.get(c)));
+    const of = tested(place.node as ts.Expression, l), goal = [...new Set(place.goal!.filter((c) => !below(c, place.goal!)).map((c) => l.copies.get(c) ?? c))], all = goal.map((c) => named(decls.get(c)));
     // (the function stands where all of them can be named, and has to be seen from here)
     const inner = all.filter((c) => c.block !== file).sort((a, b) => (a.block.end - a.block.pos) - (b.block.end - b.block.pos))[0], block = inner?.block ?? file;
     if (inner && all.some((c) => declared.get(c.name) !== 1)) throw new NoPlace("something else has the name of its class");

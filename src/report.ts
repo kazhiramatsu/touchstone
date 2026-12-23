@@ -10,7 +10,7 @@ function title(r: Result, g: GoalResult): string {
   return `${KIND[p.kind]} \`${name}\``;
 }
 /** What a goal asks for. */
-export const asked = (r: Result, goal: number[]): string => goal.map((c) => r.lowered.program.classes[c]!.name).join(" or ") || `\`${r.lowered.unmet.get(goal)}\`, which nothing in the program is`;
+export const asked = (r: Result, goal: number[]): string => [...new Set(goal.map((c) => r.lowered.copies.get(c) ?? c))].map((c) => r.lowered.program.classes[c]!.name).join(" or ") || `\`${r.lowered.unmet.get(goal)}\`, which nothing in the program is`;
 
 /** The open goals, each once: those that are open by themselves, with the ones that are open because of them. */
 export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
