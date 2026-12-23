@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { calledFor, NUMBERED, putsOn, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { calledFor, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { plain } from "./tables.ts";
 
@@ -131,12 +131,18 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, extending, bases, classOf }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && holds(proof, calledFor(i), theirs));
   const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)) };
-  return now.meets === meets && now.puts === puts ? undefined : now;
+  // (one class for each: where there are several, a class has several parents, for which there is no rule)
+  const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos]));
+  for (const [at, q] of extending) {
+    const [c, ...more] = [...new Set(proof.at(q).flatMap(({ value: v }) => (v[0] === "cls" ? [v[1]] : [])))];
+    if (c !== undefined && !more.length && !holds(proof, q, (v) => v[0] === "outside")) found.set(at, p.classes[c]!.library ? p.classes[c]!.name : begins.get(c)!);
+  }
+  return now.meets === meets && now.puts === puts && found.size === bases.size ? undefined : { ...now, bases: found };
 }
 const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): boolean => q !== undefined && proof.at(q).some(({ value }) => is(value));
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
@@ -223,7 +229,7 @@ function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: numbe
 /** Where the object has it. (`#x` has its class before it.) */
 function kept(k: string): string {
   for (const [symbol, name] of SYMBOLS) if (name === k) return `kept in [Symbol.${symbol}]`;
-  return k === NUMBERED ? "kept under a number or a symbol" : `kept in .${k.replace(/^\ue001\d+/, "")}`;
+  return k === RETURNS ? "given back by the constructor" : k === NUMBERED ? "kept under a number or a symbol" : `kept in .${k.replace(/^\ue001\d+/, "")}`;
 }
 
 /** The way to the place at the node. */

@@ -43,6 +43,8 @@ export interface Out {
   stranger(): number;
   /** Where stands what such code has made with `new`, if there is any: of the program's classes, or of its own below them. */
   readonly madeThere: number | undefined;
+  /** `new` of the class at `f` gives what its constructor has returned as well. */
+  instead(d: number, f: number): void;
   /** The library keeps it where the program can find it again (`Program.kept`). */
   keep(v: number): void;
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
@@ -938,6 +940,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     const [f, list, by] = args;
     if (f === undefined || list === undefined) return false;
     o.emit(["new", d, f, [], applied(o, list)]);
+    o.instead(d, f);
     if (by === undefined) return true;
     const theirs = o.temp(), mine = o.temp(), made = o.temp(), proto = read(o, by, "prototype"), other = o.temp(), none = o.temp(), from = o.temp();
     o.emit(["assume", theirs, f, ["made", "outside"], true]);

@@ -552,7 +552,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [n, q] of l.valueOf) place("value", n, q);
   for (const [n, f] of l.fnOf) {
     const fn = l.program.fns[f]!;
-    place("this", n, fn.self);
+    place("this", n, l.thisOf.get(n) ?? fn.self);
     (n as ts.FunctionLikeDeclaration).parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fn.params[j] ?? fn.rest!));
   }
   // (a text is spelled as the certificate has it)

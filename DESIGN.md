@@ -1040,7 +1040,7 @@ lists that they have there are gone through, most of them once (`getEach`, `invo
 the prover it gives up (`LOOKS` in `src/prove.ts`), and tries one that tells less apart. One value that stands for all that has gone
 out would do away with the rest; the certificate has none.
 
-Without a rule are still: a class that extends something that is no class, and one whose constructor returns a value; the
+Without a rule are still: a class that extends something that is no class, and one whose constructor returns a value (which has one now, below); the
 library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`, `Object.prototype.k = v`); a module
 as a value; a symbol of the language's that is not written out. Asked of it: 240 new faults in the checker and 32 in the
 kernel, and the grammar `handed`. Of the 984 programs 98 more are answered (cannot tell 270 to 172), none wrongly.
@@ -1104,6 +1104,52 @@ would get a property of its own that hides it, so that stays refused.
 Of what else arrays may be given these are refused still, for the tables that the kernel shares do not allow them: an accessor on an
 array under any name (every method of arrays would have to run it), a name that is worked out and may be one that arrays have (`xs[k] = v`
 with a text, also in the trap of a proxy: `Reflect.set(t, k, v, r)`), and any name on an array of numbers.
+
+**What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
+makes it the `this` of every constructor below. This is the lowering's alone too.
+
+- **The class keeps what its constructor returns, under a name of its own** (`RETURNS`), and a class below finds that as it
+  finds what is static. Every `new` of such a class may give what is there, or the instance: which of them, and by which call,
+  nobody says. What is no object is left out: it changes nothing, or is an error in a class with one above it.
+- **In a constructor below, `this` is a place of its own** (`thisOf`): the instance, or what was returned for it. The constructor
+  above is still given the instance.
+- **What was returned gets the fields and the private members of the classes below**, and is no instance of any. So what is
+  known of an instance that has just been made is not said of it: its fields are stored on an object that may have had them.
+  A private accessor may run on it, and is therefore not taken to give the same twice.
+- `Reflect.construct` gives it as `new` does. Code that nobody has read is given all that a class has, and so this too.
+
+An array that is returned to a class with private names stays without a rule, as anything else that is to have one there.
+
+Asked of it: 12 new faults in the checker, and a grammar, `returned`: the classes of `classes`, of which some have a constructor
+that returns an instance of another, what it was given, an object written there or a primitive.
+
+**A private name on anything, as built** (2026-12-23). `o.#x` and `#x in o` had a rule only where TypeScript knew the type of `o`.
+They mean the nearest class around them that declares the name, which the text says by itself, so that is what is asked now.
+(What a class extends stands outside of it.) All that a class in a function makes, however often it is evaluated, has one name:
+that `#x in o` is false therefore says nothing of an instance, as before. Without a rule stays a name in an object literal, and
+an array that is given one.
+
+**What an expression gives is extended, as built** (2026-12-23): `extends mixin(B)`, a variable, a parameter, what a function
+gives. A class has one parent in the IR, and the kernel accepts a class only where nothing but that parent is extended.
+
+- **The certificate says which class it is** (`Meant.bases`). At first such a class has no rule, but what it extends is followed
+  all the same; where that is one class, of the program's or of the library's, the program is written again with it as the parent.
+  That goes on until nothing more is found, as a mixin's class may be what another extends.
+- **Nothing depends on it being right.** Written again, more may come to stand there, and then the kernel has no rule for it.
+- **A function whose end is never reached gives no undefined** from there any more. (Undefined is null here, and null can be
+  extended, by a class without a parent that behaves like no other.)
+
+Without a rule stays a class that extends one of several: a mixin that is used for two classes, or twice on one. Its instances are of
+as many sorts, and the program would need a copy of the class for each. So do those that extend what may be undefined (a property that
+is read, a parameter with a default), a function, a proxy, and what comes from outside. Of the library's classes those that had none
+have none now: arrays, promises, typed arrays, `RegExp`, `String`.
+
+Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`.
+
+**The `prototype` of a class is written, as built** (2026-12-23). `C.prototype = v` throws in a module, so the store is for all
+that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. A function, an array
+or something from outside that becomes the prototype of an object that is there already has no rule: the kernel has none
+(`relinkOf`), and for `Object.create`, which makes the object, there was one before.
 
 ## Others
 

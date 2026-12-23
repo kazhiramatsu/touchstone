@@ -8,9 +8,9 @@
 // GRAMMAR is one of the files beside this one: flow (what is known after a test), names (scopes), data (objects, arrays,
 // conversions), classes, mixed (all of it, one inside of the other), anew (classes that every call makes again, and what
 // extends the library's), keys (names made at run time, and what the library makes of objects), narrow (a property between a
-// test of it and the next read), asked (what a test says of a tag, of a number or by a function), flags (numbers whose bits say
-// what a thing is), born (what an instance has when code first sees it), called (functions called with a `this` that is given
-// to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
+// test of it and the next read), returned (the classes, with constructors that return something), based (those that extend what an expression gives), asked (what a
+// test says of a tag, of a number or by a function), flags (numbers whose bits say what a thing is), born (what an
+// instance has when code first sees it), called (functions called with a `this` that is given to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
 // printing asks for), worked (members under names that are worked out, the library's symbols, `arguments`), handed (what goes to
 // code that nobody has read and what comes from there, and proxies: with few in a batch, as every batch is cut that hands
 // something out), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
