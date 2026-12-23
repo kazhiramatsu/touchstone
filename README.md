@@ -169,8 +169,8 @@ iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `
 library's symbols or as its `constructor`, another prototype for an array, a function or a class, what a program stores on the library's
 own things, their prototypes among them (`Array.prototype.x = 1`; on `globalThis` where the program hands that on),
 on its classes or their prototypes, defines there or deletes from there, or stores as a promise's own `constructor`, a class's
-own `toString` that is deleted from a prototype with none above it, and an accessor that an array's element gets, an object of
-the library's, or a function under a name that is worked out.
+own `toString` that is deleted from a prototype with none above it, and an accessor that an object of
+the library's gets, or a function under a name that is worked out.
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.
 
 What comes from outside is not followed: the answer of a server, what a module without a source here has, and all of Node but

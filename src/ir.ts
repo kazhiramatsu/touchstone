@@ -223,6 +223,8 @@ export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERAT
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such
  *  a name; and where the accessors under a name of which nothing is known. (No property has one of these names.) */
 export const NUMBERED = "\ue001#";
+/** Where an array keeps the functions that it was given for accessors, whatever name those have. (No property has one of these names.) */
+export const ARRAY_GETTERS = "\ue0010get", ARRAY_SETTERS = "\ue0010set";
 export const ANY_NAME = "\ue001*";
 /** And where what the program has stored on an array under a text of which nothing is known, for the names that an array has from the
  *  library. (Under any other it is among those: `arrayKeeps`.) */

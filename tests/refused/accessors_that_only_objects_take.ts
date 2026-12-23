@@ -1,6 +1,6 @@
-// no rule: 7:1, 8:1
-// An accessor under a name that is worked out: a function has `call`, `apply` and `bind`, which are written out as what they do, and
-// an array has its elements and its length.
+// no rule: 7:1
+// An accessor under a name that is worked out: a function has `call`, `apply` and `bind`, which are written out as what
+// they do. (An array takes one.)
 class A { a = 1; }
 class B { b = 2; }
 const name = ["na", "med"].join(""), f: any = (): void => { }, list: any = [1];

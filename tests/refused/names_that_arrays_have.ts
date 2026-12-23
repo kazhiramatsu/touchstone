@@ -1,4 +1,4 @@
-// no rule: 9:1, 10:1, 11:1, 14:1, 17:1
+// no rule: 9:1, 10:1, 11:1, 14:1
 // Who goes through an array asks it for the language's symbols, and its methods ask for its `constructor`: that is written out where it is
 // used, and nobody looks whether the array has something else there. (For its methods they do: rules/names_in_place_of_an_arrays_own.ts.)
 import { inspect } from "node:util";

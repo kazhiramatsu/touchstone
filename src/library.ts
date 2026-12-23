@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind } from "./ir.ts";
+import { ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind } from "./ir.ts";
 import { sharedNames } from "./tables.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
@@ -1019,6 +1019,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     const x = o.temp();
     o.emit(k !== undefined ? ["get", x, v, k] : ["index", x, v, key ?? undef(o)]);
     o.emit(["copy", d, o.alsoPut(x, k)]);
+    if (rest.length) forAnother(o, v, ARRAY_GETTERS);
     return !rest.length;
   },
   // (and with one of its own it is that which gets the property, whatever setter it has. The setters of the object are left to the same)
@@ -1026,7 +1027,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     if (v === undefined) return false;
     const k = keys?.[1], w = value ?? undef(o), [to] = rest;
     if (to === undefined) o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
-    else { const on = objectsOf(o, to); o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); }
+    else { const on = objectsOf(o, to); o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); forAnother(o, v, ARRAY_SETTERS); }
     o.emit(["prim", d, "bool"]);
     return !rest.length;
   },
@@ -1154,6 +1155,15 @@ export function refusedWhere(o: Out, x: number, why: string): void {
   o.emit(["undef", none]);
   o.emit(["call", o.temp(), g, none, []]);
 }
+/** An array's accessor would run there for something else than the array. */
+function forAnother(o: Out, v: number, which: string): void {
+  if (!o.accessors.size) return;
+  const lists = o.temp(), f = o.temp(), some = o.temp();
+  o.emit(["assume", lists, v, ["arr"], true]);
+  o.emit(["own", f, lists, which]);
+  o.emit(["assume", some, f, ["has", "toString"], true]);
+  refusedWhere(o, some, "an array's accessor that runs for another `this`");
+}
 /** What has these at the front of its path calls nobody but what it is given. All else that the library has may call what it keeps:
  *  `console.log` asks a stream, whose listeners the program may have written. */
 export const OF_THE_LANGUAGE = /^(?:Array|ArrayBuffer|Atomics|BigInt|BigInt64Array|BigUint64Array|Boolean|DataView|Date|Error|Float32Array|Float64Array|Function|Int16Array|Int32Array|Int8Array|Intl|Iterator|JSON|Map|Math|Number|Object|Promise|Proxy|Reflect|RegExp|Set|SharedArrayBuffer|String|Symbol|Uint16Array|Uint32Array|Uint8Array|Uint8ClampedArray|WeakMap|WeakRef|WeakSet|decodeURI|decodeURIComponent|encodeURI|encodeURIComponent|isFinite|isNaN|parseFloat|parseInt)(?:\.|$)/;
@@ -1257,9 +1267,10 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     //  the library's classes may be read by the library itself, which asks no accessor of its own: a promise's
     //  `constructor`)
     // (whoever has something from outside gets the accessor)
-    const on = o.temp(), its = o.temp(), known = o.temp();
+    const on = o.temp(), its = o.temp(), known = o.temp(), list = o.temp();
     o.gives(mine, at);
-    o.emit(["assume", on, at, ["there", mine], true]);
+    o.emit(["assume", list, at, ["there", mine], true]);
+    ofArrays(o, on, list, key, k, mine, which);
     o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : [which, on, k, mine]);
     o.emit(["assume", its, o.theirs(at), ["there", mine], true]);
     o.emit(["assume", known, its, ["made", "outside"], false]);
@@ -1286,6 +1297,25 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
   for (const [of, b] of [[fn, "name"], [fn, "length"], [proto, "constructor"]] as const) if (k === undefined || k === b) {
     const v = where(o, b === "name" ? prim(o, "str") : b === "length" ? prim(o, "num") : read(o, proto, b), yes);
     o.emit(k === undefined ? ["defineIndex", of, key, v] : ["define", of, k, v]);
+  }
+}
+/** An array has no accessor in the kernel. What its getter gives it holds under the name, and what is stored there the setter is called
+ *  with: whoever reads it, by a method, a loop or a spread, finds that, and in which order the two are done nobody says. The others are
+ *  left at `on`. (That a getter may run wherever an element is read `effect` knows, and `named` in check.ts of an array from which others
+ *  inherit, for which it has another `this`.) */
+function ofArrays(o: Out, on: number, at: number, key: number, k: string | undefined, f: number, which: "getter" | "setter"): void {
+  const some = o.temp(), arrays = o.temp(), v = o.temp();
+  o.emit(["assume", on, at, ["arr"], false]);
+  o.emit(["assume", some, at, ["arr"], true]);
+  // (`Array.prototype` is one, too)
+  o.emit(["assume", arrays, some, ["made", "shared"], false]);
+  o.emit(["define", arrays, which === "getter" ? ARRAY_GETTERS : ARRAY_SETTERS, f]);
+  if (which === "getter") {
+    o.emit(["call", v, f, arrays, []]);
+    o.emit(k === undefined ? ["defineIndex", arrays, key, v] : ["define", arrays, k, v]);
+  } else {
+    o.emit(k === undefined ? ["index", v, arrays, key] : ["own", v, arrays, k]);
+    o.emit(["call", o.temp(), f, arrays, [v]]);
   }
 }
 /** A descriptor of what the value has under the name: its `value` as a read gives it, which is more than the property has
@@ -1320,6 +1350,7 @@ function descriptor(o: Out, v: number, key: number | undefined, k: string | unde
   for (const [a, get] of [["get", true], ["set", false]] as const) {
     const f = o.temp();
     o.emit(["accessor", f, v, k ?? null, get]);
+    if (o.accessors.size) { const lists = o.temp(); o.emit(["assume", lists, v, ["arr"], true]); o.emit(["own", f, lists, get ? ARRAY_GETTERS : ARRAY_SETTERS]); }
     o.emit(["undef", f]);
     o.emit(["copy", f, where(o, foreign(o), theirs)]);
     // (where one from outside stands, what was found is not that itself)

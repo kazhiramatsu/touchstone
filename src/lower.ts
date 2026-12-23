@@ -2159,14 +2159,17 @@ class Lowering {
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
     const numbered = this.numbered ??= this.accessors.some(isIndexed);
     switch (i[0]) {
-      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": case "elem": case "values":
+      case "prim": case "const": case "undef": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": 
       // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
       //  delete takes away the narrowing asks of `deletes`)
       case "getter": case "setter": case "throw": case "catch": case "norule": case "delete": return undefined;
       // (one that has been made for this call, or for this literal)
-      case "spread": return undefined;
+      // (what is gone through may be an array with a getter)
+      case "elem": case "spread": return numbered ? is({ any: true }) : undefined;
+      case "values": return this.accessors.size ? is({ any: true }) : undefined;
       case "assign": return ts.isCallExpression(node) || this.accessors.size ? is({ any: true }) : undefined;
-      case "lib": case "putElem": return is({ names: [INDEX] });
+      case "putElem": return is(numbered ? { any: true } : { names: [INDEX] });
+      case "lib": return is({ names: [INDEX] });
       case "coerce": return is({ guards: [guard(i[1], ...object)] });
       // (the first line of an error's stack is made when somebody asks for that, by whatever name)
       case "get": return i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));

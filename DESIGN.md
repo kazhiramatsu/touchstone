@@ -619,8 +619,7 @@ they add.
   `Object.prototype.hasOwnProperty.call(o, k)`) are functions of the library with a receiver that the program gives: they
   belong to the functions of the library as values, and what is stored into one of the library's prototypes stays
   refused (it would show in every object, and no rule follows that).
-- **What stays refused**: an accessor on an array's element (every read of an element, the library's among them, would have
-  to ask it), a prototype that the program spells by a name it makes as it runs (`maySpell`), and a store into the library's
+- **What stays refused**: a prototype that the program spells by a name it makes as it runs (`maySpell`), and a store into the library's
   prototypes.
 
 **Slices**, each with its rules, the kernel's check and its proof, the prover, the lowering, and tests in `tests/rules`,
@@ -645,8 +644,8 @@ class), and ends with the reader's questions (`tests/review/questions.py`) for i
 the name, or under any. `Object.defineProperty`, `defineProperties`, `getOwnPropertyDescriptor(s)`, `getOwnPropertyNames`,
 `getOwnPropertySymbols` and `Reflect`'s `defineProperty`, `getOwnPropertyDescriptor`, `ownKeys`, `has`, `get`, `set`,
 `deleteProperty`, `isExtensible` and `preventExtensions` have rules (`defined` and `descriptor` in `src/library.ts`). Still
-refused: an accessor of a function from outside, under a name that is worked out, of an array's element, and of an object of
-the library's, which the library itself reads without asking (a promise's `constructor`); `Reflect.get` and `Reflect.set`
+refused: an accessor of a function from outside, under a name that is worked out, of an array's element (which has one now, below), and of
+an object of the library's, which the library itself reads without asking (a promise's `constructor`); `Reflect.get` and `Reflect.set`
 with a receiver of their own, which a spread may hand them; and the names of a function, which have `prototype` among them
 (what may be counted leaves it out: `Object.keys`). Of the 941 programs 20 more are answered (cannot tell 473 to 453) and none
 otherwise; tsc-ts answers as it did, in the same memory: a holder for an instance's own accessor is made only where an
@@ -1151,8 +1150,21 @@ which the kernel would need a rule.
 value is asked for a number, and whoever gives it an accessor gets an error. An array of numbers has its length from its prototype and
 would get a property of its own that hides it, so that stays refused.
 
-Of what else arrays may be given these are refused still, for the tables that the kernel shares do not allow them: an accessor on an
-array under any name (every method of arrays would have to run it), and any name on an array of numbers.
+**An array's accessors, as built** (2026-12-23): `Object.defineProperty(xs, 0, { get, set })`, under any name. The kernel has none for an
+array, and needs none (`ofArrays` in src/library.ts):
+
+- **What the getter gives stands in the array**, under the name. So every method, loop, spread and pattern finds it, and the getter is
+  called once where it is defined, for no instruction has a time.
+- **The setter is called with all that the array may have there.** What is stored stays there as well, which is more than is true.
+- **It may run wherever an element is read or stored** (`effect`): what a test has said does not hold beyond a loop over an array, a
+  pattern or a spread, in a program that gives anything an accessor under a number.
+- **Its `this` is the array.** Where something else asks, there is no rule: what inherits from such an array (`named` in check.ts) and
+  `Reflect.get` and `Reflect.set` with a receiver. Code from outside, a proxy among it, finds the functions on the array under names of
+  their own (ARRAY_GETTERS), and so does a descriptor.
+
+Asked of it: 10 new faults in the checker, and 60 small programs beside Node.
+
+Of what else arrays may be given any name on an array of numbers is refused still.
 
 **What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
 makes it the `this` of every constructor below. This is the lowering's alone too.

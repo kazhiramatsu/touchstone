@@ -6,7 +6,7 @@ import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { calledFor, CUSTOM, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { ARRAY_GETTERS, ARRAY_SETTERS, calledFor, CUSTOM, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { asksArrays, plain } from "./tables.ts";
 
@@ -176,9 +176,13 @@ export function named({ program: p, at, prototypeAt }: Lowered, proof: Proof): {
   const lost = prototypeAt && holds(proof, p.out, (v) => v[0] === "shared") ? [{ why: "code from outside that has got one of the library's own things, in a program that has a prototype of the library's", node: prototypeAt }] : [];
   // (a trap that was told one of the language's symbols may store under it on another proxy, whose trap is told no more than that it is one)
   const told = p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => (i[0] === "setIndex" || i[0] === "defineIndex") && holds(proof, i[1], (v) => v[0] === "outside") && holds(proof, i[2], (v) => v[0] === "const" && v[2] !== CUSTOM && asksArrays(v[2]) === "symbol")));
+  // (an array's accessor has been called for the array alone: what inherits from that would have it run for itself)
+  const runs = p.fns.flatMap(({ code }, f) => (!proof.runs(f) ? [] : code)), own = new Set(runs.flatMap((i) => (i[0] === "define" && (i[2] === ARRAY_GETTERS || i[2] === ARRAY_SETTERS) ? proof.at(i[1]).flatMap(({ value: v }) => (v[0] === "arr" ? [JSON.stringify(v)] : [])) : [])));
+  const inherited = (i: Instr): boolean => own.size > 0 && holds(proof, i[0] === "relink" ? i[2] : (i[0] === "set" || i[0] === "define" || i[0] === "preset") && (i[2] === "__proto__" || i[2] === "prototype") ? i[3] :
+    (i[0] === "setIndex" || i[0] === "defineIndex") && holds(proof, i[2], (v) => v[0] === "const" && (v[2] === "__proto__" || v[2] === "prototype")) ? i[3] : undefined, (v) => own.has(JSON.stringify(v)));
   return lost.concat(p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
-    const own = given(proof, i, told);
-    return [...(callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [why] : []), ...(own?.is === "symbol" ? [`giving an array something ${own.k === undefined ? "under a symbol that nobody knows" : kept(own.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
+    const put = given(proof, i, told);
+    return [...(callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [why] : []), ...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
 }
 type Given = { is: "member" | "symbol"; k?: string } | undefined;

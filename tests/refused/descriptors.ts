@@ -1,6 +1,7 @@
-// no rule: 5:1, 7:1, 9:13, 9:60, 12:1
-// What has no rule of what a descriptor gives: an accessor of an array's element, which every read of an element would have to
-// ask; one of an object of the library's, which the library reads without asking it; and the symbols of what is the library's.
+// no rule: 7:1, 9:13, 9:60, 12:1
+// What has no rule of what a descriptor gives: an accessor of an object of the library's, which the library reads without asking it,
+// and the symbols of what is the library's. (An array's element may have one: rules/accessors_of_arrays.ts.)
+//
 const xs: any[] = [1];
 Object.defineProperty(xs, 0, { get() { return 5; } });
 const m = new Map<number, number>();
