@@ -1090,6 +1090,22 @@ that is worked out. Until then a member was its constant and the enum itself was
 
 Asked of it: 22 new faults in the checker. Of the programs that had no answer for their enums alone 6 are proved.
 
+**Namespaces, as built** (2026-12-23): a namespace was a declaration without a rule.
+
+- **It is an object that its statement fills in** (`space`), as an enum is, and where a function, a class or an enum has the name
+  it fills that in (`filled`). One in another is a property, and so the declaration fills in what is there by that name, whoever put it
+  there.
+- **A variable that it exports is a property and nothing else** (`spaceOf`), whether it is read as `N.v` or as `v`. So every `v`
+  within is read from the object and stored into it, and `v()` is a call with the namespace for `this`. A function, a class or an enum that
+  it exports is a variable of the body too, and gets into the object where its statement stands.
+- **What the two translations write differently has no rule**: a bare name for what *another* declaration of the namespace exports
+  (TypeScript writes `N.v`, Node leaves the name, which is nothing), a namespace in a block, one with something in it that has its
+  name, a pattern whose names are exported (`const [a] = xs` is read by a number, or as an iterator does). Without one are also a
+  function that is exported and assigned, `export { a }`, and `import a = N.b`.
+
+Asked of it: 22 new faults in the checker, and the grammar `spaces`, whose snippets were run in both translations besides. 5 programs are
+proved by it.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

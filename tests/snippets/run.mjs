@@ -13,7 +13,7 @@
 // to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
 // printing asks for), worked (members under names that are worked out, the library's symbols, `arguments`), handed (what goes to
 // code that nobody has read and what comes from there, and proxies: with few in a batch, as every batch is cut that hands
-// something out), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
+// something out), yields (generators), spaces (namespaces and enums), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
 // in what each snippet is written, where that is not a function of its own: one of `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

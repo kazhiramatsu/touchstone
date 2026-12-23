@@ -225,6 +225,14 @@ const isName = (n: ts.StringLiteralLike): boolean => {
 const thisOf = (s: ts.Signature | undefined): ts.Symbol | undefined => (s as unknown as { thisParameter?: ts.Symbol } | undefined)?.thisParameter;
 
 const inside = (n: ts.Node, of: ts.Node): boolean => n.pos >= of.pos && n.end <= of.end;
+/** Does the namespace leave anything at run time? (TypeScript itself says so: one of types alone does not.) */
+const leavesSpace = (n: ts.ModuleDeclaration): boolean => (ts as unknown as { getModuleInstanceState(n: ts.ModuleDeclaration): number }).getModuleInstanceState(n) !== 0;
+/** The namespace, by one of its declarations, that exports what is declared there: a property of its object. */
+function exportedFrom(d: ts.Node): ts.ModuleDeclaration | undefined {
+  if (ts.isModuleDeclaration(d) && ts.isModuleDeclaration(d.parent)) return d.parent;      // (`namespace A.B { }`)
+  const v = ts.isBindingElement(d) ? ts.walkUpBindingElementsAndPatterns(d) : d, s = ts.isVariableDeclaration(v) ? v.parent.parent : v;
+  return s.parent && ts.isModuleBlock(s.parent) && modified(s, K.ExportKeyword) ? s.parent.parent : undefined;
+}
 /** Does the code make an instance itself, and not only a function in it? */
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is it the pattern on the left of an assignment? */
@@ -403,6 +411,9 @@ class Lowering {
   /** Those that are asked for something else than one of their members by its name, and the member accesses that store or delete. */
   private readonly enumsAsObjects = new Set<ts.Declaration | undefined>();
   private readonly overwritten = new Set<ts.Node>();
+  /** Has the program namespaces? And in how many of them is what is being written? */
+  private spaces = false;
+  private within = 0;
   /** The names that have an accessor somewhere: a method called by such a name may be what a getter gives. */
   private readonly accessors = new Names();
   /** The classes that have an accessor of the name for their instances; and the names that something else has one of, or a class
@@ -715,8 +726,10 @@ class Lowering {
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n)) {
-        const s = this.symbol(n);
-        if (s && s.flags & ts.SymbolFlags.Enum && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) {
+        const s = this.meaning(n);
+        // (one that a namespace exports is that one's property, which one gets at in other ways)
+        const exported = s !== undefined && this.spaces && s.declarations?.some(exportedFrom);
+        if (s && s.flags & ts.SymbolFlags.Enum && (exported || !ts.isEnumDeclaration(n.parent)) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) {
           const use = this.enumUse(n, s);
           if (use !== "a member") this.enumsAsObjects.add(key(s));
           if (use === "a value") this.enumsAsValues.add(key(s));
@@ -724,6 +737,7 @@ class Lowering {
       }
       ts.forEachChild(n, walk);
     };
+    this.spaces = this.file.statements.some(ts.isModuleDeclaration);
     walk(this.file);
     for (const d of decls) {
       const s = d.name && this.checker.getSymbolAtLocation(d.name);
@@ -843,7 +857,7 @@ class Lowering {
       // (what the library looks for under its own symbols, and has nowhere else by such a name. A text that is not the name of
       //  anything where it stands is followed: prove.ts)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n) && isName(n)) && ownSymbols.has(n.text) && !ts.isPartOfTypeNode(n) && !ts.isTypeElement(n.parent) && !(ts.isPropertyAccessExpression(n.parent) && this.libraryName(n.parent.expression) === "Symbol")) this.emit(["norule", `the library's symbol ${n.text}`], n);
-      if (name && ts.isIdentifier(name) && (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isFunctionLike(n) && !ts.isMethodDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n))) {
+      if (name && ts.isIdentifier(name) && (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isFunctionLike(n) && !ts.isMethodDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) || ts.isModuleDeclaration(n))) {
         this.names.set(name.text, (this.names.get(name.text) ?? 0) + 1);
         // (Node's own translation, for one, gives a module's `const Infinity` another name and leaves its uses as they are)
         if (/^(undefined|NaN|Infinity)$/.test(name.text)) this.emit(["norule", `a declaration of ${name.text}, which is not the same variable in everything that makes JavaScript of TypeScript`], name);
@@ -1098,14 +1112,42 @@ class Lowering {
 
   // ----- names and types -----
 
+  /** The variable, the function or the class that the name stands for: none where it stands for a property of a namespace. */
   private symbol(id: ts.Identifier): ts.Symbol | undefined {
+    const s = this.meaning(id);
+    return s && this.spaceOf(id, s) ? undefined : s;
+  }
+  /** The namespace whose property the name stands for where it is read: a variable that one exports is nothing else, and what
+   *  another declaration of the namespace exports is found in the object that they share. */
+  private spaceOf(id: ts.Identifier, s: ts.Symbol): ts.ModuleDeclaration | undefined {
+    if (!this.spaces) return undefined;
+    const by = (s.declarations ?? []).filter((d) => !ts.isTypeOnlyImportOrExportDeclaration(d)), of = by.map(exportedFrom).filter((n) => n !== undefined);
+    return of.length && (s.flags & ts.SymbolFlags.Variable || !of.some((n) => inside(id, n.body!))) ? of[0] : undefined;
+  }
+  /** Reads what the name stands for in the namespace. */
+  private ofSpace(e: ts.Identifier, s: ts.Symbol, space: ts.ModuleDeclaration): number {
+    const why = this.noExport(e, s);
+    if (why) return this.refuse(e, `${e.text}, ${why}`);
+    const d = this.temp(e);
+    this.emit(["get", d, this.objectOf(space), s.name], e);
+    return this.alsoPut(d, s.name, e);
+  }
+  /** (Of what another declaration of the namespace exports Node's own translation leaves the bare name there: that is nothing, or
+   *  something else that is called so.) */
+  private noExport(e: ts.Identifier, s: ts.Symbol): string | undefined {
+    const by = s.declarations!, there = by.some((d) => { const n = exportedFrom(d); return n && inside(e, n.body!); });
+    return by.some((d) => ambient(d)) ? "which a namespace only says that it has" : this.unseen(e, s) || this.namedOtherwise(e, s) || !there || s.name === "__proto__" ? "which is not the same export in everything that makes JavaScript of TypeScript" : undefined;
+  }
+  /** The place of the namespace's object. */
+  private objectOf(space: ts.ModuleDeclaration): number { return this.variable(this.checker.getSymbolAtLocation(space.name)!); }
+  private meaning(id: ts.Identifier): ts.Symbol | undefined {
     return ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id ? this.checker.getShorthandAssignmentValueSymbol(id.parent) : this.checker.getSymbolAtLocation(id);
   }
   /** Is the name the program's at run time too? What is only declared is not there, nor is a function's signature that no
    *  body follows: JavaScript then finds another variable by the name, of an outer function or the library's. */
   private inProgram(s: ts.Symbol): boolean {
     return s.declarations?.some((d) => d.getSourceFile() === this.file && !ambient(d) && (ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d) || ts.isClassLike(d) ||
-      ts.isFunctionExpression(d) || ts.isEnumDeclaration(d) || ts.isEnumMember(d) || (ts.isFunctionDeclaration(d) && d.body !== undefined))) === true;
+      ts.isFunctionExpression(d) || ts.isEnumDeclaration(d) || ts.isEnumMember(d) || (ts.isModuleDeclaration(d) && leavesSpace(d)) || (ts.isFunctionDeclaration(d) && d.body !== undefined))) === true;
   }
   /** Is the name declared in the body of a function in whose parameters it is used? JavaScript does not look there. */
   private unseen(e: ts.Identifier, s: ts.Symbol): boolean {
@@ -1120,7 +1162,8 @@ class Lowering {
     // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
     e = inParens(e);
     if (!ts.isIdentifier(e)) return undefined;
-    const s = this.symbol(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
+    const s = this.meaning(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
+    if (s && this.spaceOf(e, s)) return undefined;
     if (d && this.program.isSourceFileDefaultLibrary(d.getSourceFile())) return e.text;
     const by = d && ts.findAncestor(d, ts.isImportDeclaration);
     if (by) {
@@ -2217,6 +2260,8 @@ class Lowering {
   /** The global `undefined`. (A parameter may have the name too.) */
   private isUndefined(e: ts.Expression): boolean { return ts.isIdentifier(e) && e.text === "undefined" && !this.symbol(e)?.declarations?.length; }
   private identifier(e: ts.Identifier): number {
+    const all = this.meaning(e), space = all && this.spaceOf(e, all);
+    if (space) return this.ofSpace(e, all, space);
     const s = this.symbol(e);
     if (this.isUndefined(e)) return this.undef(e);
     // (inside of an enum its members have names)
@@ -2284,7 +2329,7 @@ class Lowering {
    *  An arrow function sees that of the function around it, and a member's name that is worked out that around the class. */
   private argumentsOf(e: ts.Identifier): number | undefined {
     let below: ts.Node = e, f: ts.Node | undefined = e.parent;
-    for (; f && !(isFunction(f) && !ts.isArrowFunction(f) && f.name !== below); below = f, f = f.parent) if (ts.isPropertyDeclaration(f) && f.initializer === below || ts.isClassStaticBlockDeclaration(f)) return undefined;
+    for (; f && !(isFunction(f) && !ts.isArrowFunction(f) && f.name !== below); below = f, f = f.parent) if (ts.isPropertyDeclaration(f) && f.initializer === below || ts.isClassStaticBlockDeclaration(f) || ts.isModuleDeclaration(f)) return undefined;
     // (of the module itself there is none: the name is not declared, which throws, and to `typeof` it is undefined)
     if (!f) return this.undef(e);
     const id = this.fnOf.get(f);
@@ -2315,7 +2360,7 @@ class Lowering {
   private noVariable(e: ts.Identifier, s: ts.Symbol | undefined): string | undefined {
     return !s || !this.inProgram(s) ? "which the program does not declare" : this.unseen(e, s) ? "which a parameter's default value does not see"
       : this.namedOtherwise(e, s) ? "which is not the same variable in everything that makes JavaScript of TypeScript"
-      : s.flags & ts.SymbolFlags.Enum && this.assigned.get(key(s))?.length ? "an enum that is assigned" : s.flags & ts.SymbolFlags.EnumMember && this.assigned.get(key(s))?.length ? "an enum's member that is assigned as a variable" : undefined;
+      : s.flags & (ts.SymbolFlags.Enum | ts.SymbolFlags.ValueModule) && this.assigned.get(key(s))?.length ? "an enum or a namespace that is assigned" : s.declarations?.some(exportedFrom) && this.assigned.get(key(s))?.length ? "a function or a class that a namespace exports and that is assigned" : s.flags & ts.SymbolFlags.EnumMember && this.assigned.get(key(s))?.length ? "an enum's member that is assigned as a variable" : undefined;
   }
 
   private object(e: ts.ObjectLiteralExpression): number {
@@ -2443,14 +2488,36 @@ class Lowering {
     return out;
   }
   /** The object that a declaration fills in: what the name stands for already, by a declaration before this one, or a new one.
-   *  (Before the first of them has run there is none.) */
-  private filled(n: ts.EnumDeclaration, s: ts.Symbol): number {
-    const q = this.variable(s), o = this.temp(n);
-    this.emit(["undef", q], n);
-    this.emit(["obj", o], n);
-    this.emit(["copy", q, o], n);
-    if (s.declarations!.length > 1) for (const t of ["object", "function"]) this.emit(["assume", o, q, ["typeof", t], true], n);
+   *  (Before the first of them has run there is none. Of a class or a function beside it the name is that, and nothing before.) */
+  private filled(n: ts.EnumDeclaration | ts.ModuleDeclaration, s: ts.Symbol): number {
+    const q = this.variable(s), o = this.temp(n), space = exportedFrom(n), more = s.declarations!.length > 1 || space !== undefined;
+    const there = s.declarations!.some((d) => d.parent === n.parent && !ambient(d) && (ts.isClassDeclaration(d) || ts.isFunctionDeclaration(d) && d.body !== undefined));
+    if (!there) this.emit(["undef", q], n);
+    if (space) { const was = this.temp(n); this.emit(["get", was, this.objectOf(space), s.name], n); this.emit(["assume", q, was, ["typeof", "undefined"], false], n); }
+    if (!there || space) { this.emit(["obj", o], n); this.emit(["copy", q, o], n); }
+    if (more) for (const t of ["object", "function"]) this.emit(["assume", o, q, ["typeof", t], true], n);
+    if (space) this.emit(["set", this.objectOf(space), s.name, o], n);
     return o;
+  }
+  /** A namespace is an object too, which its statement fills in as a function's body would run, once. (Node's own translation makes a
+   *  `var` of one that stands in a block, and takes what has the namespace's name in it for the namespace here and there.) */
+  private space(n: ts.ModuleDeclaration): void {
+    const named = (x: ts.Node): boolean => { const own = (x as ts.NamedDeclaration).name; return own !== undefined && ts.isIdentifier(own) && own.text === n.name.text && !ts.isPropertyAccessExpression(x) && !ts.isClassElement(x) && !ts.isObjectLiteralElement(x) && !ts.isTypeElement(x) && !ts.isEnumMember(x) || (ts.forEachChild(x, (c) => named(c) || undefined) ?? false); };
+    if (!leavesSpace(n)) { this.takeAll(n); return; }
+    if (!n.body || ts.isIdentifier(n.body) || !(ts.isSourceFile(n.parent) || ts.isModuleBlock(n.parent) || ts.isModuleDeclaration(n.parent)) || named(n.body)) { this.refuse(n, "a namespace in a block, or with something in it that has its name"); return; }
+    this.takeModifiers(n);
+    this.take(n.name, n.body);
+    this.makers.set(n, "obj");
+    this.filled(n, this.checker.getSymbolAtLocation(n.name)!);
+    this.within++;
+    if (ts.isModuleBlock(n.body)) this.block(n.body.statements); else this.space(n.body);
+    this.within--;
+  }
+  /** What a namespace exports becomes its object's property where its statement has run. */
+  private exported(s: ts.ClassDeclaration | ts.FunctionDeclaration, d: number): void {
+    const space = exportedFrom(s);
+    if (!space) return;
+    if (s.name && !modified(s, K.DefaultKeyword)) this.emit(["set", this.objectOf(space), s.name.text, d], s); else this.refuse(s, "a default export of a namespace");
   }
   /** Writes what the statement of an enum does: `E[E["A"] = 1] = "A"`, and for a text `E["A"] = "a"`. Which of the two it is for what
    *  is worked out as the program runs both are said. */
@@ -2906,10 +2973,14 @@ class Lowering {
       if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
       return d;
     }
-    const f = this.expr(c);
+    // (what is a namespace's property is called for that. It has no value of its own to be recorded: who takes it out of there
+    //  calls it for nothing)
+    const all = ts.isIdentifier(c) ? this.meaning(c) : undefined, space = all && this.spaceOf(c as ts.Identifier, all), self = this.undef(e);
+    if (space) { this.take(c); this.emit(["copy", self, this.objectOf(space)], e); }
+    const f = space ? this.ofSpace(c as ts.Identifier, all, space) : this.expr(c);
     const args = this.given(e);
     const d = this.temp(e);
-    this.emit(["call", d, f, this.undef(e), ...args], e);
+    this.emit(["call", d, f, self, ...args], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
@@ -2942,7 +3013,7 @@ class Lowering {
   }
 
   /** May the code here wait? In an async function, and at the top of the module. */
-  private awaits(): boolean { return this.waiting !== undefined || this.asyncGenerator || this.fn === 0; }
+  private awaits(): boolean { return this.waiting !== undefined || this.asyncGenerator || (this.fn === 0 && !this.within); }
   /** What a function gives back: a generator's object keeps it (an async generator's what it waits for), and an async
    *  function's promise is settled by it. */
   private returned(v: number, at: ts.Node): void {
@@ -3114,6 +3185,12 @@ class Lowering {
     }
     if (isPattern(t)) { const v = value(); this.takeApart(t, v, types, this.partsOf(t), from); return v; }
     if (ts.isIdentifier(t)) {
+      const all = this.meaning(t), space = all && this.spaceOf(t, all);
+      if (space) {
+        const v = value(), why = all.flags & ts.SymbolFlags.Variable ? this.noExport(t, all) : "which another declaration of the namespace exports";
+        if (why) this.refuse(t, `an assignment to ${t.text}, ${why}`); else this.emit(["set", this.objectOf(space), all.name, v], t);
+        return v;
+      }
       const s = this.symbol(t);
       const v = value(), why = this.noVariable(t, s);
       if (s && !why) this.emit(["copy", this.variable(s), v], t);
@@ -3623,10 +3700,11 @@ class Lowering {
       }
       case K.ExportDeclaration: {
         const e = s as ts.ExportDeclaration;
-        if (e.moduleSpecifier) this.refuse(s, "an export from another module"); else this.takeAll(s);
+        if (e.moduleSpecifier) this.refuse(s, "an export from another module"); else if (this.within) this.refuse(s, "an export of names in a namespace"); else this.takeAll(s);
         return;
       }
-      case K.ClassDeclaration: this.classLike(s as ts.ClassDeclaration); return;
+      case K.ModuleDeclaration: this.space(s as ts.ModuleDeclaration); return;
+      case K.ClassDeclaration: this.exported(s as ts.ClassDeclaration, this.classLike(s as ts.ClassDeclaration)); return;
       case K.FunctionDeclaration: {
         const f = s as ts.FunctionDeclaration;
         if (!f.body) { this.takeAll(s); return; }        // an overload's signature: a type
@@ -3636,6 +3714,7 @@ class Lowering {
         this.refined = refined.slice(0, this.known);
         this.emit(["fn", d, this.lowerFunction(f)], s);
         this.refined = refined;
+        this.exported(f, d);
         return;
       }
       case K.VariableStatement: this.takeModifiers(s); this.declarations((s as ts.VariableStatement).declarationList); return;
@@ -3727,7 +3806,17 @@ class Lowering {
     for (const d of l.declarations) {
       if (this.caught(l, d)) { this.refuse(d, "a var with the name of a caught value"); continue; }
       this.take(d, d.exclamationToken);
+      const space = exportedFrom(d);
+      if (space && !ts.isIdentifier(d.name)) { this.refuse(d, "a pattern whose names a namespace exports"); continue; }
       const v = d.initializer ? this.expr(d.initializer) : this.undef(d);
+      if (space) {
+        // (one without a value is not there until it gets one, whatever there is by its name)
+        const o = this.objectOf(space), k = (d.name as ts.Identifier).text, goal = this.goalOf(d.type ? this.checker.getTypeFromTypeNode(d.type) : this.typeOf(d));
+        this.take(d.name);
+        if (d.initializer) this.emit(["set", o, k, v], d);
+        if (goal) this.askField(`${space.name.text}.${k}`, d, goal, o, k);
+        continue;
+      }
       this.bindName(d.name, v, d);
       // (a `var` is undefined before its declaration has run)
       if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
