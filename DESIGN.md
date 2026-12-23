@@ -222,7 +222,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
 | the tables, every sort of value and every name | 350,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 695 programs, 344,000 values seen, none missing; with a function at every position 683 programs and 564,000 values |
-| the kernel | 1,126 lines, its rules, tables and the form of programs 1,834, the proof 4,720 |
+| the kernel | 1,114 lines, its rules, tables and the form of programs 1,834, the proof 4,734 |
 | tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 34 seconds, of which the kernel has 5, and 2.1 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
