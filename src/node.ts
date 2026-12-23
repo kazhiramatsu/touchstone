@@ -87,7 +87,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
     },
   }),
   ["setImmediate", (o, [f, ...args], d, _said, more) => { timed(o, f, args, more, d); return true; }], ["clearImmediate", forgets],
-  ...SHARED.flatMap((m) => of(m, { publish })),
+  ...SHARED.flatMap((m) => of(m, { publish, isPublished: (o, _args, d) => { o.emit(["prim", d, "bool"]); return true; } })),
 ]);
 
 export const nodeNews = new Map<string, LibraryCall>([
@@ -119,7 +119,7 @@ export const nodeConstants = new Map<string, Constant>([
   ["process.argv", (o, d) => give(o, d, "texts")],
   ...constants("node:path", "str", "sep", "delimiter"), ["node:os.EOL", "str"],
   ["node:worker_threads.isMainThread", "bool"], ["node:worker_threads.threadId", "num"], ...constants("node:worker_threads", "outside", "workerData", "parentPort"),
-  ...SHARED.map((m): [string, Constant] => [`${m}.sharesPublishedGraphs`, "bool"]),
+  ...SHARED.flatMap((m) => constants(m, "bool", "sharesPublishedGraphs", "sharesGraphs", "sharesPostMessage")),
 ]);
 
 /** The module's name with `node:` before it, where it is Node's. (One of them has two.) */

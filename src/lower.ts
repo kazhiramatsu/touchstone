@@ -251,7 +251,7 @@ const isWhere = (p: ts.Node): boolean => ts.isPropertyAccessExpression(p) && ts.
 const GLOBAL = /^(Array|Object|Math|JSON|Number|String|Boolean|parseInt|parseFloat|isNaN|isFinite|atob|btoa)$/;
 /** The functions of the library's that a pattern may take out of what has them (`const { keys } = Object`): those that nothing but a
  *  call of them, or a mention of the name, has to be looked for. */
-const TAKEN = /^(Math\.\w+|Number\.is\w+|JSON\.(parse|stringify)|Array\.isArray|Object\.(keys|values|entries|is|hasOwn|freeze|isFrozen|isSealed|isExtensible|getOwnPropertyNames))$/;
+const TAKEN = /^(Math\.\w+|Number\.is\w+|JSON\.(parse|stringify)|Array\.isArray|Object\.(keys|values|entries|is|hasOwn|freeze|seal|preventExtensions|isFrozen|isSealed|isExtensible|getOwnPropertyNames))$/;
 const inside = (n: ts.Node, of: ts.Node): boolean => n.pos >= of.pos && n.end <= of.end;
 /** Does the namespace leave anything at run time? (TypeScript itself says so: one of types alone does not.) */
 const leavesSpace = (n: ts.ModuleDeclaration): boolean => (ts as unknown as { getModuleInstanceState(n: ts.ModuleDeclaration): number }).getModuleInstanceState(n) !== 0;
@@ -355,6 +355,13 @@ function methodOfLiteral(e: ts.PropertyAccessExpression): string | undefined {
     ts.isStringLiteralLike(o) ? "String" : ts.isNumericLiteral(o) ? "Number" : undefined;
   const path = of && `${of}.prototype.${e.name.text}`;
   return path !== undefined && borrowed.has(path) ? path : undefined;
+}
+/** `({}).constructor`, `[].constructor`: a literal with nothing of its own has the function that made it, for nothing can be stored where it finds
+ *  that. */
+function makerOfLiteral(e: ts.PropertyAccessExpression): string | undefined {
+  const o = inParens(e.expression);
+  return e.name.text !== "constructor" ? undefined : ts.isArrayLiteralExpression(o) && o.elements.length === 0 ? "Array" : ts.isObjectLiteralExpression(o) && o.properties.length === 0 ? "Object" :
+    ts.isStringLiteralLike(o) ? "String" : ts.isNumericLiteral(o) ? "Number" : undefined;
 }
 /** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
 const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && libraryClasses.has(path.slice(0, -".prototype".length));
@@ -1374,7 +1381,7 @@ class Lowering {
     const own = this.libraryName(e);
     if (own !== undefined || !ts.isPropertyAccessExpression(e)) return own;
     const of = this.libraryPath(e.expression);
-    return of && `${of}.${e.name.text}`;
+    return of ? `${of}.${e.name.text}` : makerOfLiteral(e);
   }
   /** A constant initialized with the library's object. Only a single declaration and the initializer
    *  itself count. The type of a receiver tells us nothing about whose method is called. (`Promise` is a class, whose functions
@@ -1385,6 +1392,31 @@ class Lowering {
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.methodPath(bare(d.initializer));
     return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" || k === "Function.prototype" || TAKEN.test(`${k}.${name}`) ? k : undefined;
+  }
+  /** The path of one of the functions that anyone may take out, by a name between brackets or from what a constant holds
+   *  (`const O = Object; const f = O.keys`). */
+  private takenFrom(e: ts.Expression, k: string | undefined): string | undefined {
+    const of = k === undefined ? undefined : this.libraryPath(bare(e)) ?? this.libraryAlias(e, k), path = `${of}.${k}`;
+    return of !== undefined && TAKEN.test(path) && libraryCalls.has(path) ? path : undefined;
+  }
+  /** `Object[level]` with a name that is worked out: where that may be the name of one of these functions, the function comes to `d`.
+   *  Gives what else the name may be, which is asked for as anything is. */
+  private byName(e: ts.Expression, i: number, d: number, at: ts.Node): number {
+    const of = this.libraryPath(bare(e)) ?? ["keys", "isArray", "isNaN"].map((k) => this.libraryAlias(e, k)).find((k) => k !== undefined);
+    if (of === undefined || !/^(Object|Array|Number|Math|JSON)$/.test(of)) return i;
+    for (const path of libraryCalls.keys()) if (path.startsWith(`${of}.`) && TAKEN.test(path)) {
+      const name = this.constant("str", path.slice(of.length + 1), at), is = this.temp(at), rest = this.temp(at);
+      this.emit(["assume", is, i, ["same", name], true], at);
+      this.emit(["copy", d, where(this.out(at), this.libraryValue(path, at)!, is)], at);
+      this.emit(["assume", rest, i, ["same", name], false], at);
+      i = rest;
+    }
+    // (it has nothing under a number, a truth value or `undefined`)
+    const rest = this.temp(at);
+    this.emit(["copy", d, where(this.out(at), this.undef(at), i)], at);
+    for (const t of ["string", "symbol"]) this.emit(["assume", rest, i, ["typeof", t], true], at);
+    for (const truth of [true, false]) this.emit(["assume", rest, i, ["has", "toString"], truth], at);
+    return rest;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. (The program may have deleted it.) */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -2883,9 +2915,9 @@ class Lowering {
     if (e.expression.kind === K.SuperKeyword) return this.superMember(e, k);
     const o = this.receiver(e.expression, `.${e.name.text}`);
     this.parts.set(e, { object: o });
-    const d = this.temp(e), known = this.narrowed(e);
+    const d = this.temp(e), known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     if (k === "__proto__") this.inherited(d, o, e);
-    else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
+    else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return this.alsoPut(d, k, e);
   }
@@ -2989,11 +3021,11 @@ class Lowering {
     if (e.expression.kind === K.SuperKeyword) { if (k !== undefined) this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
     const d = this.temp(e), i = this.index(e.argumentExpression);
-    const known = this.narrowed(e);
+    const known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     this.parts.set(e, { object: o, index: i });
-    const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, of, k] : ["index", to, of, i]);
+    const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, of, k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
     if (k === "__proto__") this.inherited(d, o, e);
-    else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw); else this.emit(raw(d, k === undefined ? o : this.methodsOf(o, k, d, e)), e);
+    else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw); else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e); else this.emit(raw(d, k === undefined ? o : this.methodsOf(o, k, d, e)), e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return this.alsoPut(d, k, e);
   }
@@ -3222,8 +3254,8 @@ class Lowering {
       } else this.takeAll(by);
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
-      const d = this.temp(e), alias = this.libraryAlias(of.expression, k);
-      if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, i], of); }
+      const d = this.temp(e), alias = this.libraryAlias(of.expression, k) ?? this.takenFrom(of.expression, k)?.split(".")[0];
+      if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, this.byName(of.expression, i, f, of)], of); }
       if (isReceiving(k)) {
         if (this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
         // (a function has these from the library, or what the program has put there. Whatever else it is, a class with a

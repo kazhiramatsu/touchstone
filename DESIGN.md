@@ -1217,10 +1217,16 @@ can store either.
 - **Only those of a list** (`TAKEN`). For `defineProperty`, `setPrototypeOf`, `getOwnPropertySymbols` and their like the program is looked
   through before anything of it is followed, for every place where they are named with what has them. One that comes by another way
   would not be seen there, so it has no rule.
-- A library's class behind `globalThis` (`new globalThis.Map()`), and a function whose name is worked out (`Object[level](o)`), have none either.
+- **A name that is worked out is split** (`byName`): where `Object[level]` may be one of the list, it is that function; what else the name
+  may be is asked of the library's own thing as before. A text of which nobody knows which it is may name any, so only names that the
+  program writes out come through.
+- **`({}).constructor` is `Object`** (`makerOfLiteral`), as nothing can be stored where an empty literal finds that.
+- **A descriptor has what the object has itself.** A literal's object has a `constructor` only where the program has put one there, so
+  `getOwnPropertyDescriptor(o, k)` does not give the library's for it.
+- A library's class behind `globalThis` (`new globalThis.Map()`) has none either.
 
-Asked of it: 4 new faults in the checker. 1 program is proved by it. The others that wait for such a call have the function from
-`({}).constructor`, from a prototype of the library's or under a name that is worked out.
+Asked of it: 11 new faults in the checker. 6 programs are proved by it. The others that wait for such a call have the function from
+a prototype of the library's, or under a name that no text of the program is.
 
 **Names on the global object, as built** (2026-12-23): `(globalThis as any).kept = x` had no rule, as `globalThis` is one of the library's own
 things. A name under which Node has nothing is the program's own (`ownName`), and what it puts there stands in an object of the checker's.

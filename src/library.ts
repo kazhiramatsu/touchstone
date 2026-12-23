@@ -5,6 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ASYNC_ITERATOR, CUSTOM, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Instr, type PKind } from "./ir.ts";
+import { sharedNames } from "./tables.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
@@ -1277,7 +1278,24 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
 function descriptor(o: Out, v: number, key: number | undefined, k: string | undefined): number {
   const d = o.temp(), value = o.temp();
   o.emit(["obj", d]);
-  o.emit(k !== undefined ? ["get", value, v, k] : ["index", value, v, key ?? prim(o, "str")]);
+  // (a literal's object has none of what everything has from the library under names like `constructor` itself. A name that is worked out
+  //  is one of them only where the program says so)
+  const literal = o.temp(), others = o.temp(), asked = [...sharedNames].filter((n) => k === undefined ? key !== undefined && (n === "constructor" || o.unmade.has(n)) : n === k);
+  let rest = key ?? prim(o, "str");
+  if (asked.length) for (const [q, is] of [[literal, true], [others, false]] as const) o.emit(["assume", q, v, ["made", "literal"], is]);
+  for (const n of asked) {
+    const own = o.temp(), name = o.temp(), is = o.temp(), other = o.temp();
+    o.emit(["own", own, literal, n]);
+    if (k !== undefined) { o.emit(["copy", value, own]); continue; }
+    o.emit(["const", name, "str", n]);
+    o.emit(["assume", is, rest, ["same", name], true]);
+    o.emit(["copy", value, where(o, own, is)]);
+    o.emit(["assume", other, rest, ["same", name], false]);
+    rest = other;
+  }
+  if (asked.length && k === undefined) o.emit(["index", value, literal, rest]);
+  const from = asked.length ? others : v;
+  o.emit(k !== undefined ? ["get", value, from, k] : ["index", value, from, key ?? prim(o, "str")]);
   o.emit(["define", d, "value", o.alsoPut(value, k)]);
   for (const a of ["writable", "enumerable", "configurable"]) o.emit(["define", d, a, prim(o, "bool")]);
   // (an accessor that the library has put on its own object, of a process or an error, is a function of its own)

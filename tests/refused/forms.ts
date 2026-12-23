@@ -12,7 +12,7 @@ void (Object.keys as any)`a`;
 void Symbol;
 void Object.setPrototypeOf(list, null);
 void Symbol.unscopables;
-void Math["max"](1);
+void Object["assign"]({}, list);
 void (any as Plain)(1);
 void any.#secret;
 void nowhere;
