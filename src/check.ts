@@ -8,7 +8,7 @@ import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, CUSTOM, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
-import { asksArrays, plain } from "./tables.ts";
+import { asksArrays, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
@@ -96,7 +96,7 @@ function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
     if (used.some((q) => !written.has(q))) return `the lowering reads a place that it never wrote ${at()}`;
     if ([...used, ...(d === undefined ? [] : [d])].some((q) => !inside(f, home[q]!))) return `the lowering uses a place of another function ${at()}`;
   }
-  const asked = l.places.find((p, q) => p.goal && !written.has(q));
+  const asked = l.places.find((p, q) => p.goal && !written.has(q) && !l.resultless.has(q));
   return asked && `the lowering asks about the ${asked.kind} ${asked.name} at ${position(asked.node)}, and never writes to it`;
 }
 
@@ -203,7 +203,7 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   // (what is called for something from outside may be `call` itself, where the program has got hold of it, and then it is that which is called, for one of the things that
   //  that are handed over or stored somewhere: `most.call.call(most, Map, 5)`. So it is where the things of a spread begin with whom it
   //  is called for. Without arguments it is called for nothing)
-  const running = p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.map((i, n) => ({ i, node: at[f]![n]! })) : [])).filter(({ i }) => callsOutside(proof, i));
+  const running = done(p, at, proof).filter(({ i }) => callsOutside(proof, i));
   let some: boolean | undefined, taken: boolean | undefined;
   // (whatever code from outside reads stands at the whole file: that is taken not to do such a thing. And of what a function has itself
   //  none is `call`, but for what they all inherit from)
@@ -213,10 +213,50 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   const handed = (): boolean => (some ??= p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => at[f]![n] !== file && handsOn(i).some((q) => holds(proof, q, bare)))));
   const took = (): boolean => (taken ??= takesReceiving(file) || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => got(i, at[f]![n]!))));
   const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), (v) => v[0] === "outside") && !saidByName.has(node) && took())) && handed());
-  return lost.concat(running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
+  return lost.concat(spelledAnew(p, at, proof), running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
     const put = given(proof, i, through, told);
     return [...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
+}
+/** The instructions that are ever done, and where they stand. */
+const done = (p: Lowered["program"], at: Lowered["at"], proof: Proof): { i: Instr; node: ts.Node }[] =>
+  p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.map((i, n) => ({ i, node: at[f]![n]! })) : []));
+/** A text as `"__proto__"` that stands in the program is known wherever it goes, until a text is made of it (`String(k)`, `k + ""`, `k.trim()`) or an
+ *  object gives it for its own (`toString`): what comes of that is any text, and of that it is assumed that it is none of these (`maySpell`).
+ *  Here it may be one, so where such a program asks for a name that it has worked out there is no rule. (`prototype` and `constructor` are
+ *  words that stand in many a message: of those it stays assumed.) */
+function spelledAnew(p: Lowered["program"], at: Lowered["at"], proof: Proof): { why: string; node: ts.Node }[] {
+  const all = done(p, at, proof);
+  // (the library lists some of them itself: those that the program does not write are none that it hands on)
+  const written = new Set(all.flatMap(({ i, node }) => (i[0] === "const" && i[2] === "str" && i[3].startsWith("__") && (i[3] === "__proto__" || unmadeNames.has(i[3])) && ts.isStringLiteralLike(node) ? [i[3]] : [])));
+  if (!written.size) return [];
+  const one = (v: AVal): boolean => v[0] === "const" && v[1] === "str" && written.has(v[2]), object = (v: AVal): boolean => v[0] === "outside" || !plain(v);
+  // (an array's text is made of its elements)
+  const lists = new Set<unknown>(), list = (v: AVal): boolean => v[0] === "arr" && lists.has(v[1]);
+  for (let before = -1; before !== lists.size;) {
+    before = lists.size;
+    for (const { i } of all) if (holds(proof, i[0] === "putElem" || i[0] === "spread" ? i[2] : i[0] === "define" || i[0] === "set" || i[0] === "defineIndex" || i[0] === "setIndex" ? i[3] : undefined, (v) => (one(v) && i[0] !== "spread") || list(v)))
+      for (const { value: v } of proof.at(i[1] as number)) if (v[0] === "arr") lists.add(v[1]);
+  }
+  const given = p.fns.some((fn, f) => proof.runs(f) && holds(proof, fn.ret, one));
+  const made = all.some(({ i, node }) => {
+    switch (i[0]) {
+      case "coerce": return holds(proof, i[1], (v) => one(v) || list(v) || (given && object(v)));
+      case "op": case "lib": return i[2].some((q) => holds(proof, q, one));
+      case "callm": return i[3] in String.prototype && holds(proof, i[2], one);
+      // (what a method of the library's does with the text for which it is called)
+      case "assume": return i[4] && i[3][0] === "typeof" && i[3][1] === "string" && ts.isCallExpression(node) && holds(proof, i[2], one);
+      default: return false;
+    }
+  });
+  // (a name that the library takes where it makes the text itself is one that it lists: `unmade` in src/library.ts)
+  const madeAt = new Map<number, Set<ts.Node | undefined>>();
+  for (const { i, node } of all) { const d = target(i); if (d !== undefined) madeAt.set(d, (madeAt.get(d) ?? new Set()).add(i[0] === "prim" ? node : undefined)); }
+  const listed = (k: number, node: ts.Node): boolean => { const by = madeAt.get(k); return by?.size === 1 && by.has(node); };
+  return all.flatMap(({ i, node }) => {
+    const k = i[0] === "index" ? i[3] : i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" ? i[2] : undefined;
+    return k !== undefined && !listed(k, node) && holds(proof, k, (v) => (made && ((v[0] === "prim" && v[1] === "str") || v[0] === "outside")) || list(v) || (given && object(v))) ? [{ why: "a name that may be made of one as `__proto__`, which stands in the program", node }] : [];
+  });
 }
 /** May an array stand behind a proxy? What is stored on that is stored on the array, if no trap takes it. */
 const behind = (p: Lowered["program"], proxies: boolean, proof: Proof): boolean => proxies && holds(proof, p.out, (v) => v[0] === "arr");

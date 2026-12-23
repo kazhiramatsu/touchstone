@@ -1165,12 +1165,18 @@ export function refusedWhere(o: Out, x: number, why: string): void {
   o.emit(["undef", none]);
   o.emit(["call", o.temp(), g, none, []]);
 }
+/** The program's arrays among these: `Array.prototype` keeps no accessor so (`ofArrays`). */
+function arraysOf(o: Out, v: number): number {
+  const lists = o.temp(), own = o.temp();
+  o.emit(["assume", lists, v, ["arr"], true]);
+  o.emit(["assume", own, lists, ["made", "shared"], false]);
+  return own;
+}
 /** An array's accessor would run there for something else than the array. */
 function forAnother(o: Out, v: number, which: string): void {
   if (!o.accessors.size) return;
-  const lists = o.temp(), f = o.temp(), some = o.temp();
-  o.emit(["assume", lists, v, ["arr"], true]);
-  o.emit(["own", f, lists, which]);
+  const f = o.temp(), some = o.temp();
+  o.emit(["own", f, arraysOf(o, v), which]);
   o.emit(["assume", some, f, ["has", "toString"], true]);
   refusedWhere(o, some, "an array's accessor that runs for another `this`");
 }
@@ -1379,7 +1385,7 @@ function descriptor(o: Out, v: number, key: number | undefined, k: string | unde
   for (const [a, get] of [["get", true], ["set", false]] as const) {
     const f = o.temp();
     o.emit(["accessor", f, v, k ?? null, get]);
-    if (o.accessors.size) { const lists = o.temp(); o.emit(["assume", lists, v, ["arr"], true]); o.emit(["own", f, lists, get ? ARRAY_GETTERS : ARRAY_SETTERS]); }
+    if (o.accessors.size) o.emit(["own", f, arraysOf(o, v), get ? ARRAY_GETTERS : ARRAY_SETTERS]);
     o.emit(["undef", f]);
     o.emit(["copy", f, where(o, foreign(o), theirs)]);
     // (where one from outside stands, what was found is not that itself)

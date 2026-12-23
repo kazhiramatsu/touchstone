@@ -75,6 +75,8 @@ export interface Lowered {
   prototypeAt: ts.Node | undefined;
   /** The calls of a function of the library's for something, by its name (`Object.prototype.toString.call(x)`): what is called there is no `call`. */
   saidByName: ReadonlySet<ts.Node>;
+  /** The results of the functions that throw and have no `return`: nothing is ever there. */
+  resultless: ReadonlySet<number>;
   /** What everything may have from the library's own things, as the program has put it there. (`Meant.common`) */
   common: ReadonlySet<string>;
   /** Is it a name for which the library itself never looks? */
@@ -185,6 +187,8 @@ const BITWISE = new Map<ts.SyntaxKind, Bitwise>([[K.BarToken, "or"], [K.BarEqual
 const HARMLESS = new Set([K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword, K.ReadonlyKeyword, K.AbstractKeyword,
   K.DeclareKeyword, K.OverrideKeyword, K.ExportKeyword, K.DefaultKeyword, K.ConstKeyword]);
 
+/** Has the function a `return` of its own there? */
+const returns = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunctionLike(n) && !ts.isClassLike(n) && ts.forEachChild(n, returns) === true);
 /** Does control never go on past the statement? */
 function leaves(s: ts.Statement): boolean {
   if (ts.isReturnStatement(s) || ts.isThrowStatement(s) || ts.isBreakStatement(s) || ts.isContinueStatement(s)) return true;
@@ -550,6 +554,7 @@ class Lowering {
   /** Where the program first has a prototype of the library's that is no class's here (`Array.prototype`), as a value. */
   private prototypeAt: ts.Node | undefined;
   private readonly saidByName = new Set<ts.Node>();
+  private readonly resultless = new Set<number>();
   /** Has the program such a prototype, or another of the library's own things, in any other way? (`x.constructor` is one.) */
   private owns = false;
   /** What functions without a rule here have been given; and what the traps of a proxy give (`asked`). */
@@ -720,7 +725,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, common: this.everywhere, free: (k) => isFree(k, this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, free: (k) => isFree(k, this.program, this.file) };
   }
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {
@@ -4088,7 +4093,7 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!leaves(body)) this.emit(["undef", ret], body); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!leaves(body)) this.emit(["undef", ret], body); else if (!returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;

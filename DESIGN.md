@@ -92,7 +92,10 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 the name of a property, `__proto__`, `prototype`, `constructor`, and `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`
 and `__lookupSetter__` (`maySpell` in `Tables.lean`). Without that every `o[k] = v` with a text for `k` could change what
 another object has, and every `o[k]` could be one of the library's own things: no program that has one could be answered.
-What the program writes out is no such text. Nor are the names of a thing: where the program asks for all of them
+What the program writes out is no such text, wherever it goes. Where it makes a new text of `"__proto__"` or of one of the four
+(`String(k)`, `k.trim()`, a `toString` that gives it) and asks for a name that it has worked out, there is no rule (`spelledAnew` in
+`src/check.ts`). `"prototype"` and `"constructor"` are words of many a message: a new text made of those is taken for none of the seven,
+and so is a part of a longer text (`"a,__proto__".split(",")[1]`). Nor are the names of a thing: where the program asks for all of them
 (`getOwnPropertyNames`, `getOwnPropertyDescriptors`, `ownKeys`) or reads a text of JSON that it does not write out, whatever
 lists names lists `prototype` and `constructor` too, if they stand there (`unmade` in `src/lower.ts`). A text that comes from
 anywhere else, out of a file or `process.argv`, is taken to be none of the seven.
