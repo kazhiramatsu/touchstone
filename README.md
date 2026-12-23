@@ -162,8 +162,8 @@ It reads ES modules, those of the program as one text, and takes them as TypeScr
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.
 
-A program that uses something without a rule gets "cannot tell", and today that is one in ten: 100 of the 994 in the
-conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()` of a module that the program or Node may have, a module's
+A program that uses something without a rule gets "cannot tell", and today that is one in twenty: 52 of the 994 in the
+conformance tests of [garnet](https://github.com/kazhiramatsu/garnet) ([which, and why](DESIGN.md#the-programs-without-an-answer)). Without rules so far are `import()` of a module that the program or Node may have, a module's
 namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `dispose` and `asyncDispose`, what an array is given under one of the
 library's symbols or as its `constructor`, another prototype for an array, a function or a class, an array or one of the library's own things as the prototype of what is there already (`Object.prototype` has a rule), what a program stores on the library's
@@ -178,7 +178,7 @@ what programs for its command line use most (`src/node.ts`). It may call what it
 and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 50 seconds with 2 GB:
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 35 seconds with 2 GB:
 nothing is open, and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
 everything through, more comes together in it than there is room for.

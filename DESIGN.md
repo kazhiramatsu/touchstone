@@ -222,10 +222,28 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | values that their types do not have: 34 ways to write the type, 181 kinds of places | 7,101, all reported |
 | the tables, every sort of value and every name | 350,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 695 programs, 344,000 values seen, none missing; with a function at every position 683 programs and 564,000 values |
-| the kernel | 1,093 lines, its rules, tables and the form of programs 1,810, the proof 4,578 |
-| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,243 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 52 seconds, of which the kernel has 6, and 1.8 GB |
+| the kernel | 1,126 lines, its rules, tables and the form of programs 1,834, the proof 4,720 |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 34 seconds, of which the kernel has 5, and 2.1 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
+
+### The programs without an answer
+
+After the last changes 52 of garnet's 994 programs are "cannot tell" (2026-12-24). A program stands where its first reason is; most have several.
+
+| What they do | Why there is no rule | Programs |
+|---|---|---|
+| A class below one of the library's that has no rule (`Array`, `Promise`, buffers, `Symbol`), and `Symbol.species` as a value | The library makes further objects with the class that the species names, and calls its constructor. Every method that does so would need a rule of its own. | `arrays/length_store_and_copies`, `stdlib/array_species`, `stdlib/console_inspect`, `stdlib/resizable_buffers`, `stdlib/bigint_typed_arrays`, `stdlib/iterator_helpers`, `classes/dynamic_builtin_bases`, `classes/dynamic_classes`, `classes/super_chain`, `classes/super_computed_and_new_values` |
+| A promise's own `constructor`, or a promise with another prototype | `then` asks it for the species as well. | `node/util`, `classes/private_check_receivers`, `stdlib/promise_protocol`, `async/for_await_sync_abrupt_constructor` |
+| Something is stored in place of what the library itself looks for (`Map.prototype.set = f`, `Array.prototype[1] = v`, `globalThis.Array = x`, a string method put on a function of the library's) | What the library's other functions do changes with it, and the rules say what those do. | `arrays/prototype_elements`, `arrays/known_array_locals`, `stdlib/copy_fast_paths`, `stdlib/builtin_edges`, `stdlib/builtin_edges3`, `stdlib/builtin_edges4`, `stdlib/global_this_edges`, `coercion/primitive_and_builtin_values`, `iteration/array_iterator_replaced`, `classes/known_callee_guards`, `proxy/typed_collection_receiver` |
+| An accessor of an object of the library's, or what it inherits is replaced | The same, for an object that the library has made. | `classes/method_site_cache_dyn`, `maps_sets/copy_entries`, `stdlib/typed_array_reflection` |
+| Another prototype for an array or a primitive's wrapper, or one that is an array; an array's own `[Symbol.iterator]` where the program goes through it | An array's methods and elements are found by its kind, not by what it inherits from. | `objects/object_create_prototype_argument`, `objects/primitive_wrapper_chain`, `objects/absent_reads_polymorphic`, `objects/absent_site_records`, `iteration/iterator_close_protocol` |
+| Another prototype for a class, or its `prototype` as a property that is defined | Where `super` and `new` find what they need is fixed by the text. | `classes/static_super_relinked`, `classes/static_super_assign`, `classes/static_prototype_key` |
+| A property called `__proto__` | A place of that name and the prototype would have to be told apart wherever a name is worked out. | `objects/literal_proto_keys`, `objects/proto_literal_member` |
+| The `prototype` of a generator function or of a function without one | What a generator gives inherits from it. That needs new rules in the kernel and their proofs. | `functions/generator_function_objects`, `functions/prototype_not_an_object`, `classes/extends_proxy_non_constructor` |
+| A function or an object of the library's that has no rule is called, made or handed over as a value (`Symbol`, `Symbol.prototype.constructor`, a proxy of a prototype) | Each needs its own rule. | `coercion/symbol_prototype`, `regexp/regexp_protocol`, `iteration/iterator_objects_state`, `arrays/generic_receivers`, `stdlib/builtin_edges2`, `classes/static_constructor_method`, `classes/proxy_construct_new_target`, `proxy/proxy_enumeration_traps`, `node/process_os` |
+| Tools that make JavaScript of TypeScript differ in what it means | The answer would hold for one of them only. | `objects/namespace_live_members` |
+| Not TypeScript's syntax | This one stays so. | `classes/super_read` |
 
 Before anything was built, estimates over tsc-ts (247,000 lines) and five projects: 99.4% of tsc-ts's flows into typed
 positions are sound as they stand, 89 to 97% of the others'. Of its 1,978 casts that narrow to a class, tags settle
@@ -1355,6 +1373,19 @@ nothing. `process.noDeprecation = true` is for Node alone (of another value than
 What the global object has of the library's is that by a constant and by a cast as well (`const g = globalThis as any; g.Math`).
 
 Asked of it: 5 new faults in the checker. 5 programs are proved by it.
+
+**A large program in less time, as built** (2026-12-24): tsc-ts took 59 seconds, and takes 34 with the same answer.
+
+- **The kernel goes through the contexts side by side** (`checkBy`): each context is asked by itself, so four hands take them. `checkBy_eq` proves
+  that together they say what `check` says, and `proved_sound` is as it was. A small program has one hand.
+- **What a name stands for is asked of TypeScript once** (`oneVariable`): it was asked 9 million times for 400,000 names.
+- **A module is translated only where that is needed** (`clearly`): the translation was asked for nothing but which imports stay. Most say that
+  themselves, and what is not plain is still TypeScript's to say. `which imports stay` in tests/parts.ts holds the one to the other.
+- **The search asks less often** what cannot have changed: a test of a property that has let a value through once always will, and most instances have
+  been given no accessor. A program of more than 500,000 instructions begins with the way that has room for it.
+
+TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
+that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
 
 ## Others
 
