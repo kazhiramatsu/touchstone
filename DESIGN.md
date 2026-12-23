@@ -1116,6 +1116,11 @@ have none now: arrays, promises, typed arrays, `RegExp`, `String`.
 
 Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`.
 
+**The `prototype` of a class is written, as built** (2026-12-23). `C.prototype = v` throws in a module, so the store is for all
+that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. A function, an array
+or something from outside that becomes the prototype of an object that is there already has no rule: the kernel has none
+(`relinkOf`), and for `Object.create`, which makes the object, there was one before.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

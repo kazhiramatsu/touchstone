@@ -3066,9 +3066,13 @@ class Lowering {
     }
     return true;
   }
-  /** The value under the name in the object. (`o.__proto__ = v` gives it another prototype.) */
+  /** The value under the name in the object. (`o.__proto__ = v` gives it another prototype. A class keeps the `prototype` that it
+   *  has: the store throws there, and gives it nothing.) */
   private put(o: number, k: string, v: number, t: ts.Expression): void {
-    if (k === "__proto__") this.inherit(o, v, t); else this.emit(["set", o, k, v], t);
+    if (k === "__proto__") { this.inherit(o, v, t); return; }
+    const to = k === "prototype" ? this.temp(t) : o;
+    if (to !== o) for (const [test, truth] of [[["typeof", "function"], false], [["made", "function"], true]] as [Test, boolean][]) this.emit(["assume", to, o, test, truth], t);
+    this.emit(["set", to, k, v], t);
   }
   /** `t = v`: the target's own parts are evaluated first, then the value. (Those of `x.n += 1`, `x.n++` and `x.n ??= v` have
    *  been, when the target was read.) `types`: those that the value may have, for a pattern. */

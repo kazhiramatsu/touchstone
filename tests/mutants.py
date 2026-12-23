@@ -738,7 +738,7 @@ MUTANTS = [
     ("no test is written for a cast that something else may pass", W, "verdict === \"tested\" || (verdict === \"open\" && isTest(place))", "verdict === \"tested\""),
     ("what a literal names as its prototype is a property", L, 'if (ts.isPropertyAssignment(p) && isPrototype(p.name)) below(', 'if (false) below('),
     ("a computed `__proto__` in a literal names a prototype", L, "boolean => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === \"__proto__\";", "boolean => { const m = ts.isComputedPropertyName(n) ? n.expression : n; return (ts.isIdentifier(m) || ts.isStringLiteralLike(m)) && m.text === \"__proto__\"; };"),
-    ("`x.__proto__ = y` stores a property", L, "if (k === \"__proto__\") this.inherit(o, v, t); else this.emit([\"set\", o, k, v], t);", "this.emit([\"set\", o, k, v], t);"),
+    ("`x.__proto__ = y` stores a property", L, 'if (k === "__proto__") { this.inherit(o, v, t); return; }\n    const to', 'const to'),
     ("what is without a prototype takes one by `__proto__`", L, "    this.emit([\"set\", bare, BARE, none], n);\n", ""),
     ("only the object itself is asked for a prototype before `x.__proto__ = y`", L, "    this.emit([\"assume\", all, up, [\"made\", \"outside\"], false], t);\n", ""),
     ("a class's prototype that has none is not asked before `x.__proto__ = y`", L, "    this.emit([\"assume\", bare, over, [\"typeof\", \"undefined\"], true], t);\n", ""),
@@ -1370,6 +1370,8 @@ MUTANTS = [
     ("no class of the library's is found where an expression is extended", L, '?? (typeof base === "string" ? base : undefined);', ";"),
     ("a function gives undefined though its end is never reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', 'else this.emit(["undef", ret], body);'),
     ("a function gives nothing where its end is reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', ''),
+    ("`f.prototype = v` stores nothing on a function", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["typeof", "function"], false]]'),
+    ("`o.prototype = v` stores nothing on an object", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["made", "function"], true]]'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
