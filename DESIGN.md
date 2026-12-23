@@ -926,11 +926,27 @@ answer.)
   an instance of it. The grammar `shown` found that, and that Node makes an object of its own to show a `TextEncoder` by.
 
 Without a rule are still: an accessor that a function gets under a name that is worked out; the other symbols (`species`,
-`unscopables`, `asyncDispose` and so on), and `const { iterator } = Symbol`; `instanceof` with what `bind`
+`unscopables` and so on), and `const { iterator } = Symbol`; `instanceof` with what `bind`
 made, in a program that names `hasInstance`; a private name in a literal; and `arguments` in a field's initializer or a static
 block, where TypeScript does not take it either. Asked of it: 76 new faults in the checker and 22 in the kernel, the names in
 `tests/tables.ts` and in the random programs of the IR, and a grammar of random snippets (`worked`). Of the 984 programs 31 more
 are answered (cannot tell 301 to 270), none wrongly; tsc-ts keeps its answer, its time and its memory.
+
+**`using`, as built** (2026-12-23): `using x = v` asks v for its `[Symbol.dispose]` and calls it for v (`disposed`), `await using` for its
+`[Symbol.asyncDispose]` first, whose promise it waits for.
+
+- **When that happens is said of what a test knows only**: at the end of the block or of the round of the loop, whichever way that is left. So for a
+  read behind the block anything may have changed, and nothing for one inside of it, behind the declaration (`disposing`).
+- **What is thrown there may come with what was being thrown before**: an Error whose `error` and `suppressed` may be whatever is
+  thrown anywhere, as an AggregateError's `errors` are.
+- **An iterator and an async generator have one from the library**, which calls their `return`.
+
+The other symbols that came with it: a variable may have the name of one (`const asyncIterator = ...`), which no property has got; one that Node does
+not have (`Symbol.observable`) is undefined; and `Symbol.species` is a symbol like one of the program's as the name in a literal, for whatever the
+library would ask for it, an array, a promise, a buffer or a pattern, has the library's own constructor or no rule. **Who gives one of
+those a constructor of the program's, or lets a class extend it, has to follow what stands under `Symbol.species` there.**
+
+Asked of it: 13 new faults in the checker. 5 programs are proved by it.
 
 **Code that nobody has read, as built** (2026-12-23): what comes from outside and what goes there, `Proxy`, and the library's functions
 that have no rule. (Until then whatever could have handed a function or an instance to such code had no answer.)

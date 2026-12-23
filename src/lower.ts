@@ -9,7 +9,7 @@ import ts from "typescript";
 import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -363,6 +363,10 @@ function makerOfLiteral(e: ts.PropertyAccessExpression): string | undefined {
   return e.name.text !== "constructor" ? undefined : ts.isArrayLiteralExpression(o) && o.elements.length === 0 ? "Array" : ts.isObjectLiteralExpression(o) && o.properties.length === 0 ? "Object" :
     ts.isStringLiteralLike(o) ? "String" : ts.isNumericLiteral(o) ? "Number" : undefined;
 }
+/** `Symbol.species` as the name of a member of a literal, or as that whose descriptor is asked for. The library asks the constructor of an array, a
+ *  promise, a buffer or a pattern for it, and those have the library's own, or there is no rule: there it is a symbol like any other. */
+const isSpecies = (path: string | undefined, e: ts.Expression): boolean => path === "Symbol.species" &&
+  (ts.isComputedPropertyName(e.parent) ? ts.isObjectLiteralExpression(e.parent.parent.parent) : ts.isCallExpression(e.parent) && e.parent.arguments[1] === e && /\bgetOwnPropertyDescriptor$/.test(e.parent.expression.getText()));
 /** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
 const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && libraryClasses.has(path.slice(0, -".prototype".length));
 /** Is it one of the language's that is no class's here, to which nothing leads as if it came from outside? What stands under `prototype` in
@@ -562,6 +566,8 @@ class Lowering {
   /** Where a property has been read as a test had let it through (`settle`); what is deleted; and what each function does. */
   private readonly again: Again[] = [];
   private readonly deletes = new Map<number, { node: ts.Node; name: string | undefined }[]>();
+  /** The declarations with `using`, and the block or the loop at the end of which their things are asked to let go. */
+  private readonly disposing = new Map<ts.Node, ts.Node>();
   /** What is asked for something without an instruction that says so: the calls, and what `in`, `instanceof` and a `for`..`in` look
    *  into. */
   private readonly looks = new Map<number, { node: ts.Node; of: number | undefined }[]>();
@@ -984,7 +990,7 @@ class Lowering {
    *  it, and one that the program has made itself, which stands with the numbers. */
   private workedOut(e: ts.Expression): string | undefined {
     const of = this.behind(e);
-    return this.keyOf(e) ?? this.named(of) ?? (ts.isCallExpression(of) && this.libraryPath(bare(of.expression)) === "Symbol" ? NUMBERED : undefined);
+    return this.keyOf(e) ?? this.named(of) ?? (ts.isPropertyAccessExpression(of) && isSpecies(this.libraryPath(of), of) ? NUMBERED : ts.isCallExpression(of) && this.libraryPath(bare(of.expression)) === "Symbol" ? NUMBERED : undefined);
   }
   /** What a `const` was given, be it by another. */
   private behind(e: ts.Expression, deep = 0): ts.Expression {
@@ -1042,6 +1048,13 @@ class Lowering {
     return ts.isCallExpression(p) && p.arguments.length === 1 && p.arguments[0] === e && /^(Object\.(keys|values|entries|getOwnPropertyNames)|JSON\.stringify)$/.test(this.libraryPath(bare(p.expression)) ?? "") ? "a look" : "a value";
   }
 
+  /** Is it the name of a variable and of nothing else: of no property, and of nothing that a module or a namespace exports? */
+  private namesVariable(n: ts.Node): boolean {
+    const p = n.parent;
+    if (!ts.isIdentifier(n) || ts.isObjectLiteralElement(p) || ts.isBindingElement(p) || ts.isExportSpecifier(p) || ts.isPropertyAccessExpression(p) && p.name === n) return false;
+    const s = this.checker.getSymbolAtLocation(n), d = s?.declarations?.length === 1 ? s.declarations[0]! : undefined;
+    return d !== undefined && d.getSourceFile() === this.file && !ts.isSourceFile(p) && (ts.isVariableDeclaration(d) ? !modified(d.parent.parent, K.ExportKeyword) && !ts.isModuleBlock(d.parent.parent.parent) && !ts.isCatchClause(d.parent) : ts.isParameter(d) && !d.modifiers?.length);
+  }
   /** What the parser and the binder report is about the text and its names: two declarations that TypeScript keeps apart
    *  may be one variable of JavaScript's, or one member that the later takes over. (What the type checker reports is
    *  about types, which nothing here believes. These two lists are read as they are: `@ts-ignore` takes nothing off.) */
@@ -1055,7 +1068,7 @@ class Lowering {
       if (ts.isStringLiteralLike(n) && n.text.includes("\ue001")) this.emit(["norule", "a text with U+E001, which names something here"], n);
       // (what the library looks for under its own symbols, and has nowhere else by such a name. A text that is not the name of
       //  anything where it stands is followed: prove.ts)
-      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n) && isName(n)) && ownSymbols.has(n.text) && !ts.isPartOfTypeNode(n) && !ts.isTypeElement(n.parent) && !(ts.isPropertyAccessExpression(n.parent) && this.libraryName(n.parent.expression) === "Symbol")) this.emit(["norule", `the library's symbol ${n.text}`], n);
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n) && isName(n)) && ownSymbols.has(n.text) && !ts.isPartOfTypeNode(n) && !this.namesVariable(n) && !ts.isTypeElement(n.parent) && !(ts.isPropertyAccessExpression(n.parent) && this.libraryName(n.parent.expression) === "Symbol")) this.emit(["norule", `the library's symbol ${n.text}`], n);
       if (name && ts.isIdentifier(name) && (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isFunctionLike(n) && !ts.isMethodDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) || ts.isModuleDeclaration(n))) {
         this.names.set(name.text, (this.names.get(name.text) ?? 0) + 1);
         // (Node's own translation, for one, gives a module's `const Infinity` another name and leaves its uses as they are)
@@ -2029,6 +2042,9 @@ class Lowering {
   private writing(fn: number, write: () => void): void { const outer = this.fn, refined = this.refined; this.fn = fn; this.refined = []; write(); this.fn = outer; this.refined = refined; }
   /** May what happens at `n` happen between the test and the read at `at`? */
   private between(n: ts.Node, { from, tests, region }: Refined, at: ts.Node): boolean {
+    // (what happens at the end of a block does so before whatever stands outside of it. Of modules that are joined each has its own end)
+    const scope = this.disposing.get(n);
+    if (scope) return ts.isSourceFile(scope) ? joinOf(this.file) !== undefined : ![at, ...tests].every((t) => inside(t, scope));
     for (let p: ts.Node | undefined = at; p && !tests.every((t) => inside(t, p!)); p = p.parent) if (inside(n, p) && this.before(n, p, at)) return true;
     // (a `for` goes on behind its body)
     const loop = ts.findAncestor(at, (p) => p.parent !== undefined && ts.isForStatement(p.parent) && p.parent.incrementor === p)?.parent as ts.ForStatement | undefined;
@@ -2524,12 +2540,18 @@ class Lowering {
    *  another one, or none, when the program runs. */
   private asItIs(path: string, e: ts.Expression): number {
     const kind = kindThere(path);
+    if (isSpecies(path, e)) return this.prim("other", e);
+    // (one that Node does not have. If another has it, it is a symbol)
+    if (/^Symbol\.\w+$/.test(path) && kind === "undefined") { const d = this.prim("other", e); this.emit(["undef", d], e); return d; }
     // (such a prototype is one of the library's own things, as `Object.getPrototypeOf([])` is, and what is stored there has no rule. It is
     //  followed where nothing else leads to it as if it came from outside: not where its function is code that nobody has read)
     if (isSharedPrototype(path)) {
       this.prototypeAt ??= e;
       return this.libraryOwn(e);
     }
+    // (what a function has there of which nothing is known is as little known as what any other name of it gives)
+    const of = /^(\w+)\.prototype$/.exec(path)?.[1];
+    if (of !== undefined && of !== "Symbol" && kindThere(of) === "function" && !libraryClasses.has(of) && !isKnown(of)) return this.stranger(e);
     if (UNLIKE.test(path) || /^Symbol(\.|$)|\.prototype$/.test(path)) return this.refuse(e, `the library's ${path} as a value`);
     if (FILLING.test(path)) this.fills = true;
     if (kind === "function" && !isKnown(path)) return this.stranger(e);
@@ -4254,12 +4276,12 @@ class Lowering {
         if (waits) { this.take(f.awaitModifier); push(this.deletes, this.fn, { node: s, name: undefined }); }
         const x = names ? everyName(this.out(s), this.lookedInto(s, this.expr(f.expression))) : waits ? this.eachAwaited(f.expression, s) : this.each(f.expression, s), l = f.initializer;
         if (ts.isVariableDeclarationList(l)) {
-          if (l.flags & ts.NodeFlags.Using) { this.refuse(s, "using"); return; }
           const d = l.declarations[0];
           if (!d) { this.refuse(s, "a loop without a variable"); return; }
           if (this.caught(l, d)) { this.refuse(s, "a var with the name of a caught value"); return; }
           this.take(l, d);
           this.bindName(d.name, x, l);
+          if (l.flags & ts.NodeFlags.Using) this.disposes(l, x, l);
           if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
         } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)], waits));
         this.statement(f.statement);
@@ -4304,7 +4326,7 @@ class Lowering {
 
   private declarations(l: ts.VariableDeclarationList): void {
     this.take(l);
-    if (l.flags & ts.NodeFlags.Using) { this.refuse(l, "using"); return; }
+    const using = (l.flags & ts.NodeFlags.Using) !== 0;
     for (const d of l.declarations) {
       if (this.caught(l, d)) { this.refuse(d, "a var with the name of a caught value"); continue; }
       this.take(d, d.exclamationToken);
@@ -4320,10 +4342,20 @@ class Lowering {
         continue;
       }
       this.bindName(d.name, v, d);
+      if (using) this.disposes(l, v, d);
       // (a `var` is undefined before its declaration has run)
       if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
       this.askedAgain(d);
     }
+  }
+  /** `using x = v`: at the end of what is around it the thing is asked to let go, whatever has been thrown there. By then anything may
+   *  have happened. */
+  private disposes(l: ts.VariableDeclarationList, v: number, at: ts.Node): void {
+    const waits = (l.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.AwaitUsing;
+    if (waits && !this.awaits()) { this.refuse(l, "await outside of an async function"); return; }
+    this.disposing.set(l, ts.isVariableStatement(l.parent) ? l.parent.parent : l.parent);
+    push(this.deletes, this.fn, { node: l, name: undefined });
+    disposed(this.out(at, true), v, waits);
   }
   /** `var x: any; var x: A;` is one variable, and each of its declarations asks for what it says. */
   private askedAgain(d: ts.VariableDeclaration): void {

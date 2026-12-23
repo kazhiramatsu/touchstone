@@ -12,7 +12,7 @@ Reflect.set(Function.prototype, "k", new B());
 (Boolean.prototype as any).k = new B();
 (Symbol.prototype as any).__defineGetter__("k", () => new B());
 (RegExp.prototype as any).exec = null;
-// (what stands under `prototype` in a function that nobody has read is something from outside, by whatever name)
-const other: any = WeakRef.prototype;
+// (what stands under `prototype` in one that Node has and of which something is known here is not like any other from outside)
+const other: any = URL.prototype;
 console.log(other.k);
 ArrayBuffer.prototype.resize(1);

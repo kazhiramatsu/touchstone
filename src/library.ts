@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ASYNC_ITERATOR, CUSTOM, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Instr, type PKind } from "./ir.ts";
+import { ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Instr, type PKind } from "./ir.ts";
 import { sharedNames } from "./tables.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
@@ -144,6 +144,19 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
   o.emit(["elem", y, e]);
   o.emit(["copy", x, awaited(o, y)]);
   return x;
+}
+
+/** `using x = v`: when the block is left, by whatever way, the object's own method is called for it. (Of undefined and null nothing
+ *  is asked, and any other primitive throws.) `await using` asks for the one that gives a promise first, and waits for what that gives. What is
+ *  thrown there while something else is being thrown comes with that in a SuppressedError. */
+export function disposed(o: Out, v: number, waits: boolean): void {
+  const thing = objectsOf(o, v), r = o.temp(), e = o.temp(), why = o.temp();
+  if (waits) { o.emit(["callm", r, thing, ASYNC_DISPOSE, []]); awaited(o, r); }
+  o.emit(["callm", o.temp(), thing, DISPOSE, []]);
+  o.emit(["new", e, o.classOf("Error"), [undef(o), undef(o)]]);
+  o.emit(["catch", why]);
+  for (const k of ["error", "suppressed"]) o.emit(["set", e, k, why]);
+  o.emit(["throw", e]);
 }
 
 /** `x instanceof e`: what `e` has for `[Symbol.hasInstance]`, itself or above it, is called for it with the value. (What every
@@ -1685,6 +1698,8 @@ const resumed = (o: Out, self: number, d: number): void => {
   for (const t of ["object", "function"]) o.emit(["assume", d, passed, ["typeof", t], true]);
 };
 /** What an async generator's `next` gives: a promise of what it yields or returns. */
+/** Asks the iterator for its `return`, where it has one. */
+const ended = (o: Out, self: number): number => { const some = o.temp(), r = o.temp(); o.emit(["assume", some, self, ["has", "return"], true]); o.emit(["callm", r, some, "return", []]); return r; };
 const promisedStep = (o: Out, self: number, d: number): void => {
   const r = promised(o), made = o.temp();
   next[1](o, self, [], made);
@@ -1832,7 +1847,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     }]],
   ] }],
   [EACH, { tagged: true, hidden: true, fields: constructors, methods: [
-    [["next"], next], [[ITERATOR], itself],
+    [["next"], next], [[ITERATOR], itself], [[DISPOSE], [0, (o, self, _args, d) => { ended(o, self); o.emit(["undef", d]); }]],
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
     [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
     [["forEach"], asking(1, (o, _x, _r, d) => o.emit(["undef", d]))], [["some", "every"], asking(1, (o, _x, _r, d) => o.emit(["prim", d, "bool"]))],
@@ -1872,7 +1887,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       promisedStep(o, self, d);
     }]],
     [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); promisedStep(o, self, d); }]],
-    [[ASYNC_ITERATOR], itself],
+    [[ASYNC_ITERATOR], itself], [[ASYNC_DISPOSE], [0, (o, self, _args, d) => { awaited(o, ended(o, self)); const p = promised(o); o.emit(["set", p.p, VALUES, undef(o)]); o.emit(["copy", d, p.p]); }]],
   ] }],
 ]);
 

@@ -209,12 +209,15 @@ export const TO_PRIMITIVE = "\ue001toPrimitive";
 export const TO_STRING_TAG = "\ue001toStringTag";
 export const HAS_INSTANCE = "\ue001hasInstance";
 export const SPREADABLE = "\ue001isConcatSpreadable";
+/** What `using` calls at the end, and `await using` before that. */
+export const DISPOSE = "\ue001dispose";
+export const ASYNC_DISPOSE = "\ue001asyncDispose";
 /** And the one of Node's under which it asks what it shows how to do that, `inspect.custom`. */
 export const CUSTOM = "\ue001custom";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
 /** The library's symbols that are names here, by how the library calls them. */
-export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE], ["isConcatSpreadable", SPREADABLE]]);
+export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE], ["isConcatSpreadable", SPREADABLE], ["dispose", DISPOSE], ["asyncDispose", ASYNC_DISPOSE]]);
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such
  *  a name; and where the accessors under a name of which nothing is known. (No property has one of these names.) */
 export const NUMBERED = "\ue001#";

@@ -923,7 +923,8 @@ class Prover {
   private readInto(d: number, v: number, k: string, from?: Holder, self = v): void {
     const to = this.to(d);
     // (`Reflect.get(Symbol, "species")`: a symbol of the library's has no rule, however it is read)
-    if (symbolNames.has(k) && (this.vals[v]![0] === "outside" || this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`);
+    // (many a thing from outside has a method `dispose`, and nobody has `Symbol` who has not got one of the library's own things)
+    if ((symbolNames.has(k) && this.vals[v]![0] === "outside") || ((symbolNames.has(k) || k === "dispose") && this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`);
     if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`);
     this.access("getters", v, k, self, from, [[]], d);
   }

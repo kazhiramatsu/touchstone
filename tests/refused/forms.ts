@@ -1,4 +1,4 @@
-// no rule: 7:6, 8:6, 10:8, 11:6, 12:6, 13:6, 14:6, 15:6, 16:6, 17:6, 18:6, 19:18, 20:1, 21:6, 22:23, 23:1, 24:1, 26:3, 27:1, 28:1, 31:1, 32:1, 33:1, 35:26, 36:27, 37:5, 38:34, 42:18, 44:13, 45:21, 46:19, 47:19, 48:39, 49:25, 50:1, 51:4, 52:1, 53:6, 54:6, 55:6, 56:6, 57:28, 58:33, 58:51, 59:34, 59:49, 59:68, 60:38, 60:69, 60:95, 61:21, 62:21, 63:15
+// no rule: 7:6, 8:6, 10:8, 11:6, 12:6, 13:6, 14:6, 15:6, 16:6, 17:6, 18:6, 19:18, 20:1, 21:6, 22:23, 23:1, 24:1, 28:1, 31:1, 32:1, 33:1, 35:26, 36:27, 37:5, 38:34, 42:18, 44:13, 45:21, 46:19, 47:19, 48:39, 49:25, 50:1, 51:4, 52:1, 53:6, 54:6, 55:6, 56:6, 57:28, 58:33, 58:51, 59:34, 59:49, 59:68, 60:38, 60:69, 60:95, 61:21, 62:21, 63:15
 // Every form that the lowering has no translation for, a line each. One that is passed over without a word would make
 // whatever it does invisible, and the goals behind it proved.
 class Plain { a: string = "a"; m(): string { return this.a; } }
@@ -23,8 +23,8 @@ var twice: any; var { twice }: any = any;
 nowhere = any;
 Math.PI = any;
 // statements
-{ using u: any = null; }
-for (using u of list) { }
+{ list; }
+for (const u of list) { }
 for await (await using u of list) { }
 namespace N { export const n: number = 1; }
 debugger;
@@ -42,7 +42,7 @@ class C8 extends (() => Plain)() { }
 class C9 extends RegExp { }
 class C10 { constructor() { return any; } } new C10();
 class C12 { accessor x: number = 1; }
-class C13 { async *[Symbol.asyncDispose](): any { } }
+class C13 { async *[Symbol.unscopables](): any { } }
 class C15 extends (null as any) { }
 class C16 extends new Proxy(Plain, { }) { }
 class C20 extends Plain { o(): void { super(); } } new C20().o();
@@ -53,7 +53,7 @@ for (const of list) { }
 void Object.setPrototypeOf(...([any, list] as [any, any]));
 void Object.setPrototypeOf(any, () => any);
 void Symbol.species;
-void Symbol.asyncDispose;
+void Symbol.matchAll;
 const texts: any = String; new texts(1);
 const failing: any = TypeError; failing.mine = 1; failing[0] = 1;
 const called: any = Object.keys; called[0] = 1; called[any.a] = 1; called[true as any] = 1;
