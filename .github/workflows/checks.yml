@@ -75,7 +75,7 @@ jobs:
           - { name: "random programs", run: "node tests/fuzz.ts 400 $SEED && node tests/properties.ts 120 $SEED 1500" }
           - { name: "snippets (1)", run: "for g in flow names data classes awaits streams made worked; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
           - { name: "snippets (2)", run: "for g in mixed anew keys yields called linked shown; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
-          - { name: "snippets (3)", run: "for g in narrow asked born flags spaces returned based; do node tests/snippets/run.mjs $g 100 $SEED 120; done" }
+          - { name: "snippets (3)", run: "printf '%s\\n' returned based spaces narrow asked flags born | xargs -P4 -I{} node tests/snippets/run.mjs {} 100 $SEED 120" }
           - { name: "snippets (4)", run: "node tests/snippets/run.mjs handed 100 $SEED 4" }
           - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
