@@ -373,7 +373,7 @@ function isAskedFor(n: ts.Node): boolean {
 }
 
 class Lowering {
-  private readonly checker: ts.TypeChecker;
+  private checker: ts.TypeChecker;
   private readonly program: ts.Program;
   private readonly file: ts.SourceFile;
   private readonly fns: Fn[] = [];
@@ -445,6 +445,8 @@ class Lowering {
   private readonly variables = new Map<ts.Declaration | undefined, number>();
   /** The other way round: what stands at a variable's place. */
   private readonly declaredAt = new Map<number, ts.Declaration>();
+  /** The names of what is declared as a function and as a `var` (`oneVariable`). */
+  private readonly redeclared = new Set<ts.Node>();
   /** Where each variable is assigned after its declaration. */
   private readonly assigned = new Map<ts.Declaration | undefined, ts.Node[]>();
   /** How many variables, functions, classes and enums the file declares by each name. */
@@ -577,6 +579,23 @@ class Lowering {
     this.meets = this.constructs = meets;
     this.checker = program.getTypeChecker();
     this.file = file;
+    this.oneVariable();
+  }
+  /** `function f() { } var f = 1;` in one function is one variable, and two symbols to TypeScript, which calls it an error: every use of
+   *  the name means the function's, so the declarations are taken for that too. */
+  private oneVariable(): void {
+    const { bindDiagnostics } = this.file as unknown as Record<string, ts.Diagnostic[] | undefined>, one = new Map<ts.Node, ts.Symbol>();
+    for (const { start, code } of bindDiagnostics ?? []) {
+      const n = code === 2300 ? this.nodeAt(start ?? 0) : this.file, of = n.parent && ts.isBindingElement(n.parent) ? ts.walkUpBindingElementsAndPatterns(n.parent) : n.parent;
+      if (!ts.isIdentifier(n)) continue;
+      const scope = ts.findAncestor(n.parent, (p) => p !== n.parent && ts.isFunctionLike(p)), s = (scope as { locals?: ts.SymbolTable } | undefined)?.locals?.get(n.escapedText);
+      if (!s || s.flags !== ts.SymbolFlags.Function || s.declarations?.length !== 1) continue;
+      if (s.declarations[0] === n.parent) this.redeclared.add(n);
+      else if (ts.isVariableDeclaration(of) && !(ts.getCombinedNodeFlags(of) & ts.NodeFlags.BlockScoped)) { one.set(n, s); this.redeclared.add(n); }
+    }
+    if (!one.size) return;
+    const { checker } = this, at = checker.getSymbolAtLocation.bind(checker);
+    this.checker = Object.assign(Object.create(checker), { getSymbolAtLocation: (n: ts.Node) => one.get(n) ?? at(n) });
   }
 
   run(): Lowered {
@@ -971,7 +990,7 @@ class Lowering {
     // (what starts the module waits for it, and so calls a `then` that it exports, with the exports for `this`)
     const then = joinOf(this.file)?.then ?? this.checker.getSymbolAtLocation(this.file)?.exports?.get(ts.escapeLeadingUnderscores("then"))?.declarations?.[0]?.getStart(this.file);
     if (then !== undefined) this.emit(["norule", "an export with the name `then`"], this.nodeAt(then));
-    for (const d of [...parseDiagnostics, ...bindDiagnostics]) this.emit(["norule", `what TypeScript calls an error: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`], this.nodeAt(d.start ?? 0));
+    for (const d of [...parseDiagnostics, ...bindDiagnostics.filter((d) => !this.redeclared.has(this.nodeAt(d.start ?? 0)))]) this.emit(["norule", `what TypeScript calls an error: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`], this.nodeAt(d.start ?? 0));
   }
   /** The smallest node that has the position. */
   private nodeAt(pos: number): ts.Node {
@@ -1244,11 +1263,12 @@ class Lowering {
     return s.declarations?.some((d) => d.getSourceFile() === this.file && !ambient(d) && (ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d) || ts.isClassLike(d) ||
       ts.isFunctionExpression(d) || ts.isEnumDeclaration(d) || ts.isEnumMember(d) || (ts.isModuleDeclaration(d) && leavesSpace(d)) || (ts.isFunctionDeclaration(d) && d.body !== undefined))) === true;
   }
-  /** Is the name declared in the body of a function in whose parameters it is used? JavaScript does not look there. */
+  /** Is the name declared in the body of a function in whose parameters it is used? JavaScript does not look there. (Where a parameter has
+   *  the name as well it is that, and the `var` of the body begins with its value: one place for both has all of either.) */
   private unseen(e: ts.Identifier, s: ts.Symbol): boolean {
     for (let p: ts.Node = e; !ts.isSourceFile(p); p = p.parent) {
       const f = p.parent;
-      if (ts.isParameter(p) && isFunction(f) && f.body && s.declarations?.some((d) => inside(d, f.body!))) return true;
+      if (ts.isParameter(p) && isFunction(f) && f.body && s.declarations?.some((d) => inside(d, f.body!)) && !s.declarations.some((d) => f.parameters.some((q) => inside(d, q)))) return true;
     }
     return false;
   }
@@ -4081,8 +4101,9 @@ class Lowering {
       if (ts.isOmittedExpression(e)) return [];
       this.take(e.dotDotDotToken);
       const s = this.checker.getSymbolAtLocation(e.name);
-      // (a name that has been declared before has that declaration's type, and what this one says is not asked)
-      if (s && key(s) !== e) { this.refuse(e, "a pattern with a name that is declared before"); return []; }
+      // (a name that has been declared before has that declaration's type, and what this one says is not asked: a pattern may have a type)
+      const whole = ts.walkUpBindingElementsAndPatterns(e);
+      if (s && key(s) !== e && (ts.isParameter(whole) || whole.type)) { this.refuse(e, "a pattern with a name that is declared before"); return []; }
       const name = e.propertyName ?? (e.name as ts.Identifier);
       return [{ node: e, key: e.dotDotDotToken ? { from: i } : array ? String(i) : this.keyed(name), initial: e.initializer, to: (q) => this.bindName(e.name, q, e) }];
     }));

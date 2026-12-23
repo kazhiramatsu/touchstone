@@ -1,4 +1,4 @@
-// no rule: 10:17, 15:29, 20:17, 24:30, 26:39, 28:26, 31:1
+// no rule: 10:17, 15:29, 20:17, 24:30, 28:26, 31:1
 // A name that TypeScript finds in a declaration of which nothing is left at run time, or where JavaScript does not look.
 class P { id = 0; }
 class A extends P { a = "a"; }
@@ -22,7 +22,7 @@ function shadowed(): P {
 void b;
 // a parameter's default value does not see what the body declares
 function inBody(g = (): P => make()): P { function make(): P { return new A(); } void make; return g(); }
-// nor a variable of the body that has a parameter's name: TypeScript takes the two for one
+// (a variable of the body that has a parameter's name is followed: TypeScript takes the two for one)
 function ofOneName(x: P, g = (): P => x): P { var x: P = new A(); void x; return g(); }
 // nor is there a variable behind `arguments` to assign to
 function given(): void { arguments = b; }

@@ -19,7 +19,7 @@ void nowhere;
 class C1 { all = arguments; } void new C1();
 delete (() => 1)();
 void "\ue001keys";
-var twice: any; var { twice } = any;
+var twice: any; var { twice }: any = any;
 nowhere = any;
 Math.PI = any;
 // statements
