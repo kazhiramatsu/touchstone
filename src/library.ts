@@ -366,7 +366,11 @@ function serialized(o: Out, v: number, by?: number): void {
   o.emit(["define", outer, "", v]);
   o.emit(["copy", holder, outer]);
   o.emit(["assume", f, by, ["typeof", "function"], true]);
-  o.emit(["call", r, f, holder, [key, all]]);
+  // (which properties it asks for is settled before it asks for the first: one that has been deleted since is undefined)
+  const given = o.temp();
+  o.emit(["copy", given, all]);
+  o.emit(["undef", given]);
+  o.emit(["call", r, f, holder, [key, given]]);
   o.emit(["copy", all, r]);
 }
 /** The library calls it later, as a function that it was given: with these, or with `more` by their indices. (What is none it
