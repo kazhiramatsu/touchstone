@@ -64,6 +64,8 @@ export interface Lowered {
   puts: boolean;
   /** Where the program has a prototype of the library's as a value that no class here has. */
   prototypeAt: ts.Node | undefined;
+  /** The calls of a function of the library's for something, by its name (`Object.prototype.toString.call(x)`): what is called there is no `call`. */
+  saidByName: ReadonlySet<ts.Node>;
 }
 
 /** What a path of tests says of a variable: every test on it came out as said. `from`: of a test of a property, where it has
@@ -485,6 +487,7 @@ class Lowering {
   private readonly unmade = new Set<string>();
   /** Where the program first has a prototype of the library's that is no class's here (`Array.prototype`), as a value. */
   private prototypeAt: ts.Node | undefined;
+  private readonly saidByName = new Set<ts.Node>();
   /** Has the program such a prototype, or another of the library's own things, in any other way? (`x.constructor` is one.) */
   private owns = false;
   /** What functions without a rule here have been given; and what the traps of a proxy give (`asked`). */
@@ -643,7 +646,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, strangers: this.strangers, puts: this.puts, prototypeAt: this.prototypeAt };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, strangers: this.strangers, puts: this.puts, prototypeAt: this.prototypeAt, saidByName: this.saidByName };
   }
   /** The place of all that code from outside has got hold of. */
   private get gone(): number { return this.goneAt ??= this.place("code from outside", "outside", this.file, undefined, 0); }
@@ -3078,6 +3081,7 @@ class Lowering {
     }
     // (`Math.max.apply(null, xs)`: what stands before is a function as any other)
     const before = ts.isPropertyAccessExpression(c) && isReceiving(c.name.text) ? { k: c.name.text, path: this.libraryPath(c.expression) } : undefined;
+    if (before?.path !== undefined && !before.path.startsWith("Function.")) this.saidByName.add(e);
     if (before?.path !== undefined && !this.isValue(before.path)) {
       const f = this.libraryValue(before.path, c);
       if (f !== undefined) { this.takeAll(c); return this.withReceiver(before.k, this.alsoPut(f, undefined, (c as ts.PropertyAccessExpression).expression), this.given(e), e); }

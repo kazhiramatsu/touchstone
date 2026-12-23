@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { calledFor, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { beginsWithSpread, calledFor, handsOn, receives, NUMBERED, putsOn, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { plain } from "./tables.ts";
 
@@ -134,7 +134,7 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 export function mistaken({ program: p, meets, puts, extending, bases, classOf }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
-  const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && holds(proof, calledFor(i), theirs));
+  const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)) };
   // (one class for each: where there are several, a class has several parents, for which there is no rule)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos]));
@@ -148,12 +148,33 @@ const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): b
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
 /** Where something from outside may be called for an array of numbers or one of the library's own things. It may put something on that under a name, for
  *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
-export function named({ program: p, at, prototypeAt }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
+export function named({ program: p, at, prototypeAt, saidByName }: Lowered, proof: Proof, file: ts.SourceFile): { why: string; node: ts.Node }[] {
   const bare = (v: AVal): boolean => v[0] === "nums" || v[0] === "shared" || ((v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
   const why = "calling something from outside for an array of numbers or one of the library's own things";
   // (and code that has got one of the library's prototypes, or anything that leads there, may put on that what every array finds)
   const lost = prototypeAt && holds(proof, p.out, (v) => v[0] === "shared") ? [{ why: "code from outside that has got one of the library's own things, in a program that has a prototype of the library's", node: prototypeAt }] : [];
-  return lost.concat(p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => (callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [{ why, node: at[f]![n]! }] : []))));
+  // (what is called for something from outside may be `call` itself, where the program has got hold of it, and then it is that which is called, for one of the things that
+  //  that are handed over or stored somewhere: `most.call.call(most, Map, 5)`. So it is where the things of a spread begin with whom it
+  //  is called for. Without arguments it is called for nothing)
+  const running = p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.map((i, n) => ({ i, node: at[f]![n]! })) : [])).filter(({ i }) => callsOutside(proof, i));
+  let some: boolean | undefined, taken: boolean | undefined;
+  // (whatever code from outside reads stands at the whole file: that is taken not to do such a thing. And of what a function has itself
+  //  none is `call`, but for what they all inherit from)
+  const ofItself = (node: ts.Node): boolean => ts.isCallExpression(node) && node.expression.getText() === "Object.getOwnPropertyDescriptors";
+  const got = (i: Instr, node: ts.Node): boolean => node !== file && i[0] === "index" && holds(proof, i[2], (v) => v[0] === "shared" || (!ofItself(node) && (v[0] === "outside" || v[0] === "fn" || v[0] === "cls"))) &&
+    holds(proof, i[3], (k) => (k[0] === "const" ? receives(k[2]) : k[0] !== "prim" || k[1] === "str"));
+  const handed = (): boolean => (some ??= p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => at[f]![n] !== file && handsOn(i).some((q) => holds(proof, q, bare)))));
+  const took = (): boolean => (taken ??= takesReceiving(file) || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => got(i, at[f]![n]!))));
+  const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), (v) => v[0] === "outside") && !saidByName.has(node) && took())) && handed());
+  return lost.concat(running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])));
+}
+
+/** Does the text say `call`, `apply` or `bind` otherwise than to call it at once (`f.call(x)`), or to ask for its type? */
+function takesReceiving(file: ts.Node): boolean {
+  const is = (n: ts.Node): boolean => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && receives(n.text);
+  const atOnce = (n: ts.Node): boolean => ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && (ts.isTypeOfExpression(n.parent.parent) || (ts.isCallExpression(n.parent.parent) && n.parent.parent.expression === n.parent)) && !(ts.isPropertyAccessExpression(n.parent.expression) && is(n.parent.expression.name));
+  const walk = (n: ts.Node): boolean => (is(n) && !atOnce(n)) || ts.forEachChild(n, walk) === true;
+  return walk(file);
 }
 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
@@ -168,7 +189,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
-  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = named(lowered, proof);
+  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = named(lowered, proof, file);
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
   if (!verdict.accepted || proof.gaps.length > 0 || more.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));

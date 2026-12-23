@@ -48,7 +48,7 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const l = lower(program, source, as), proof = prove(l.program, { ...l, room });
   const again = mistaken(l, proof);
   if (again) return values(text, room, { ...as, ...again });
-  if (proof.gaps.length || named(l, proof).length) return undefined;
+  if (proof.gaps.length || named(l, proof, source).length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
