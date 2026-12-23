@@ -55,6 +55,9 @@ export interface Lowered {
   tested: boolean;
   /** Does it hold as well where code from outside has got hold of something that the program made? (`Meant.meets`) */
   meets: boolean;
+  /** What each class extends that extends something which the text does not name as a class, and what has been taken for it (`Meant.bases`). */
+  extending: ReadonlyMap<number, number>;
+  bases: Bases;
   /** And where there is code that nobody knows? (`Meant.strangers`) */
   strangers: boolean;
   /** And where the program puts something on what comes from outside? (`Meant.puts`) */
@@ -299,8 +302,12 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  inherit from a class's prototype. Whether there is some the lowering finds out itself.
  *  `puts`: the program puts something on a thing from outside. That may be a function of the library's, which there is once, and which
  *  the program finds by another way as well: with `[].push.k = v` something stands under `Array.prototype.push.k`. As with `meets` it is
- *  taken for granted at first that it does no such thing. */
-export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean }
+ *  taken for granted at first that it does no such thing.
+ *  `bases`: the class that stands where a class extends something that the text does not name as one (`extends mixin(B)`), by where the
+ *  two begin, or by the name of the library's. The certificate says which it is; and for another that gets there as well the
+ *  kernel has no rule, so nothing depends on this being right. */
+export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; bases?: Bases }
+export type Bases = ReadonlyMap<number, number | string>;
 export function lower(program: ts.Program, file: ts.SourceFile, meant: Meant = {}): Lowered {
   const l = new Lowering(program, file, meant), made = l.run();
   return l.strange && !meant.strangers ? new Lowering(program, file, { ...meant, meets: true, strangers: true }).run() : made;
@@ -352,6 +359,8 @@ class Lowering {
   private readonly argumentsAt = new Map<ts.Node, ts.Node>();
   private readonly tested: boolean;
   private readonly meets: boolean;
+  private readonly bases: Bases;
+  private readonly extending = new Map<number, number>();
   private readonly strangers: boolean;
   private readonly puts: boolean;
   /** Has it come upon code that nobody knows? */
@@ -394,6 +403,7 @@ class Lowering {
   private readonly parts = new Map<ts.Node, { object: number; index?: number }>();
   // (these are kept by `key`)
   private readonly classIds = new Map<ts.Declaration | undefined, number>();
+  private readonly classBegins = new Map<number, number>();
   /** The class that each extends, as the text names it: only what a type asks for is found by it. */
   private readonly extended = new Map<number, number>();
   /** The classes whose constructor returns something, and those below them: what it returns `new` gives, and `super(...)`. */
@@ -507,7 +517,8 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false, bases = new Map() }: Meant) {
+    this.bases = bases;
     this.program = program;
     this.tested = tested;
     this.strangers = strangers;
@@ -553,7 +564,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, strangers: this.strangers, puts: this.puts };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, strangers: this.strangers, puts: this.puts };
   }
   /** The place of all that code from outside has got hold of. */
   private get gone(): number { return this.goneAt ??= this.place("code from outside", "outside", this.file, undefined, 0); }
@@ -732,6 +743,7 @@ class Lowering {
       const once = !ts.findAncestor(d.parent, (p) => isFunction(p) || ts.isIterationStatement(p, false) || ts.isClassElement(p));
       this.classes.push({ name: d.name?.text ?? "(class)", parent: null, members: [], init: null, ctor: null, once, outside: false, born: [] });
       this.classOf.set(d, id);
+      this.classBegins.set(d.pos, id);
       this.classIds.set(s ? key(s) : d, id);
     }
     for (const d of decls) for (const h of d.heritageClauses ?? []) if (h.token === K.ExtendsKeyword) for (const t of h.types) {
@@ -821,9 +833,13 @@ class Lowering {
     e = e && bare(e);
     return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => ts.isPropertyAssignment(p) && !isPrototype(p.name) && this.givesValue(p.initializer));
   }
+  private baseAt(e: ts.Expression): number | string | undefined { return ts.isExpressionWithTypeArguments(e.parent) ? this.bases.get(e.pos) : undefined; }
   /** The class of the program that the expression names: by its own name, by that of a variable that begins with it, or by
-   *  writing it there. (The rules ask for a value of that class there, and have none for another.) */
+   *  writing it there. (The rules ask for a value of that class there, and have none for another.) Or the one that is taken to
+   *  stand where a class extends the expression. */
   private classNamed(e: ts.Expression): number | undefined {
+    const base = this.baseAt(e);
+    if (base !== undefined) return typeof base === "number" ? this.classBegins.get(base) : undefined;
     e = bare(e);
     const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s);
     const by = d && ts.isVariableDeclaration(d) && d.initializer ? bare(d.initializer) : e;
@@ -3308,7 +3324,7 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator === undefined && this.waiting === undefined) this.emit(["undef", ret], body); else this.returned(this.undef(body), body); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!leaves(body)) this.emit(["undef", ret], body); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;
@@ -3387,10 +3403,15 @@ class Lowering {
       this.take(h);
       for (const t of h.types) {
         this.take(t);
-        const lib = this.libraryName(t.expression);
+        const base = this.baseAt(t.expression), lib = this.libraryName(t.expression) ?? (typeof base === "string" ? base : undefined);
         if (lib !== undefined && libraryClasses.has(lib)) this.libraryClass(lib);
         const p = lib !== undefined ? this.libraryIds.get(lib) : this.classNamed(t.expression);
-        if (p === undefined) { this.refuse(t.expression, "extends something that is no class of the program"); continue; }
+        if (p === undefined) {
+          // (what stands there the certificate says, and this is written again with that: `Meant.bases`)
+          if (lib === undefined) this.extending.set(t.expression.pos, this.expr(t.expression)); else this.takeAll(t.expression);
+          this.emit(["norule", "extends something that is no class of the program"], t.expression);
+          continue;
+        }
         // (what a promise's methods give is made by the constructor that the promise has, and its `then` may be another's)
         if (lib === PROMISE) { this.refuse(t.expression, "a class below Promise"); continue; }
         if (this.isBelow(p, id)) { this.refuse(t.expression, "a class that extends itself"); continue; }

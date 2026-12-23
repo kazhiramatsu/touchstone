@@ -1364,6 +1364,12 @@ MUTANTS = [
     ("`Reflect.construct` gives the instance, whatever the constructor returns", B, "    o.instead(d, f);\n", ""),
     ("`#x` is a name only where TypeScript knows the type of the object", L, "      return `\\ue001${this.classOf.get(c)!}${n.text}`;\n    }", "      return this.checker.getSymbolAtLocation(n) && `\\ue001${this.classOf.get(c)!}${n.text}`;\n    }"),
     ("`#x` is a name of the nearest class, whether that has one or not", L, " || !c.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && m.name.text === n.text)) continue;", ") continue;"),
+    ("a private name in what a class extends is one of its own", L, "ts.isHeritageClause(from) || ", ""),
+    ("where several classes are extended the first is taken for all", C, "if (c !== undefined && !more.length && ", "if (c !== undefined && "),
+    ("what is extended is taken for a class of the program's though something from outside may stand there", C, ' && !holds(proof, q, (v) => v[0] === "outside")) found', ") found"),
+    ("no class of the library's is found where an expression is extended", L, '?? (typeof base === "string" ? base : undefined);', ";"),
+    ("a function gives undefined though its end is never reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', 'else this.emit(["undef", ret], body);'),
+    ("a function gives nothing where its end is reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', ''),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -1420,7 +1426,7 @@ def seen_by(work, name):
                 hints[name] = first[1]
             return f"{first[1] if first else 'tests/run.ts'}{' under Node' if 'under Node' in run.stdout else ''}", None
         return ("the places of tests/forms.ts", None) if fails(work, "tests/forms.ts", "plain") else (None, None)
-    for grammar in ("flow", "names", "data", "classes", "returned", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "handed"):
+    for grammar in ("flow", "names", "data", "classes", "returned", "based", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "handed"):
         if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "60" if grammar == "handed" else "8"))):
             return f"random snippets ({grammar})", command
     for first in range(1, 201, 100):

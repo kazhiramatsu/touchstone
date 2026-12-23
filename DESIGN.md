@@ -1099,6 +1099,23 @@ They mean the nearest class around them that declares the name, which the text s
 that `#x in o` is false therefore says nothing of an instance, as before. Without a rule stays a name in an object literal, and
 an array that is given one.
 
+**What an expression gives is extended, as built** (2026-12-23): `extends mixin(B)`, a variable, a parameter, what a function
+gives. A class has one parent in the IR, and the kernel accepts a class only where nothing but that parent is extended.
+
+- **The certificate says which class it is** (`Meant.bases`). At first such a class has no rule, but what it extends is followed
+  all the same; where that is one class, of the program's or of the library's, the program is written again with it as the parent.
+  That goes on until nothing more is found, as a mixin's class may be what another extends.
+- **Nothing depends on it being right.** Written again, more may come to stand there, and then the kernel has no rule for it.
+- **A function whose end is never reached gives no undefined** from there any more. (Undefined is null here, and null can be
+  extended, by a class without a parent that behaves like no other.)
+
+Without a rule stays a class that extends one of several: a mixin that is used for two classes, or twice on one. Its instances are of
+as many sorts, and the program would need a copy of the class for each. So do those that extend what may be undefined (a property that
+is read, a parameter with a default), a function, a proxy, and what comes from outside. Of the library's classes those that had none
+have none now: arrays, promises, typed arrays, `RegExp`, `String`.
+
+Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
