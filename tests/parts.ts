@@ -270,6 +270,8 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       if (is) stay++;
       if (is !== kept(file).has(s)) wrong.push(`${text.replace("\n", " ").trim()}: ${is}`);
     }
-    return [...wrong, ...same("many are clear", clear > 900 && stay > 300, true)];
+    // (of two that name one module TypeScript leaves out the one of which nothing is used)
+    const two = ts.createSourceFile("two.ts", 'import { f } from "./x";\nimport { g } from "./x";\nimport { h } from "./x";\ng();\n', ts.ScriptTarget.ESNext, true), stays = kept(two);
+    return [...wrong, ...same("many are clear", clear > 900 && stay > 300, true), ...same("of one module", two.statements.slice(0, 3).map((s) => stays.has(s)), [false, true, false])];
   },
 };

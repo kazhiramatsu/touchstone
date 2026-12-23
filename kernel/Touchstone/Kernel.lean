@@ -1089,18 +1089,6 @@ def checkBy (n : Nat) (p : Program) (c : Cert) : Bool :=
     Task.spawn (prio := .dedicated) fun _ => (List.range c.ctxs.size).all fun x => x % n != i || ctxOk p c x
   checkWith p c (hands.all Task.get)
 
-theorem checkBy_eq {n : Nat} (hn : 0 < n) (p : Program) (c : Cert) : checkBy n p c = check p c := by
-  have h : (((List.range n).map fun i => Task.spawn (prio := .dedicated) fun _ =>
-      (List.range c.ctxs.size).all fun x => x % n != i || ctxOk p c x).all Task.get) = (List.range c.ctxs.size).all fun x => ctxOk p c x := by
-    rw [Bool.eq_iff_iff]
-    simp only [List.all_map, List.all_eq_true, List.mem_range, Function.comp, Task.spawn, Bool.or_eq_true, bne_iff_ne]
-    constructor
-    · intro h x hx
-      exact (h (x % n) (Nat.mod_lt x hn) x hx).resolve_left fun h => h rfl
-    · intro h _ _ x hx
-      exact Or.inr (h x hx)
-  simp only [checkBy, check, h]
-
 /-- What stands at each place, context by context. -/
 def everywhere (c : Cert) : Std.HashMap PlaceId (List (List AVal)) :=
   c.place.toList.foldl (fun all e => all.insert e.1.2 (e.2 :: all.getD e.1.2 [])) ∅

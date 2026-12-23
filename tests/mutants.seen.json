@@ -1269,7 +1269,7 @@
  "what Reflect deletes has no name": "rules/what_prototypes_lose.ts",
  "what Reflect deletes is there after a test": "rules/defined_by_descriptors.ts",
  "what Reflect deletes is there from the beginning": "rules/defined_by_descriptors.ts",
- "what TypeScript keeps of an import is known by its module alone": "joined/imports_of_one_module_left_out/entry.ts",
+ "what TypeScript keeps of an import is known by its module alone": "which imports stay",
  "what `Function.prototype` is given is not worked out": "rules/what_everything_inherits_from.ts",
  "what `JSON.parse` is given to call is not called": "rules/bits_put_together.ts",
  "what `Object.create` defines is lost": "rules/given_another_prototype.ts",
