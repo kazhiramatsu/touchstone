@@ -1148,7 +1148,7 @@ which the kernel would need a rule.
 
 **The length of an array, defined** (2026-12-23): `Object.defineProperty(xs, "length", ...)` does to an array what `xs.length = n` does: the
 value is asked for a number, and whoever gives it an accessor gets an error. An array of numbers has its length from its prototype and
-would get a property of its own that hides it, so that stays refused.
+gets a property of its own that hides it (below).
 
 **An array's accessors, as built** (2026-12-23): `Object.defineProperty(xs, 0, { get, set })`, under any name. The kernel has none for an
 array, and needs none (`ofArrays` in src/library.ts):
@@ -1164,7 +1164,10 @@ array, and needs none (`ofArrays` in src/library.ts):
 
 Asked of it: 10 new faults in the checker, and 60 small programs beside Node.
 
-Of what else arrays may be given any name on an array of numbers is refused still.
+**What an array of numbers is given by a definition** (2026-12-23) is there as if it were stored: a primitive, under a name that is written
+out. A read of its `length` gives a number, so only a number may be defined there, by a descriptor in which one sees a `value`
+(`onNumbers`). A store to a private member that it does not have is an error, and gives it none. Refused stay an object or a function
+under any name, an accessor, and a name that is worked out.
 
 **What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
 makes it the `this` of every constructor below. This is the lowering's alone too.

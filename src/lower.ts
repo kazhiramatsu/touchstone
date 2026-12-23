@@ -9,7 +9,7 @@ import ts from "typescript";
 import { CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
-import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -454,6 +454,8 @@ class Lowering {
   /** Does it name `bind`? Does it give something an accessor by a descriptor under a name that is worked out? */
   private binds = false;
   private describes = false;
+  /** Has every descriptor of a length a `value`, as one can see? */
+  private sized = true;
   /** Has a class a static `name`? */
   private staticName = false;
   /** Does the program throw anything itself? */
@@ -955,6 +957,7 @@ class Lowering {
     for (const n of calls) {
       const lib = this.libraryPath(bare(n.expression)), key = n.arguments.slice(0, 2).some(ts.isSpreadElement) ? undefined : n.arguments[1], k = key && this.keyOf(key);
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty") {
+        if (k !== undefined && SIZES.has(k) && !this.hasValue(n.arguments[2])) this.sized = false;
         if (k !== undefined) loose(k); else if (described && !this.givesValue(n.arguments[2])) { this.describes = true; loose(key && this.workedOut(key)); }
       }
       if (described && (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) && !this.givesValues(n.arguments[1])) { this.describes = true; loose(undefined); }
@@ -1019,6 +1022,11 @@ class Lowering {
   private givesValue(e: ts.Expression | undefined): boolean {
     e = e && bare(e);
     return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !["get", "set", "__proto__"].includes(this.nameOf(p.name!) ?? "get"));
+  }
+  /** And has it a `value` that is written there? */
+  private hasValue(e: ts.Expression | undefined): boolean {
+    e = e && bare(e);
+    return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => ts.isPropertyAssignment(p) && !isPrototype(p.name)) && e.properties.some((p) => this.nameOf(p.name!) === "value");
   }
   private givesValues(e: ts.Expression | undefined): boolean {
     e = e && bare(e);
@@ -1170,6 +1178,8 @@ class Lowering {
       const q = this.guarded(i[2], node);
       if (q !== i[2]) { if (i[0] === "new") this.choosing.add(this.fn); i = i.with(2, q) as unknown as Instr; }
     }
+    // (what has no private member of the name takes none by a store: that is an error. An array of numbers would get one by a definition)
+    if (i[0] === "set" && /^\ue001\d/.test(i[2])) { const of = this.temp(node); this.emit(["assume", of, i[1], ["made", "numbers"], false], node); i = i.with(1, of) as unknown as Instr; }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
     if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
@@ -1279,7 +1289,7 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes,
-      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
+      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },

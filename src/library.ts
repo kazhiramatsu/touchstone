@@ -36,6 +36,8 @@ export interface Out {
   saying(): number | undefined;
   /** Is there code that nobody knows? What comes from outside need not be the library's then. */
   readonly strangers: boolean;
+  /** Has every descriptor that the program defines the length of anything with a `value`, as one can see? */
+  readonly sized: boolean;
   /** Does the program give an array something in place of what every array has (`Meant.owns`)? */
   readonly owns: boolean;
   /** The value that was read under the name, with what the program has put on it by another name for it (`Meant.puts`). */
@@ -1249,7 +1251,7 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     at = others;
   }
   // (what an accessor of it may give is read anew where it has been tested: it is defined under the name as well)
-  o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", at, k, value]);
+  o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", k === "__proto__" ? at : onNumbers(o, at, k, value, desc), k, value]);
   for (const [f, which] of [[get, "getter"], [set, "setter"]] as const) {
     const fn = o.temp(), mine = o.temp(), theirs = o.temp(), given = o.temp(), asks = o.temp();
     o.emit(["assume", fn, f, ["typeof", "function"], true]);
@@ -1298,6 +1300,25 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     const v = where(o, b === "name" ? prim(o, "str") : b === "length" ? prim(o, "num") : read(o, proto, b), yes);
     o.emit(k === undefined ? ["defineIndex", of, key, v] : ["define", of, k, v]);
   }
+}
+/** What of an array of numbers a read takes for a number. */
+export const SIZES: ReadonlySet<string> = new Set(["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"]);
+/** What an array of numbers gets under the name is there as if it were stored: a primitive, which becomes a number where the name is that of
+ *  an element. The others are what it gives. Of its size, which it has from its prototype, a read knows that it is a number: there it can
+ *  have no other, nor none, as where the descriptor has no `value`. */
+function onNumbers(o: Out, at: number, k: string, value: number, desc: number): number {
+  const numbers = o.temp(), others = o.temp();
+  o.emit(["assume", numbers, at, ["made", "numbers"], true]);
+  o.emit(["assume", others, at, ["made", "numbers"], false]);
+  o.emit(["set", numbers, k, value]);
+  if (SIZES.has(k)) {
+    const own = o.temp(), no = o.temp();
+    o.emit(["own", own, desc, "value"]);
+    o.emit(["assume", no, own, ["typeof", "number"], false]);
+    if (!o.sized) o.emit(["copy", no, at]);
+    refusedWhere(o, where(o, prim(o, "num"), where(o, no, numbers)), `giving an array of numbers a property .${k} that may be no number`);
+  }
+  return others;
 }
 /** An array has no accessor in the kernel. What its getter gives it holds under the name, and what is stored there the setter is called
  *  with: whoever reads it, by a method, a loop or a spread, finds that, and in which order the two are done nobody says. The others are
