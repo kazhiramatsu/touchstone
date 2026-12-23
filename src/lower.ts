@@ -421,6 +421,9 @@ class Lowering {
   /** Those that are asked for something else than one of their members by its name, and the member accesses that store or delete. */
   private readonly enumsAsObjects = new Set<ts.Declaration | undefined>();
   private readonly overwritten = new Set<ts.Node>();
+  /** Does the global object go anywhere where one does not see what is asked of it? And what the program puts there by names of its own. */
+  private globalGoes = false;
+  private ownGlobals: number | undefined;
   /** Has the program namespaces? And in how many of them is what is being written? */
   private spaces = false;
   private within = 0;
@@ -748,6 +751,9 @@ class Lowering {
       ts.forEachChild(n, walk);
     };
     this.spaces = this.file.statements.some(ts.isModuleDeclaration);
+    // (as before anything of it is stored: whoever has the object by another way would not find what is)
+    const looks = (n: ts.Node): boolean => ts.isIdentifier(n) && !ts.isPartOfTypeNode(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && this.isGlobalObject(n) && !this.seenThere(n) || (ts.forEachChild(n, (c) => looks(c) || undefined) ?? false);
+    this.globalGoes = looks(this.file);
     walk(this.file);
     for (const d of decls) {
       const s = d.name && this.checker.getSymbolAtLocation(d.name);
@@ -2331,6 +2337,55 @@ class Lowering {
     if (!(e.text in globalThis) && !all.length || !all.every((d) => d.getSourceFile() !== this.file || ts.isSourceFile(at(d)) || ts.isModuleBlock(at(d)))) return undefined;
     return e.text in globalThis ? this.libraryOwn(e) : this.stranger(e);
   }
+  /** Does the name stand for the global object: its own, or that of a constant that holds it? */
+  private isGlobalObject(e: ts.Expression): boolean {
+    if (!ts.isIdentifier(e)) return false;
+    const s = this.meaning(e), d = s?.declarations?.length === 1 && s.declarations[0];
+    if (!s?.declarations?.length) return e.text === "globalThis" || e.text === "global";
+    return d !== undefined && d !== false && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && (ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const && !ambient(d) && d.initializer !== undefined && ts.isIdentifier(bare(d.initializer)) &&
+      bare(d.initializer) !== e && /^global(This)?$/.test((bare(d.initializer) as ts.Identifier).text) && !this.meaning(bare(d.initializer) as ts.Identifier)?.declarations?.length;
+  }
+  /** The name under which something of the global object is read or stored, where Node has nothing by it. */
+  private ownName(t: ts.Node): string | undefined {
+    const k = ts.isPropertyAccessExpression(t) ? t.name.text : ts.isElementAccessExpression(t) && ts.isStringLiteral(t.argumentExpression) ? t.argumentExpression.text : undefined;
+    if (k === undefined || k in globalThis || ownSymbols.has(k) || unmadeNames.has(k)) return undefined;
+    let of: ts.Expression = (t as ts.PropertyAccessExpression).expression;
+    // (a cast to a class would be asked)
+    for (; isAround(of); of = of.expression) if (this.goalOf(this.typeOf(of))) return undefined;
+    return this.isGlobalObject(of) ? k : undefined;
+  }
+  /** Is it such a name, in a program in which one sees all that is asked of the global object? */
+  private isOwnGlobal(t: ts.Node): boolean { return this.ownName(t) !== undefined && !this.globalGoes; }
+  /** Is what is asked of the global object seen where it stands: a name, or whether there is one? */
+  private seenThere(e: ts.Identifier): boolean {
+    let x: ts.Expression = e;
+    while (isAround(x.parent) && x.parent.expression === x) x = x.parent;
+    const p = x.parent;
+    if (ts.isVariableDeclaration(p)) return p.initializer === x && ts.isIdentifier(p.name) && this.isGlobalObject(p.name) || p.name === e;
+    if (ts.isBinaryExpression(p)) return p.operatorToken.kind === K.InKeyword && p.right === x && ts.isStringLiteral(p.left);
+    // (what is called there gets the global object for its `this`: Node's own functions make nothing of that)
+    const own = this.ownName(p);
+    if (own !== undefined) return !isCallee(p as ts.Expression);
+    return ts.isPropertyAccessExpression(p) && p.expression === x && p.name.text in globalThis && !/^(global|globalThis|self|constructor|valueOf|__\w+__)$/.test(p.name.text);
+  }
+  private globals(): number {
+    if (this.ownGlobals === undefined) { const q = this.ownGlobals = this.place("globalThis", "value", this.file, undefined, 0); this.writing(0, () => this.emit(["obj", q], this.file)); }
+    return this.ownGlobals;
+  }
+  /** What the program has put on the global object under the name, or nothing; and where there is code that nobody knows what that
+   *  has put there, as it finds what the program does. (So does whoever reads the bare name of what the environment is said to have.) */
+  private ofGlobal(e: ts.PropertyAccessExpression | ts.ElementAccessExpression): number {
+    this.takeAll(e);
+    const k = this.ownName(e)!, d = this.temp(e);
+    if (this.checker.resolveName(k, this.file, ts.SymbolFlags.Value, false)?.declarations?.some((d) => ambient(d) || d.getSourceFile() !== this.file)) this.strange = true;
+    this.emit(["get", d, this.globals(), k], e);
+    if (this.strangers) { const theirs = this.temp(e); this.emit(["lib", theirs, []], e); this.emit(["copy", d, theirs], e); }
+    return d;
+  }
+  private putGlobal(k: string, v: number, e: ts.Node): void {
+    this.emit(["set", this.globals(), k, v], e);
+    if (this.strangers) this.emit(["lib", this.temp(e), [v]], e);
+  }
   /** Is the import one of a module of the program's: the one that it stands in, or one that is used as a value? */
   private ofTheProgram(i: ts.ImportDeclaration): boolean {
     const module = this.checker.getSymbolAtLocation(i.moduleSpecifier)?.declarations?.[0];
@@ -2619,6 +2674,7 @@ class Lowering {
     return ts.isCallExpression(p) && p.arguments[0] === e && ["Object.getOwnPropertyNames", "Object.keys", "Object.hasOwn", "Object.is", "Array.isArray", "ArrayBuffer.isView"].includes(this.libraryPath(p.expression) ?? "");
   }
   private property(e: ts.PropertyAccessExpression): number {
+    if (this.isOwnGlobal(e)) return this.ofGlobal(e);
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     const lib = this.libraryPath(e), of = this.libraryPath(e.expression);
@@ -2733,6 +2789,7 @@ class Lowering {
     return this.alsoPut(d, k, e);
   }
   private element(e: ts.ElementAccessExpression): number {
+    if (this.isOwnGlobal(e)) return this.ofGlobal(e);
     const c = this.enumMember(e);
     if (c !== undefined) return c;
     this.take(e.questionDotToken);
@@ -3239,6 +3296,12 @@ class Lowering {
       return v;
     }
     const parts = this.parts.get(t);
+    if (this.isOwnGlobal(t)) {
+      this.takeAll(t);
+      const v = value();
+      this.putGlobal(this.ownName(t)!, v, t);
+      return v;
+    }
     // (the program's exit status, and a variable for the programs that it starts, which is a text)
     if (/^process\.env\./.test(this.libraryPath(t) ?? "")) { this.takeAll(t); const v = value(); this.coerce(v, t); return v; }
     // (what is stored there is read by V8 alone, and what a program reads there comes from outside)

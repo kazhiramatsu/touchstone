@@ -271,6 +271,13 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$K" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
+    // (what is only said to be there: `declare var x`, `declare global { function f(): void }`)
+    const said = new Set<string>(), says = (n: ts.Node, inner: boolean): void => {
+      const declared = inner || ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === K.DeclareKeyword) === true, name = (n as ts.NamedDeclaration).name;
+      if (declared && (ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isModuleDeclaration(n) || ts.isClassDeclaration(n)) && name && ts.isIdentifier(name)) said.add(name.text);
+      ts.forEachChild(n, (c) => says(c, declared));
+    };
+    says(file, false);
     const isSuper = (e: ts.Expression): boolean => { while (through(e)) e = e.expression; return ts.isCallExpression(e) && e.expression.kind === K.SuperKeyword; };
     /** May the expression stand inside a call without changing what the program does? */
     const wraps = (o: ts.Expression): boolean => {
@@ -281,7 +288,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isCallExpression(p) && p.expression === o) { let c = o; while (through(c)) c = c.expression; if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) return false; }
       if (ts.isBinaryExpression(p) && p.left === o && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
       if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
-      if (ts.isTypeOfExpression(p)) { let c = o; while (through(c)) c = c.expression; if (ts.isIdentifier(c) && c.text === "arguments" && !argumentsAt.has(c)) return false; } // (of what nobody declares it throws nothing)
+      if (ts.isTypeOfExpression(p)) { let c = o; while (through(c)) c = c.expression; if (ts.isIdentifier(c) && (c.text === "arguments" && !argumentsAt.has(c) || said.has(c.text))) return false; } // (of what nobody declares it throws nothing)
       if (ts.isExpressionStatement(p) && ts.isStringLiteral(o)) return false;                  // a directive
       if (ts.isExpressionStatement(p) && isSuper(o)) return false;                             // (TypeScript has to know it, see `statements`)
       return !ts.isOptionalChain(o) || outer(o) === o || apart(o);

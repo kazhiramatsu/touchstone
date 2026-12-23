@@ -1127,6 +1127,18 @@ can store either.
 Asked of it: 4 new faults in the checker. 1 program is proved by it. The others that wait for such a call have the function from
 `({}).constructor`, from a prototype of the library's or under a name that is worked out.
 
+**Names on the global object, as built** (2026-12-23): `(globalThis as any).kept = x` had no rule, as `globalThis` is one of the library's own
+things. A name under which Node has nothing is the program's own (`ownName`), and what it puts there stands in an object of the checker's.
+
+- **Only where one sees all that is asked of the global object** (`seenThere`): a name that is written out, whether there is one (`"k" in g`),
+  or a constant that holds it. Whoever hands it on, works out a name or calls a function on it (which gets it for its `this`) finds what is
+  stored by a way that is not followed, and then nothing is stored there at all, as before.
+- **A bare name that is only declared** (`declare var told`) is the same property. The environment is said to have it, so what is read there may
+  come from outside as well. Without a declaration the bare name has no rule.
+- Code that nobody has read finds the global object by itself. Where there is some it is given what is stored, and what is read may be its own.
+
+Asked of it: 8 new faults in the checker. 9 programs are proved by it.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
