@@ -11,7 +11,7 @@ xs[Symbol.iterator] = () => there;
 xs[Symbol.toPrimitive] = () => there;
 xs[inspect.custom] = () => there;
 xs[k] = there;
-Object.defineProperty(xs, "length", { value: 0 });
+Object.defineProperty(new Uint8Array(1), "length", { value: 0 });
 Object.defineProperty(xs, "at", { value: there });
 Object.defineProperty(xs, k, { value: there });
 Object.defineProperty(xs, "own", { get: () => there });

@@ -1203,7 +1203,16 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
   read(o, desc, "configurable");
   const value = read(o, desc, "value");
   read(o, desc, "writable");
-  const get = read(o, desc, "get"), set = read(o, desc, "set"), at = objectsOf(o, to);
+  const get = read(o, desc, "get"), set = read(o, desc, "set");
+  let at = objectsOf(o, to);
+  // (the length of an array is there from the beginning: it becomes another number, and who gives it an accessor gets an error)
+  if (k === "length") {
+    const lists = o.temp(), others = o.temp();
+    o.emit(["assume", lists, at, ["arr"], true]);
+    o.emit(["set", lists, k, value]);
+    o.emit(["assume", others, at, ["arr"], false]);
+    at = others;
+  }
   // (what an accessor of it may give is read anew where it has been tested: it is defined under the name as well)
   o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", at, k, value]);
   for (const [f, which] of [[get, "getter"], [set, "setter"]] as const) {

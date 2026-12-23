@@ -566,7 +566,7 @@ MUTANTS = [
     ("an instance of the library's is the program's", L, "      for (const c of this.libraryIds.values()) this.emit([\"assume\", d, thing, [\"inst\", this.classPlace(c, node)], true], node);\n", ""),
     ("a descriptor of every name has what the object has itself", B, '["index", value, v, key ?? prim(o, "str")]', 'key !== undefined ? ["index", value, v, key] : ["copy", value, owned(o, v)]'),
     ("a descriptor has no accessors", B, '    o.emit(["accessor", f, v, k ?? null, get]);\n', ''),
-    ("what is no object gets a property all the same", B, 'set = read(o, desc, "set"), at = objectsOf(o, to);', 'set = read(o, desc, "set"), at = to;'),
+    ("what is no object gets a property all the same", B, 'let at = objectsOf(o, to);', 'let at = to;'),
     ("a getter of a receiver of its own is the object's", B, '  "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {\n    if (v === undefined || rest.length) return false;', '  "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {\n    if (v === undefined) return false;'),
     ("a setter of a receiver of its own is the object's", B, '  "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {\n    if (v === undefined || rest.length) return false;', '  "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {\n    if (v === undefined) return false;'),
     ("a number spells no name of a property", L, '    return v === undefined ? undefined : String(v);', '    return undefined;'),
@@ -1364,6 +1364,9 @@ MUTANTS = [
     ("no program has one of the library's own things to give by a trap", L, "&& isAskedFor(n)) this.owns = true;", "&& isAskedFor(n)) this.owns = false;"),
     ("what is made from an array's prototype is given nothing by its methods", L, "if (this.prototypeAt) for (const { fn, node, made, from } of this.belowTheirs)", "if (false) for (const { fn, node, made, from } of this.belowTheirs)"),
     ("an array has its own `toLocaleString` whatever the program deletes", B, '  if (o.deleted.has("toLocaleString") || o.deleted.has(undefined)) o.emit(["coerce", a]);\n', ""),
+    ("nobody asks for the number that an array gets for its length", B, '    o.emit(["set", lists, k, value]);\n', ''),
+    ("only an array gets a length by `Object.defineProperty`", B, '    at = others;\n', '    at = lists;\n'),
+    ("an array of numbers has its length like any array", B, '    at = others;\n', '    o.emit(["assume", at = o.temp(), others, ["made", "numbers"], false]);\n'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

@@ -1097,6 +1097,14 @@ Refused still: `WeakRef.prototype`, `EventEmitter.prototype` and the like, whose
 from there without anyone knowing them for the library's; and to make such a prototype the prototype of an object that is there already, for
 which the kernel would need a rule.
 
+**The length of an array, defined** (2026-12-23): `Object.defineProperty(xs, "length", ...)` does to an array what `xs.length = n` does: the
+value is asked for a number, and whoever gives it an accessor gets an error. An array of numbers has its length from its prototype and
+would get a property of its own that hides it, so that stays refused.
+
+Of what else arrays may be given these are refused still, for the tables that the kernel shares do not allow them: an accessor on an
+array under any name (every method of arrays would have to run it), a name that is worked out and may be one that arrays have (`xs[k] = v`
+with a text, also in the trap of a proxy: `Reflect.set(t, k, v, r)`), and any name on an array of numbers.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a
