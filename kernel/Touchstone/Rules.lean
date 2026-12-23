@@ -544,8 +544,9 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a i x) → indexOf v.sort x.sort = .char → w.anyOf .str = true → May p (p.holds a d w)
   | indexNumber {a n d o i v x w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .number → w.anyOf .num = true → May p (p.holds a d w)
+  /-- (what code from outside has put there under a symbol) -/
   | indexFlat {a n d o i v x w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
-      May p (p.holds a i x) → indexOf v.sort x.sort = .flat → w.flat = true → May p (p.holds a d w)
+      May p (p.holds a i x) → indexOf v.sort x.sort = .flat → May p (comes w) → May p (p.holds a d w)
   /-- no such element: every index may miss -/
   | indexAbsent {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort ≠ .throws → May p (p.holds a d .undef)
@@ -680,8 +681,9 @@ inductive May (p : Program) : Fact → Prop where
   | assignChar {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .prim .str → isIndex k = true → w.anyOf .str = true →
       v.sort = .obj → May p (field v k w)
+  /-- its numbers, and what code from outside has put there under another name -/
   | assignNumber {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .nums → w.flat = true → v.sort = .obj →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .nums → May p (comes w) → v.sort = .obj →
       May p (field v k w)
   | assignPlain {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .outside → May p (comes w) → v.sort = .obj →

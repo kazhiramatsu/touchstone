@@ -839,7 +839,7 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
     | _ => true) &&
   (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&
   (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&
-  (u.sort != .nums || sub flatVals (c.elemsOf t))
+  (u.sort != .nums || sub (c.comes p) (c.elemsOf t))
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
@@ -963,7 +963,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | none => a.sort.bag && known.contains (kindOf j) || getAnyOk p c x n a (kindOf j) d
       | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
       | .number => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .num)
-      | .flat => sub flatVals (c.seen p x d)
+      | .flat => sub (c.comes p) (c.seen p x d)
       | .plain => sub (answer p c a) (c.seen p x d)
       | .throws => true
   | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>

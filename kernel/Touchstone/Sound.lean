@@ -3638,17 +3638,17 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1.1 names_undef)
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
-    · exact put ihr ((in_flat (v := .undef) rfl).sub h)
+    · exact put ihr ((comes_own (v := .undef) rfl).sub h)
     · exact put ihr ((answer_own (in_foreign (v := .undef) rfl)).sub h)
     · rename_i ht; exact absurd ht hx
-  | indexFlat _ hin _ _ hx hw ihr iho ihi =>
+  | indexFlat _ hin _ _ hx _ ihr iho ihi ihc =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     obtain ⟨j, hj, hnj⟩ := see ihr ihi
     have h := this b hb j hj
     rw [hnb.sort, hnj.sort, hx] at h
-    exact put ihr ((in_flat hw).sub h)
+    exact put ihr (ihc.sub h)
   | indexPlain _ hin _ _ hx hw ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4154,14 +4154,14 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := (this b hb).2 u hu
     simp only [assignOk, Bool.and_eq_true, hnu.sort, hs] at h
     exact into_obj hnb hv (in_elems (obj_any hnb hv) (obj_all hnb hv) (contains_in (by simpa using h.1.1.2) (names_prim hw)))
-  | assignNumber _ hin _ _ hs hw hv ihr iho ihs =>
+  | assignNumber _ hin _ _ hs _ hv ihr iho ihs ihc =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     obtain ⟨u, hu, hnu⟩ := see ihr ihs
     have h := (this b hb).2 u hu
     simp only [assignOk, Bool.and_eq_true, hnu.sort, hs] at h
-    exact into_obj hnb hv (in_elems (obj_any hnb hv) (obj_all hnb hv) ((in_flat hw).sub (by simpa using h.2)))
+    exact into_obj hnb hv (in_elems (obj_any hnb hv) (obj_all hnb hv) (ihc.sub (by simpa using h.2)))
   | assignPlain _ hin _ _ hs _ hv ihr iho ihs ihc =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this

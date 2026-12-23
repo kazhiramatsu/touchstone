@@ -1032,7 +1032,9 @@ class Prover {
   private assign(t: number, u: number, but: readonly string[], from: Holder): void {
     const a = this.vals[u]!, any = this.elemsOf(t), key = `${u} into ${t} but ${but.join()}`, into = (k: string): Holder => (k === ANY_NAME ? any : this.fieldOf(t, k));
     if (a[0] === "outside" || a[0] === "shared") this.answer(u, any);
-    for (const w of a[0] === "nums" ? this.flat : (a[0] === "const" || a[0] === "prim") && a[1] === "str" ? [this.val(["prim", "str"])] : []) this.put(any, w);
+    if ((a[0] === "const" || a[0] === "prim") && a[1] === "str") this.put(any, this.val(["prim", "str"]));
+    // (and what code from outside has put there under another name)
+    if (a[0] === "nums") this.comes(any);
     if (!this.copied.has(key)) {
       this.copied.add(key);
       this.anywhereTo(u, any);
@@ -1310,7 +1312,7 @@ class Prover {
           }
           case "number": this.put(d, this.flat[0]!); this.put(d, this.flat[1]!); break;
           case "char": this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
-          case "flat": for (const w of this.flat) this.put(d, w); break;
+          case "flat": this.comes(d); break;
           case "plain": this.answer(v, d); break;
           case "throws": break;
         }
