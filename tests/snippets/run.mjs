@@ -12,8 +12,8 @@
 // what a thing is), born (what an instance has when code first sees it), called (functions called with a `this` that is given
 // to them), linked (prototypes that change), made (what `new` makes of functions, and what is put on them), shown (what
 // printing asks for), worked (members under names that are worked out, the library's symbols, `arguments`), handed (what goes to
-// code that nobody has read and what comes from there, and proxies: with few in a batch, for all that goes there is put
-// together), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
+// code that nobody has read and what comes from there, and proxies: with few in a batch, as every batch is cut that hands
+// something out), yields (generators), awaits (promises and async functions) or streams (async generators and `for await`). WHERE says
 // in what each snippet is written, where that is not a function of its own: one of `WHERE` below, or `all` for a batch in each.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +31,7 @@ import { answers, mayNumber, plain } from "../../src/tables.ts";
 import "../sparing.ts";
 // (a promise that a snippet rejects and nobody catches is no fault of the snippet's)
 process.on("unhandledRejection", () => { });
-const grammar = process.argv[2] ?? "flow", per = Number(process.argv[5] ?? (grammar === "handed" ? 4 : 120));
+const grammar = process.argv[2] ?? "flow", FEW = 4, per = Number(process.argv[5] ?? (grammar === "handed" ? FEW : 120));
 const { Maker, HEAD: OWN, PRINTS = false } = await import(`./${grammar}.mjs`);
 // (what is printed goes nowhere, and Node looks at it all the same where that is asked for)
 const nowhere = new Writable({ write(_text, _as, done) { done(); } }), quiet = PRINTS ? new Console(nowhere, nowhere) : { log() { }, error() { } };
@@ -83,18 +83,26 @@ const THEIRS = `(() => {
   return all;
 })()`;
 
-/** (Where all that a batch hands out may be stored in all of it under any name, that is more than is worth waiting for: half of
- *  the batch is less than half of that.) */
-const room = grammar === "handed" ? 2_000_000 : Infinity, proven = (l) => prove(l.program, { ...l, room, most: room });
+/** (Where what one snippet does may be done to all of a batch, that is more than is worth waiting for: half of the batch is less
+ *  than half of that.) */
+const proven = (l, room = grammar === "handed" ? 2_000_000 : Infinity) => prove(l.program, { ...l, room, most: room });
 /** The snippets with what each `see` saw that the certificate lacks; undefined for a batch that is refused. */
 function run(snippets) {
   const text = HEAD + snippets.map((s) => `${s.text}\nfuel = 60; try { ${s.call}; } catch { }`).join("\n") + "\nexport {};\n";
   writeFileSync(file, text);
   const { program, source } = load(file);
   if (source.parseDiagnostics.length) return { refused: "parse: " + source.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ") + " at " + JSON.stringify(text.slice(Math.max(0, d.start - 60), d.start + 20)))[0] };
-  let l = lower(program, source), proof = proven(l);
+  // (whatever has gone to code from outside may be found in all of the rest: one such snippet would hide what many others lack)
+  const many = snippets.length > FEW && { refused: "they are too many for one that hands something out" };
+  let l = lower(program, source);
+  if (l.meets && many) return many;
+  let proof = proven(l, many ? 3_000_000 : undefined);
   // (`check` in src/check.ts does the same)
-  if (!l.meets && proof.at(l.program.out).some(({ value }) => !plain(value))) { l = lower(program, source, { meets: true }); proof = proven(l); }
+  if (!l.meets && proof.at(l.program.out).some(({ value }) => !plain(value))) {
+    if (many) return many;
+    l = lower(program, source, { meets: true });
+    proof = proven(l);
+  }
   if (!proof.finished) return { refused: "more than there is room for" };
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
   // what the certificate has at each `see`

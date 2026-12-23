@@ -2,7 +2,8 @@
 // (The code from outside is real: it is made by `new Function`, and plays with all that it has got hold of.)
 
 /** What `X(seed)` gives: a function with members of its own, and with things of its own. It leaves alone what is assumed of such
- *  code: prototypes, what the library has itself and its symbols, and the names that an array has no element under. */
+ *  code: what the library has itself and its symbols, the names that an array has no element under, and prototypes, but for those that
+ *  the program itself hands it: there it puts something, and takes nothing away. */
 const CLIENT = String.raw`"use strict";
 const has = [], NAMES = ["p", "q", "m", "g"], library = new Set();
 const METHODS = ["next", "next", "return", "throw", "get", "set", "forEach", "push", "unshift", "pop", "splice", "sort", "map", "concat", "values", "entries", "keys", "bind"];
@@ -18,9 +19,14 @@ const made = () => pick([() => mine({ p: any(), q: any() }), () => mine([any(), 
 const code = () => mine(function (...given) { keep(this); given.forEach(keep); play(1); if (!below(12)) throw any(); return below(3) ? any() : made(); });
 const extended = (o) => mine(class extends o { constructor(...given) { super(any(), any()); keep(this); given.forEach(keep); if (!below(3)) keep(super.m); } m(x) { keep(this); keep(x); return below(2) ? any() : super.m(any()); } get g() { keep(this); return any(); } });
 const there = (o) => { const ks = NAMES.filter((k) => k in Object(o)); return ks.length && below(5) ? pick(ks) : pick(NAMES); };
-const alone = (o) => Array.isArray(o) || (Object.hasOwn(o, "constructor") && o.constructor?.prototype === o);
+const proto = (o) => Object.hasOwn(o, "constructor") && o.constructor?.prototype === o, handed = new Set();
+const alone = (o) => Array.isArray(o) || proto(o), fixed = (o) => alone(o) && !handed.has(o);
+// (calls: it is this code that does, and what it has found it may hand to itself)
+let calls = false;
+const take = (...xs) => { for (const x of xs) { if (!calls && thing(x) && !library.has(x) && !Array.isArray(x) && proto(x)) handed.add(x); keep(x); } calls = false; };
 const play = (n) => {
   for (; n > 0 && has.length && fuel-- > 0; n--) {
+    calls = true;
     const o = below(2) ? has.at(-1 - below(Math.min(4, has.length))) : pick(has), v = any();
     try {
       const k = there(o);
@@ -29,22 +35,23 @@ const play = (n) => {
       else if (typeof o !== "function" && typeof o[k] === "function" && below(2)) keep(o[k](any(), any()));
       else pick([
         () => keep(o[k]), () => keep(o[k]), () => keep(o[k]), () => keep(o[0]),
-        ...[1, 2, 3, 4, 5].map(() => () => { if (Array.isArray(o)) o[below(3)] = v; else if (!alone(o)) o[k] = v; }),
+        ...[1, 2, 3, 4, 5].map(() => () => { if (Array.isArray(o)) o[below(3)] = v; else if (!fixed(o)) o[k] = v; }),
         () => keep(typeof o === "function" ? Reflect.apply(o, v, [any(), any()]) : o[k](any(), any())),
         () => keep(typeof o === "function" ? Reflect.apply(o, v, [any(), any()]) : o[k](any(), any())),
         () => { if (typeof o === "function") keep(Reflect.construct(o, [v, any()])); }, () => { if (typeof o === "function") keep(mine(Reflect.construct(o, [v], pick(has.filter((x) => typeof x === "function"))))); },
         () => { if (!alone(o)) delete o[k]; }, () => keep(o.constructor), () => keep(Object.getPrototypeOf(o)),
         () => { for (const x of o) { keep(x); if (!below(3)) break; } }, () => { for (const x in o) keep(o[x]); }, () => Object.values(o).forEach(keep),
         () => { const d = Object.getOwnPropertyDescriptor(o, k); keep(d?.value); keep(d?.get); keep(d?.set); },
-        () => { if (!alone(o)) Object.defineProperty(o, k, { get: () => v, set: keep, configurable: true, enumerable: true }); },
+        () => { if (!fixed(o)) Object.defineProperty(o, k, { get: () => v, set: keep, configurable: true, enumerable: true }); },
         () => keep(Object.assign({ }, o).p), () => String(o), () => JSON.stringify(o), () => keep([o, v].find(typeof v === "function" ? v : () => false)),
         () => { if (!alone(o)) keep(new Proxy(o, { })); }, () => o instanceof v, ...[1, 2, 3, 4].map(() => () => { const ms = METHODS.filter((f) => f in o); if (ms.length) keep(o[pick(ms)](any(), any(), any())); }),
       ])();
     } catch (e) { keep(e); }
   }
+  calls = false;
 };
-return Object.assign(mine(function (...given) { fuel = 30; keep(this); given.forEach(keep); play(8); if (!below(10)) throw any(); return below(3) ? any() : made(); }), {
-  p: mine({ p: 1 }), q: mine([1]), m(...given) { fuel = 30; given.forEach(keep); play(8); return any(); }, get g() { fuel = 6; play(1); return any(); }, box: mine({ p: "p", get q() { return any(); }, set m(x) { keep(x); fuel = 6; play(1); } }), list: mine([undefined]),
+return Object.assign(mine(function (...given) { fuel = 30; take(this, ...given); play(8); if (!below(10)) throw any(); return below(3) ? any() : made(); }), {
+  p: mine({ p: 1 }), q: mine([1]), m(...given) { fuel = 30; take(...given); play(8); return any(); }, get g() { fuel = 6; play(1); return any(); }, box: mine({ p: "p", get q() { return any(); }, set m(x) { keep(x); fuel = 6; play(1); } }), list: mine([undefined]),
   *[Symbol.iterator]() { yield any(); yield any(); }, toString() { fuel = 6; play(1); return pick(NAMES); }, toJSON(x) { return { p: any() }; },
 });`;
 export const HEAD = `let fuel = 0;
@@ -62,9 +69,13 @@ export class Maker {
     const r = this.r; this.i = i; this.ids = new Set(); this.ks = 0; this.vs = []; this.cs = []; this.todo = [];
     // (where nothing is a proxy, and where nobody has the code from outside, other things can go wrong)
     this.proxies = r.chance(0.5); this.outside = !this.proxies || r.chance(0.6);
+    // (a key that a trap was told; and things of the library's that make a text of what is stored there, or ask themselves for more)
+    this.told = this.proxies && r.chance(0.5); this.theirs = r.chance(0.25);
     const out = [], tops = [];
     for (let k = 0, n = r.below(3); k < n; k++) tops.push(this.classText(`C${i}_${k}`));
     if (this.outside) out.push(`const x: any = X(${1 + r.below(9999)} + n);`);
+    if (this.told) out.push("let told: any;");
+    if (this.theirs) out.push('const u: any = new URL("https://a.b/#c"), re: any = /a/g;');
     for (let k = 0, n = 2 + r.below(2); k < n; k++) { this.can = []; const text = this.thing(1); out.push(`let v${k}: any = ${text};`); this.vs.push(`v${k}`); this.todo.push(...this.can.filter(() => r.chance(0.8)).map((t) => t.replaceAll("$", `v${k}`))); }
     for (let k = 0, n = 5 + r.below(6); k < n; k++) out.push(this.statement(1));
     const text = `class P${i} { [k: string]: any; } ${Array.from({ length: this.ks }, (_, k) => `class K${i}_${k} extends P${i} { }`).join(" ")}\n${tops.join("\n")}\nfunction s${i}(n: number): any { ${out.join(" ")} }`;
@@ -118,7 +129,7 @@ export class Maker {
   proxy(d) {
     const r = this.r, traps = [], through = (f, args) => `Reflect.${f}(${args})`, sees = (...es) => es.filter(() => r.chance(0.5)).map((e) => `${this.see(e)};`).join(" ");
     const to = r.pick([() => this.thing(d - 1), () => this.thing(d - 1), ...this.vs.filter(() => r.chance(0.5)).map((v) => () => v)])(), can = this.can;
-    const trap = (name, args, more, can, gives) => { if (r.chance(more)) { traps.push(`${name}(${args.map((a) => `${a}: any`).join(", ")}): any { tick(); ${sees("this", ...args)} return ${r.pick(gives)}; }`); this.can.push(...can); } };
+    const trap = (name, args, more, can, gives) => { if (r.chance(more)) { traps.push(`${name}(${args.map((a) => `${a}: any`).join(", ")}): any { tick(); ${this.told && args.includes("k") && r.chance(0.6) ? "told = k; " : ""}${sees("this", ...args)} return ${r.pick(gives)}; }`); this.can.push(...can); } };
     const calls = can.some((t) => t.startsWith("$(")) ? ["$(NEW, NEW)", "$.call(NEW, NEW)"] : ["$.p"], makes = can.some((t) => t.startsWith("new")) ? ["new $(NEW)"] : ["$.q"];
     trap("get", ["t", "k", "o"], 0.5, ["$.p", "$.m(NEW)", "$.g"], [through("get", "t, k, o"), "t[k]", "t", this.alloc(), this.fn()]);
     trap("set", ["t", "k", "w", "o"], 0.35, this.arrays ? ["($[0] = NEW)"] : ["($.p = NEW)", "($.g = NEW)"], [...(this.arrays ? [] : [through("set", "t, k, w, o"), "(t[k] = w, true)"]), `(t${this.put("q")} = o, true)`, "true"]);
@@ -138,20 +149,30 @@ export class Maker {
     return r.pick([
       () => `x(${v})`, () => `x(${v})`, () => `x.m(${v})`, () => `x.m(${v}, ${this.fn()})`, () => `new x(${v})`, () => `x.call(${v}, ${this.alloc()})`, () => `x(...[${v}, ${this.alloc()}])`, () => "x.p", () => "x.g", () => "x.box.q", () => "x.p.p", () => "x.q[n]", () => "x.list[n]",
       () => "[...x][n]", () => "({ ...x.box }).q", () => "Object.values(x.box)[n]", () => `[${v}].map(x)[0]`, () => `JSON.parse(JSON.stringify(x)).p`, () => "x.list.pop()", () => `x.list.concat(${v})[n]`, () => `x.list.map((y: any): any => ${this.see("y")})[0]`, () => "Object.assign({ }, x.box).q",
-      () => `Array.from(x)[n]`, () => `Reflect.apply(x, ${v}, [${this.alloc()}])`, () => `Array.from([${v}], x)[0]`,
+      () => `Array.from(x)[n]`, () => `Reflect.apply(x, ${v}, [${this.alloc()}])`, () => `Array.from([${v}], x)[0]`, () => `Reflect.construct(x, [${v}])`,
     ])();
   }
   /** What is found at a thing. */
   look(v) {
     const r = this.r, k = this.k();
     return r.pick([
-      () => v, () => `${v}.${k}`, () => `${v}.${k}`, () => `${v}.${k}`, () => `${v}?.${k}?.p`, () => `${v}.m(${this.alloc()})`, () => `${v}.m(${this.alloc()})`, () => `${v}.g`, () => `${v}(${this.alloc()}, ${this.alloc()})`, () => `${v}[n]`, () => `new ${v}(${this.alloc()})`, () => `[...${v}][n]`,
+      () => v, () => `${v}.${k}`, () => `${v}.${k}`, () => `${v}.${k}`, () => `${v}?.${k}?.p`, () => `${v}.m(${this.alloc()})`, () => `${v}.m(${this.alloc()})`, () => `${v}.g`, () => `${v}(${this.alloc()}, ${this.alloc()})`, () => `${v}[n]`, () => `new ${v}(${this.alloc()})`, () => `[...${v}][n]`, () => `Reflect.construct(${v}, [${this.alloc()}], ${this.v()})`,
       () => `({ ...${v} } as any).${k}`, () => `Object.values(${v})[n]`, () => `Object.getOwnPropertyDescriptor(${v}, "${k}")?.${r.pick(["value", "get", "set"])}`, () => `Reflect.get(${v}, "${k}")`, () => `${v}[Object.keys(${v})[n]!]`, () => `Object.getPrototypeOf(${v})`, () => `Object.assign({ }, ${v}).${k}`,
       () => `(({ ${k}: a, ...b }: any): any => ${r.pick(["a", "b.p", "b.q"])})(${v})`,
     ])();
   }
   change(v) {
     const r = this.r, k = this.k(), w = r.pick([this.alloc(), this.alloc(), this.fn(), ...this.vs]), at = this.put(k);
+    // (what is stored under a symbol of the library's something has to ask for)
+    const asks = () => r.pick([`\`\${${v}}\``, `[...${v}][0]`, `${v} instanceof ${v}`, `new P${this.i}() instanceof ${v}`, `Object.prototype.toString.call(${v})`, `([] as any[]).concat(${v})[0]`, `+${v}`, `${v}[told]`, `${v}.${k}`]);
+    if (this.told && r.chance(0.4)) return r.pick([
+      () => `${v}[told] = ${w}; ${this.see(asks())};`, () => `${v}[told] = ${w}; ${this.see(asks())};`, () => `Object.defineProperty(${v}, told, { value: ${w}, configurable: true, writable: true, enumerable: true }); ${this.see(asks())};`,
+      () => `Object.defineProperty(${v}, told, { get(this: any): any ${this.body(["this"])}, configurable: true }); ${this.see(asks())};`, () => `${v} = { [told]: ${w}, p: ${this.alloc()} }; ${this.see(asks())};`,
+    ])();
+    if (this.theirs && r.chance(0.3)) return r.pick([
+      () => `u.hash = ${v};`, () => `u.${r.pick(["search", "port", "pathname"])} = ${v};`, () => `Object.defineProperty(re, "${r.pick(["global", "source", "ignoreCase"])}", { get(this: any): any ${this.body(["this"])}, configurable: true });`,
+      () => `${this.see(r.pick(["re.flags", "u.href", "`${re}`", "re.source"]))};`, () => `re.lastIndex = ${v}; ${this.see("re.lastIndex")};`,
+    ])();
     return r.pick([
       () => `${v}${at} = ${w};`, () => `${v}${at} = ${w};`, () => `delete ${v}.${k};`,
       ...(this.arrays ? [] : [
@@ -160,6 +181,8 @@ export class Maker {
       ]),
       ...(this.outside ? [
         () => `x${this.put("p")} = ${w};`, () => `x.box${at} = ${w};`, () => `x.box${this.put("m")} = ${v};`, () => `x.list.push(${w});`, () => `x.list[0] = ${v};`,
+        // (a class's prototype that is handed over may get anything there)
+        ...(this.cs.length && !this.arrays ? [1, 2] : []).map(() => () => { const c = r.pick([`P${this.i}`, ...this.cs.map((c) => c.name)]); return `${r.pick([`x(${c}.prototype)`, `x.m(${c}.prototype)`, `new x(${c}.prototype)`, `x.call(${c}.prototype)`, `Reflect.apply(x, ${c}.prototype, [])`, `x(...[${c}.prototype, ${w}])`, `x(Object.getPrototypeOf(${v}))`])}; ${this.see(`new ${c}().${k}${r.pick(["", "", `(${this.alloc()})`])}`)};`; }),
         () => `x.list.forEach(${this.fn()});`, () => `for (const y of x) { tick(); ${this.see("y")}; }`, () => `void \`\${x}\`;`,
       ] : []),
     ])();
@@ -168,7 +191,7 @@ export class Maker {
   again(v) {
     const r = this.r, of = `${v}${r.pick([".p", ".q", ".q", ".g", "[0]", ".p.q", ".box"])}`, safe = (s) => `try { ${s} } catch (e) { }`, w = this.v();
     const test = r.pick([`${of} === undefined`, `${of} === undefined`, `!${of}`, `typeof ${of} === "undefined"`, `${of} == null`, `typeof ${of} === "number"`, `${of} !== undefined`, `typeof ${of} === "function"`, `${of} instanceof ${this.cs.length ? r.pick(this.cs).name : `P${this.i}`}`]);
-    const between = () => safe(`${r.pick([() => this.look(w), () => this.look(w), () => `${w}.${this.k()}`, () => `"p" in ${w}`, () => `${w} instanceof P${this.i}`, () => `delete ${w}.${this.k()}`, () => `Object.keys(${w})`, () => `\`\${${w}}\``, () => `Object.getPrototypeOf(${w})`, () => this.change(w).slice(0, -1),
+    const between = () => safe(`${r.pick([() => this.look(w), () => this.look(w), () => `${w}.${this.k()}`, () => `"p" in ${w}`, () => `${w} instanceof P${this.i}`, () => `delete ${w}.${this.k()}`, () => `Object.keys(${w})`, () => `\`\${${w}}\``, ...(this.theirs ? [() => `u.hash = ${w}`, () => `u.hash = ${w}`, () => "re.flags", () => "re.flags"] : []), () => `Object.getPrototypeOf(${w})`, () => this.change(w).slice(0, -1),
       ...(this.outside ? [() => "x.g", () => "x.g", () => "x.box.q", () => `x.box.m = ${v}`, () => "x.p", () => "`${x}`", () => "[...x]", () => `x.box.m = ${this.fn()}`] : [])])()};`);
     return `if (${test}) { ${r.chance(0.8) ? between() : ""} ${this.see(of)}; }`;
   }

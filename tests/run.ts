@@ -228,7 +228,12 @@ piece("tables of whole numbers", () => {
 const met = new Set<string>(), lines: string[] = [];
 let failed = 0, passed = 0;
 const say = (ws: readonly string[]): void => { for (const w of ws) { failed++; console.log(`FAIL  ${w}`); } if (ws.length === 0) passed++; };
-const made = await shared(pieces.length, (k): Made => { wrong = []; const more = pieces[k]![1](); return { ...more, wrong }; }, (m, k) => {
+const made = await shared(pieces.length, (k): Made => {
+  const [name, does] = pieces[k]!; let more: ReturnType<typeof does> = undefined;
+  wrong = [];
+  try { more = does(); } catch (e) { fail(name, `it stops: ${(e as Error).stack}`); }
+  return { ...more, wrong };
+}, (m, k) => {
   say(m.wrong);
   if (first && failed) { console.log(`first: ${pieces[k]![0]}`); process.exit(1); }
 });
