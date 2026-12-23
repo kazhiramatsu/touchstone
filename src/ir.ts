@@ -60,6 +60,8 @@ export type Instr =
   | ["accessorIndex", number, number, number, boolean]
   | ["elem", number, number]
   | ["putElem", number, number]
+  /** an array gets something under any name that is none of an element's and hides nothing of the library's */
+  | ["putNamed", number, number]
   | ["spread", number, number, number, number]
   | ["assign", number, number, string[]]
   | ["values", number, number]
@@ -223,7 +225,7 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
+    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "putNamed": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
       return undefined;
     case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
@@ -248,7 +250,7 @@ export function sources(i: Instr): number[] {
     case "index": return [i[2], i[3]];
     case "setIndex": case "defineIndex": case "accessorIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
-    case "putElem": case "spread": case "assign": case "relink": return [i[1], i[2]];
+    case "putElem": case "putNamed": case "spread": case "assign": case "relink": return [i[1], i[2]];
     case "coerce": case "throw": case "delete": return [i[1]];
     case "call": return [i[2], i[3], ...given(i[4], i[5])];
     case "callm": return [i[2], ...given(i[4], i[5])];

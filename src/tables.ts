@@ -34,6 +34,9 @@ export const primToPrim = new Set(["toString", "toLocaleString", "at", "charAt",
 /** What an array of numbers of the library's has that gives another, and what gives a primitive. */
 export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]);
 export const numsToPrim = new Set(["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]);
+/** May code from outside have put something under the name on an array of numbers? Not under one that the library has there. (Of
+ *  those only some are known here: where one is missing, more is said than is true.) */
+export const numsGiven = (k: string): boolean => !(k === "buffer" || objectMembers.has(k) || numsToNums.has(k) || numsToPrim.has(k));
 
 /** May an array keep something under the name with its elements? */
 export const namesElement = (k: string): boolean => (k.charCodeAt(0) >= 48 && k.charCodeAt(0) <= 57) || k.charCodeAt(0) === 45 || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
@@ -65,6 +68,10 @@ export const unspelled = (a: AVal, k: string): boolean => a[0] !== "obj" && (lea
 export const coercers = ["toString", "valueOf", TO_PRIMITIVE];
 /** Is it a private name of a class (`#m`)? */
 const isPrivate = (k: string): boolean => k.startsWith("\ue001") && k !== ITERATOR;
+/** May an array keep something of its own under the name, as an object does? Not under one of those that it has from the
+ *  library: what its methods do, how it is gone through and what it becomes as a primitive is written out where it is used, and
+ *  nobody asks the array whether it has something else there. */
+export const arrayKeeps = (k: string): boolean => namesElement(k) || !(arrayMembers.has(k) || objectMembers.has(k) || isPrivate(k));
 
 export class Tables {
   private readonly p: Program;
@@ -114,7 +121,7 @@ export class Tables {
       // (a prototype has what its class has for the instances, and has no field of theirs)
       case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
-      case "arr": return namesElement(k) ? "own" : k === "length" ? "size" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
+      case "arr": return arrayKeeps(k) ? "own" : k === "length" ? "size" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "plain" : "absent";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : (isIndex(k) && k.length <= 15) || k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "size" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
@@ -133,7 +140,7 @@ export class Tables {
     switch (a[0]) {
       case "inst": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
       case "obj": return k === "__proto__" ? "unknown" : "field";
-      case "arr": return isIndex(k) ? "field" : k === "length" ? "length" : "unknown";
+      case "arr": return arrayKeeps(k) ? "field" : k === "length" ? "length" : "unknown";
       case "undef": case "const": case "prim": return "throws";
       case "cls": return leadsToPrototype(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
@@ -170,7 +177,7 @@ export class Tables {
     return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["undef"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
-  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? isIndex(k) : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
+  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayKeeps(k) : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
   accessors(a: AVal, k: string): boolean {
     switch (a[0]) {
       case "obj": case "inst": return k !== "__proto__";

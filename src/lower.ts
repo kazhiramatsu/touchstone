@@ -121,7 +121,7 @@ function looksInto(i: Instr, made: boolean): readonly number[] {
     case "getSuper": case "callSuper": return [i[3]];
     case "cls": return i[3] === null ? [] : [i[3]];
     case "index": return [i[2], i[3]];
-    case "set": case "delete": case "putElem": case "coerce": return [i[1]];
+    case "set": case "delete": case "putElem": case "putNamed": case "coerce": return [i[1]];
     case "setIndex": return [i[1], i[2]];
     case "define": case "getter": case "setter": return made ? [] : [i[1]];
     case "defineIndex": case "accessorIndex": return made ? [i[2]] : [i[1], i[2]];
@@ -611,7 +611,9 @@ class Lowering {
     // (of the library's own things there is no rule for that)
     if (this.fills) say(["assume", open, this.madeThere, ["made", "shared"], true]);
     say(["defineIndex", open, names, gone]);
-    say(["putElem", of(given, [["arr"], true]), gone]);
+    const arrays = of(given, [["arr"], true]);
+    say(["putElem", arrays, gone]);
+    say(["putNamed", arrays, gone]);
     say(["throw", gone]);
     say(["catch", caught]);
     say(["assume", back, caught, ["there", given], true]);

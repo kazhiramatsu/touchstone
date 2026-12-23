@@ -371,7 +371,9 @@ inductive May (p : Program) : Fact → Prop where
   | readNone {o k} : readOf p o.sort k = .absent → May p (read o k .undef)
   | readPlain {o k v} : readOf p o.sort k = .plain → v.foreign = true → May p (read o k v)
   | readShared {o k v} : sharedAt p o.sort k = true → v.sort = .shared → May p (read o k v)
-  | readOut {o k v} : readOf p o.sort k = .plain → o.sort = .outside → May p (comes v) → May p (read o k v)
+  /-- (such code may put any of it on an array of numbers, under a name) -/
+  | readOut {o k v} : readOf p o.sort k = .plain → o.sort = .outside ∨ o.sort = .nums ∧ numsGiven k = true → May p (comes v) →
+      May p (read o k v)
   | readStatic {o k v} : readOf p o.sort k = .static → v.foreign = true → May p (read o k v)
   /-- a class has what the classes above it have -/
   | readAbove {c i c' j k v} : readOf p (.cls c) k ≠ .proto → c' ∈ p.chain c → May p (field (.cls c' j) k v) →
@@ -525,9 +527,10 @@ inductive May (p : Program) : Fact → Prop where
   | superOther {a n d o u k b} : May p (runs a) → p.instr a.fn n = some (.getSuper d o u k) → May p (p.holds a u b) →
       b.sort.upper = false → May p unknown
   -- elements, and properties by a computed key
+  /-- (what a number, undefined and null spell is always such a name) -/
   | index {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
-      May p (p.holds a i x) → indexOf v.sort x.sort = .elem → x.spells k = true → May p (field v k w) →
-      May p (p.holds a d w)
+      May p (p.holds a i x) → indexOf v.sort x.sort = .elem → x.spells k = true → namesElement k = true →
+      May p (field v k w) → May p (p.holds a d w)
   | indexKey {a n d o i v x k w} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true → May p (read v k w) →
       May p (p.holds a d w)
@@ -553,7 +556,6 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d w)
   | indexAsks {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .key → May p (coerced x)
-  /-- (what a number, undefined and null spell is always such a name) -/
   | setIndex {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) → May p (p.holds a o v) →
       May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .elem → x.spells k = true →
       namesElement k = true → May p (field v k w)
@@ -619,7 +621,7 @@ inductive May (p : Program) : Fact → Prop where
   | accessorIndexAsks {a n o i s b v x} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
   | elem {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
-      iterOf v.sort = .elems → May p (field v k w) → May p (p.holds a d w)
+      iterOf v.sort = .elems → isIndex k = true → May p (field v k w) → May p (p.holds a d w)
   /-- a hole is iterated as undefined -/
   | elemHole {a n d o v} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .elems → May p (p.holds a d .undef)
@@ -635,6 +637,9 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → iterOf v.sort = .elems → isIndex k = true → May p (field v k w)
   | putElemPlain {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → iterOf v.sort = .plain → May p (gone w)
+  | putNamed {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putNamed o s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → v.sort = .arr → arrayKeeps k = true → namesElement k = false → maySpell .str k = true →
+      May p (field v k w)
   /-- (an array of numbers has as many as it was made with, and what is one of the library's own the library reads itself) -/
   | putElemUnknown {a n o s v} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       iterOf v.sort = .library ∨ iterOf v.sort = .numbers → May p unknown
@@ -692,7 +697,7 @@ inductive May (p : Program) : Fact → Prop where
   -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`, or the method that it has
   -- for this, which is told what is wanted
   | coerce {a n s v} : May p (runs a) → p.instr a.fn n = some (.coerce s) → May p (p.holds a s v) → May p (coerced v)
-  | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → May p (field v k w) → May p (coerced w)
+  | coerceElem {v k w} : May p (coerced v) → v.sort = .arr → isIndex k = true → May p (field v k w) → May p (coerced w)
   | coerceBag {v k} : May p (coerced v) → v.sort.bag = true → k ∈ coercers →
       May p (invoke .main none v v k (p.hinted k) none)
   -- calls

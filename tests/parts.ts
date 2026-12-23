@@ -55,7 +55,7 @@ function reads(i: Instr): Read[] {
     case "setIndex": case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];
     case "accessorIndex": return [(q) => ["accessorIndex", q, i[2], i[3], i[4]], (q) => ["accessorIndex", i[1], q, i[3], i[4]], (q) => ["accessorIndex", i[1], i[2], q, i[4]]];
     case "elem": case "values": return [(q) => [i[0], i[1], q]];
-    case "putElem": return [(q) => ["putElem", q, i[2]], (q) => ["putElem", i[1], q]];
+    case "putElem": case "putNamed": return [(q) => [i[0], q, i[2]], (q) => [i[0], i[1], q]];
     case "spread": return [(q) => ["spread", q, i[2], i[3], i[4]], (q) => ["spread", i[1], q, i[3], i[4]]];
     case "assign": return [(q) => ["assign", q, i[2], i[3]], (q) => ["assign", i[1], q, i[3]]];
     case "coerce": return [(q) => ["coerce", q]];

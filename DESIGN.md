@@ -115,7 +115,7 @@ time. But it gives nothing another prototype, and changes nothing of the library
 never gets hold of one itself. In one that does (`stub(A.prototype, "m", f)`) it adds and replaces there under any name, and
 takes nothing away. It puts
 nothing on the program's things under one of the library's symbols (nor has a class of its own below one of the program's
-anything there), and gives an array no property with a name (`EventEmitter.call([])` would, and has no rule). It hands the
+anything there), and gives an array no accessor, and nothing under a name that every array has (`xs.map = f`). It hands the
 program none of the seven texts and none of the library's own things, and neither does a proxy that it has made. A text that it
 runs has none of the program's names in it, and it imports nothing of the program's. The functions of the library's that do
 more have no rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`,
@@ -1041,10 +1041,26 @@ lists that they have there are gone through, most of them once (`getEach`, `invo
 the prover it gives up (`LOOKS` in `src/prove.ts`), and tries one that tells less apart. One value that stands for all that has gone
 out would do away with the rest; the certificate has none.
 
-Without a rule are still: a property with a name on an array; a class that extends something that is no class, and one whose
-constructor returns a value; the library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`,
-`Object.prototype.k = v`); a module as a value; a symbol of the language's that is not written out. Asked of it: 240 new
-faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 98 more are answered (cannot tell 270 to 172), none wrongly.
+Without a rule are still: a class that extends something that is no class, and one whose constructor returns a value; the
+library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`, `Object.prototype.k = v`); a module
+as a value; a symbol of the language's that is not written out. Asked of it: 240 new faults in the checker and 32 in the
+kernel, and the grammar `handed`. Of the 984 programs 98 more are answered (cannot tell 270 to 172), none wrongly.
+
+**What an array has under a name, as built** (2026-12-23): `m.index` of a match, `list.extra = v`. (Until then such a store had no
+rule.)
+
+- **It is kept apart from the elements.** Whoever goes through the array (a loop, a spread, a rest parameter, its methods)
+  finds the elements alone, and whoever lists its keys, copies it into an object or describes it finds both. So the
+  certificate has two sets for what stands where nobody knows: under any number, as before, and under any other name
+  (`looseOf`). What a number, undefined or null spells is always a name of an element (`namesElement`): `xs[-1]` and `xs[0.5]`
+  are among them, which is more than is true.
+- **It is given nothing under a name that every array has** (`arrayKeeps`): what `push`, `for..of` or `String(xs)` do is written out where
+  they are used, and nobody asks the array for a `map` of its own. So there is no rule for `xs.map = f`, nor for a name that is worked
+  out and may be such a one. `toJSON`, `then` and `next`, which no array has, are asked for as of any object.
+- **Code from outside may put anything it has on an array** and on an array of numbers (`putNamed`, `numsGiven`), but under those names.
+
+Asked of it: 27 new faults in the kernel and 10 in the checker, the tables, the random programs of the IR, and the grammar `handed`, whose code
+from outside gives arrays names now. Of the 984 programs 18 more are answered (cannot tell 173 to 155, before the functions of the library's were followed), none wrongly.
 
 ## Others
 

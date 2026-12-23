@@ -141,6 +141,7 @@ def instr (j : Json) : M Instr := do
   | [.str "accessorIndex", o, i, s, .bool get] => pure (.accessorIndex (← nat o) (← nat i) (← nat s) get)
   | [.str "elem", d, o] => pure (.elem (← nat d) (← nat o))
   | [.str "putElem", o, s] => pure (.putElem (← nat o) (← nat s))
+  | [.str "putNamed", o, s] => pure (.putNamed (← nat o) (← nat s))
   | [.str "spread", o, s, drop, to] => pure (.spread (← nat o) (← nat s) (← nat drop) (← nat to))
   | [.str "assign", o, s, but] => pure (.assign (← nat o) (← nat s) (← list (·.getStr?) but))
   | [.str "values", d, o] => pure (.values (← nat d) (← nat o))
@@ -332,6 +333,7 @@ def ofInstr : Instr → Json
   | .accessorIndex o i s get => row "accessorIndex" [ofNat o, ofNat i, ofNat s, .bool get]
   | .elem d o => row "elem" [ofNat d, ofNat o]
   | .putElem o s => row "putElem" [ofNat o, ofNat s]
+  | .putNamed o s => row "putNamed" [ofNat o, ofNat s]
   | .spread o s drop to => row "spread" [ofNat o, ofNat s, ofNat drop, ofNat to]
   | .assign o s but => row "assign" [ofNat o, ofNat s, .arr (but.map .str).toArray]
   | .values d o => row "values" [ofNat d, ofNat o]

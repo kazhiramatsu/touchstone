@@ -45,6 +45,7 @@ export function show(l: Lowered): string {
       case "accessorIndex": return `${p(i[1])}[${p(i[2])}] ${i[4] ? "from" : "to"} ${p(i[3])}`;
       case "elem": return `${p(i[1])} = each ${p(i[2])}`;
       case "putElem": return `${p(i[1])} gets ${p(i[2])}`;
+      case "putNamed": return `${p(i[1])} gets ${p(i[2])} under any name but an element's`;
       case "spread": return `${p(i[1])} from ${i[4]} gets ...${p(i[2])} from ${i[3]}`;
       case "assign": return `${p(i[1])} gets all of ${p(i[2])}${i[3].length ? ` but ${i[3].join(", ")}` : ""}`;
       case "values": return `${p(i[1])} = all in ${p(i[2])}`;

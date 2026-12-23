@@ -211,7 +211,8 @@ def settersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.setters.getD 
 /-- Where an object keeps what has been stored under a number that nobody knows, and its accessors under such a name. No
 property has this one. -/
 def numbered : Key := "\uE001#"
-/-- And where the accessors that it has under a name of which nothing is known. -/
+/-- And where the accessors that it has under a name of which nothing is known, and what an array has under one that is none of
+an element. -/
 def anyName : Key := "\uE001*"
 /-- Those of a list that may be under any name of the kind. -/
 def loose (l : List (Key × List AVal)) (num : Bool) : List AVal :=
@@ -230,17 +231,17 @@ def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbe
 /-- No text spells the name that is made as the program runs (see `maySpell`), and what is stored under such a text is not kept
 there. (An object that a literal has made can have it all the same, with what is copied from something from outside.) -/
 def unspelled (a : AVal) (k : Key) : Bool := decide (a.sort ≠ .obj) && (leadsToPrototype k || leadsToShared k)
-/-- What the object may hold under the name, with what it may hold under any: an array only where an element can have the
-name. -/
+/-- What the object may hold under any name of the kind. (An array keeps its elements apart from the rest.) -/
+def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
+  if a.sort = .arr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
+  else cat (c.elemsOf a) (if num then c.numberedOf a else [])
+/-- What it may hold under the name, with what it may hold under any. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
-  if a.sort = .arr && !namesElement k then [] else
-    cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
-      cat (c.elemsOf a) (if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []))
+  cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else c.looseOf a (namesElement k))
 /-- Those by themselves. -/
 def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
-  if a.sort = .arr && !namesElement k then [] else
-    ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
-      [c.elemsOf a, if a.sort ≠ .arr ∧ namesElement k = true then c.numberedOf a else []]
+  ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
+    if a.sort = .arr then [c.looseOf a (namesElement k)] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -321,8 +322,11 @@ def foreignVals : List AVal := .outside :: flatVals
 def sharedVals : List AVal := .shared :: foreignVals
 
 
-/-- Does this hold of all that the array has, at whatever index? (Or the object, under whatever name.) -/
-def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2
+/-- Does this hold of all that the thing has, under whatever name? -/
+def everyValue (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.elemsOf a) && (c.fieldsOf a).all fun e => f e.2
+/-- And of all that the array has at whatever index? -/
+def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
+  f (c.elemsOf a) && (c.fieldsOf a).all fun e => !namesElement e.1 || f e.2
 
 /-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
 def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
@@ -483,6 +487,9 @@ def protosOf (p : Program) : AVal → List AVal
 /-- What of the library's own the read may give. -/
 def sharedOf (p : Program) (a : AVal) (k : Key) : List AVal := if sharedAt p a.sort k then [.shared] else []
 
+/-- What code from outside may have put there, where that is an array of numbers. -/
+def givenTo (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal := if a.sort = .nums ∧ numsGiven k = true then c.comes p else []
+
 /-- What reading a property can give, where the program has changed no prototype; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
@@ -494,7 +501,7 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
   | .proto => some (protoVals a)
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
-  | .plain => some (answer p c a ++ sharedOf p a k)
+  | .plain => some (answer p c a ++ sharedOf p a k ++ givenTo p c a k)
   | .throws => some []
   | .unknown => none
 
@@ -605,7 +612,7 @@ def argsOut (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
   args.fixed.all (fun s => goneOut p c (c.seen p x s)) &&
   match args.more with
   | none => true
-  | some m => (c.seen p x m).all fun u => everyElem c u (goneOut p c)
+  | some m => (c.seen p x m).all fun u => everyValue c u (goneOut p c)
 
 /-- Code from outside is called with `a` for `this`: that and what the call hands over have gone out to it, and it gives
 whatever it has. -/
@@ -613,7 +620,7 @@ def handedOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (d : Op
   sub [a] (c.outs p) && args.fixed.all (fun s => sub (c.seen p x s) (c.outs p)) &&
   (match args.more with
     | none => true
-    | some m => (c.seen p x m).all fun u => everyElem c u (sub · (c.outs p))) &&
+    | some m => (c.seen p x m).all fun u => everyValue c u (sub · (c.outs p))) &&
   gives p c x (c.comes p) d
 
 /-- So it is where one of these is no function of the program's. -/
@@ -719,7 +726,8 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
   if a.sort.bag then
     (a :: found p c a).all fun b =>
       anyOk p c b w (c.seen p x d) && callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d)
-  else (a.sort != .arr || everyElem c a (sub · (c.seen p x d))) && sub (answer p c a) (c.seen p x d)
+  else (a.sort != .arr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
+    sub (answer p c a) (c.seen p x d)
 
 /-- It stores under such a name: what it stores is among all that may stand under any, so of those that are listed it is only asked
 whether anybody knows what a store under them does. -/
@@ -822,7 +830,7 @@ def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal := if k = Cert.anyName th
 /-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
 def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   sub (c.elemsOf u) (c.elemsOf t) &&
-  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.numbered || sub e.2 (c.fieldOf t e.1)) &&
+  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || sub e.2 (keptAt c t e.1)) &&
   (c.gettersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || e.2.all fun
     | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
         match p.fns[g]? with
@@ -976,8 +984,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
       (decide (a.sort = .outside) || match keysOf j with
       | some ks => ks.all fun k => definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
-      | none => definesAny p a &&
-          sub (c.seen p x s) (c.elemsOf a ++ if kindOf j = .num ∨ kindOf j = .other then c.numberedOf a else []))
+      | none => let num := decide (kindOf j = .num ∨ kindOf j = .other)
+          (definesAny p a || a.sort = .arr && num) && sub (c.seen p x s) (c.looseOf a num))
   | .accessorIndex o i s get => (c.seen p x o).all fun a =>
       (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
       (decide (a.sort = .outside) ||
@@ -999,6 +1007,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .chars | .throws => true
       | .plain => sub (c.seen p x s) (c.outs p)
       | .numbers | .library => false
+  | .putNamed o s => (c.seen p x o).all fun a => a.sort != .arr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>
         match iterOf u.sort with
         | .elems => (c.elemsOf t).contains .undef && moved c u t drop to
@@ -1008,7 +1017,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
         | .library => sub sharedVals (c.elemsOf t)
         | .throws => true
   | .assign o s but => (c.seen p x o).all fun t => decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)
-  | .values d o => (c.seen p x o).all fun a => everyElem c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d) &&
+  | .values d o => (c.seen p x o).all fun a => everyValue c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d) &&
       (a.sort != .shared || sub sharedVals (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
   | .call d g self args => outsideAll p c x (c.seen p x g) (c.seen p x self) args (some d) &&

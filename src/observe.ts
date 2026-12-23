@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
+import { ANY_NAME, NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
@@ -590,14 +590,14 @@ export function compare(r: Result, seen: Recording): Miss[] {
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }
-  // (an array has an element at its index, or with those that may stand at any; another thing keeps apart what it has
-  //  been given under numbers that nobody knew)
+  // (an array has an element at its index, or with those that may stand at any, and the rest under its name, or with what may
+  //  stand under any; another thing keeps apart what it has been given under numbers that nobody knew)
   const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
   // (under each name that the holder may have in a run)
   for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [ANY_NAME] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

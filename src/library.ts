@@ -711,6 +711,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
   const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
   o.emit(["obj", object]);
   o.emit(["defineIndex", object, prim(o, "str"), copies]);
+  o.emit(["putNamed", array, copies]);
   const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
     const c = o.classOf(k), q = o.temp();
     o.emit(["new", q, c, []]);
@@ -1322,7 +1323,7 @@ function flatten(o: Out, v: number): number {
   return one;
 }
 /** What `concat` adds of a value: an object that is no array may say by a symbol that it is to be spread. (An array may say that it is
- *  not: none here has anything under a name.) */
+ *  not: none here has anything under a symbol of the library's.) */
 function added(o: Out, v: number): number {
   const one = flatten(o, v);
   if (!o.symbols.has(SPREADABLE)) return one;

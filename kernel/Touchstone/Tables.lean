@@ -120,6 +120,9 @@ def numsToNums : List Key :=
   ["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]
 def numsToPrim : List Key :=
   ["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]
+/-- May code from outside have put something under the name on an array of numbers? Not under one that the library has there.
+(Of those only some are known here: where one is missing, more is said than is true.) -/
+def numsGiven (k : Key) : Bool := !(k = "buffer" || objectMembers.contains k || numsToNums.contains k || numsToPrim.contains k)
 
 /-- Of these methods the kinds of what they give, and whether that may be undefined: `slice` gives a text, `indexOf` a number,
 `"ab".at(5)` nothing. (What is not listed may give any.) -/
@@ -169,6 +172,11 @@ def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind 
 
 /-- Is it a private name of a class (`#m`)? The lowering writes it with U+E001 and the class's number before it. -/
 def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator"
+
+/-- May an array have something of its own there that the rules follow? Not where it has something from the library or is asked
+for one of the language's symbols: the lowering writes out what the methods of an array do, and what goes through one, and
+asks no array for its own. -/
+def arrayKeeps (k : Key) : Bool := namesElement k || !(arrayMembers.contains k || objectMembers.contains k || isPrivate k)
 
 /-- The names under which an object is asked for the primitive that it becomes. -/
 def coercers : List Key := ["toString", "valueOf", toPrimitive]
@@ -231,9 +239,9 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if objectMembers.contains k then .library
     else .own
   | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
-  -- (nothing is kept under another name: `storeOf` refuses it, and of an array of numbers what is no number either)
+  -- (what is stored under a name that hides something `storeOf` refuses, and of an array of numbers what is no number either)
   | .arr =>
-    if namesElement k then .own
+    if arrayKeeps k then .own
     else if k = "length" then .size
     else if k = "__proto__" then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .plain
@@ -290,7 +298,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   match s with
   | .inst c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
   | .obj => if k = "__proto__" then .unknown else .field
-  | .arr => if isIndex k then .field else if k = "length" then .length else .unknown
+  | .arr => if arrayKeeps k then .field else if k = "length" then .length else .unknown
   | .undef | .prim _ => .throws
   -- (what comes from outside leads to a class of the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || p.fromOutside c || p.isLibrary c then .unknown else .field
@@ -310,7 +318,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .inst _ | .obj => k ≠ "__proto__"
-  | .arr => isIndex k
+  | .arr => arrayKeeps k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c

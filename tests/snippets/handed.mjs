@@ -2,8 +2,8 @@
 // (The code from outside is real: it is made by `new Function`, and plays with all that it has got hold of.)
 
 /** What `X(seed)` gives: a function with members of its own, and with things of its own. It leaves alone what is assumed of such
- *  code: what the library has itself and its symbols, the names that an array has no element under, and prototypes, but for those that
- *  the program itself hands it: there it puts something, and takes nothing away. */
+ *  code: what the library has itself and its symbols, an array's accessors, and prototypes, but for those that the program itself hands
+ *  it: there it puts something, and takes nothing away. */
 const CLIENT = String.raw`"use strict";
 const has = [], NAMES = ["p", "q", "m", "g"], library = new Set();
 const METHODS = ["next", "next", "return", "throw", "get", "set", "forEach", "push", "unshift", "pop", "splice", "sort", "map", "concat", "values", "entries", "keys", "bind"];
@@ -20,10 +20,10 @@ const code = () => mine(function (...given) { keep(this); given.forEach(keep); p
 const extended = (o) => mine(class extends o { constructor(...given) { super(any(), any()); keep(this); given.forEach(keep); if (!below(3)) keep(super.m); } m(x) { keep(this); keep(x); return below(2) ? any() : super.m(any()); } get g() { keep(this); return any(); } });
 const there = (o) => { const ks = NAMES.filter((k) => k in Object(o)); return ks.length && below(5) ? pick(ks) : pick(NAMES); };
 const proto = (o) => Object.hasOwn(o, "constructor") && o.constructor?.prototype === o, handed = new Set();
-const alone = (o) => Array.isArray(o) || proto(o), fixed = (o) => alone(o) && !handed.has(o);
+const fixed = (o) => proto(o) && !handed.has(o);
 // (calls: it is this code that does, and what it has found it may hand to itself)
 let calls = false;
-const take = (...xs) => { for (const x of xs) { if (!calls && thing(x) && !library.has(x) && !Array.isArray(x) && proto(x)) handed.add(x); keep(x); } calls = false; };
+const take = (...xs) => { for (const x of xs) { if (!calls && thing(x) && !library.has(x) && proto(x)) handed.add(x); keep(x); } calls = false; };
 const play = (n) => {
   for (; n > 0 && has.length && fuel-- > 0; n--) {
     calls = true;
@@ -35,16 +35,16 @@ const play = (n) => {
       else if (typeof o !== "function" && typeof o[k] === "function" && below(2)) keep(o[k](any(), any()));
       else pick([
         () => keep(o[k]), () => keep(o[k]), () => keep(o[k]), () => keep(o[0]),
-        ...[1, 2, 3, 4, 5].map(() => () => { if (Array.isArray(o)) o[below(3)] = v; else if (!fixed(o)) o[k] = v; }),
+        ...[1, 2, 3, 4, 5].map(() => () => { if (Array.isArray(o) && below(2)) o[below(3)] = v; else if (!fixed(o)) o[k] = v; }),
         () => keep(typeof o === "function" ? Reflect.apply(o, v, [any(), any()]) : o[k](any(), any())),
         () => keep(typeof o === "function" ? Reflect.apply(o, v, [any(), any()]) : o[k](any(), any())),
         () => { if (typeof o === "function") keep(Reflect.construct(o, [v, any()])); }, () => { if (typeof o === "function") keep(mine(Reflect.construct(o, [v], pick(has.filter((x) => typeof x === "function"))))); },
-        () => { if (!alone(o)) delete o[k]; }, () => keep(o.constructor), () => keep(Object.getPrototypeOf(o)),
+        () => { if (!proto(o)) delete o[k]; }, () => keep(o.constructor), () => keep(Object.getPrototypeOf(o)),
         () => { for (const x of o) { keep(x); if (!below(3)) break; } }, () => { for (const x in o) keep(o[x]); }, () => Object.values(o).forEach(keep),
         () => { const d = Object.getOwnPropertyDescriptor(o, k); keep(d?.value); keep(d?.get); keep(d?.set); },
-        () => { if (!fixed(o)) Object.defineProperty(o, k, { get: () => v, set: keep, configurable: true, enumerable: true }); },
+        () => { if (!Array.isArray(o) && !fixed(o)) Object.defineProperty(o, k, { get: () => v, set: keep, configurable: true, enumerable: true }); },
         () => keep(Object.assign({ }, o).p), () => String(o), () => JSON.stringify(o), () => keep([o, v].find(typeof v === "function" ? v : () => false)),
-        () => { if (!alone(o)) keep(new Proxy(o, { })); }, () => o instanceof v, ...[1, 2, 3, 4].map(() => () => { const ms = METHODS.filter((f) => f in o); if (ms.length) keep(o[pick(ms)](any(), any(), any())); }),
+        () => { if (!proto(o)) keep(new Proxy(o, { })); }, () => o instanceof v, ...[1, 2, 3, 4].map(() => () => { const ms = METHODS.filter((f) => f in o); if (ms.length) keep(o[pick(ms)](any(), any(), any())); }),
       ])();
     } catch (e) { keep(e); }
   }
@@ -60,8 +60,8 @@ const see = (_id: number, _v: any): any => { };
 const X: any = new Function("seed", ${JSON.stringify(CLIENT)});
 `;
 export class Maker {
-  // (once an array of the program's is out there everything from there may be it, and a store by a name on an array has no rule:
-  //  a batch has either such arrays or such stores)
+  // (once an array of the program's is out there everything from there may be it, and a store by a name on an array that is worked
+  //  out has no rule, nor has an accessor there: a batch has either such arrays or such stores)
   constructor(r) { this.r = r; this.id = 0; this.arrays = r.chance(0.4); }
   see(e) { const id = this.id++; this.ids.add(id); return `see(${id}, ${e})`; }
   alloc() { return `new K${this.i}_${this.ks++}()`; }
@@ -84,7 +84,7 @@ export class Maker {
   v() { return this.r.pick(this.vs); }
   k() { return this.r.pick(["p", "p", "q", "m", "g"]); }
   /** Under what something is stored. */
-  put(k = this.k()) { return this.arrays ? this.r.pick(["[0]", "[1]"]) : `.${k}`; }
+  put(k = this.k()) { return this.arrays ? this.r.pick(["[0]", "[1]", `.${k}`, `.${k}`]) : `.${k}`; }
   /** What a function of the program's does and gives. */
   body(sees, home = true) {
     const r = this.r, back = [this.alloc(), this.alloc(), ...sees, ...(home ? [`this.${this.k()}`] : [])];
@@ -174,15 +174,15 @@ export class Maker {
       () => `${this.see(r.pick(["re.flags", "u.href", "`${re}`", "re.source"]))};`, () => `re.lastIndex = ${v}; ${this.see("re.lastIndex")};`,
     ])();
     return r.pick([
-      () => `${v}${at} = ${w};`, () => `${v}${at} = ${w};`, () => `delete ${v}.${k};`,
+      () => `${v}${at} = ${w};`, () => `${v}${at} = ${w};`, () => `delete ${v}.${k};`, () => `Object.defineProperty(${v}, "${k}", { value: ${w}, configurable: true, writable: true, enumerable: true });`,
       ...(this.arrays ? [] : [
-        () => `Object.assign(${v}, { ${k}: ${w} });`, () => `Object.defineProperty(${v}, "${k}", { value: ${w}, configurable: true, writable: true, enumerable: true });`,
+        () => `Object.assign(${v}, { ${k}: ${w} });`,
         () => `Object.defineProperty(${v}, "${k}", { get(this: any): any ${this.body(["this"])}, configurable: true });`, () => `${v}[Object.keys(${v})[0]!] = ${w};`,
       ]),
       ...(this.outside ? [
         () => `x${this.put("p")} = ${w};`, () => `x.box${at} = ${w};`, () => `x.box${this.put("m")} = ${v};`, () => `x.list.push(${w});`, () => `x.list[0] = ${v};`,
         // (a class's prototype that is handed over may get anything there)
-        ...(this.cs.length && !this.arrays ? [1, 2] : []).map(() => () => { const c = r.pick([`P${this.i}`, ...this.cs.map((c) => c.name)]); return `${r.pick([`x(${c}.prototype)`, `x.m(${c}.prototype)`, `new x(${c}.prototype)`, `x.call(${c}.prototype)`, `Reflect.apply(x, ${c}.prototype, [])`, `x(...[${c}.prototype, ${w}])`, `x(Object.getPrototypeOf(${v}))`])}; ${this.see(`new ${c}().${k}${r.pick(["", "", `(${this.alloc()})`])}`)};`; }),
+        ...(this.cs.length ? [1, 2] : []).map(() => () => { const c = r.pick([`P${this.i}`, ...this.cs.map((c) => c.name)]); return `${r.pick([`x(${c}.prototype)`, `x.m(${c}.prototype)`, `new x(${c}.prototype)`, `x.call(${c}.prototype)`, `Reflect.apply(x, ${c}.prototype, [])`, `x(...[${c}.prototype, ${w}])`, `x(Object.getPrototypeOf(${v}))`])}; ${this.see(`new ${c}().${k}${r.pick(["", "", `(${this.alloc()})`])}`)};`; }),
         () => `x.list.forEach(${this.fn()});`, () => `for (const y of x) { tick(); ${this.see("y")}; }`, () => `void \`\${x}\`;`,
       ] : []),
     ])();

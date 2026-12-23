@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, noThing, objectMembers, plain, unspelled, withAnswer, upper } from "./tables.ts";
+import { Tables, answers, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, keysOf, ownSymbols, symbolNames, mayArr, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTypeof, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -593,11 +593,12 @@ class Prover {
   }
   private fieldOf(v: number, k: string): Holder { return this.named(this.field, v, k, FIELD); }
   /** Where a thing keeps its own property: some may have anything under a name that is not known, but for those that no text
-   *  spells which is made as the program runs. */
+   *  spells which is made as the program runs. (An array has that apart from its elements.) */
   private kept(v: number, k: string): Holder[] {
     const a = this.vals[v]!;
     if (a[0] !== "arr" && unspelled(a, k)) return [this.fieldOf(v, k)];
-    return a[0] === "arr" ? (namesElement(k) ? this.at(v, k) : []) : [this.fieldOf(v, k), ...this.anywhere(v), ...(namesElement(k) ? [this.fieldOf(v, NUMBERED)] : [])];
+    if (a[0] === "arr") return namesElement(k) ? this.at(v, k) : [this.fieldOf(v, k), this.fieldOf(v, ANY_NAME)];
+    return [this.fieldOf(v, k), ...this.anywhere(v), ...(namesElement(k) ? [this.fieldOf(v, NUMBERED)] : [])];
   }
   /** What a thing has been given under names that nobody knows: of the instances and the classes only few ever are. */
   private anywhere(v: number): Holder[] { const a = this.vals[v]![0], h = a === "obj" || a === "arr" ? this.elemsOf(v) : this.elems.get(v); return h ? [h] : []; }
@@ -714,6 +715,8 @@ class Prover {
   }
   /** Where an array keeps what is stored at the index. */
   private slot(v: number, k: string): Holder { return isIndex(k) && Number(k) < INDICES ? this.named(this.field, v, k, ELEM) : this.elemsOf(v); }
+  /** Where a thing keeps what is stored under the name. */
+  private keptAt(v: number, k: string): Holder { return this.vals[v]![0] === "arr" && namesElement(k) ? this.slot(v, k) : this.fieldOf(v, k); }
   /** All that the thing has, and what it has under the names of elements. */
   private every(v: number): Holder { return this.gathered(this.alls, v, () => true); }
   private numbered(v: number): Holder { return this.gathered(this.numbers, v, (k) => k === NUMBERED || namesElement(k)); }
@@ -909,7 +912,7 @@ class Prover {
       case "proto": if (a[0] === "cls") one(this.val(["proto", a[1]])); return true;
       case "size": one(this.flat[0]!); one(this.flat[1]!); return true;
       case "absent": one(this.flat[0]!); return true;
-      case "plain": this.outside.forEach(one); if (a[0] === "outside") { all(this.gone); all(this.keeps); } return true;
+      case "plain": this.outside.forEach(one); if (a[0] === "outside" || (a[0] === "nums" && numsGiven(k))) { all(this.gone); all(this.keeps); } return true;
       case "throws": return true;
       case "unknown": return false;
     }
@@ -927,7 +930,7 @@ class Prover {
   private storeInto(v: number, k: string, s: number, from?: Holder): void {
     this.access("setters", v, k, v, from, [[s]], undefined);
     switch (this.t.store(this.vals[v]!, k)) {
-      case "field": this.flow(this.to(s), this.vals[v]![0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k)); return;
+      case "field": this.flow(this.to(s), this.keptAt(v, k)); return;
       // (its own property is stored where it has one, or no longer finds the accessor: a prototype above it may have been given
       //  a value in the accessor's place)
       case "accessor": if ([...this.kept(v, k), ...this.inherited(v, k)].some((h) => this.any(h)) || this.found(v).length) this.flow(this.to(s), this.fieldOf(v, k)); return;
@@ -962,6 +965,7 @@ class Prover {
     if (!bag(this.vals[v]!)) {
       this.answer(v, to);
       if (this.vals[v]![0] === "arr") this.flow(this.every(v), to);
+      if (this.vals[v]![0] === "nums") for (const h of [this.gone, this.keeps]) this.flow(h, to);
       return;
     }
     const all = [v, ...this.found(v).filter((b) => bag(this.vals[b]!))];
@@ -989,7 +993,7 @@ class Prover {
   private coerce(h: Holder): void { if (this.laid.add(h * 8 + 1, this.coerced)) this.lay(h, this.coerced, this.turn((v) => (plain(this.vals[v]!) ? -1 : v), "coerce"), this.told()); }
   private asks(v: number, from: Holder): void { if (!plain(this.vals[v]!) && !this.values.has(this.coerced, v)) this.add(this.coerced, v, this.originAt(this.told(), from)); }
   private primitive(v: number): void {
-    if (this.vals[v]![0] === "arr") this.coerce(this.every(v));
+    if (this.vals[v]![0] === "arr") this.coerce(this.numbered(v));
     if (bag(this.vals[v]!)) for (const k of coercers) this.invoke(v, null, k, [k === TO_PRIMITIVE ? this.p.hint : []], undefined);
   }
   /** Function `g`, made in context `e`, is called with `self` for `this`; `n` is null where no instruction calls it. (It is
@@ -1025,17 +1029,16 @@ class Prover {
   }
   /** The object `t` gets what the value has itself, but for these names. */
   private assign(t: number, u: number, but: readonly string[], from: Holder): void {
-    const a = this.vals[u]!, any = this.elemsOf(t), key = `${u} into ${t} but ${but.join()}`;
+    const a = this.vals[u]!, any = this.elemsOf(t), key = `${u} into ${t} but ${but.join()}`, into = (k: string): Holder => (k === ANY_NAME ? any : this.fieldOf(t, k));
     if (a[0] === "outside" || a[0] === "shared") this.answer(u, any);
     for (const w of a[0] === "nums" ? this.flat : (a[0] === "const" || a[0] === "prim") && a[1] === "str" ? [this.val(["prim", "str"])] : []) this.put(any, w);
     if (!this.copied.has(key)) {
       this.copied.add(key);
       this.anywhereTo(u, any);
-      this.follow(u, (k, h) => { if (!but.includes(k)) this.flow(h, this.fieldOf(t, k)); });
+      this.follow(u, (k, h) => { if (!but.includes(k)) this.flow(h, into(k)); });
     }
     // (what has accessors of its own)
     if (!bag(a)) return;
-    const into = (k: string): Holder => (k === ANY_NAME ? any : this.fieldOf(t, k));
     for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, into(k)); }
     for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h)) this.put(into(k), this.flat[0]!);
   }
@@ -1282,7 +1285,7 @@ class Prover {
       } return;
       case "define": for (const v of this.fresh(this.to(i[1]))) {
         if (this.vals[v]![0] === "outside") this.goes(this.to(i[3]));
-        else if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.vals[v]![0] === "arr" ? this.slot(v, i[2]) : this.fieldOf(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
+        else if (this.t.defines(this.vals[v]!, i[2])) this.flow(this.to(i[3]), this.keptAt(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
       } return;
       case "preset": for (const v of this.fresh(this.to(i[1]))) {
         if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else this.gap(`the library's ${i[2]} of ${this.name(v)}`);
@@ -1296,7 +1299,7 @@ class Prover {
       case "index": this.cross(this.to(i[2]), this.to(i[3]), (v, x) => {
         const a = this.vals[x]!, d = this.to(i[1]);
         switch (this.t.index(this.vals[v]!, a)) {
-          case "elem": this.put(d, this.flat[0]!); for (const h of a[0] === "const" ? this.at(v, a[2]) : [this.every(v)]) this.flow(h, d); break;
+          case "elem": this.put(d, this.flat[0]!); for (const h of a[0] === "const" ? this.at(v, a[2]) : [this.numbered(v)]) this.flow(h, d); break;
           case "key": {
             const ks = keysOf(a);
             this.put(d, this.flat[0]!);
@@ -1327,9 +1330,10 @@ class Prover {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), s = this.to(i[3]);
         this.asks(x, this.to(i[2]));
         if (o[0] === "outside") return;
-        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !this.t.definesAny(o)) this.gap(`giving ${this.name(v)} a property by a computed name`);
-        else if (ks) for (const k of ks) this.flow(s, o[0] === "arr" ? this.slot(v, k) : this.fieldOf(v, k));
-        else this.flow(s, a[0] === "prim" && a[1] !== "str" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
+        const number = a[0] === "prim" && (a[1] === "num" || a[1] === "other");
+        if (ks ? !ks.every((k) => this.t.defines(o, k)) : !this.t.definesAny(o) && !(o[0] === "arr" && number)) this.gap(`giving ${this.name(v)} a property by a computed name`);
+        else if (ks) for (const k of ks) this.flow(s, this.keptAt(v, k));
+        else this.flow(s, o[0] === "arr" ? this.elemsOf(v) : a[0] === "prim" && a[1] !== "str" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
       }); return;
       case "accessorIndex": if (this.values.has(this.to(i[1]), this.outside[0]!)) this.goes(this.to(i[3])); this.cross(this.to(i[1]), this.to(i[2]), (v, x) => {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), f = this.to(i[3]);
@@ -1341,7 +1345,7 @@ class Prover {
       case "elem": for (const v of this.fresh(this.to(i[2]))) {
         const d = this.to(i[1]);
         switch (this.t.iterate(this.vals[v]!)) {
-          case "elems": this.put(d, this.flat[0]!); this.flow(this.every(v), d); break;
+          case "elems": this.put(d, this.flat[0]!); this.flow(this.numbered(v), d); break;
           case "chars": this.put(d, this.val(["prim", "str"])); break;
           case "numbers": this.put(d, this.flat[1]!); break;
           case "plain": case "library": this.answer(v, d); break;
@@ -1354,6 +1358,7 @@ class Prover {
         case "plain": this.goes(this.to(i[2])); break;
         case "numbers": case "library": this.gap(`adding an element to ${this.name(v)}`);
       } return;
+      case "putNamed": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "arr") this.flow(this.to(i[2]), this.fieldOf(v, ANY_NAME)); return;
       case "spread": {
         for (const t of this.look(this.to(i[1]))) if (this.vals[t]![0] !== "arr") this.gap(`putting elements into ${this.name(t)}`);
         this.cross(this.to(i[1]), this.to(i[2]), (t, u) => {

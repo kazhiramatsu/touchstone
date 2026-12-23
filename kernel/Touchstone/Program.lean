@@ -180,6 +180,8 @@ inductive Instr where
   | elem (d o : PlaceId)
   /-- one more element, at whatever index -/
   | putElem (o s : PlaceId)
+  /-- one more property of an array's, under whatever name that is none of an element and hides nothing of the library's -/
+  | putNamed (o s : PlaceId)
   /-- the array at `o` gets the elements of what is at `s`: that at index `drop` its own at index `to`, and so on
   (`[a, ...s]`, `[a, ...o] = s`). Iterating is the library's affair here as it is for `elem` -/
   | spread (o s : PlaceId) (drop to : Nat)
