@@ -17,7 +17,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts"
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -1565,6 +1565,33 @@ MUTANTS = [
     ("a function gives nothing where its end is reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', ''),
     ("`f.prototype = v` stores nothing on a function", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["typeof", "function"], false]]'),
     ("`o.prototype = v` stores nothing on an object", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["made", "function"], true]]'),
+    # what a program puts on the library's own things (`withCommon`)
+    ("what everything has is not found by a read", L, '        found(i[3], i[1], i[2], without(i[2], i[3]));\n', ""),
+    ("what everything has is found by nothing that is a primitive", L, 'return test(o, ["typeof", "object"], false, d); };', "return d; };"),
+    ("what everything has is not called by its name", L, '        say(["call", d, f, self, ...args]);\n', ""),
+    ("a getter that everything has is not called", L, '      say(["call", d, there(getter, by), self, []]);\n', ""),
+    ("a setter that everything has is not called", L, '        say(["call", this.temp(node), this.commonAt(i[2]).setter, i[1], [i[3]]]);\n', ""),
+    ("a setter that everything has is not called where the name is worked out", L, '          if (i[0] === "setIndex") say(["call", this.temp(node), there(all.setter, spells(by, k)), o, [s]]);\n', ""),
+    ("what everything has is not found where the name is worked out", L, 'for (const k of this.everywhere) found(k, i[1], i[2], spells(i[3], k)); return;', "return;"),
+    ("an object spells none of the names of what everything has", L, '      for (const t of ["object", "function"]) test(q, ["typeof", t], true, d);\n      return d;', "      return d;"),
+    ("what is stored on the library's own things under a constant is lost", L, "          there(there(s, test(by, [\"same\", text], true)), own, i[0] !== \"accessorIndex\" ? all.value : i[4] ? all.getter : all.setter);\n", ""),
+    ("what is defined on the library's own things is lost", L, '        this.write(["define", others(i[1]), i[2], i[3]], node);\n        put(i[1], i[2], i[3]);\n', '        this.write(["define", others(i[1]), i[2], i[3]], node);\n'),
+    ("what the library's own things have been given is not among what they have", L, '          if (i[0] === "values") there(value, by, i[1]);\n          else if', "          if"),
+    ("a copy of the library's own things has not what they have been given", L, ' say(["define", i[1], k, v]); }', " }"),
+    ("a copy of the library's own things asks none of their getters", L, 'say(["call", v, there(getter, by), i[2], []]); ', ""),
+    ("what the library's own things have been given has no descriptor", L, "        there(this.commonAt(i[3]).value, theirs(i[2]), i[1]);\n", ""),
+    ("what has been put on one of the library's classes is lost", L, 'const THEIR_OWN = ["shared", "theirs", "library"] as const;', 'const THEIR_OWN = ["shared"] as const;'),
+    ("a test of what everything has says what it asked", L, ' && is(t[1])) say(["copy", i[1], i[2]]); return; }', " && is(t[1])) return; }"),
+    ("what everything has is taken for no accessor", L, "    this.everywhere.forEach(loose);\n", ""),
+    ("code from outside does not find what everything has", L, ' this.write(["copy", this.gone, q], this.file); } });', " } });"),
+    ("`x.k |= y` does not find what everything has", L, '        this.withCommon(["get", x, o, k], node);', '        this.write(["get", x, o, k], node);'),
+    ("`super.k` does not find what everything has", L, '    if (k !== undefined && this.everywhere.has(k)) this.emit(["getSuper", d, this.self, this.undef(e), k], e);\n', ""),
+    ("`super[k]` does not find what everything has", L, '      for (const c of this.everywhere) this.emit(["getSuper", d, this.self, this.undef(e), c], e);\n', ""),
+    ("`super.k()` does not find what everything has", L, '          if (this.everywhere.has(k!)) this.emit(["callSuper", d, this.self, this.undef(e), k!, ...args], e);\n', ""),
+    ("`super.k = v` calls no setter that everything has", L, 'if (this.everywhere.has(c)) this.emit(["call", this.temp(e), this.commonAt(c).setter, this.self, [v]], e);', "void c;"),
+    ("a program may put a name of the language's where everything finds it", Y, "  return !theirs.has(k) && !unmadeNames.has(k) && ", "  return !unmadeNames.has(k) && "),
+    ("a program may put an option of the library's where everything finds it", Y, " && !program.getSourceFiles().some((f) => program.isSourceFileDefaultLibrary(f) && declares(f).has(k));", ";"),
+    ("a program may put anything where Node's modules find it", Y, "  if (file.statements.some((s) => ts.isImportDeclaration(s) || ts.isImportEqualsDeclaration(s) || ts.isExportDeclaration(s) && s.moduleSpecifier)) return false;\n", ""),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -1590,7 +1617,7 @@ if "--take" in args:
         hints.update((k, v) for k, v in json.loads(pathlib.Path(f).read_text()).items() if v != was.get(k))
     write_hints()
     sys.exit()
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y)}
 todo, unseen, stale, anyway = queue.Queue(), [], [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     # (the others are looked for all the same: a run takes long)

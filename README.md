@@ -167,8 +167,8 @@ conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without r
 namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `dispose` and `asyncDispose`, what an array is given under one of the
 library's symbols or as its `constructor`, another prototype for an array, a function or a class, what a program stores on the library's
-own things, their prototypes among them (`Array.prototype.x = 1`; on `globalThis` where the program hands that on),
-on its classes or their prototypes, defines there or deletes from there, or stores as a promise's own `constructor`, a class's
+own things, on its classes or their prototypes, defines there or deletes from there under a name that the library looks for itself
+or beside a module of Node's (`Array.prototype.map = f`; not `Array.prototype.x = 1`), or stores as a promise's own `constructor`, a class's
 own `toString` that is deleted from a prototype with none above it, and an accessor that an object of
 the library's gets, or a function under a name that is worked out.
 [`tests/refused/forms.ts`](tests/refused/forms.ts) has a line for each form.

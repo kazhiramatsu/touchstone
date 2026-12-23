@@ -1,4 +1,4 @@
-// no rule: 7:1, 8:1, 10:1, 11:108
+// no rule: 6:79, 11:16, 12:1, 12:13, 13:58
 // `Reflect.get` with a receiver gives what is there like any other way to read it, one of the library's own things too. In the trap of a
 // proxy the names are the program's: `filter` asks an array for its `constructor`.
 class A { a = 1; }

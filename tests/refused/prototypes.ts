@@ -1,6 +1,6 @@
-// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1, 19:1
+// no rule: 6:1, 7:1, 8:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1, 19:1
 // What the library has put on the prototypes of its classes it looks for itself: nothing is stored, defined or deleted there by
-// any name, and they get no other prototype. A class that extends one has no other `prototype` for that, nor an accessor there.
+// any name that they look for or nobody knows, and they get no other prototype. A class that extends one has no other `prototype` for that, nor an accessor there.
 class E extends Error { }
 const some = "m" + String(Math.random()), m: any = Map.prototype, a: any = { };
 m.get = (): number => 2;

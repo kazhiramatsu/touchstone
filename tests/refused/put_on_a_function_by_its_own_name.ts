@@ -1,4 +1,4 @@
-// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 12:1
+// no rule: 9:1, 12:1
 // What stands on a function of the library's nobody has written out: `apply` may stand there, or a setter that is told what comes.
 class A { a = 1; }
 const xs: any = [1];

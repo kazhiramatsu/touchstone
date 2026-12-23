@@ -1,5 +1,5 @@
-// no rule: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 16:20, 18:1
-// The prototypes that every array, text and function inherits from are asked for what they have, and given nothing: not by a method that
+// no rule: 6:1, 7:1, 8:1, 9:1, 13:1, 14:1, 16:20, 18:1
+// The prototypes that every array, text and function inherits from are asked for what they have, and given nothing that they may have themselves: not by a method that
 // is called for them by its path either.
 class B { b = 1; }
 const n: number = Math.floor(0.5), P: any = Array.prototype;

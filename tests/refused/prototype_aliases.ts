@@ -1,4 +1,4 @@
-// no rule: 4:1, 6:1, 10:1, 12:1
+// no rule: 4:1, 10:1, 12:1
 // A name for a prototype is as good as the prototype to put something there, and looking at it is nothing.
 const list = Array.prototype;
 list.push(1);

@@ -9,6 +9,7 @@ import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
+import { isFree } from "./common.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
@@ -74,6 +75,10 @@ export interface Lowered {
   prototypeAt: ts.Node | undefined;
   /** The calls of a function of the library's for something, by its name (`Object.prototype.toString.call(x)`): what is called there is no `call`. */
   saidByName: ReadonlySet<ts.Node>;
+  /** What everything may have from the library's own things, as the program has put it there. (`Meant.common`) */
+  common: ReadonlySet<string>;
+  /** Is it a name for which the library itself never looks? */
+  free: (k: string) => boolean;
 }
 
 /** What a path of tests says of a variable: every test on it came out as said. `from`: of a test of a property, where it has
@@ -119,6 +124,10 @@ interface Summary { any: boolean; names: string[]; guards: Guard[] }
  *  one of its things (`url.hash = x`), and where that is `asked` for something and asks itself for something else, which has got an
  *  accessor (`re.flags` for `re.global`). There is hardly ever such a thing: one place has all of each, whoever it is that does it. */
 type Rare = "stored" | "asked";
+/** What the program has put under a name on one of the library's own things: values, and the functions of accessors. */
+interface Common { value: number; getter: number; setter: number }
+/** What the library has made and has only once: its own things, the prototypes of its classes, those classes and its functions. */
+const THEIR_OWN = ["shared", "theirs", "library"] as const;
 interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
 /** An object that has been made without a prototype, or left with none, has something under this name. (Only where the program
  *  stores to `__proto__`.) */
@@ -345,8 +354,11 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  `bases`: the classes that stand where a class extends something that the text does not name as one (`extends mixin(B)`), by where the
  *  two begin (`based`), or by the name of the library's; `FUNCTION` for every function that `new` makes something of; and "" for all that cannot be extended, where that throws. The certificate
  *  says which they are. For another that gets there as well as a single one the kernel has no rule, and where there are several the
- *  certificate is asked for others (`strayBases` in src/check.ts): so nothing depends on this being right. */
-export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; bases?: Bases }
+ *  certificate is asked for others (`strayBases` in src/check.ts): so nothing depends on this being right.
+ *  `common`: the names under which the program puts something on one of the library's own things, or on one of its classes and their
+ *  prototypes: everything may have it from there (`withCommon`). The certificate says which they are, and for one that is not among them the
+ *  kernel has no rule. */
+export interface Meant { tested?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 export type Bases = ReadonlyMap<number, readonly string[]>;
 export const FUNCTION = "(function)";
 /** How `Bases` calls a class of the program's: by where it begins, and by which of its parents, if it has several. */
@@ -438,6 +450,9 @@ class Lowering {
   private readonly strangers: boolean;
   private readonly puts: boolean;
   private readonly replaces: boolean;
+  private readonly everywhere: ReadonlySet<string>;
+  /** Where the values stand that the program has put there under each of these names, and the functions of the accessors. */
+  private readonly commons = new Map<string, Common>();
   /** Has it come upon code that nobody knows? */
   strange = false;
   /** Has the program got one of `FILLING`, to call it with a `this` of its own? */
@@ -618,8 +633,9 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false, owns = false, bases = new Map() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, meets = false, strangers = false, puts = false, owns = false, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
+    this.everywhere = common;
     this.program = program;
     this.tested = tested;
     this.strangers = strangers;
@@ -702,7 +718,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), unmet: this.unmet, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, common: this.everywhere, free: (k) => isFree(k, this.program, this.file) };
   }
   /** What a class below a function inherits from is that function, whoever asks. */
   private foundAbove(): void {
@@ -952,6 +968,8 @@ class Lowering {
     if (makers.some((e) => !e || this.libraryPath(e) === undefined && this.classNamed(e) === undefined)) this.constructs = this.relinks = true;
     described ||= asked && accessors.length > 0;
     const loose = (k: string | undefined): void => { this.accessors.add(k); this.looseAccessors.add(k); };
+    // (what everything may have under such a name may be an accessor, and comes to be another while nobody stores to the object)
+    this.everywhere.forEach(loose);
     for (const n of accessors) {
       const k = this.nameOf(n), c = n.parent.parent;
       if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined);
@@ -1199,8 +1217,137 @@ class Lowering {
       i = i.with(at, as) as unknown as Instr;
     }
     if (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") this.worked.push({ fn: this.fn, node, i });
+    if (this.everywhere.size) { this.withCommon(i, node); return; }
+    this.write(i, node);
+  }
+  private write(i: Instr, node: ts.Node): void {
     this.fns[this.fn]!.code.push(spelled(i));
     this.at[this.fn]!.push(node);
+  }
+  private commonAt(k: string): Common {
+    let all = this.commons.get(k);
+    if (!all) {
+      const at = (): number => this.place("", "value", this.file, undefined, 0);
+      this.commons.set(k, all = { value: at(), getter: at(), setter: at() });
+      // (code from outside finds it as well, and calls it for whatever it has)
+      const { value, getter, setter } = all;
+      this.writing(0, () => { for (const q of [value, getter, setter]) { this.write(["undef", q], this.file); this.write(["copy", this.gone, q], this.file); } });
+    }
+    return all;
+  }
+  /** What the program puts on `Object.prototype` everything finds, and on `Array.prototype` every array; what it puts on one of the library's
+   *  classes those have which are below it. The rules know nothing of that. So it is written here what comes of it: what is stored on any
+   *  of the library's own things goes to one place for each name, and whoever asks anything for the name gets what stands there as
+   *  well, whatever the thing inherits from. That is more than is true, and stays so when the program deletes it again. (The library
+   *  itself looks for none of these names: `isFree`.) */
+  private withCommon(i: Instr, node: ts.Node): void {
+    // (what a call at the node does is asked of the function that it names)
+    const at = ts.isCallExpression(node) ? node.expression : node, say = (i: Instr): void => this.write(i, at);
+    const test = (q: number, t: Test, truth: boolean, d = this.temp(node)): number => { say(["assume", d, q, t, truth]); return d; };
+    const there = (q: number, by: number, d?: number): number => test(q, ["there", by], true, d);
+    const theirs = (o: number): number => { const d = this.temp(node); for (const m of THEIR_OWN) test(o, ["made", m], true, d); return d; };
+    const others = (o: number): number => THEIR_OWN.reduce((q, m) => test(q, ["made", m], false), o);
+    /** What is asked of o for the name, where something stands at `by`: for `self`, which its getter gets. */
+    const found = (k: string, d: number, self: number, by: number): void => {
+      const { value, getter } = this.commonAt(k);
+      there(value, by, d);
+      say(["call", d, there(getter, by), self, []]);
+    };
+    /** Not what has a method or an accessor of its class there. (A primitive has not, but `in` throws for it.) */
+    const without = (o: number, k: string): number => { const d = test(o, ["has", k], false); return test(o, ["typeof", "object"], false, d); };
+    const is = (k: string): boolean => this.everywhere.has(k);
+    /** Where the index may spell the name: a text, or an object that becomes one. */
+    const spells = (q: number, k: string): number => {
+      const text = this.temp(node);
+      say(["const", text, "str", k]);
+      const d = test(q, ["same", text], true);
+      for (const t of ["object", "function"]) test(q, ["typeof", t], true, d);
+      return d;
+    };
+    const put = (o: number, k: string, s: number): void => { there(s, theirs(o), this.commonAt(k).value); };
+    switch (i[0]) {
+      // (none of the library's own things has anything by the name but what stands there)
+      case "get":
+        if (!is(i[3])) break;
+        this.write(["get", i[1], test(i[2], ["made", "shared"], false), i[3]], node);
+        say(["undef", i[1]]);
+        found(i[3], i[1], i[2], without(i[2], i[3]));
+        return;
+      case "getSuper": this.write(i, node); if (is(i[4])) found(i[4], i[1], i[2], i[3]); return;
+      case "callm": case "callSuper": {
+        const [d, self, k, ...args] = i[0] === "callm" ? [i[1], i[2], i[3], ...i.slice(4) as unknown as Args] as const : [i[1], i[2], i[4], ...i.slice(5) as unknown as Args] as const;
+        if (!is(k)) { this.write(i, node); return; }
+        this.write(i[0] === "callm" ? i.with(2, test(self, ["made", "shared"], false)) as unknown as Instr : i, node);
+        const f = this.temp(node);
+        found(k, f, self, i[0] === "callm" ? without(self, k) : i[3]);
+        say(["call", d, f, self, ...args]);
+        return;
+      }
+      case "set":
+        if (!is(i[2])) break;
+        this.write(["set", others(i[1]), i[2], i[3]], node);
+        put(i[1], i[2], i[3]);
+        say(["call", this.temp(node), this.commonAt(i[2]).setter, i[1], [i[3]]]);
+        return;
+      case "update": {
+        const [, d, o, k, y, op] = i;
+        if (!is(k)) break;
+        const x = this.temp(node), z = this.temp(node);
+        this.withCommon(["get", x, o, k], node);
+        say(["bitwise", z, x, y, op]);
+        say(["copy", d, z]);
+        this.withCommon(["set", o, k, z], node);
+        return;
+      }
+      case "define":
+        if (!is(i[2])) break;
+        this.write(["define", others(i[1]), i[2], i[3]], node);
+        put(i[1], i[2], i[3]);
+        return;
+      case "getter": case "setter":
+        if (!is(i[2])) break;
+        this.write([i[0], others(i[1]), i[2], i[3]], node);
+        there(i[3], theirs(i[1]), this.commonAt(i[2])[i[0]]);
+        return;
+      case "delete": this.write(i[2] !== null && is(i[2]) ? ["delete", others(i[1]), i[2]] : i, node); return;
+      case "own":
+        if (!is(i[3])) break;
+        this.write(["own", i[1], others(i[2]), i[3]], node);
+        there(this.commonAt(i[3]).value, theirs(i[2]), i[1]);
+        return;
+      case "accessor": case "values": case "assign": {
+        this.write(i[0] === "accessor" && i[3] !== null && is(i[3]) ? ["accessor", i[1], others(i[2]), i[3], i[4]] : i, node);
+        const names = [...this.everywhere].filter((k) => i[0] === "values" || (i[0] === "assign" ? !i[3].includes(k) : i[3] === null || i[3] === k));
+        if (!names.length) return;
+        const by = theirs(i[2]);
+        for (const k of names) {
+          const { value, getter, setter } = this.commonAt(k);
+          if (i[0] === "values") there(value, by, i[1]);
+          else if (i[0] === "accessor") there(i[4] ? getter : setter, by, i[1]);
+          else { const v = there(value, by); say(["call", v, there(getter, by), i[2], []]); say(["define", i[1], k, v]); }
+        }
+        return;
+      }
+      case "index": this.write(i, node); for (const k of this.everywhere) found(k, i[1], i[2], spells(i[3], k)); return;
+      // (a name that a constant has is as good as one that is written there: any other has no rule for the library's own things)
+      case "setIndex": case "defineIndex": case "accessorIndex": {
+        const [, o, by, s] = i, own = theirs(o);
+        let rest = by;
+        this.write(i.with(1, others(o)) as unknown as Instr, node);
+        for (const k of this.everywhere) {
+          const text = this.temp(node), all = this.commonAt(k);
+          say(["const", text, "str", k]);
+          there(there(s, test(by, ["same", text], true)), own, i[0] !== "accessorIndex" ? all.value : i[4] ? all.getter : all.setter);
+          rest = test(rest, ["same", text], false);
+          if (i[0] === "setIndex") say(["call", this.temp(node), there(all.setter, spells(by, k)), o, [s]]);
+        }
+        this.write(i.with(1, own).with(2, rest) as unknown as Instr, node);
+        return;
+      }
+      // (a test says nothing of what it asked, where that may have been found there)
+      case "assume": { const t = i[3]; this.write(i, node); if ((t[0] === "has" || t[0] === "tag" || t[0] === "number") && is(t[1])) say(["copy", i[1], i[2]]); return; }
+    }
+    this.write(i, node);
   }
   /** Is there code that nobody knows, and may the program have got hold of a class's prototype? What of those has got to such code
    *  may get anything there then, by whatever way: `stub(C.prototype, "m", f)`. In a program that never has one such code finds
@@ -1426,6 +1573,8 @@ class Lowering {
     e = inParens(e);
     const own = this.libraryName(e);
     if (own !== undefined || !ts.isPropertyAccessExpression(e)) return own;
+    // (what the program has put there itself is none of the library's)
+    if (this.everywhere.has(e.name.text)) return undefined;
     const of = this.libraryPath(e.expression);
     return of ? `${of}.${e.name.text}` : makerOfLiteral(e);
   }
@@ -3028,6 +3177,8 @@ class Lowering {
     for (const truth of [true, false]) this.emit(["assume", o, some, ["has", "toString"], truth], e);
     this.emit(typeof k === "string" ? ["define", o, k, v] : ["defineIndex", o, k, v], e);
     this.overs(this.temp(e), above, k, false, [v], e);
+    // (and what all objects have found in the library's own prototypes)
+    for (const c of typeof k === "string" ? [k] : this.everywhere) if (this.everywhere.has(c)) this.emit(["call", this.temp(e), this.commonAt(c).setter, this.self, [v]], e);
   }
   /** Runs the getters, or the setters, that `super` finds under the name, or under any where it is worked out. */
   private overs(d: number, above: NonNullable<Lowering["above"]>, k: string | number, get: boolean, args: number[], e: ts.Node): void {
@@ -3041,10 +3192,13 @@ class Lowering {
   private superMember(e: ts.PropertyAccessExpression | ts.ElementAccessExpression, k: string | undefined, called = false): number {
     const above = this.above, d = this.temp(e);
     this.take(e.expression);
+    // (whatever is above, what the program has put on the library's own prototypes is further up)
+    if (k !== undefined && this.everywhere.has(k)) this.emit(["getSuper", d, this.self, this.undef(e), k], e);
     if (k === undefined) {
       const i = this.index((e as ts.ElementAccessExpression).argumentExpression);
       if (above === undefined || (above.fixed && above.value === null)) return this.refuse(e, "super's property by a computed name");
       this.emit(["undef", d], e);
+      for (const c of this.everywhere) this.emit(["getSuper", d, this.self, this.undef(e), c], e);
       this.overs(d, above, i, true, [], e);
       // (a getter there runs for the thing above as well, which is more than is true)
       if (above.fixed) this.emit(["index", d, above.value!, i], e);
@@ -3062,6 +3216,7 @@ class Lowering {
     } else if (above === undefined) return this.refuse(e, "super's property");
     // (where no class is above, it is what all functions have from the library)
     else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);
+    else if (this.everywhere.has(k)) this.emit(["undef", d], e);
     else return k !== "prototype" && (functionMembers.has(k) || objectMembers.has(k)) ? this.libraryOwn(e) : this.undef(e);
     return this.alsoPut(d, k, e);
   }
@@ -3323,6 +3478,7 @@ class Lowering {
         } else {
           const { up, theirs } = this.overHome(above!, e);
           this.emit(["callSuper", d, this.self, up, k!, ...args], e);
+          if (this.everywhere.has(k!)) this.emit(["callSuper", d, this.self, this.undef(e), k!, ...args], e);
           // (what none of them has would throw)
           if (theirs !== undefined && !top(k!) && objectMembers.has(k!)) this.emit(["callSuper", d, this.self, theirs, k!, ...args], e);
         }

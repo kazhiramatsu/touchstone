@@ -131,7 +131,7 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
@@ -152,7 +152,15 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
     found.set(at, [...all]);
     more = true;
   }
-  return now.meets === meets && now.puts === puts && now.owns === owns && !more ? undefined : { ...now, bases: found };
+  // (what is put on one of the library's own things everything may have, if the library itself looks for no such name)
+  const own = (v: AVal): boolean => v[0] === "shared" || (v[0] === "fn" ? p.fns[v[1]]!.makes === "library" : (v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
+  const all = new Set(common);
+  for (const [f, { code }] of p.fns.entries()) if (proof.runs(f)) for (const i of code) {
+    const [o, ks] = namedIn(proof, i);
+    // (what those things have themselves may be deleted: for that there is a rule)
+    if (o !== undefined && holds(proof, o, i[0] === "delete" ? (v) => v[0] !== "shared" && own(v) : own)) for (const k of ks) if (!all.has(k) && free(k)) all.add(k);
+  }
+  return now.meets === meets && now.puts === puts && now.owns === owns && !more && all.size === common.size ? undefined : { ...now, bases: found, common: all };
 }
 /** Of how many classes a class may extend one. */
 const PARENTS = 12;
@@ -165,6 +173,16 @@ export function strayBases(l: Lowered, proof: Proof): { why: string; node: ts.No
   const known = (c: number, all: readonly string[]): boolean => { if (p.classes[c]!.library) return all.includes(p.classes[c]!.name); const of = copies.get(c) ?? c; return all.includes(based(begins.get(of)!, [of, ...[...copies].filter(([, by]) => by === of).map(([d]) => d)].indexOf(c))); };
   const outOf = [...circles].flatMap(([q, all]) => proof.at(q).filter(({ value: v }) => !(v[0] === "cls" && all.includes(v[1]))).map(({ value }) => ({ why: `extending ${describe(value, l, proof)}`, node: places[q]!.node })));
   return outOf.concat([...extending].flatMap(([at, q]) => { const all = bases.get(at); return !all || sure(all) ? [] : proof.at(q).filter(({ value: v }) => !(v[0] === "cls" ? known(v[1], all) : throwsExtended(p, v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "objects" && all.includes(FUNCTION)))).map(({ value }) => ({ why: `extending ${describe(value, l, proof)}`, node: places[q]!.node })); }));
+}
+/** What the instruction puts something on, or takes it from, and the names of that, where they are texts that stand in the program. */
+function namedIn(proof: Proof, i: Instr): [number, readonly string[]] | [undefined] {
+  switch (i[0]) {
+    case "set": case "define": case "getter": case "setter": return [i[1], [i[2]]];
+    case "update": return [i[2], [i[3]]];
+    case "delete": return i[2] === null ? [undefined] : [i[1], [i[2]]];
+    case "setIndex": case "defineIndex": case "accessorIndex": return [i[1], proof.at(i[2]).flatMap(({ value: v }) => (v[0] === "const" && v[1] === "str" ? [v[2]] : []))];
+    default: return [undefined];
+  }
 }
 const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): boolean => q !== undefined && proof.at(q).some(({ value }) => is(value));
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");

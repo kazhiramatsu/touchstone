@@ -1,4 +1,4 @@
-// no rule: 5:1
+// open:
 // What a namespace exports is asked for by the namespace's name too, where nobody takes it for the global object.
 class A { a = "a"; }
 namespace N { export const g: any = globalThis; }

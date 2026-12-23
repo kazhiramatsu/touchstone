@@ -1133,8 +1133,7 @@ grammar `classes`.
 primitives, and of the other classes that every engine has and nobody has written out here. The kernel knows nothing new.
 
 - **Such a prototype is one of the library's own things**, as `Object.getPrototypeOf([])` was before. It can be read, compared, kept, handed
-  to functions of the program and asked for its methods. To store anything on it has no rule, by whatever name one got it: every array and
-  every object would find that. So most of the programs that name one remain without an answer: they change it.
+  to functions of the program and asked for its methods. What is stored on it every array and every object finds: that is told below.
 - **Code from outside is not to have it.** Such code may do with it what the program may, and nobody would see it. What the program hands
   to such code, puts into something that has gone out, gives back to it or throws at it is looked at for the library's own things
   (`fromOutside`), and where it has got one the answer is "cannot tell" (`named` in src/check.ts). The same goes for a function of the
@@ -1150,6 +1149,29 @@ primitives, and of the other classes that every engine has and nobody has writte
 Refused still: `WeakRef.prototype`, `EventEmitter.prototype` and the like, whose class is code that nobody has read, so that they can be got
 from there without anyone knowing them for the library's; and to make such a prototype the prototype of an object that is there already, for
 which the kernel would need a rule.
+
+**What a program puts on the library's own things, as built** (2026-12-23): `Object.prototype.k = v`, a getter for `Array.prototype`,
+`Promise.k = v`. Everything may find that. The kernel knows nothing new, for what it would have to know is said in the program that it gets.
+
+- **There is one place for each name** (`withCommon` in `src/lower.ts`), with one for its getters and one for its setters. What is stored on
+  any of the library's own things, on one of its classes or their prototypes, goes there. Every read, call, store and test by the name is
+  written with what stands there beside what it was, for whatever is asked, and so is every one by a name that is worked out. What inherits from
+  what nobody asks: an array's `k` may be found in an object. That is more than is true, and costs nothing in programs that do no such
+  thing. An extra prototype of everything in the rules would have said the same, with a case in each of thirty rules and their proofs.
+- **Which names these are the certificate says** (`Meant.common`). The program is written without any first. Where something of the library's
+  gets a name for which there is no rule the program is written again with that name. If one is overlooked the kernel still has no rule for it,
+  so nothing depends on that search.
+- **Only names that the library itself never looks for** (`isFree` in `src/common.ts`): none that anything of the language has, none that
+  TypeScript's declarations of it have or those of the web's options, and none of Node's options that are known here. Otherwise
+  `Object.prototype.get = f` would be in every descriptor. Beside a module of Node's there is no such name, as nobody has a list of what those read.
+- **A test of such a name says nothing** of what it asked, and a property that has it is read anew each time. A class's own field by the name may
+  still be taken for what everything has.
+- Code from outside finds it too, so it has gone out.
+
+Refused still: an index or a symbol on one of these (`Array.prototype[1] = v`: every method of an array finds it in a hole), a name that is put
+together as the program runs, and `Object.assign(Object.prototype, o)` and `Object.defineProperties`, which take the names out of an object.
+
+Asked of it: 26 new faults in the checker.
 
 **The length of an array, defined** (2026-12-23): `Object.defineProperty(xs, "length", ...)` does to an array what `xs.length = n` does: the
 value is asked for a number, and whoever gives it an accessor gets an error. An array of numbers has its length from its prototype and
