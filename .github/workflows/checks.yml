@@ -76,13 +76,15 @@ jobs:
           - { name: "snippets (1)", run: "for g in flow names data classes awaits streams made worked; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
           - { name: "snippets (2)", run: "for g in mixed anew keys yields called linked shown; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
           - { name: "snippets (3)", run: "for g in narrow asked born flags; do node tests/snippets/run.mjs $g 100 $SEED 120; done" }
+          - { name: "snippets (4)", run: "node tests/snippets/run.mjs handed 100 $SEED 4" }
           - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
           - { name: "TypeScript's programs (2)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/conformance" }
-          - { name: "faults in the checker (1)", run: "python3 tests/mutants.py -j4 --shard 1/4" }
-          - { name: "faults in the checker (2)", run: "python3 tests/mutants.py -j4 --shard 2/4" }
-          - { name: "faults in the checker (3)", run: "python3 tests/mutants.py -j4 --shard 3/4" }
-          - { name: "faults in the checker (4)", run: "python3 tests/mutants.py -j4 --shard 4/4" }
+          - { name: "faults in the checker (1)", seen: 1, run: "python3 tests/mutants.py -j4 --shard 1/5" }
+          - { name: "faults in the checker (2)", seen: 2, run: "python3 tests/mutants.py -j4 --shard 2/5" }
+          - { name: "faults in the checker (3)", seen: 3, run: "python3 tests/mutants.py -j4 --shard 3/5" }
+          - { name: "faults in the checker (4)", seen: 4, run: "python3 tests/mutants.py -j4 --shard 4/5" }
+          - { name: "faults in the checker (5)", seen: 5, run: "python3 tests/mutants.py -j4 --shard 5/5" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,3 +104,7 @@ jobs:
         run: |
           chmod +x kernel/.lake/build/bin/touchstone-kernel
           ${{ matrix.run }}
+      # (which program sees each fault, for `tests/mutants.py --take`: the next run asks that one first)
+      - if: ${{ !cancelled() && matrix.seen }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "seen-${{ matrix.seen }}", path: tests/mutants.seen.json, retention-days: 3 }
