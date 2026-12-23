@@ -18,6 +18,9 @@ import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threadin
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O, W, R, K, I, Y = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts"
+# (Four places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
+#  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
+#  `isSharedPrototype`, and that an array is not given a name of Node's a second time in `showThemselves`.)
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -1261,7 +1264,6 @@ MUTANTS = [
     ("what is given a symbol of Node's is any that has a name worked out", L, 'symbol = test(i[2] as number, ["typeof", "symbol"], true);', 'symbol = i[2] as number;'),
     ("no array has been given anything under a symbol", L, '      this.emit(["copy", arrays, test(test(on, ["arr"], true), ["there", symbol], true)], node);\n', '      this.emit(["copy", arrays, test(test(on, ["arr"], true), ["arr"], false)], node);\n'),
     ("no name that is worked out is a symbol", L, '      this.emit(["copy", symbols, symbol], node);\n', '      this.emit(["assume", symbols, symbol, ["typeof", "function"], true], node);\n'),
-    ("an array is given a name of Node's", L, 'with(1, test(test(on, ["arr"], false), ["made", "numbers"], false))', 'with(1, on)'),
     ("a symbol of Node's as a value is a text", L, '    if (kind === "symbol") return this.prim("other", e);\n', ''),
     ("what a function is called on does not go out with the call", P, '    if (!foreign(this.vals[self]!)) this.put(this.gone, self, from);\n', ''),
     ("what a call from outside is given does not go out", P, '    for (const a of fixed) this.goes(this.to(a));\n    if (more !== undefined) for (const u of this.look(this.to(more))) this.goes(this.every(u));\n    if (d', '    if (d'),
@@ -1507,7 +1509,6 @@ MUTANTS = [
     ("a class with none above it has no name", L, 'else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);', 'else if (k === "name" || k === "length") return k === "length" ? this.prim("num", e) : this.undef(e);'),
     ("a class with none above it has no length", L, 'else if (k === "name" || k === "length") return this.prim(k === "name" ? "str" : "num", e);', 'else if (k === "name" || k === "length") return k === "name" ? this.prim("str", e) : this.undef(e);'),
     ("one of the library's prototypes is something from outside like any other", L, '      this.prototypeAt ??= e;\n      return this.libraryOwn(e);', '      this.prototypeAt ??= e;\n      return this.stranger(e);'),
-    ("a prototype to which something from outside leads is one that nothing leads to", L, '&& kindThere(path) !== "undefined" && isKnown(of); };', '&& kindThere(path) !== "undefined"; };'),
     ("a method that is called for one of the library's prototypes by its path does nothing to it", L, "if (owner !== undefined && isSharedPrototype(owner)) {", "if (false && owner !== undefined) {"),
     ("one that has no rule there is code that nobody has read", L, '(this.out(e), own, this.oneByOne(args, e)[0], d); else this.emit(["callm", d, own, (c as ts.PropertyAccessExpression).name.text, ...args], e);', '(this.out(e), own, this.oneByOne(args, e)[0], d); else this.stranger(e);'),
     ("`Function.prototype` does something when it is called", L, 'if (lib === "Function.prototype" || this.libraryAlias(c) === "Function.prototype") {', 'if (false) {'),
@@ -1589,13 +1590,11 @@ MUTANTS = [
     ("what the library's own things have been given is not among what they have", L, '          if (i[0] === "values") there(value, by, i[1]);\n          else if', "          if"),
     ("a copy of the library's own things has not what they have been given", L, ' say(["define", i[1], k, v]); }', " }"),
     ("a copy of the library's own things asks none of their getters", L, 'say(["call", v, there(getter, by), i[2], []]); ', ""),
-    ("what the library's own things have been given has no descriptor", L, "        there(this.commonAt(i[3]).value, theirs(i[2]), i[1]);\n", ""),
     ("what has been put on one of the library's classes is lost", L, 'const THEIR_OWN = ["shared", "theirs", "library"] as const;', 'const THEIR_OWN = ["shared"] as const;'),
     ("a test of what everything has says what it asked", L, ' && is(t[1])) say(["copy", i[1], i[2]]); return; }', " && is(t[1])) return; }"),
     ("code from outside does not find what everything has", L, ' this.write(["copy", this.gone, q], this.file); } });', " } });"),
     ("`super.k` does not find what everything has", L, '    if (k !== undefined && this.everywhere.has(k)) this.emit(["getSuper", d, this.self, this.undef(e), k], e);\n', ""),
     ("`super[k]` does not find what everything has", L, '      for (const c of this.everywhere) this.emit(["getSuper", d, this.self, this.undef(e), c], e);\n', ""),
-    ("`super.k()` does not find what everything has", L, '          if (this.everywhere.has(k!)) this.emit(["callSuper", d, this.self, this.undef(e), k!, ...args], e);\n', ""),
     ("`super.k = v` calls no setter that everything has", L, 'if (this.everywhere.has(c)) this.emit(["call", this.temp(e), this.commonAt(c).setter, this.self, [v]], e);', "void c;"),
     ("a program may put a name of the language's where everything finds it", Y, "  return !theirs.has(k) && !unmadeNames.has(k) && ", "  return !unmadeNames.has(k) && "),
     ("a program may put an option of the library's where everything finds it", Y, " && !program.getSourceFiles().some((f) => program.isSourceFileDefaultLibrary(f) && declares(f).has(k));", ";"),

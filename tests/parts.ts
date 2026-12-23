@@ -3,7 +3,7 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, checkSource, load, position, type Result } from "../src/check.ts";
-import { SYMBOLS, sources, target, type Args, type AVal, type Fn, type Instr, type Makes } from "../src/ir.ts";
+import { SYMBOLS, sources, target, type Args, type AVal, type Class, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
@@ -11,6 +11,7 @@ import { isKnown, kindThere, nodeCalls, nodeConstants, nodeNews } from "../src/n
 import { compare, instrument, record } from "../src/observe.ts";
 import { prove, type Held } from "../src/prove.ts";
 import { causes, json, report } from "../src/report.ts";
+import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
 
 const same = (what: string, is: unknown, want: unknown): string[] => (JSON.stringify(is) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(is)}, expected ${JSON.stringify(want)}`]);
@@ -235,12 +236,18 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     return [...same("types blanked out", is("const a: B = 1;", "strip"), "const a    = 1;"), ...same("an enum has none to blank out", is("enum E { a }", "strip"), null),
       ...same("an enum translated", /^(var|let) E/.test(is("enum E { a }", "transform") ?? ""), true), ...same("no program", is("const const", "transform"), null), ...same("what warns is put back", process.emitWarning === warn, true)];
   },
-  // (the lowering writes no such thing: what the program puts on the library's functions has places of its own)
-  "an accessor on a function"() {
-    const gaps = (makes: Makes): number => {
-      const code: Instr[] = [["fn", 1, 1], ["getter", 1, "k", 1]], fn = (name: string, self: number, ret: number, code: Instr[], makes: Makes): Fn => ({ name, self, params: [], rest: null, ret, code, makes });
-      return prove({ fns: [fn("module", 0, 2, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [], home: [0, 0, 0, 0, 0, 1, 1], hint: [], out: 3, kept: 4 }).gaps.length;
+  // (the lowering writes no such thing: what the program puts on the library's functions and classes has places of its own)
+  "an accessor on what is the library's"() {
+    const gaps = (makes: Makes, first: Instr[], library = false): number => {
+      const c = { name: "C", parent: null, members: [], init: null, ctor: null, once: true, outside: false, born: [], ...(library && { library }) } as Class;
+      const code: Instr[] = [["fn", 1, 1], ...first, ["getter", 2, "k", 1]], fn = (name: string, self: number, ret: number, code: Instr[], makes: Makes): Fn => ({ name, self, params: [], rest: null, ret, code, makes });
+      return prove({ fns: [fn("module", 0, 7, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [c], home: [0, 0, 0, 0, 0, 1, 1, 0, 0], hint: [], out: 3, kept: 4 }).gaps.length;
     };
-    return [...same("the program's", gaps("nothing"), 0), ...same("the library's", gaps("library"), 1)];
+    const itself: Instr[] = [["copy", 2, 1]], ofClass: Instr[] = [["cls", 8, 0, null], ["get", 2, 8, "prototype"]];
+    return [...same("the program's function", gaps("nothing", itself), 0), ...same("the library's", gaps("library", itself), 1), ...same("the prototype of the program's class", gaps("nothing", ofClass), 0), ...same("of the library's", gaps("nothing", ofClass, true), 1)];
+  },
+  "what an array keeps beside what it has"() {
+    const names = [...Object.getOwnPropertyNames(Array.prototype), ...Object.getOwnPropertyNames(Object.prototype)];
+    return [...same("under a name of its own", names.filter((k) => arrayKeeps(k)), []), ...same("under others", ["0", "k", "first"].map(arrayKeeps), [true, true, true])];
   },
 };
