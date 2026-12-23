@@ -1,4 +1,4 @@
-// open: 7:67, 7:165, 7:246, 8:66, 9:102, 10:85, 10:193, 11:91, 13:146, 14:126, 17:114, 18:67
+// open: 7:67, 7:165, 7:246, 8:66, 9:102, 10:85, 10:193, 11:91, 13:146, 14:126, 17:114, 18:67, 19:179
 // A function of the library's that has got a name of its own does what it does where it is written out: one that a pattern
 // takes out of what has it, that of a constant, and what the global object has.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; } class D { d = "d"; }
@@ -16,4 +16,5 @@ say([Object.keys, Object.values].map((f: any) => f(o).length)); say([[1], 2].map
 // another thing with the name is that
 { const Object: any = { values: () => [new D()] }; const { values } = Object; const x: any = values(o)[0]; const y: A = x; say((y as any).d); }
 { const globalThis: any = { Math: { max: () => new D() } }; const y: A = globalThis.Math.max(1); say((y as any).d); }
+{ const g = globalThis as unknown as { btoa(s: any): string }; made = undefined; say(g.btoa({ toString: () => { made = new C(); return "t"; } })); if (made instanceof C) { const y: A = made as any; say((y as any).c); } }
 console.log(out);

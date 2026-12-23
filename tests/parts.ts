@@ -18,7 +18,7 @@ const lowered = (text: string): { source: ts.SourceFile; made: Lowered } => { co
 const said = (r: Result): unknown => [r.status, r.fault ?? null, r.gaps.length, r.goals.length];
 
 const OPEN = `class A { a: string = "a"; }\nclass B { }\nconst good: A = new A();\nconst bad: A = new B() as any;\nvoid good.a;\n`;
-const REFUSED = `const any: any = { };\ndebugger;\n`;
+const REFUSED = `const any: any = { };\nimport a = b.c;\n`;
 /** Every instruction that reads something, and one function that never runs. */
 const ALL = `class P { p: any = 1; constructor(x?: any) { this.p = x; } m(x?: any): any { return x; } }
 class A extends P { constructor() { super(1); } n(): any { return [super.m, super.m(1)]; } }
@@ -107,8 +107,8 @@ export const parts: Record<string, () => string[]> = {
     const whys = (text: string): string[] => { const { source, made } = lowered(text); return answer(source, made).gaps.map((g) => `${position(g.node)} ${g.why}`); };
     const cases: [string, ...string[]][] = [
       // (in the order of the text, whatever runs first)
-      ["const f = (): any => { debugger; }; void import.meta; f();", "1:24 DebuggerStatement", "1:42 MetaProperty"],
-      ["debugger;", "1:1 DebuggerStatement"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
+      ["const f = (): any => { import(\"x\"); }; void delete f(); f();", "1:24 ImportKeyword", "1:45 deleting something else than a property"],
+      ["import a = b.c;", "1:1 ImportEqualsDeclaration"], ["let a: any; ({ m() { } } = a);", "1:16 MethodDeclaration in a pattern"], ["let a: any; for (const of a) { }", "1:13 a loop without a variable"],
       ["let a: any; [a + 1] = [];", "1:14 an assignment to BinaryExpression"], ["async function* f(x = yield 1): any { } f();", "1:23 yield outside of a generator"], ["function* f(x = yield 1): any { } f();", "1:17 yield outside of a generator"], ["function f(): void { for await (const x of [1]) void x; } f();", "1:22 for await outside of an async function"],
       ["void { #x: 1 };", "1:8 a private name in an object literal"],
       // (where an error stands: at the smallest thing that has it in it, as the `if` its `else`)
@@ -194,12 +194,12 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   },
   "what is said where there is no answer"() {
     const { source, made } = lowered(REFUSED), r = answer(source, made), gap = r.gaps[0]!, gaps = (n: number): string[] => report("p", { ...r, gaps: Array.from({ length: n }, () => gap) }).split("\n");
-    const line = "  2:1  no rule for DebuggerStatement";
+    const line = "  2:1  no rule for ImportEqualsDeclaration";
     return [
       ...same("one", gaps(1), ["p: cannot tell", line]), ...same("twenty", gaps(20), ["p: cannot tell", ...Array.from({ length: 20 }, () => line)]),
       ...same("more", gaps(23), ["p: cannot tell", ...Array.from({ length: 20 }, () => line), "  and 3 more"]),
       ...same("a fault", report("p", { ...r, gaps: [], fault: "nothing works" }), "p: cannot tell\n  a fault of touchstone: nothing works"),
-      ...same("the same as JSON", json("p", { ...r, fault: "nothing works" }), { file: "p", status: "cannot tell", fault: "nothing works", gaps: [{ at: "2:1", why: "DebuggerStatement" }], goals: [] }),
+      ...same("the same as JSON", json("p", { ...r, fault: "nothing works" }), { file: "p", status: "cannot tell", fault: "nothing works", gaps: [{ at: "2:1", why: "ImportEqualsDeclaration" }], goals: [] }),
     ];
   },
   "which goal stands for others"() {

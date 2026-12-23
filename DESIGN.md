@@ -1139,6 +1139,13 @@ things. A name under which Node has nothing is the program's own (`ownName`), an
 
 Asked of it: 8 new faults in the checker. 9 programs are proved by it.
 
+**Small ones, as built** (2026-12-23): `import.meta` as a value is something from outside, one for the module. Where the program asks it only for
+`url`, `filename` or `dirname` these are texts, and where it hands it on or stores there they are what such an object has. `debugger` does
+nothing. `process.noDeprecation = true` is for Node alone (of another value than `true` or `false` there is no rule), and `atob` and `btoa` give a text.
+What the global object has of the library's is that by a constant and by a cast as well (`const g = globalThis as any; g.Math`).
+
+Asked of it: 5 new faults in the checker. 5 programs are proved by it.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

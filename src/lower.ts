@@ -228,9 +228,11 @@ const thisOf = (s: ts.Signature | undefined): ts.Symbol | undefined => (s as unk
 type Call = ts.CallExpression | ts.TaggedTemplateExpression;
 const calleeOf = (e: Call | ts.NewExpression): ts.Expression => (ts.isTaggedTemplateExpression(e) ? e.tag : e.expression);
 const argumentsOf = (e: Call | ts.NewExpression): readonly ts.Expression[] => (!ts.isTaggedTemplateExpression(e) ? e.arguments ?? [] : [e.template, ...(ts.isTemplateExpression(e.template) ? e.template.templateSpans.map((s) => s.expression) : [])]);
+/** `import.meta.url` and what else says where the module is. */
+const isWhere = (p: ts.Node): boolean => ts.isPropertyAccessExpression(p) && ts.isMetaProperty(p.expression) && /^(url|filename|dirname)$/.test(p.name.text);
 /** What the global object has of the library's that is the same by its bare name: the program can store neither. (The library's classes are
  *  looked for by their names in other places too, and so is `Symbol`.) */
-const GLOBAL = /^(Array|Object|Math|JSON|Number|String|Boolean|parseInt|parseFloat|isNaN|isFinite)$/;
+const GLOBAL = /^(Array|Object|Math|JSON|Number|String|Boolean|parseInt|parseFloat|isNaN|isFinite|atob|btoa)$/;
 /** The functions of the library's that a pattern may take out of what has them (`const { keys } = Object`): those that nothing but a
  *  call of them, or a mention of the name, has to be looked for. */
 const TAKEN = /^(Math\.\w+|Number\.is\w+|JSON\.(parse|stringify)|Array\.isArray|Object\.(keys|values|entries|is|hasOwn|freeze|isFrozen|isSealed|isExtensible|getOwnPropertyNames))$/;
@@ -421,6 +423,8 @@ class Lowering {
   /** Those that are asked for something else than one of their members by its name, and the member accesses that store or delete. */
   private readonly enumsAsObjects = new Set<ts.Declaration | undefined>();
   private readonly overwritten = new Set<ts.Node>();
+  /** Is `import.meta` asked for more than where the module is, or stored on? */
+  private metaGoes = false;
   /** Does the global object go anywhere where one does not see what is asked of it? And what the program puts there by names of its own. */
   private globalGoes = false;
   private ownGlobals: number | undefined;
@@ -755,6 +759,8 @@ class Lowering {
     const looks = (n: ts.Node): boolean => ts.isIdentifier(n) && !ts.isPartOfTypeNode(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && this.isGlobalObject(n) && !this.seenThere(n) || (ts.forEachChild(n, (c) => looks(c) || undefined) ?? false);
     this.globalGoes = looks(this.file);
     walk(this.file);
+    const meta = (n: ts.Node): boolean => ts.isMetaProperty(n) && n.keywordToken === K.ImportKeyword && !(isWhere(n.parent) && !this.overwritten.has(n.parent)) || (ts.forEachChild(n, (c) => meta(c) || undefined) ?? false);
+    this.metaGoes = meta(this.file);
     for (const d of decls) {
       const s = d.name && this.checker.getSymbolAtLocation(d.name);
       const id = this.classes.length;
@@ -1177,7 +1183,7 @@ class Lowering {
   private libraryName(e: ts.Expression): string | undefined {
     // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
     e = inParens(e);
-    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "globalThis" && GLOBAL.test(e.name.text) && !this.meaning(e.expression)?.declarations?.length) return e.name.text;
+    if (ts.isPropertyAccessExpression(e) && GLOBAL.test(e.name.text) && this.ofGlobalObject(e)) return e.name.text;
     if (!ts.isIdentifier(e)) return undefined;
     const s = this.meaning(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
     if (s && this.spaceOf(e, s)) return undefined;
@@ -2225,8 +2231,8 @@ class Lowering {
       case K.MetaProperty: {
         // (an arrow function has that of the function around it. Nobody but `new` gives any other than undefined)
         const m = e as ts.MetaProperty;
-        if (m.keywordToken !== K.NewKeyword) return this.refuse(e, kind(e));
         this.take(m.name);
+        if (m.keywordToken !== K.NewKeyword) return this.stranger(e);      // (an object of Node's, which the program may change)
         const made = this.fns[this.places[this.self]!.home]!.makes === "objects";
         if (this.making === undefined && !made) return this.undef(e);
         const d = this.temp(e);
@@ -2349,10 +2355,13 @@ class Lowering {
   private ownName(t: ts.Node): string | undefined {
     const k = ts.isPropertyAccessExpression(t) ? t.name.text : ts.isElementAccessExpression(t) && ts.isStringLiteral(t.argumentExpression) ? t.argumentExpression.text : undefined;
     if (k === undefined || k in globalThis || ownSymbols.has(k) || unmadeNames.has(k)) return undefined;
-    let of: ts.Expression = (t as ts.PropertyAccessExpression).expression;
-    // (a cast to a class would be asked)
-    for (; isAround(of); of = of.expression) if (this.goalOf(this.typeOf(of))) return undefined;
-    return this.isGlobalObject(of) ? k : undefined;
+    return this.ofGlobalObject(t as ts.PropertyAccessExpression) ? k : undefined;
+  }
+  /** Is it the global object that is asked there? (A cast to a class would be asked.) */
+  private ofGlobalObject(t: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
+    let of: ts.Expression = t.expression;
+    for (; isAround(of); of = of.expression) if (this.goalOf(this.typeOf(of))) return false;
+    return this.isGlobalObject(of);
   }
   /** Is it such a name, in a program in which one sees all that is asked of the global object? */
   private isOwnGlobal(t: ts.Node): boolean { return this.ownName(t) !== undefined && !this.globalGoes; }
@@ -2695,7 +2704,7 @@ class Lowering {
       return v === undefined ? this.asItIs(lib!, e) : this.alsoPut(v, undefined, e);
     }
     // (where the module is)
-    if (ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && /^(url|filename|dirname)$/.test(e.name.text)) { this.takeAll(e); return this.prim("str", e); }
+    if (ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && !this.metaGoes && isWhere(e)) { this.takeAll(e); return this.prim("str", e); }
     const k = this.nameOf(e.name);
     if (k === undefined) return this.refuse(e, "a private name that no class here has");
     this.take(e.name, e.questionDotToken);
@@ -3296,6 +3305,8 @@ class Lowering {
       return v;
     }
     const parts = this.parts.get(t);
+    // (whether Node warns of what is old. What is no truth value would be read there again)
+    if (ts.isPropertyAccessExpression(t) && t.name.text === "noDeprecation" && this.libraryPath(bare(t.expression)) === "process" && ts.isBinaryExpression(t.parent) && [K.TrueKeyword, K.FalseKeyword].includes(t.parent.right.kind)) { this.takeAll(t); return value(); }
     if (this.isOwnGlobal(t)) {
       this.takeAll(t);
       const v = value();
@@ -3787,7 +3798,7 @@ class Lowering {
     if (ambient(s)) { this.takeAll(s); return; }           // (nothing runs; a use of the name is refused)
     switch (s.kind) {
       case K.InterfaceDeclaration: case K.TypeAliasDeclaration: this.takeAll(s); return;
-      case K.EmptyStatement: return;
+      case K.EmptyStatement: case K.DebuggerStatement: return;
       case K.EnumDeclaration: {
         const e = s as ts.EnumDeclaration, of = this.checker.getSymbolAtLocation(e.name)!;
         // (where nobody asks for the object its members are what is written)
