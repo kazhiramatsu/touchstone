@@ -1,4 +1,4 @@
-// no rule: 5:6, 6:6, 7:6, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 16:1, 19:69, 20:67, 21:67, 22:81
+// no rule: 5:6, 6:6, 7:6, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 16:1, 19:69, 22:81
 // What functions can be given or asked for, and what `new` makes of them, where nobody follows it.
 class A { a = 1; }
 const f: any = function (this: any): void { }, arrow: any = (): number => 1, name = "prototype", at: number = Math.floor(0.5);

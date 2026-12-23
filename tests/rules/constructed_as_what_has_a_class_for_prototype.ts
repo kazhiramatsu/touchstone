@@ -1,8 +1,9 @@
-// no rule: 4:1
+// open: 7:1, 7:14, 9:51
+// tested: ; open: 7:1, 7:14, 9:19, 9:51
 // What stands under `prototype` may be a function. (That goes out then with all that is found from there, and code that nobody has read
-// may make an object of `f`, whose prototype is one: that has no rule.)
+// may make an object of `f`.)
 class A { a = 1; }
 class B { b = 2; }
 class Made { m(): any { return new A(); } }
 const f: any = function (): void { }; f.prototype = class { static m(): any { return new B(); } };
-const x: A = (Reflect.construct(Made, [], f) as any).m();
+const made: any = Reflect.construct(Made, [], f), x: A = made.m();

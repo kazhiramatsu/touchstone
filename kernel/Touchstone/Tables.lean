@@ -350,8 +350,8 @@ inductive Relink where
   deriving DecidableEq, Repr
 
 /-- (The prototypes that the evaluations of one class statement make are not told apart, here and in what an instance's
-`constructor` gives. An object may have been made without a prototype. And what has properties by the program alone may be one:
-an array and a function have the library's as well.) -/
+`constructor` gives. An object may have been made without a prototype. An array as a prototype has no rule, nor has another one for
+an array, a function or a class: what the library does with those is written out as if they had their own.) -/
 def relinkOf (p : Program) (o s : VSort) : Relink :=
   match o, s with
   | .undef, _ | .prim _, _ | _, .prim _ => .nothing
@@ -362,6 +362,11 @@ def relinkOf (p : Program) (o s : VSort) : Relink :=
   | .inst _, .undef | .inst _, .obj | .inst _, .inst _ => .links
   | .proto c, .undef | .proto c, .obj | .proto c, .inst _ => if p.isLibrary c then .unknown else .links
   | .obj, .obj | .obj, .inst _ => .links
+  -- (a function and a class of the program's answer under every name, or have no rule for it. What the library's have is not told)
+  | .obj, .cls c | .inst _, .cls c => if p.isLibrary c then .unknown else .links
+  | .obj, .fn f | .inst _, .fn f => if p.makes f = .library then .unknown else .links
+  | .proto c, .cls d => if p.isLibrary c || p.isLibrary d then .unknown else .links
+  | .proto c, .fn f => if p.isLibrary c || p.makes f = .library then .unknown else .links
   | _, _ => .unknown
 
 /-- What comes of deleting the property `k` of something, or one of which nobody knows the name. -/

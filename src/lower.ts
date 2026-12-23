@@ -480,6 +480,8 @@ class Lowering {
   private throws = false;
   /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
   private relinks = false;
+  /** May something with a class get the prototype of all objects? */
+  private tops = false;
   private storesProto = false;
   /** Does it say `new` to something that is not named as a class, or ask that for its `prototype`? (If not, its functions have no
    *  rule for that, and cost nothing.) */
@@ -887,6 +889,7 @@ class Lowering {
         if (ts.isPropertyAccessExpression(p) && p.name === n || ts.isElementAccessExpression(p) && p.argumentExpression === n) makers.push(p.expression);
         else if (ts.isObjectLiteralElement(p) || ts.isObjectBindingPattern(p.parent) || ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && this.libraryName(p.expression.expression) !== undefined) makers.push(undefined);
       }
+      if (this.atTop(n)) this.tops = true;
       if (ts.isPropertyAssignment(n) ? isPrototype(n.name) : ts.isPropertyAccessExpression(n) && this.relinking(n)) this.relinks = true;
       // (a function of the library's that is named but not called where it stands)
       if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
@@ -1020,6 +1023,11 @@ class Lowering {
   private insteadOf(d: number, c: number, above: number, n: ts.Node): void {
     this.instead(d, above, n);
     for (const k of this.copiesOf(c)) if (this.belowFunctions.has(k)) this.instead(d, this.classPlace(k, n), n);
+  }
+  /** Does the call give something the prototype of all objects, as it is written? */
+  private atTop(n: ts.Node): boolean {
+    const by = ts.isCallExpression(n) && /^(Object|Reflect)\.setPrototypeOf$/.test(this.libraryPath(bare(n.expression)) ?? "") && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? n.arguments[1] : undefined;
+    return by !== undefined && this.libraryPath(bare(by)) === "Object.prototype";
   }
   /** Is it a function of the library's that makes something the prototype of an object? (`Object.create(null)` gives one none.) */
   private relinking(e: ts.PropertyAccessExpression): boolean {
@@ -1217,6 +1225,14 @@ class Lowering {
       i = i.with(at, as) as unknown as Instr;
     }
     if (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") this.worked.push({ fn: this.fn, node, i });
+    // (an instance, or what its class has for them, inherits from that of all objects: see `atTop`)
+    if (this.tops && i[0] === "protoOf") {
+      const classes = this.temp(node), top = this.temp(node), num = this.temp(node);
+      this.write(["assume", classes, i[2], ["made", "literal"], false], node);
+      this.write(["prim", num, "num"], node);
+      this.write(["protoOf", top, num], node);
+      this.write(["assume", i[1], top, ["there", classes], true], node);
+    }
     if (this.everywhere.size) { this.withCommon(i, node); return; }
     this.write(i, node);
   }
@@ -1413,7 +1429,10 @@ class Lowering {
       this.emit(["set", given, ABOVE, s], n);
       this.emit(["assume", mine, o, ["made", "outside"], false], n);
       this.emit(["assume", mine, o, ["made", "shared"], true], n);
-      this.emit(["relink", mine, s], n);
+      // (back to that of all objects: what is found then is what a new object finds, and nobody may put more on that one)
+      let by = s;
+      if (this.atTop(n)) this.emit(["obj", by = this.temp(n)], n);
+      this.emit(["relink", mine, by], n);
     }
     if (!this.storesProto) return;
     // (of an instance and of a class's prototype `protoOf` says so)

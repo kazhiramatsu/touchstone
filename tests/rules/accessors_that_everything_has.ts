@@ -1,4 +1,4 @@
-// open: 18:62, 19:7, 20:69, 20:82, 22:50, 22:63, 23:7, 24:83, 26:71, 29:50, 30:58, 35:78, 38:9
+// open: 18:62, 19:7, 20:69, 20:82, 22:50, 22:63, 23:7, 24:83, 26:71, 29:50, 30:58, 35:78, 38:9, 40:61
 // An accessor or a method there is called for whatever has it, and with what is stored.
 class A { a = 1; }
 class V1 { v = 1; }
@@ -36,3 +36,6 @@ const { get } = Object.getOwnPropertyDescriptor(Object.prototype, "shown")!, r3:
 class C1 { v = 10; }
 const list: any[] = []; Object.defineProperty(all, "spread", { get() { return new C1(); }, configurable: true, enumerable: true });
 const { spread: r4 }: { spread: A } = { ...all }; console.log(r4);
+class T6 { t = 6; }
+Object.defineProperty(all, "bits", { get(this: any) { const x: A = this; console.log(x); return 1; }, configurable: true });
+try { (new T6() as any).bits |= 2; } catch { }

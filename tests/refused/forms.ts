@@ -51,7 +51,7 @@ class C18 { constructor(private readonly { a }: any) { } } new C18(any);
 ({ m() { } } = any);
 for (const of list) { }
 void Object.setPrototypeOf(...([any, list] as [any, any]));
-void Object.setPrototypeOf(any, () => any);
+void Object.setPrototypeOf(any, [any]);
 void Symbol.species;
 void Symbol.matchAll;
 const texts: any = String; new texts(1);

@@ -1,4 +1,4 @@
-// open: 5:29, 5:106, 5:182, 7:28, 8:28, 9:30, 10:30, 12:67, 13:29, 14:32, 15:30, 16:30, 17:29, 18:99, 19:74, 20:59, 21:48, 22:66, 23:42, 24:64
+// open: 5:29, 5:106, 5:182, 7:28, 8:28, 9:30, 10:30, 12:67, 13:29, 14:32, 15:30, 16:30, 17:29, 18:99, 19:74, 20:59, 21:48, 22:66, 23:42, 24:64, 28:28, 29:107
 // What a program puts on `Object.prototype` everything has that has nothing of its own there, and so on: each name has its own way.
 class A { a = 1; }
 class B { b = 2; }
@@ -24,3 +24,6 @@ Array.prototype["listing" as any] = new B() as any; const r12: A = ([1] as any).
 all.gone = new B(); delete all.gone; all.gone = new B(); const r16: A = o.gone; console.log(r16);
 // (a method of the class is nearer)
 class M { near(): A { return new A(); } } all.near = () => new B(); const r18: A = new M().near(); console.log(r18);
+// (an object may be the text that is a name, and what `super` is asked for may be worked out)
+all.keyed = new B(); const r19: A = ({} as any)[{ toString() { return "keyed"; } } as any]; console.log(r19);
+class P { p = 1; } all.above = new B(); class Q extends P { m(): void { const n = ["abo", "ve"].join(""), z: A = (super[n as "p"] as any); console.log(z); } } new Q().m();

@@ -172,6 +172,9 @@ export class Tables {
     if (o[0] !== "obj" && o[0] !== "inst" && o[0] !== "proto") return "unknown";
     if (s[0] === "proto" && s[1] === (o[0] === "inst" ? o[1] : o[0] === "proto" ? this.p.classes[o[1]]!.parent : null)) return "nothing";
     if (o[0] === "proto" && this.p.classes[o[1]]!.library) return "unknown";
+    // (what one of the library's has is not told)
+    if (s[0] === "cls") return this.p.classes[s[1]]!.library ? "unknown" : "links";
+    if (s[0] === "fn") return this.makes(s[1]) === "library" ? "unknown" : "links";
     return s[0] === "undef" || s[0] === "obj" || s[0] === "inst" || s[0] === "proto" ? "links" : "unknown";
   }
   /** What comes of deleting the property (of whatever name, where there is none): nothing more than that there may be none, or

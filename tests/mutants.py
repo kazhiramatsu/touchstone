@@ -1582,7 +1582,6 @@ MUTANTS = [
     ("what the library's own things have been given has no descriptor", L, "        there(this.commonAt(i[3]).value, theirs(i[2]), i[1]);\n", ""),
     ("what has been put on one of the library's classes is lost", L, 'const THEIR_OWN = ["shared", "theirs", "library"] as const;', 'const THEIR_OWN = ["shared"] as const;'),
     ("a test of what everything has says what it asked", L, ' && is(t[1])) say(["copy", i[1], i[2]]); return; }', " && is(t[1])) return; }"),
-    ("what everything has is taken for no accessor", L, "    this.everywhere.forEach(loose);\n", ""),
     ("code from outside does not find what everything has", L, ' this.write(["copy", this.gone, q], this.file); } });', " } });"),
     ("`x.k |= y` does not find what everything has", L, '        this.withCommon(["get", x, o, k], node);', '        this.write(["get", x, o, k], node);'),
     ("`super.k` does not find what everything has", L, '    if (k !== undefined && this.everywhere.has(k)) this.emit(["getSuper", d, this.self, this.undef(e), k], e);\n', ""),
@@ -1592,6 +1591,11 @@ MUTANTS = [
     ("a program may put a name of the language's where everything finds it", Y, "  return !theirs.has(k) && !unmadeNames.has(k) && ", "  return !unmadeNames.has(k) && "),
     ("a program may put an option of the library's where everything finds it", Y, " && !program.getSourceFiles().some((f) => program.isSourceFileDefaultLibrary(f) && declares(f).has(k));", ";"),
     ("a program may put anything where Node's modules find it", Y, "  if (file.statements.some((s) => ts.isImportDeclaration(s) || ts.isImportEqualsDeclaration(s) || ts.isExportDeclaration(s) && s.moduleSpecifier)) return false;\n", ""),
+    # functions, classes and `Object.prototype` as prototypes
+    ("what gets `Object.prototype` for its prototype keeps what it had", L, '      this.emit(["relink", mine, by], n);\n', '      if (by === s) this.emit(["relink", mine, by], n);\n'),
+    ("what gets `Object.prototype` for its prototype has none", L, 'if (this.atTop(n)) this.emit(["obj", by = this.temp(n)], n);', 'if (this.atTop(n)) this.emit(["undef", by = this.temp(n)], n);'),
+    ("nobody gets to `Object.prototype` from what has it for its prototype", L, 'if (this.tops && i[0] === "protoOf") {', 'if (false as boolean) {'),
+    ("any of the library's own things is `Object.prototype` as a prototype", L, 'this.libraryPath(bare(by)) === "Object.prototype";', 'this.libraryPath(bare(by)) !== undefined;'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

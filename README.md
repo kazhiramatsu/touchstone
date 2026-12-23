@@ -166,7 +166,7 @@ A program that uses something without a rule gets "cannot tell", and today that 
 conformance tests of [garnet](https://github.com/kazhiramatsu/garnet). Without rules so far are `import()` of a module that the program or Node may have, a module's
 namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `dispose` and `asyncDispose`, what an array is given under one of the
-library's symbols or as its `constructor`, another prototype for an array, a function or a class, what a program stores on the library's
+library's symbols or as its `constructor`, another prototype for an array, a function or a class, an array or one of the library's own things as the prototype of what is there already (`Object.prototype` has a rule), what a program stores on the library's
 own things, on its classes or their prototypes, defines there or deletes from there under a name that the library looks for itself
 or beside a module of Node's (`Array.prototype.map = f`; not `Array.prototype.x = 1`), or stores as a promise's own `constructor`, a class's
 own `toString` that is deleted from a prototype with none above it, and an accessor that an object of

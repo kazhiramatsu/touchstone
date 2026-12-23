@@ -1171,7 +1171,7 @@ which the kernel would need a rule.
 Refused still: an index or a symbol on one of these (`Array.prototype[1] = v`: every method of an array finds it in a hole), a name that is put
 together as the program runs, and `Object.assign(Object.prototype, o)` and `Object.defineProperties`, which take the names out of an object.
 
-Asked of it: 26 new faults in the checker.
+Asked of it: 25 new faults in the checker.
 
 **The length of an array, defined** (2026-12-23): `Object.defineProperty(xs, "length", ...)` does to an array what `xs.length = n` does: the
 value is asked for a number, and whoever gives it an accessor gets an error. An array of numbers has its length from its prototype and
@@ -1195,6 +1195,20 @@ Asked of it: 12 new faults in the checker, and 60 small programs beside Node.
 out. A read of its `length` gives a number, so only a number may be defined there, by a descriptor in which one sees a `value`
 (`onNumbers`). A store to a private member that it does not have is an error, and gives it none. Refused stay an object or a function
 under any name, an accessor, and a name that is worked out.
+
+**Functions, classes and `Object.prototype` as prototypes, as built** (2026-12-23), of an object, an instance or a class's prototype:
+
+- **A function and a class of the program's are objects like others here** (`relinkOf`). Whoever inherits from one asks it for each name as it
+  would be asked itself, and where that has no rule (`prototype` of a generator) there is none. No other rule and no proof changed.
+- **`Object.setPrototypeOf(o, Object.prototype)`, written so, gives `o` a new empty object** (`atTop` in `src/lower.ts`): all that such a one
+  has it finds up there. `Object.getPrototypeOf` says that it may be `Object.prototype` as well. By another name that object is any of the
+  library's, and there is no rule for those.
+
+Refused still: an array, something from outside or one of the library's as a prototype, and any new prototype for an array, a function or a
+class. What an array has from the library many rules say without asking what it inherits from, and a class that inherits from something else
+has another `super()`: each needs rules of its own, and few programs do it.
+
+Asked of it: 4 new faults in the checker.
 
 **What a constructor returns, as built** (2026-12-23). `return o` in a constructor makes `new` give `o`, if that is an object, and
 makes it the `this` of every constructor below. This is the lowering's alone too.
@@ -1257,7 +1271,7 @@ have none now: arrays, promises, typed arrays, `RegExp`, `String`.
 Asked of it, with the names above: 8 new faults in the checker, and a grammar, `based`. Of what may be one of several, a function, or one that nobody has read: 30 more faults.
 
 **The `prototype` of a class is written, as built** (2026-12-23). `C.prototype = v` throws in a module, so the store is for all
-that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. A function, an array
+that stands there but the classes, the library's among them (`put`). What a function has it keeps as before. An array
 or something from outside that becomes the prototype of an object that is there already has no rule: the kernel has none
 (`relinkOf`), and for `Object.create`, which makes the object, there was one before.
 
