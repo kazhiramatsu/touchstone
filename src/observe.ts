@@ -487,7 +487,8 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   // (what several methods of a class of the library's do alike is written once, and a run names the one that it saw)
   const alike = new Map<number, Sight[]>();
   for (const c of p.classes) if (c.library) for (const [k, kind, f] of c.members) if (kind === "method" && f !== null) push(alike, f, [["fn", `${c.name}.${k}`]]);
-  return (v) => {
+  const { vals, sets, links } = proof.cert, linked = new Map(links.map(([v, s]) => [String(vals[v]), sets[s]!.map((w) => vals[w]!)]));
+  const made = (v: AVal): Sight[] => {
     switch (v[0]) {
       // (what settles a promise is a function that Node makes for it)
       case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name], ...(alike.get(v[1]) ?? [])]; }
@@ -515,6 +516,9 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
       default: return [v];
     }
   };
+  // (what inherits from another class's prototype before anybody has looked at it is an instance of that class to a run, whichever
+  //  class has made it: `Reflect.construct(A, [], B)`. And where that inherits from none, nobody has made it)
+  return (v) => [...made(v), ...(linked.get(String(v)) ?? []).flatMap((w): Sight[] => (w[0] === "undef" ? [["outside"]] : made(w).flatMap((s): Sight[] => (s[0] === "proto" ? [["inst", s[1]]] : []))))];
 }
 /** Is the value one of these? (A literal is, where any primitive of its kind is, or any number of which a test has said what
  *  holds of it; and the other way round.) */

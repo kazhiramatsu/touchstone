@@ -1,0 +1,11 @@
+// open: 8:11, 11:6
+// (nor what is named like that, where the program has put it there)
+// @ts-ignore
+import { stub } from "data:text/javascript,export const stub = (o, k, f) => { o[k] = f; }; stub.own = function (k, f) { this[k] = f; }";
+class A { a = 1; }
+class B { b = 2; }
+const used: { (v: A): void } = (v: any): void => { }, f = (): any => new B();
+class C { m(): any { return new A(); } }
+(C.prototype as any).toString = stub.own;
+(C.prototype as any).toString("m", f);
+used(new C().m());

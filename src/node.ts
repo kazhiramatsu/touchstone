@@ -122,8 +122,8 @@ export const nodeConstants = new Map<string, Constant>([
   ...SHARED.map((m): [string, Constant] => [`${m}.sharesPublishedGraphs`, "bool"]),
 ]);
 
-/** The module's name with `node:` before it, where it is Node's. */
-export const moduleName = (text: string): string => (builtinModules.includes(text) && !text.startsWith("node:") ? `node:${text}` : text);
+/** The module's name with `node:` before it, where it is Node's. (One of them has two.) */
+export const moduleName = (text: string): string => { const m = builtinModules.includes(text) && !text.startsWith("node:") ? `node:${text}` : text; return m === "node:sys" ? "node:util" : m; };
 /** Node's globals that TypeScript's own declarations do not have. */
 export const NODE = new Set(["process", "Buffer", "setImmediate", "clearImmediate"]);
 /** Node's modules, and those of others with something here. What another has is something of which nobody knows anything. */

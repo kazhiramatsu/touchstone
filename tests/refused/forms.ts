@@ -57,7 +57,7 @@ for (const of list) { }
 void Object.setPrototypeOf(...([any, list] as [any, any]));
 void Object.setPrototypeOf(any, () => any);
 void Symbol.species;
-void Symbol.isConcatSpreadable;
+void Symbol.asyncDispose;
 const texts: any = String; new texts(1);
 const failing: any = TypeError; failing.mine = 1; failing[0] = 1;
 const called: any = Object.keys; called[0] = 1; called[any.a] = 1; called[true as any] = 1;
