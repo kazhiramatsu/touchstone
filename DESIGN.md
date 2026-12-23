@@ -1114,6 +1114,19 @@ library's functions `String.raw` alone is followed as a tag.
 
 Asked of it: 6 new faults in the checker, and tags in the grammar `spaces`. 2 programs are proved by it.
 
+**The library's functions by other names, as built** (2026-12-23): `const f = Math.max` and `[Object.keys].map((f) => f(o))` were followed
+already. Now a pattern takes them out of what has them as well (`const { keys } = Object`), a constant that holds `Object`, `Array` or
+`Number` calls them (`const O = Object; O.keys(o)`), and what the global object has is what its bare name says (`globalThis.Math`), as nobody
+can store either.
+
+- **Only those of a list** (`TAKEN`). For `defineProperty`, `setPrototypeOf`, `getOwnPropertySymbols` and their like the program is looked
+  through before anything of it is followed, for every place where they are named with what has them. One that comes by another way
+  would not be seen there, so it has no rule.
+- A library's class behind `globalThis` (`new globalThis.Map()`), and a function whose name is worked out (`Object[level](o)`), have none either.
+
+Asked of it: 4 new faults in the checker. 1 program is proved by it. The others that wait for such a call have the function from
+`({}).constructor`, from a prototype of the library's or under a name that is worked out.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

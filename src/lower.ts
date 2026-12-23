@@ -228,6 +228,12 @@ const thisOf = (s: ts.Signature | undefined): ts.Symbol | undefined => (s as unk
 type Call = ts.CallExpression | ts.TaggedTemplateExpression;
 const calleeOf = (e: Call | ts.NewExpression): ts.Expression => (ts.isTaggedTemplateExpression(e) ? e.tag : e.expression);
 const argumentsOf = (e: Call | ts.NewExpression): readonly ts.Expression[] => (!ts.isTaggedTemplateExpression(e) ? e.arguments ?? [] : [e.template, ...(ts.isTemplateExpression(e.template) ? e.template.templateSpans.map((s) => s.expression) : [])]);
+/** What the global object has of the library's that is the same by its bare name: the program can store neither. (The library's classes are
+ *  looked for by their names in other places too, and so is `Symbol`.) */
+const GLOBAL = /^(Array|Object|Math|JSON|Number|String|Boolean|parseInt|parseFloat|isNaN|isFinite)$/;
+/** The functions of the library's that a pattern may take out of what has them (`const { keys } = Object`): those that nothing but a
+ *  call of them, or a mention of the name, has to be looked for. */
+const TAKEN = /^(Math\.\w+|Number\.is\w+|JSON\.(parse|stringify)|Array\.isArray|Object\.(keys|values|entries|is|hasOwn|freeze|isFrozen|isSealed|isExtensible|getOwnPropertyNames))$/;
 const inside = (n: ts.Node, of: ts.Node): boolean => n.pos >= of.pos && n.end <= of.end;
 /** Does the namespace leave anything at run time? (TypeScript itself says so: one of types alone does not.) */
 const leavesSpace = (n: ts.ModuleDeclaration): boolean => (ts as unknown as { getModuleInstanceState(n: ts.ModuleDeclaration): number }).getModuleInstanceState(n) !== 0;
@@ -1165,6 +1171,7 @@ class Lowering {
   private libraryName(e: ts.Expression): string | undefined {
     // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
     e = inParens(e);
+    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "globalThis" && GLOBAL.test(e.name.text) && !this.meaning(e.expression)?.declarations?.length) return e.name.text;
     if (!ts.isIdentifier(e)) return undefined;
     const s = this.meaning(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
     if (s && this.spaceOf(e, s)) return undefined;
@@ -1180,19 +1187,20 @@ class Lowering {
   /** The same with the members that are named behind it: `Math.max`, `process.stdout.write`. */
   private libraryPath(e: ts.Expression): string | undefined {
     e = inParens(e);
-    if (!ts.isPropertyAccessExpression(e)) return this.libraryName(e);
+    const own = this.libraryName(e);
+    if (own !== undefined || !ts.isPropertyAccessExpression(e)) return own;
     const of = this.libraryPath(e.expression);
     return of && `${of}.${e.name.text}`;
   }
   /** A constant initialized with the library's object. Only a single declaration and the initializer
    *  itself count. The type of a receiver tells us nothing about whose method is called. (`Promise` is a class, whose functions
    *  make what their `this` is: called through the constant, that is the library's class itself.) */
-  private libraryAlias(e: ts.Expression): string | undefined {
+  private libraryAlias(e: ts.Expression, name?: string): string | undefined {
     const x = bare(e), s = ts.isIdentifier(x) && this.symbol(x), d = s && s.declarations?.length === 1 && s.declarations[0];
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.methodPath(bare(d.initializer));
-    return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" ? k : undefined;
+    return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" || TAKEN.test(`${k}.${name}`) ? k : undefined;
   }
   /** What stands under the path, where that is a value: undefined where it is none here. (The program may have deleted it.) */
   private libraryValue(path: string, e: ts.Node): number | undefined {
@@ -2950,7 +2958,7 @@ class Lowering {
       } else this.takeAll(by);
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
-      const d = this.temp(e), alias = this.libraryAlias(of.expression);
+      const d = this.temp(e), alias = this.libraryAlias(of.expression, k);
       if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, i], of); }
       if (isReceiving(k)) {
         if (this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
@@ -3293,6 +3301,7 @@ class Lowering {
       this.emit(["assume", rest, o, ["arr"], false], p);
       other = this.iterated(rest, types, p, p);
     }
+    const out = ts.isObjectBindingPattern(p) && ts.isVariableDeclaration(p.parent) && p.parent.initializer ? this.libraryPath(p.parent.initializer) : undefined;
     for (const { node, key, initial, to } of parts) {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
@@ -3308,8 +3317,8 @@ class Lowering {
         to(q, types, from + key.from);
         continue;
       }
-      const its = this.temp(node);
-      if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
+      const theirs = out !== undefined && typeof key === "string" && TAKEN.test(`${out}.${key}`) ? this.libraryValue(`${out}.${key}`, node) : undefined, its = theirs ?? this.temp(node);
+      if (theirs !== undefined) { /* (as where it is written out) */ } else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
       this.emit(["copy", q, this.alsoPut(its, typeof key === "string" ? key : undefined, node)], node);
       if (other !== undefined) { this.emit(["copy", q, other], node); this.emit(["undef", q], node); }
       if (initial) this.emit(["copy", q, this.expr(initial)], node);
