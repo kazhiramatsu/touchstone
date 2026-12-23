@@ -100,6 +100,8 @@ interface Way {
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
+/** A program of so many instructions is large. (Of 180,000 lines it has 770,000, and puts eighteen million values somewhere.) */
+const LARGE = 500_000;
 /** The search with calls told apart is given up as well where it only looks again and again at what there is: so many times, and
  *  so many more for each value that it has put somewhere. (Of a program of 180,000 lines it looks at each three times.) */
 const LOOKS = 20_000_000, AGAINST = 50;
@@ -128,7 +130,9 @@ export interface Apart { fns: ReadonlyMap<number, "calls" | "object">; classes: 
  *  given up then like the others where it only looks again and again.) */
 export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number }
 export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity }: Wanted = {}): Proof {
-  for (const way of WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity); if (found) return found; }
+  // (a large program has no room for the first way, and it takes time to find that out)
+  const large = p.fns.reduce((n, f) => n + f.code.length, 0) > LARGE;
+  for (const way of large ? WAYS.slice(1) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity); if (found) return found; }
   // (nothing is left but to say so)
   return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, true)!, finished: false };
 }
