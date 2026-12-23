@@ -1078,8 +1078,28 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
     | some fn => codeOk p c x fn.code
     | none => true
 
-def check (p : Program) (c : Cert) : Bool :=
-  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c && (List.range c.ctxs.size).all (ctxOk p c)
+/-- What is asked of the certificate as a whole, and `codes`: do the contexts hold? -/
+def checkWith (p : Program) (c : Cert) (codes : Bool) : Bool :=
+  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c && codes
+def check (p : Program) (c : Cert) : Bool := checkWith p c ((List.range c.ctxs.size).all (ctxOk p c))
+
+/-- The same, with the contexts dealt out to `n` that go through them side by side. -/
+def checkBy (n : Nat) (p : Program) (c : Cert) : Bool :=
+  let hands := (List.range n).map fun i =>
+    Task.spawn (prio := .dedicated) fun _ => (List.range c.ctxs.size).all fun x => x % n != i || ctxOk p c x
+  checkWith p c (hands.all Task.get)
+
+theorem checkBy_eq {n : Nat} (hn : 0 < n) (p : Program) (c : Cert) : checkBy n p c = check p c := by
+  have h : (((List.range n).map fun i => Task.spawn (prio := .dedicated) fun _ =>
+      (List.range c.ctxs.size).all fun x => x % n != i || ctxOk p c x).all Task.get) = (List.range c.ctxs.size).all fun x => ctxOk p c x := by
+    rw [Bool.eq_iff_iff]
+    simp only [List.all_map, List.all_eq_true, List.mem_range, Function.comp, Task.spawn, Bool.or_eq_true, bne_iff_ne]
+    constructor
+    · intro h x hx
+      exact (h (x % n) (Nat.mod_lt x hn) x hx).resolve_left fun h => h rfl
+    · intro h _ _ x hx
+      exact Or.inr (h x hx)
+  simp only [checkBy, check, h]
 
 /-- What stands at each place, context by context. -/
 def everywhere (c : Cert) : Std.HashMap PlaceId (List (List AVal)) :=

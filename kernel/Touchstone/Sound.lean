@@ -2740,7 +2740,7 @@ end
 
 /-- Whatever may come to be is in a certificate the kernel accepts. -/
 theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h : May p φ) : Covered p c φ := by
-  simp only [check, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq] at hc
+  simp only [check, checkWith, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨hm, hco⟩, hlk⟩, hak⟩, hctx⟩ := hc
   obtain ⟨⟨f0, e0⟩, h00, hf0⟩ : ∃ m, c.ctxs[0]? = some m ∧ m.1 = 0 := by simpa using hm
   simp only at hf0

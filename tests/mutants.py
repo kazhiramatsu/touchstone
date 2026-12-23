@@ -659,7 +659,7 @@ MUTANTS = [
     ("what is no object gets a property all the same", B, 'let at = objectsOf(o, to);', 'let at = to;'),
     ("a getter of a receiver of its own is the object's", B, '    o.emit(["copy", d, o.alsoPut(x, k)]);\n    if (rest.length) forAnother(o, v, ARRAY_GETTERS);\n    return !rest.length;', '    o.emit(["copy", d, o.alsoPut(x, k)]);\n    if (rest.length) forAnother(o, v, ARRAY_GETTERS);\n    return true;'),
     ("what is read with a receiver is as good as from outside", B, '    o.emit(["copy", d, o.alsoPut(x, k)]);\n    if (rest.length) forAnother(o, v, ARRAY_GETTERS);\n    return !rest.length;', '    if (!rest.length) o.emit(["copy", d, o.alsoPut(x, k)]);\n    if (rest.length) forAnother(o, v, ARRAY_GETTERS);\n    return !rest.length;'),
-    ("a `var` beside a function of its name is another variable", L, "one.get(n) ?? at(n)", "at(n)"),
+    ("a `var` beside a function of its name is another variable", L, "new Map<ts.Node, ts.Symbol | undefined>(one)", "new Map<ts.Node, ts.Symbol | undefined>()"),
     ("a pattern may give a type to a name that is declared before", L, "(ts.isParameter(whole) || whole.type)", "ts.isParameter(whole)"),
     ("a default value sees the names of the body", L, " && !s.declarations.some((d) => f.parameters.some((q) => inside(d, q)))) return true;", " && false) return true;"),
     ("a setter of a receiver of its own is the object's", B, '    o.emit(["prim", d, "bool"]);\n    return !rest.length;', '    o.emit(["prim", d, "bool"]);\n    return true;'),

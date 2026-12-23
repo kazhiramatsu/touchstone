@@ -6,7 +6,7 @@ answer goes to standard output: `{"accepted":true,"proved":[...]}` with a verdic
 `{"accepted":false,"refused":[[f,n],...]}` with the instructions the certificate does not cover (or that no rule does).
 Exit status 0 when there is an answer, 2 when the input cannot be read.
 
-Why an accepted program's verdicts can be believed: `Touchstone.proved_sound`.
+Why an accepted program's verdicts can be believed: `Touchstone.proved_sound`, with `checked_eq`.
 -/
 open Touchstone Lean
 
@@ -23,8 +23,18 @@ def refusals (p : Program) (c : Cert) : List (Nat × Nat) :=
           | none => none
       | none => []).eraseDups
 
+/-- What is only read is nobody's to count: so the hands do not wait for each other at every value that they look at. -/
+unsafe def keepIn {α : Type} (a : α) : BaseIO α := Runtime.markPersistent a
+@[implemented_by keepIn] def keep {α : Type} (a : α) : BaseIO α := return a
+
+/-- `check`, by one or by several (for a few contexts it is not worth it). -/
+def checked (p : Program) (c : Cert) : Bool := checkBy (if c.ctxs.size < 2000 then 1 else 4) p c
+
+theorem checked_eq (p : Program) (c : Cert) : checked p c = check p c := by
+  unfold checked; split <;> exact checkBy_eq (by decide) p c
+
 def answer (p : Program) (c : Cert) (goals : List (PlaceId × List ClassId)) : Json :=
-  if check p c then
+  if checked p c then
     -- (`proved p c`, gone through once for all of the goals)
     let proved := provedIn p c (everywhere c)
     .mkObj [("accepted", .bool true), ("proved", .arr (goals.map fun (q, cs) => .bool (proved q cs)).toArray)]
@@ -39,6 +49,8 @@ def run (command file : String) : IO UInt32 := do
     let answer ← if command == "echo" then pure (Json.ofProgram p) else do
       let goals ← Json.all h "goals" Json.goal
       let c ← Json.cert h
+      let p ← keep p
+      let c ← keep c
       pure (answer p c goals.toList)
     unless (← h.getLine).isEmpty do throw (.userError "there is more than that")
     IO.println answer.compress
