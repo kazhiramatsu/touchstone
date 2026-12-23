@@ -799,7 +799,7 @@ class Lowering {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)
         const exported = s !== undefined && this.spaces && s.declarations?.some(exportedFrom);
-        if (s && s.flags & ts.SymbolFlags.Enum && (exported || !ts.isEnumDeclaration(n.parent)) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) {
+        if (s && s.flags & ts.SymbolFlags.Enum && (exported || !ts.isEnumDeclaration(n.parent)) && (!ts.isTypeNode(n.parent) || ts.isExpressionWithTypeArguments(n.parent)) && !ts.isQualifiedName(n.parent)) {
           const use = this.enumUse(n, s);
           if (use !== "a member") this.enumsAsObjects.add(key(s));
           if (use === "a value") this.enumsAsValues.add(key(s));

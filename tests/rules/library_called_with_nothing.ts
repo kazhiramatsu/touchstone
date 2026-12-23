@@ -1,4 +1,4 @@
-// open: 6:33
+// open: 6:27
 // A function of the library's that is given nothing gets none of the library's prototypes either.
 class A { a = "a"; }
 class B { b = "b"; }

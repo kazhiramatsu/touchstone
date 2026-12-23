@@ -158,6 +158,8 @@ MUTANTS = [
     ("code that nobody knows does not see the global object", L, "    if (this.strangers) this.emit([\"lib\", this.temp(e), [v]], e);\n", ""),
     ("code that nobody knows puts nothing on the global object", L, "    if (this.strangers) { const theirs = this.temp(e); this.emit([\"lib\", theirs, []], e); this.emit([\"copy\", d, theirs], e); }\n", ""),
     ("the global object is stored on wherever else it goes", L, "    this.globalGoes = looks(this.file);\n", ""),
+    ("an enum that a class extends is asked for nothing", L, "(!ts.isTypeNode(n.parent) || ts.isExpressionWithTypeArguments(n.parent))", "!ts.isTypeNode(n.parent)"),
+    ("what JSON.stringify gives has never been deleted", B, '  o.emit(["undef", given]);\n  o.emit(["call", r, f, holder, [key, given]]);', '  o.emit(["call", r, f, holder, [key, given]]);'),
     ("who is given nothing is asked for what that is", B, "  if (!vs.length) return;\n  const own", "  const own"),
     ("what a namespace exports is the global object only by its bare name", L, "return !(ts.getCombinedModifierFlags(p) & ts.ModifierFlags.Export && ts.findAncestor(p, ts.isModuleBlock)) && (p.initializer", "return (p.initializer"),
     ("a function on the global object is called without a `this`", L, "return !isCallee(p as ts.Expression);", "return true;"),
