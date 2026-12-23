@@ -86,6 +86,7 @@ export class Pairs {
     h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
     for (let i = (h ^ (h >>> 13)) & mask; ; i = (i + 1) & mask) if (slots[2 * i + 1] === 0 || (slots[2 * i + 1] === b + 1 && slots[2 * i] === a)) return i;
   }
+  has(a: number, b: number): boolean { return this.slots[2 * this.find(a, b) + 1] !== 0; }
   /** Puts it there. False where it was there before. */
   add(a: number, b: number): boolean {
     const i = this.find(a, b);

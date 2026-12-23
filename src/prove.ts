@@ -171,6 +171,9 @@ class Prover {
   private readonly vals: AVal[] = [];
   /** Of each value what it is without a literal's text. */
   private readonly whole: number[] = [];
+  /** What a property is asked, by a number from 1 on, and of which values it has come out so. */
+  private readonly asked = new Map<string, number>();
+  private readonly passed = new Pairs();
   private readonly covered = new Uint32Array(1 << 17);
   private readonly ids = new Map<string, number>();
   private readonly ctxs: Context[] = [];
@@ -451,6 +454,7 @@ class Prover {
     if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) && asksArrays(v[2]) !== "symbol" ? this.val(["prim", v[1]]) : answers(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
+  private asking(what: string): number { let n = this.asked.get(what); if (n === undefined) this.asked.set(what, (n = this.asked.size + 1)); return n; }
   /** Is every number that is called so among those of the other? (It is asked of the same two again and again: what was asked last stands here.) */
   private covers(by: number, v: number): boolean {
     const { covered } = this, i = ((Math.imul(by, 0x9e3779b1) ^ Math.imul(v, 0x85ebca6b)) >>> 16) * 2;
@@ -1148,7 +1152,7 @@ class Prover {
     }
   }
   /** May the test of the value come out so? (What is asked of two values, and of a number itself, `step` goes through.) */
-  private passes(v: number, t: Test, truth: boolean): boolean {
+  private passes(v: number, t: Test, truth: boolean, es: readonly number[] = []): boolean {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": case "same": case "there": case "value": return false;
@@ -1157,7 +1161,7 @@ class Prover {
       case "typeof": return mayTypeof(a, t[1], truth);
       case "made": return this.isMade(a, t[1]) === truth;
       case "tag": case "number": {
-        const es = t[0] === "tag" ? this.look(this.to(t[2])) : [], is = (w: number): boolean => (t[0] === "tag" ? es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth)) : mayNumber(this.vals[w]!, t.slice(2) as unknown as Numeric, truth));
+        const is = (w: number): boolean => (t[0] === "tag" ? es.some((e) => mayEq(this.vals[w]!, this.vals[e]!, truth)) : mayNumber(this.vals[w]!, t.slice(2) as unknown as Numeric, truth));
         // (what a getter gives this time is not what it gave when it was asked)
         let may = this.accessible("getters", v, t[1]);
         this.reading(v, t[1], (w) => { may ||= is(w); }, (h) => { may ||= this.look(h).some(is); }, (c, f) => { may ||= this.look(this.evalsOf(c)).some((e) => is(this.val(["fn", f, e]))); });
@@ -1254,9 +1258,18 @@ class Prover {
             // (nor of one that is known is more said, where there are many)
             return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && this.holders.of[d * HOLDER + LITERALS]! >= FEW ? this.tested.get(d)! : withAnswer(a, answer));
           }));
-        } else if (t[0] === "has" || t[0] === "tag" || t[0] === "number") for (const v of this.fresh(s)) {
-          if (t[0] !== "has" && this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
-          else if (!this.values.has(d, v) && this.passes(v, t, truth)) this.put(d, v, s);
+        } else if (t[0] === "tag" || t[0] === "number") {
+          const vs = this.fresh(s), es = t[0] === "tag" && vs.length ? this.look(this.to(t[2])) : [], ask = es.length > 1 ? 0 : this.asking(`${t[0]} ${truth} ${t[0] === "tag" ? es[0] : t.slice(2).join(" ")} ${t[1]}`);
+          for (const v of vs) {
+            if (this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
+            else if (!this.values.has(d, v)) {
+              // (what has come out so once may always come out so: there is never less to be found)
+              const known = ask !== 0 && this.passed.has(ask, v);
+              if (known || this.passes(v, t, truth, es)) { if (!known && ask !== 0) this.passed.add(ask, v); this.put(d, v, s); }
+            }
+          }
+        } else if (t[0] === "has") for (const v of this.fresh(s)) {
+          if (!this.values.has(d, v) && this.passes(v, t, truth)) this.put(d, v, s);
         } else this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? v : -1), this.here));
         return;
       }

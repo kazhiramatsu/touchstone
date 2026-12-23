@@ -3,6 +3,7 @@
 import process from "node:process";
 import ts from "typescript";
 import { answer, checkSource, load, position, type Result } from "../src/check.ts";
+import { clearly, kept, readIn } from "../src/bundle.ts";
 import { SYMBOLS, sources, target, type Args, type AVal, type Class, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
@@ -249,5 +250,26 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what an array keeps beside what it has"() {
     const names = [...Object.getOwnPropertyNames(Array.prototype), ...Object.getOwnPropertyNames(Object.prototype)];
     return [...same("under a name of its own", names.filter((k) => arrayKeeps(k)), []), ...same("under others", ["0", "k", "first"].map(arrayKeeps), [true, true, true])];
+  },
+  "which imports stay"() {
+    const uses = ["f();", "new f();", "f.k;", "g(f);", "const o = { k: f };", "const o = { f };", "export { f };", "export { f as g };", "export default f;", "type T = f;", "type T = typeof f;", "let x: f;", "let x: f.g;", "let x = y as f;", "let x = f as any;",
+      "class C extends f { }", "class C extends f.g { }", "class C extends h<f> { }", "class C implements f { }", "interface I extends f { }", "declare class C extends f { }", "declare const x: f;", "declare function h(x?: typeof f): void;", "function h(f: any) { f(); }", "{ const f = 1; g(f); }",
+      "function h(f: any) { } f;", "`${f}`;", "f`a`;", "[f];", "[...f];", "f!;", "f!.k;", "(f);", "f ? 1 : 2;", "-f;", "typeof f;", "if (f) { }", "switch (1) { case f: }", "g.f;", "({ f: 1 });", "f: for (;;) break f;", "import g = f;", "import g = f.h;", "export import g = f.h;", "export = f;",
+      "namespace N { export const x = f; }", "declare namespace N { const x: f; }", "enum E { a = f }", "function h(x = f) { }", "function h(): f { return 1 as any; }", "const { f: g } = h;", "const { [f]: g } = h;", "class C { [f] = 1; }", "class C { k = f; }", "class C { declare k: f; }",
+      "abstract class C { abstract k: f; }", "h satisfies f;", "h<f>();", "x is f;", "function h(x: any): x is f { return true; }", "function h(x: any): asserts x is f { }", "for (const x of f) { }", "f++;", "f = 1;", "delete f.k;", "if (false) f();", "return;", "function h() { return; f(); }", "@f class C { }", "class C { @f k = 1; }", ""];
+    const heads = ['import { f } from "./x";', 'import f from "./x";', 'import * as f from "./x";', 'import { g as f } from "./x";', 'import { type f } from "./x";', 'import type { f } from "./x";', 'import { type f, other } from "./x";', 'import h, { f } from "./x";', 'import { } from "./x";', 'import "./x";',
+      'export { f } from "./x";', 'export { type f } from "./x";', 'export { type f, g } from "./x";', 'export type { f } from "./x";', 'export * from "./x";', 'export * as f from "./x";', 'export type * from "./x";', 'export { } from "./x";'];
+    const wrong: string[] = [];
+    let clear = 0, stay = 0;
+    for (const head of heads) for (const use of uses) {
+      const text = `${head}\n${use}\n`, host = ts.createCompilerHost({}), file = ts.createSourceFile("kept.ts", text, ts.ScriptTarget.ESNext, true);
+      host.getSourceFile = (f) => (f === "kept.ts" ? file : undefined);
+      const checker = ts.createProgram({ rootNames: ["kept.ts"], options: { noLib: true, noResolve: true }, host }).getTypeChecker(), s = file.statements[0] as ts.ImportDeclaration, is = clearly(s, checker, () => readIn(file));
+      if (is === undefined) continue;
+      clear++;
+      if (is) stay++;
+      if (is !== kept(file).has(s)) wrong.push(`${text.replace("\n", " ").trim()}: ${is}`);
+    }
+    return [...wrong, ...same("many are clear", clear > 900 && stay > 300, true)];
   },
 };

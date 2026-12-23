@@ -116,6 +116,63 @@ export function refers(n: ts.Identifier): boolean {
   return !(ts.isLabeledStatement(p) || ts.isBreakOrContinueStatement(p) || ts.isImportAttribute(p) || ts.isJsxNamespacedName(p));
 }
 
+/** The names in the module that are not in a type and are not what an import binds, by their texts. */
+export function readIn(f: ts.SourceFile): Map<string, ts.Identifier[]> {
+  const read = new Map<string, ts.Identifier[]>();
+  const walk = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) || (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ImplementsKeyword) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n))) return;
+    if (ts.isIdentifier(n) && refers(n)) { const all = read.get(n.text); if (all) all.push(n); else read.set(n.text, [n]); }
+    ts.forEachChild(n, walk);
+  };
+  walk(f);
+  return read;
+}
+/** Does the name stand where only a value is read, in code that runs? */
+function plainlyRead(n: ts.Identifier): boolean {
+  const p = n.parent;
+  return (ts.isCallExpression(p) || ts.isNewExpression(p) || ts.isBinaryExpression(p) || ts.isConditionalExpression(p) || ts.isReturnStatement(p) || ts.isArrayLiteralExpression(p) || ts.isElementAccessExpression(p) ||
+    ts.isPrefixUnaryExpression(p) || ts.isSpreadElement(p) || ts.isTemplateSpan(p) || ts.isIfStatement(p) || ts.isCaseClause(p) || ts.isNonNullExpression(p) || (ts.isPropertyAccessExpression(p) && p.expression === n) ||
+    ((ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p)) && p.initializer === n) || (ts.isAsExpression(p) && p.expression === n) || ts.isExpressionWithTypeArguments(p)) &&
+    !ts.findAncestor(p, (a) => (ts.canHaveModifiers(a) && (ts.getModifiers(a) ?? []).some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)));
+}
+
+/** Is `o`, of the translation, what is left of `s`: of its module, and with what it binds among what `s` binds as values?
+ *  (Without a clause, `import "./x"`, it is kept as it is, as is `export *`.) */
+function same(s: ts.ImportDeclaration | ts.ExportDeclaration, o: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (!s.moduleSpecifier || !ts.isStringLiteralLike(s.moduleSpecifier) || (o.moduleSpecifier as ts.StringLiteral).text !== s.moduleSpecifier.text || ts.isImportDeclaration(s) !== ts.isImportDeclaration(o)) return false;
+  const binds = (d: ts.ImportDeclaration | ts.ExportDeclaration): string[] | undefined => {
+    if (ts.isExportDeclaration(d)) return d.isTypeOnly ? [] : !d.exportClause ? undefined : ts.isNamespaceExport(d.exportClause) ? [`* as ${d.exportClause.name.text}`] : d.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text);
+    const c = d.importClause, b = c?.namedBindings;
+    if (!c) return undefined;
+    if (c.isTypeOnly) return [];
+    return [...(c.name ? [c.name.text] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name.text] : b.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text))];
+  };
+  const mine = binds(s), theirs = binds(o);
+  return mine === undefined || theirs === undefined ? mine === theirs : theirs.length > 0 && theirs.every((x) => mine.includes(x));
+}
+/** The statements that TypeScript's translation keeps of those that name a module. It leaves out what takes only types,
+ *  and an import of which nothing is used as a value, `import {}` too. */
+export function kept(f: ts.SourceFile): Set<ts.Statement> {
+  const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: TRANSLATION }).outputText, k = new Set<ts.Statement>();
+  const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.filter((s): s is ts.ImportDeclaration | ts.ExportDeclaration => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier !== undefined && ts.isStringLiteral(s.moduleSpecifier));
+  // (one that names the same module may have been left out before it: `import type { T } from "./b"`, `import { unused } from "./b"`)
+  for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && left[0] && same(s, left[0])) { k.add(s); left.shift(); }
+  return k;
+}
+/** The same where it is plain to see, for the translation of a whole module takes long. Undefined where it is not.
+ *  (`reads`: `readIn` of the module.) */
+export function clearly(s: ts.ImportDeclaration | ts.ExportDeclaration, checker: ts.TypeChecker, reads: () => ReadonlyMap<string, readonly ts.Identifier[]>): boolean | undefined {
+  if (ts.isExportDeclaration(s)) return s.isTypeOnly ? false : !s.exportClause || ts.isNamespaceExport(s.exportClause) || (s.exportClause.elements.length > 0 && s.exportClause.elements.every((e) => !e.isTypeOnly)) || undefined;
+  const c = s.importClause, b = c?.namedBindings;
+  if (!c) return true;
+  if (c.isTypeOnly) return false;
+  const read = reads();
+  const names = [...(c.name ? [c.name] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name] : b.elements.filter((e) => !e.isTypeOnly).map((e) => e.name))];
+  // (what `{ x }` or `export { x }` names is asked for in another way)
+  const uses = names.map((n) => { const is = checker.getSymbolAtLocation(n), us = read.get(n.text) ?? []; return us.map((u) => (!is || ts.isShorthandPropertyAssignment(u.parent) || ts.isExportSpecifier(u.parent) ? undefined : checker.getSymbolAtLocation(u) !== is ? false : plainlyRead(u) || undefined)); }).flat();
+  return uses.includes(true) || (uses.includes(undefined) ? undefined : false);
+}
+
 /** The joined text's file, by which its places are known. */
 const joins = new WeakMap<ts.SourceFile, Joined>();
 export const joinOf = (f: ts.SourceFile): Joined | undefined => joins.get(f);
@@ -161,33 +218,6 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (!c || c.isTypeOnly) return c !== undefined;
     return (c.name !== undefined || (b !== undefined && ts.isNamedImports(b) && b.elements.length > 0)) && (!c.name || isType(c.name)) && (!b || (ts.isNamedImports(b) && b.elements.every((e) => e.isTypeOnly || isType(e.name))));
   };
-  /** Is `o`, of the translation, what is left of `s`: of its module, and with what it binds among what `s` binds as values?
-   *  (Without a clause, `import "./x"`, it is kept as it is, as is `export *`.) */
-  const same = (s: ts.ImportDeclaration | ts.ExportDeclaration, o: ts.ImportDeclaration | ts.ExportDeclaration): boolean => {
-    if (!s.moduleSpecifier || !ts.isStringLiteralLike(s.moduleSpecifier) || (o.moduleSpecifier as ts.StringLiteral).text !== s.moduleSpecifier.text || ts.isImportDeclaration(s) !== ts.isImportDeclaration(o)) return false;
-    const binds = (d: ts.ImportDeclaration | ts.ExportDeclaration): string[] | undefined => {
-      if (ts.isExportDeclaration(d)) return d.isTypeOnly ? [] : !d.exportClause ? undefined : ts.isNamespaceExport(d.exportClause) ? [`* as ${d.exportClause.name.text}`] : d.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text);
-      const c = d.importClause, b = c?.namedBindings;
-      if (!c) return undefined;
-      if (c.isTypeOnly) return [];
-      return [...(c.name ? [c.name.text] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name.text] : b.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text))];
-    };
-    const mine = binds(s), theirs = binds(o);
-    return mine === undefined || theirs === undefined ? mine === theirs : theirs.length > 0 && theirs.every((x) => mine.includes(x));
-  };
-  /** The statements that TypeScript's translation keeps of those that name a module. It leaves out what takes only types,
-   *  and an import of which nothing is used as a value, `import {}` too. */
-  const keptOf = new Map<ts.SourceFile, Set<ts.Statement>>();
-  const kept = (f: ts.SourceFile): Set<ts.Statement> => {
-    const known = keptOf.get(f);
-    if (known) return known;
-    const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: TRANSLATION }).outputText, k = new Set<ts.Statement>();
-    const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.filter((s): s is ts.ImportDeclaration | ts.ExportDeclaration => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier !== undefined && ts.isStringLiteral(s.moduleSpecifier));
-    // (one that names the same module may have been left out before it: `import type { T } from "./b"`, `import { unused } from "./b"`)
-    for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && left[0] && same(s, left[0])) { k.add(s); left.shift(); }
-    keptOf.set(f, k);
-    return k;
-  };
   /** What a statement of a module that runs first can read: what its module has declared above it, a function of it, and
    *  undefined. (Another module's name may not be there yet.) */
   const above = (s: ts.Statement): Read => (n) => {
@@ -208,10 +238,11 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   const enter = (f: ts.SourceFile): void => {
     if (met.has(f)) return;
     met.add(f);
+    let left: Set<ts.Statement> | undefined, read: Map<string, ts.Identifier[]> | undefined;
     for (const s of f.statements) {
       const m = (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && local(s.moduleSpecifier);
       if (!m) continue;
-      if (kept(f).has(s)) enter(m);
+      if (clearly(s as ts.ImportDeclaration | ts.ExportDeclaration, checker, () => (read ??= readIn(f))) ?? (left ??= kept(f)).has(s)) enter(m);
       else if (nodeRuns(s as ts.ImportDeclaration | ts.ExportDeclaration) && !quietly(m, new Set(met))) otherwise.add(s);
     }
     files.push(f);
