@@ -1111,7 +1111,7 @@ is defined and in the trap of a proxy (`Reflect.set(t, k, v, r)`).
   does what `Object.assign` and `Object.defineProperties` copy. Nor
   under `constructor`, by which the array's methods choose what they make.
 
-Asked of it: 9 new faults in the kernel and 14 in the checker, and a hundred small programs beside Node.
+Asked of it: 9 new faults in the kernel and 20 in the checker, and a hundred small programs beside Node.
 
 **The rest of `super`, as built** (2026-12-23): `super.k = v`, `super[k]` with a name that is worked out, and an accessor in what is
 static. All of it is the lowering's, and the kernel knows nothing more than before.
@@ -1165,7 +1165,7 @@ array, and needs none (`ofArrays` in src/library.ts):
   `Reflect.get` and `Reflect.set` with a receiver. Code from outside, a proxy among it, finds the functions on the array under names of
   their own (ARRAY_GETTERS), and so does a descriptor.
 
-Asked of it: 10 new faults in the checker, and 60 small programs beside Node.
+Asked of it: 12 new faults in the checker, and 60 small programs beside Node.
 
 **What an array of numbers is given by a definition** (2026-12-23) is there as if it were stored: a primitive, under a name that is written
 out. A read of its `length` gives a number, so only a number may be defined there, by a descriptor in which one sees a `value`
