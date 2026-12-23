@@ -114,6 +114,9 @@ const kept = [], known = new WeakSet(), whole = new WeakSet(), met = new WeakSet
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
 // (functions beside the rest: a program may make many of them, and few hold anything)
 const functions = [], makers = new WeakSet(), firsts = new WeakSet();
+/** What the program's generator functions have for the prototype of what they give. (Node has generator functions as well.) */
+const generators = new WeakSet();
+function ours(f, at) { const p = own(f, "prototype")?.value; if (p !== undefined && (proto(p) === generatorProto || proto(p) === asyncGeneratorProto)) know(generators, p); setOf(fns, f, at); }
 function name(v) {
   if (v === undefined || v === null) return ["undef"];
   switch (typeof v) {
@@ -139,8 +142,7 @@ function name(v) {
   if (p !== null && hasOf(protos, p)) { const d = ["inst", getOf(protos, p)]; setOf(made, v, d); return d; }
   // (a DataView, or one of a class below it, is a view too: ask for its class first)
   if (isView(v)) return ["nums"];
-  if (p !== null && proto(p) === generatorProto) return ["inst", ${JSON.stringify(GENERATOR)}];
-  if (p !== null && proto(p) === asyncGeneratorProto) return ["inst", ${JSON.stringify(ASYNC_GENERATOR)}];
+  if (p !== null && knownTo(generators, p)) return ["inst", getOf(protos, proto(p))];
   for (let q = p; q !== null; q = proto(q)) if (hasOf(protos, q)) return ["below", getOf(protos, q)];
   const ks = keys(v);
   return ks.length === 2 && ks[0] === "value" && ks[1] === "done" ? ["step"] : ["outside"];
@@ -167,14 +169,14 @@ export function $S(q, v) {
 }
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
-function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) setOf(fns, f, at); }
+function method(d, at, which) { const f = d !== undefined && (which === "get" ? d.get : which === "set" ? d.set : d.value); if (typeof f === "function" && !hasOf(fns, f) && !includes(sourceOf(f), "[native code]")) ours(f, at); }
 // (from the last on: of two whose names came out the same that is the one that is there)
 function methods(o, ms) { for (let i = ms.length - 1; i >= 0; i--) method(own(o, named(ms[i][0])), ms[i][1], ms[i][2]); }
 export function $K(at, k) { return worked[at] = ownKeys({ [k]: 0 })[0]; }
 export function $F(f, v, name) {
   if (v === undefined) return v;
   if (functions.length < 20000 && !knownTo(known, v)) { know(known, v); functions[functions.length] = v; }
-  setOf(fns, v, f);
+  ours(v, f);
   if (name !== undefined && v.name === "") nameIt(v, name);
   return v;
 }
@@ -472,9 +474,9 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
   }
 }
 
-/** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function or a
- *  class of the library's, whoever has it there. */
-const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
+/** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, a prototype that no name
+ *  leads to, or a function or a class of the library's, whoever has it there. */
+const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...[EACH, HELPER, GENERATOR, ASYNC_GENERATOR].map((c): Sight => ["proto", c]), ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
   ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name], ["proto", name]] as Sight[] : []), ...(c.getters ?? []).map(([k]): Sight => ["fn", `${name}.${k}`]), ...c.methods.flatMap(([ks]) => ks.map((k): Sight => ["fn", `${name}.${k}`]))])];
 
 /** The certificate's values as a run may show them. */

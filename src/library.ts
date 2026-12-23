@@ -1239,6 +1239,8 @@ const callback = (o: ArrayOut, a: number, args: number[], x: number): number => 
 const answers = (k: PKind): ArrayCall => (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["prim", d, k]); };
 const finds: ArrayCall = (o, a, args, d) => {
   const x = element(o, a);
+  // (or nothing is found: an array of numbers has no undefined among its elements)
+  o.emit(["undef", d]);
   callback(o, a, args, x);
   o.emit(["copy", d, x]);
 };

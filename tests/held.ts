@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
+import { answer, checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
+import { lower } from "../src/lower.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { withTests as write, type Written } from "../src/write.ts";
@@ -42,7 +43,8 @@ function written(t: Result): { result: Result; without: Written["without"]; text
   const { text, without } = write(t), { program, source } = load("written.ts", text);
   return { result: checkSource(program, source), without, text };
 }
-/** The same from a file, once the program has run. What it shows depends on these sources, and on Node. */
+/** The same from a file, once the program has run. What it shows depends on these sources, and on Node. (There is none for a
+ *  recorder with a fault in it: then the program runs, or every such fault would be seen by a file that is not there.) */
 const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");
 const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(RECORDER).update(h.text).update((h.modules ?? []).join("\n"))).digest("hex").slice(0, 32)}.json`);
 export function keep(h: Held): void {
@@ -50,7 +52,7 @@ export function keep(h: Held): void {
   mkdirSync(CACHE, { recursive: true });
   writeFileSync(file(h), JSON.stringify(shown(h)));
 }
-export const found = (h: Held): Shown => JSON.parse(readFileSync(file(h), "utf8")) as Shown;
+export const found = (h: Held): Shown => (existsSync(file(h)) ? JSON.parse(readFileSync(file(h), "utf8")) as Shown : shown(h));
 
 /** What tests/open/expected.txt has for each of its programs. */
 export const expected = (): Map<string, string> => new Map(readFileSync(here("open/expected.txt"), "utf8").split(/\n\n+/).map((b) => { const [name, ...rest] = b.trim().split("\n"); return [`open/${name}`, rest.map((l) => l.trim()).join("\n")]; }));
@@ -130,6 +132,10 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   const { seen } = run;
   if (seen.failed) return { result: r, wrong: [...wrong, `it does not run: ${seen.failed}`] };
   for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
+  // (what is written down where code from outside may have got hold of things is as true of a program that has none)
+  const strange = r.lowered.strangers ? r : answer(source, lower(program, source, { meets: true, strangers: true }), Infinity);
+  if (strange.fault) wrong.push(`with code from outside in mind a fault: ${strange.fault}`);
+  if (strange !== r && strange.status !== "cannot tell") for (const m of compare(strange, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have where code from outside is in mind`);
   if (seen.changed) wrong.push("with its values recorded it does something else");
   if (seen.apart) wrong.push("as the modules that it is made of it does something else");
   // (what nobody catches ends a program that says so)
