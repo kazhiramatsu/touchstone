@@ -1075,6 +1075,21 @@ static. All of it is the lowering's, and the kernel knows nothing more than befo
 Asked of it: 22 new faults in the checker, every form in which something is stored (`tests/forms.ts`), and stores through `super` in the
 grammar `classes`.
 
+**Enums that are objects, as built** (2026-12-23): an enum that is handed on or stored into, two declarations of one name, a member
+that is worked out. Until then a member was its constant and the enum itself was nothing.
+
+- **An enum is an object where somebody needs one** (`enumObject`): under each name the value, and under each number the name. A
+  second declaration fills in the object of the first. In a function there is another object for each call. As long as an enum is only
+  asked for its members, or looked into (`E[k]`, `Object.keys(E)`), its members stay the constants that they were.
+- **Before its statement has run it is undefined**, and so is a member that is not there yet.
+- **A member that is worked out is followed where both translations give the same** (`computes`): TypeScript and Node write another
+  text for `this`, for a member that is named before it is there, for one that ran something and is named again, and for a text that
+  is put together. Such a member has no rule, nor has an enum that is assigned.
+- A program that stores into its enum does something else in Node's own translation, which has the constant in the place
+  of `E.a` where TypeScript reads it. TypeScript's is checked, as everywhere.
+
+Asked of it: 22 new faults in the checker. Of the programs that had no answer for their enums alone 6 are proved.
+
 ## Others
 
 soundscript (April 2026) is a sound dialect in files of its own and leaves ordinary `.ts` alone; tsz's sound mode is a

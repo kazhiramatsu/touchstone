@@ -269,7 +269,7 @@ const readsJson = (n: ts.Node): boolean => {
 /** Is it a variable of the environment that the path leads to, and none of the few names that every object has? */
 const isVariable = (path: string): boolean => { const k = /^process\.env\.(\w+)$/.exec(path)?.[1]; return k !== undefined && !(k in Object.prototype); };
 /** Is it what a call calls, through parentheses and assertions? */
-const isCallee = (e: ts.Expression): boolean => { while (isAround(e.parent) && e.parent.expression === e) e = e.parent; return ts.isCallExpression(e.parent) && e.parent.expression === e; };
+const isCallee = (e: ts.Expression): boolean => { while (isAround(e.parent) && e.parent.expression === e) e = e.parent; return ts.isCallExpression(e.parent) && e.parent.expression === e || ts.isTaggedTemplateExpression(e.parent) && e.parent.tag === e; };
 
 /** Does the expression give a primitive, whatever is in it? */
 const isPrimitive = (e: ts.Expression): boolean => {
@@ -400,6 +400,9 @@ class Lowering {
   /** How many variables, functions, classes and enums the file declares by each name. */
   private readonly names = new Map<string, number>();
   private readonly enumsAsValues = new Set<ts.Declaration | undefined>();
+  /** Those that are asked for something else than one of their members by its name, and the member accesses that store or delete. */
+  private readonly enumsAsObjects = new Set<ts.Declaration | undefined>();
+  private readonly overwritten = new Set<ts.Node>();
   /** The names that have an accessor somewhere: a method called by such a name may be what a getter gives. */
   private readonly accessors = new Names();
   /** The classes that have an accessor of the name for their instances; and the names that something else has one of, or a class
@@ -659,6 +662,7 @@ class Lowering {
         return;
       }
       if (ts.isElementAccessExpression(target)) this.targets.add(target);
+      if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) this.overwritten.add(target);
       if (ts.isPropertyAccessExpression(target) && unmadeNames.has(target.name.text)) this.unmade.add(target.name.text);
       if (ts.isPropertyAccessExpression(target) ? target.name.text === "__proto__" : ts.isElementAccessExpression(target) && this.named(target.argumentExpression) === "__proto__") this.relinks = this.storesProto = true;
       else if (isAround(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) assign(target.expression);
@@ -691,7 +695,7 @@ class Lowering {
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
       const text = this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
-      if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
+      if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.overwritten.add(of); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
       if (ts.isPropertyAccessExpression(n)) {
         const k = this.named(n);
@@ -711,8 +715,12 @@ class Lowering {
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isIdentifier(n)) {
-        const s = this.checker.getSymbolAtLocation(n);
-        if (s && s.flags & ts.SymbolFlags.Enum && !this.readsEnumMember(n) && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) this.enumsAsValues.add(key(s));
+        const s = this.symbol(n);
+        if (s && s.flags & ts.SymbolFlags.Enum && !ts.isEnumDeclaration(n.parent) && !ts.isTypeNode(n.parent) && !ts.isQualifiedName(n.parent)) {
+          const use = this.enumUse(n, s);
+          if (use !== "a member") this.enumsAsObjects.add(key(s));
+          if (use === "a value") this.enumsAsValues.add(key(s));
+        }
       }
       ts.forEachChild(n, walk);
     };
@@ -806,10 +814,19 @@ class Lowering {
     const by = d && ts.isVariableDeclaration(d) && d.initializer ? bare(d.initializer) : e;
     return this.classIds.get(d) ?? this.classOf.get(by as ts.ClassExpression);
   }
-  /** Is it the enum in `E.A` or `E["A"]`? (To assign there, or to delete it, is refused where it stands.) */
-  private readsEnumMember(n: ts.Identifier): boolean {
-    const p = n.parent;
-    return ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression);
+  /** What the program does with an enum where it names it: it reads a member by its name, looks into the enum in a way that gives
+   *  nobody the enum itself (`E[k]`, `Object.keys(E)`), or anything else, after which its members may be others. */
+  private enumUse(n: ts.Identifier, s: ts.Symbol): "a member" | "a look" | "a value" {
+    let e: ts.Expression = n;
+    while (isAround(e.parent)) e = e.parent;
+    const p = e.parent;
+    if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === e) {
+      if (this.overwritten.has(p) || isCallee(p)) return "a value";      // (`E.valueOf()` is E)
+      const k = ts.isPropertyAccessExpression(p) ? p.name.text : ts.isStringLiteralLike(p.argumentExpression) ? p.argumentExpression.text : undefined;
+      return e === n && k !== undefined && s.exports?.has(ts.escapeLeadingUnderscores(k)) ? "a member" : "a look";
+    }
+    if (ts.isBinaryExpression(p) ? p.operatorToken.kind === K.InKeyword && p.right === e : ts.isForInStatement(p) && p.expression === e) return "a look";
+    return ts.isCallExpression(p) && p.arguments.length === 1 && p.arguments[0] === e && /^(Object\.(keys|values|entries|getOwnPropertyNames)|JSON\.stringify)$/.test(this.libraryPath(bare(p.expression)) ?? "") ? "a look" : "a value";
   }
 
   /** What the parser and the binder report is about the text and its names: two declarations that TypeScript keeps apart
@@ -1088,7 +1105,7 @@ class Lowering {
    *  body follows: JavaScript then finds another variable by the name, of an outer function or the library's. */
   private inProgram(s: ts.Symbol): boolean {
     return s.declarations?.some((d) => d.getSourceFile() === this.file && !ambient(d) && (ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d) || ts.isClassLike(d) ||
-      ts.isFunctionExpression(d) || ts.isEnumDeclaration(d) || (ts.isFunctionDeclaration(d) && d.body !== undefined))) === true;
+      ts.isFunctionExpression(d) || ts.isEnumDeclaration(d) || ts.isEnumMember(d) || (ts.isFunctionDeclaration(d) && d.body !== undefined))) === true;
   }
   /** Is the name declared in the body of a function in whose parameters it is used? JavaScript does not look there. */
   private unseen(e: ts.Identifier, s: ts.Symbol): boolean {
@@ -2202,6 +2219,8 @@ class Lowering {
   private identifier(e: ts.Identifier): number {
     const s = this.symbol(e);
     if (this.isUndefined(e)) return this.undef(e);
+    // (inside of an enum its members have names)
+    if (s && s.flags & ts.SymbolFlags.EnumMember) { const d = this.temp(e), of = this.checker.getSymbolAtLocation((key(s)!.parent as ts.EnumDeclaration).name)!; this.emit(["get", d, this.variable(of), s.name], e); return d; }
     if (e.text === "arguments" && !s?.declarations?.length) {
       const q = this.argumentsOf(e);
       if (q !== undefined) return q;
@@ -2210,6 +2229,7 @@ class Lowering {
     if (lib !== undefined && libraryClasses.has(lib)) return this.libraryClass(lib);
     if (lib !== undefined) { const v = lib === "Symbol" ? undefined : this.libraryValue(lib, e); return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e); }
     const why = this.noVariable(e, s);
+    if (s && s.flags & ts.SymbolFlags.Enum && !this.enumsAsObjects.has(key(s)) && this.enumValues(s)) throw new Error("an enum is read where nobody was seen to ask for it");
     return s && !why ? this.read(this.variable(s), e) : this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
   }
   /** A function of the library's is one for all that have it, and from outside may come another name for it (`xs.push` is
@@ -2295,7 +2315,7 @@ class Lowering {
   private noVariable(e: ts.Identifier, s: ts.Symbol | undefined): string | undefined {
     return !s || !this.inProgram(s) ? "which the program does not declare" : this.unseen(e, s) ? "which a parameter's default value does not see"
       : this.namedOtherwise(e, s) ? "which is not the same variable in everything that makes JavaScript of TypeScript"
-      : s.flags & ts.SymbolFlags.Enum ? "an enum that is a value, or whose members may read as something else than what is written" : undefined;
+      : s.flags & ts.SymbolFlags.Enum && this.assigned.get(key(s))?.length ? "an enum that is assigned" : s.flags & ts.SymbolFlags.EnumMember && this.assigned.get(key(s))?.length ? "an enum's member that is assigned as a variable" : undefined;
   }
 
   private object(e: ts.ObjectLiteralExpression): number {
@@ -2421,6 +2441,64 @@ class Lowering {
       out.set(k, v);
     }
     return out;
+  }
+  /** The object that a declaration fills in: what the name stands for already, by a declaration before this one, or a new one.
+   *  (Before the first of them has run there is none.) */
+  private filled(n: ts.EnumDeclaration, s: ts.Symbol): number {
+    const q = this.variable(s), o = this.temp(n);
+    this.emit(["undef", q], n);
+    this.emit(["obj", o], n);
+    this.emit(["copy", q, o], n);
+    if (s.declarations!.length > 1) for (const t of ["object", "function"]) this.emit(["assume", o, q, ["typeof", t], true], n);
+    return o;
+  }
+  /** Writes what the statement of an enum does: `E[E["A"] = 1] = "A"`, and for a text `E["A"] = "a"`. Which of the two it is for what
+   *  is worked out as the program runs both are said. */
+  private enumObject(d: ts.EnumDeclaration, s: ts.Symbol): void {
+    this.takeModifiers(d);
+    this.take(d.name);
+    this.makers.set(d, "obj");
+    const o = this.filled(d, s);
+    for (const m of d.members) {
+      const k = ts.isIdentifier(m.name) || ts.isStringLiteralLike(m.name) ? m.name.text : "__proto__", v = this.checker.getConstantValue(m), by = m.initializer;
+      this.take(m);
+      this.takeAll(m.name);
+      if (k === "__proto__" || String(Number(k)) === k || !(by ? this.computes(by, m, v) : typeof v === "number")) { this.refuse(m, "an enum's member that is not the same in everything that makes JavaScript of TypeScript"); continue; }
+      const name = this.constant("str", k, m);
+      let q: number;
+      if (v === undefined) q = this.expr(by!); else { q = this.constant(typeof v === "number" ? "num" : "str", String(v), m); if (by) this.takeAll(by); }
+      this.emit(["set", o, k, q], m);
+      if (typeof v === "number") this.emit(["set", o, String(v), name], m); else if (v === undefined) this.emit(["setIndex", o, q, name], m);
+    }
+  }
+  /** Does everything that makes JavaScript of TypeScript make the same of the member's value, `v` where TypeScript knows it? It stands in
+   *  a function of its own, a power's last digit depends on who works it out, without types nobody knows what is a text, and a member
+   *  that is named there may be named by its own value again: a copy of what that is made of, or, of one further down, a
+   *  name that nothing declares. */
+  private computes(by: ts.Expression, m: ts.EnumMember, v: string | number | undefined): boolean {
+    const member = (e: ts.Node): ts.EnumMember | undefined => {
+      const n = ts.isIdentifier(e) ? e : ts.isPropertyAccessExpression(e) ? e.name : ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) ? e.argumentExpression : undefined;
+      const s = n && this.checker.getSymbolAtLocation(n), d = s && s.flags & ts.SymbolFlags.EnumMember ? key(s) : undefined;
+      return d as ts.EnumMember | undefined;
+    };
+    // (made of literals, and of members that are)
+    const plain = (e: ts.Expression): boolean => { e = bare(e); const of = member(e);
+      return of ? of.initializer === undefined || plain(of.initializer) : ts.isNumericLiteral(e) || ts.isStringLiteralLike(e) || ts.isPrefixUnaryExpression(e) && e.operator !== K.PlusPlusToken && e.operator !== K.MinusMinusToken && plain(e.operand) || ts.isBinaryExpression(e) && !stores(e.operatorToken.kind) && plain(e.left) && plain(e.right) ||
+        ts.isPropertyAccessExpression(e) && e.name.text === "length" && ts.isStringLiteralLike(bare(e.expression)); };
+    const same = (e: ts.Node, inner = false): boolean => {
+      if (!inner && [K.ThisKeyword, K.SuperKeyword, K.AwaitExpression, K.YieldExpression].includes(e.kind) || !inner && ts.isIdentifier(e) && e.text === "arguments") return false;
+      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.AsteriskAsteriskToken && v !== undefined && !Number.isSafeInteger(v)) return false;
+      const of = member(e), s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
+      if (of) {
+        const its = this.checker.getSymbolAtLocation(of.parent.name)!, own = its === this.checker.getSymbolAtLocation(m.parent.name);
+        return of.getSourceFile() === this.file && of.end <= m.pos && (of.initializer === undefined || plain(of.initializer)) && (own || v === undefined || this.enumValues(its) !== undefined);
+      }
+      if (typeof v === "string" && s) return false;
+      const within = inner || isFunction(e) && !ts.isArrowFunction(e);
+      return !ts.forEachChild(e, (c) => !ts.isTypeNode(c) && !same(c, within));
+    };
+    const text = (e: ts.Expression): boolean => { e = bare(e); return ts.isTemplateExpression(e) || ts.isStringLiteralLike(e) || ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken && (text(e.left) || text(e.right)); };
+    return same(by) && (v === undefined ? !text(by) : typeof v === "string" || Number.isFinite(v));
   }
   /** A name for the prototype itself, only where every use takes a known method.
    *  A single store through the name, or passing the prototype on, rules this out. */
@@ -3530,9 +3608,9 @@ class Lowering {
       case K.InterfaceDeclaration: case K.TypeAliasDeclaration: this.takeAll(s); return;
       case K.EmptyStatement: return;
       case K.EnumDeclaration: {
-        const e = s as ts.EnumDeclaration;
-        if (!this.enumMembers(e)) { this.refuse(s, "an enum with a member that may come to something else than is written, or run something"); return; }
-        this.takeAll(s);
+        const e = s as ts.EnumDeclaration, of = this.checker.getSymbolAtLocation(e.name)!;
+        // (where nobody asks for the object its members are what is written)
+        if (this.enumValues(of) && !this.enumsAsObjects.has(key(of))) this.takeAll(s); else this.enumObject(e, of);
         return;
       }
       case K.ImportDeclaration: {

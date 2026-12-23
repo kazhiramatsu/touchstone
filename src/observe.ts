@@ -368,6 +368,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       for (const s of ss) {
         const v = ts.visitNode(s, visit) as ts.Statement;
         rest.push(v);
+        // (what the first declaration of its name has made)
+        if (makers.has(s) && ts.isEnumDeclaration(s)) rest.push(f.createExpressionStatement(run("$M", f.createStringLiteral("obj"), at(s), f.createIdentifier(s.name.text))));
         if (derived && s === made) rest.push(f.createExpressionStatement(itself(c)));
       }
       return [...first, ...rest];
@@ -511,6 +513,8 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj" && i[0] === "fn") return [["proto", fns.get(i[2])!]];
         if (v[0] === "obj" && i[0] === "new") return proof.at(i[2]).flatMap(({ value }): Sight[] => (value[0] === "fn" && fns.has(value[1]) ? [["inst", fns.get(value[1])!]] : []));
         // (an object of the library's is what an iterator's `next()` gives; the rest of an object is made by no expression)
+        // (and an enum's has no name before all of its members are there)
+        if (v[0] === "obj" && ts.isEnumDeclaration(node)) return [["obj", at], ["outside"]];
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" || l.argumentsAt.has(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
@@ -558,7 +562,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
   const made = new Map<Where, ts.Node>();
-  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isParameter(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
+  const walk = (n: ts.Node): void => { if (ts.isFunctionLike(n) || ts.isClassLike(n) || ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isParameter(n) || ts.isEnumDeclaration(n)) made.set(where(n), n); ts.forEachChild(n, walk); };
   walk(r.file);
   const tell = (v: Sight): string => {
     const [, lib, at] = (v[0] === "inst" || v[0] === "cls" || v[0] === "proto" || v[0] === "fn" || v[0] === "below") && /^([^\d ][^ ]*)(?: (.*))?$/.exec(v[1]) || [];
