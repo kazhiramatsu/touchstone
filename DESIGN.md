@@ -111,15 +111,17 @@ module's does. Of those nothing is assumed: any symbol may be one.
 The third: code that nobody here has read does with what it gets hold of what `fromOutside` writes down, and no more. Such code
 is what a module without a source here has, what `new Function` makes, and every function of the library's that has no rule of
 its own. It reads and stores under any name, calls and makes whatever can be called, throws and catches, and does so at any
-time. But it gives nothing another prototype, and changes nothing of the library's and no prototype but one that the program
-hands it itself (`stub(A.prototype, "m", f)`): there it adds and replaces under any name, and takes nothing away. It puts
-nothing on the program's things under one of the library's symbols (nor has a class of its own below one of the program's anything
-there), and gives an array no property with a name. It hands the program none of the seven texts and none of the library's own
-things, and neither does a proxy that it has made. A text that it runs has none of the program's names in it, and it imports
-nothing of the program's. The functions of the library's that do more have no
-rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`, `Object.setPrototypeOf`,
-`util.inherits`, all of `node:vm` and `node:module`, and a few more). Where the program lets one that has a rule get there,
-that is called with all that is there (`DOING_MORE`).
+time. But it gives nothing another prototype, and changes nothing of the library's, and no class's prototype in a program that
+never gets hold of one itself. In one that does (`stub(A.prototype, "m", f)`) it adds and replaces there under any name, and
+takes nothing away. It puts
+nothing on the program's things under one of the library's symbols (nor has a class of its own below one of the program's
+anything there), and gives an array no property with a name (`EventEmitter.call([])` would, and has no rule). It hands the
+program none of the seven texts and none of the library's own things, and neither does a proxy that it has made. A text that it
+runs has none of the program's names in it, and it imports nothing of the program's. The functions of the library's that do
+more have no rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`,
+`Object.setPrototypeOf`, `util.inherits`, all of `node:vm` and `node:module`, and a few more). Proxies that record what is done
+to them, given to 1,758 of Node's functions, showed which others belong there. Where the program lets one that has a rule get
+there, that is called with all that is there (`DOING_MORE`).
 
 The comparison with Node (`src/observe.ts`) runs the program with the value of every expression, parameter and `this`
 recorded by what made it, and looks for each in the certificate. The program also runs as it is and has to print the
@@ -695,6 +697,10 @@ is now a read of the prototype of the class above, and `super.k()` an `invoke` o
 where there were eight, and what a prototype comes to have in a later slice `super` has as well. tsc-ts answers as it did,
 for 4% more instructions and the same memory, half of it for asking who runs an accessor (1,276 places there).
 
+A fourth was found on 2026-12-23: where no class above has a `toString`, `super.toString()` was a text to the lowering and nothing
+else. The library's runs the getter that the object has under `Symbol.toStringTag`. It is the borrowed method now
+(`Object.prototype.toString.call(this)`), and so is what else all objects have.
+
 What else deletes (found on 2026-12-22, while a rule for a delete was thought about): `Reflect.deleteProperty(C.prototype, "m")`
 and a borrowed `pop` (`Array.prototype.pop.call(C.prototype)`) take a method away as `delete C.prototype.m` does, and the next
 `c.m()` runs the method of the class above. The lowering had written `delete` for the operator alone, so both were a wrong
@@ -937,8 +943,8 @@ that have no rule. (Until then whatever could have handed a function or an insta
   under any name, through accessors too, and what each thing inherits from; calls all with all, for `this` and for the
   arguments; says `new` to it; stores all in all; throws, and catches. What that gives is E's as well. The kernel has no rule
   for this, and what it is taken to do can be read in twenty lines. They are written only for a program of which something
-  goes out that is more than plain, which is seen when the program has been looked at once: then it is lowered again (`twice`
-  in `src/check.ts`). Of tsc-ts nothing goes out that would ask for it.
+  goes out that is more than plain, which is seen when the program has been looked at once: then it is lowered again, until
+  the certificate says nothing that the lowering has not reckoned with (`mistaken` in `src/check.ts`). Of tsc-ts nothing goes out that would ask for it.
 - **All such calls of a function are one context** (`outer` in the certificate). Told apart by what they hand over they came to
   thousands, and none of them knows more than the others. What a call hands over and gives the kernel looks at once for all
   that enter one context (`callAll`): a program of 55 lines in which 234 things go out has two million such calls, and with
@@ -957,6 +963,20 @@ that have no rule. (Until then whatever could have handed a function or an insta
   nobody has read, they may do anything (`strangers`): a stream has a `map` that gives a stream.
 - **A function of the library's without a rule is such code** (`unwritten` in `src/library.ts`), called by its name or handed on as a
   value. Every name of Node's modules is known by its path, for some do more than that ("What is trusted").
+- **Of some of them more is known than of such code**: what `Uint8Array` makes has rules, so has `Buffer.from`, and functions and
+  iterators inherit from what `Function` and `Iterator` have. As a value such a function is one of the library's own things
+  (`isKnown` in `src/node.ts`): what a program puts on it or on its prototype, or makes that inherit from, would change what
+  the rules say, and has none.
+- **What fills or changes what it is given may be given a class's prototype.** `Array.from` and `Array.of` put their elements on what
+  their `this` makes: a program that has one as a value, or calls one for something, is taken to do so wherever such code says
+  `new` (`fills`).
+- **A function of the library's is there once**, and something from outside may be another name for it: after `[].push.k = v` there is
+  something under `Array.prototype.push.k`. In a program that puts anything on a thing from outside, itself or by a call of such code
+  for one (`puts`), every function of the library's that is read may be something from outside as well (`alsoPut`).
+- **What is called for an array or for one of the library's own things may put a name on it** (`EventEmitter.call([])`), and an array has
+  no names here. So a call of something from outside with one of these for its `this` has no rule (`named` in `src/check.ts`). Only the
+  certificate knows where that is so, and the kernel does not ask. What the language itself has and is called by its path puts
+  nothing there (`OF_THE_LANGUAGE`).
 - **A proxy is something from outside, too.** Its target has gone out. Its handler has not: whoever does something with the
   proxy, its traps are called with the handler for `this`, the target, any name, and anything that has gone out, and what they
   give comes out of the proxy (`proxied`). So a proxy passes `instanceof A` and no type takes it for an A, which is what the
@@ -967,9 +987,8 @@ that have no rule. (Until then whatever could have handed a function or an insta
   under one may say of an object what it is (`o[k] = f` in a trap, and then `x instanceof o`). So a program with a proxy has a place for
   these symbols (`saying` in `src/lower.ts`), and what is stored under a name that may come from there stands under each of them
   (`sayThemselves`).
-- **A prototype that the program hands to such code** in a call, as `this`, as an argument or among the elements of a list, may get
-  anything there, accessors too (`handOver`, `changed`). Whoever only has one hands it to nobody: `instanceof`, what Node shows, a
-  method that the library calls on the thing itself (`LOOKING`).
+- **A class's prototype may get anything where such code has it**, accessors too, in a program that gets hold of one anywhere
+  (`changes`). It mattered once by which way it had gone there, but there are too many: a list, a promise, what a function throws.
 - **Something new below an array, a function, a class or a thing from outside** (`Object.create(xs)`, `{ __proto__: f }`) is one
   more thing from outside (`below`). So is what an accessor gives that comes from there, and it gets the object that it is asked
   for.
@@ -1004,7 +1023,13 @@ of the program's. In the 2,000 snippets after that nothing was missing, and thre
 a property, a text of a module's that was taken for an object, and `inspect.custom` under another name. No snippet had a test,
 something in between and a read; the grammar has that now (`again`), and lists of ways to write each of the three, 1,200 programs, were
 run besides. A fourth came and went on the way: a proxy of something from outside, whose traps run though nothing of the program's
-has gone out.
+has gone out. The fifth stayed longest: `const f: any = Uint8Array; f.prototype.other = x` was a store on something from outside, and
+`new Uint8Array(1).other` was undefined all the same. It showed when faults in the checker that no test noticed any more were
+looked at one by one: a rule that is missing was a refusal before, and is an answer now, a worse one.
+Looking on from there found more of the kind before any of it was released: a name put on `[].push`, on an array or on what all
+arrays inherit from by a constructor of Node's, a prototype thrown to such code. The recorder could have shown the first. It took a
+function of the library's for what the certificate said, and now asks as well whether something may have been put on it, and it
+tells the library's own things from what else comes from outside.
 
 Where much goes out and each of it may have any function for an accessor under any name (a trap `defineProperty` that hands on
 to `Reflect.defineProperty` is enough), each read is one call for each two of them, and that for each of the names that it may ask
@@ -1019,7 +1044,7 @@ out would do away with the rest; the certificate has none.
 Without a rule are still: a property with a name on an array; a class that extends something that is no class, and one whose
 constructor returns a value; the library's prototypes and namespaces, asked for what is not written here (`globalThis.f()`,
 `Object.prototype.k = v`); a module as a value; a symbol of the language's that is not written out. Asked of it: 240 new
-faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 97 more are answered (cannot tell 270 to 173), none wrongly.
+faults in the checker and 32 in the kernel, and the grammar `handed`. Of the 984 programs 98 more are answered (cannot tell 270 to 172), none wrongly.
 
 ## Others
 

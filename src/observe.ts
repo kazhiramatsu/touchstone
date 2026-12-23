@@ -19,7 +19,7 @@ import { joinOf } from "./bundle.ts";
 import { NUMBERED, SYMBOLS, spell, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
-import { STANDING, nodeCalls, oneName } from "./node.ts";
+import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
@@ -33,7 +33,7 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. An object that nobody here has made and
  *  that has what a class of the program's has is `["below", class]`: an instance of a class outside, or one with its prototype. */
-type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"];
+type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"] | ["theirs"];
 
 export interface Recording extends Outcome {
   /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
@@ -111,6 +111,12 @@ const standing = ${STANDING};
 for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
 const kept = [], known = new WeakSet(), whole = new WeakSet(), met = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
+// (what the library has once for all of a program, and of which the rules know more than of what is from outside)
+const owned = new WeakSet(), isThing = (v) => typeof v === "function" || (typeof v === "object" && v !== null);
+for (const path of ${JSON.stringify(KNOWN_PATHS)}) {
+  const f = standing(path);
+  for (const from of [f, typeof f === "function" ? own(f, "prototype")?.value : undefined]) for (let o = from; isThing(o); o = proto(o)) know(owned, o);
+}
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
 // (functions beside the rest: a program may make many of them, and few hold anything)
 const functions = [], makers = new WeakSet(), firsts = new WeakSet();
@@ -124,11 +130,12 @@ function name(v) {
     case "string": return v.length > 100 ? ["prim", "str"] : ["const", "str", v];
     case "boolean": return ["const", "bool", text(v)];
     case "bigint": case "symbol": return ["prim", "other"];
-    case "function": return hasOf(classes, v) ? ["cls", getOf(classes, v)] : hasOf(fns, v) ? ["fn", getOf(fns, v)] : ["outside"];
+    case "function": return hasOf(classes, v) ? ["cls", getOf(classes, v)] : hasOf(fns, v) ? ["fn", getOf(fns, v)] : knownTo(owned, v) ? ["theirs"] : ["outside"];
   }
   if (hasOf(made, v)) return getOf(made, v);
   // (who asked it anything would run what the program has written)
   if (isProxy(v)) return ["outside"];
+  if (knownTo(owned, v) && !hasOf(protos, v)) return ["theirs"];
   if (isArray(v)) return ["arr", "?"];
   // (a class's prototype is no instance of the class above it, whose prototype it has)
   if (hasOf(protos, v)) return ["proto", getOf(protos, v)];
@@ -474,10 +481,14 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
   }
 }
 
-/** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, a prototype that no name
- *  leads to, or a function or a class of the library's, whoever has it there. */
-const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["inst", EACH], ["inst", HELPER], ["step"], ...[EACH, HELPER, GENERATOR, ASYNC_GENERATOR].map((c): Sight => ["proto", c]), ...LIBRARY_FUNCTIONS.map((path): Sight => ["fn", path]),
-  ...[...libraryClasses].flatMap(([name, c]): Sight[] => [...(c.outside ? [["inst", name], ["cls", name], ["proto", name]] as Sight[] : []), ...(c.getters ?? []).map(([k]): Sight => ["fn", `${name}.${k}`]), ...c.methods.flatMap(([ks]) => ks.map((k): Sight => ["fn", `${name}.${k}`]))])];
+/** The functions of the library's by the names that a run has for them. */
+const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...[...libraryClasses].flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name}.${k}`))]);
+/** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function of the
+ *  library's, whoever has it there. */
+const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["step"], ...[...libraryClasses.keys()].map((name): Sight => ["inst", name]), ...[...THEIR_FUNCTIONS].map((name): Sight => ["fn", name])];
+/** And one of the library's own things. Code from outside hands them to nobody, so whatever may be one the certificate has to say it
+ *  of: what the program puts there changes what others find. */
+const SHARED: Sight[] = [...OUTSIDE, ["theirs"], ...[...libraryClasses.keys()].flatMap((name): Sight[] => [["cls", name], ["proto", name]])];
 
 /** The certificate's values as a run may show them. */
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
@@ -512,7 +523,8 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
-      case "outside": case "shared": return OUTSIDE;
+      case "outside": return OUTSIDE;
+      case "shared": return SHARED;
       default: return [v];
     }
   };
@@ -564,6 +576,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
       case "step": return "what an iterator gave";
       case "nums": return "an array of numbers of the library's";
       case "outside": return "something from outside the program";
+      case "theirs": return "one of the library's own things";
     }
   };
   if (seen.blind !== undefined) return [];
@@ -571,7 +584,9 @@ export function compare(r: Result, seen: Recording): Miss[] {
   if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
-    if (q !== undefined && among(spelled(v), r.proof.at(q).flatMap((h) => sight(h.value)))) continue;
+    // (and where the program puts something on what comes from outside a function of the library's may have it: `Meant.puts`)
+    const there = q === undefined ? [] : r.proof.at(q), put = l.puts && what === "value" && v[0] === "fn" && THEIR_FUNCTIONS.has(v[1]) && !there.some((h) => h.value[0] === "outside" || h.value[0] === "shared");
+    if (q !== undefined && !put && among(spelled(v), there.flatMap((h) => sight(h.value)))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }
@@ -582,7 +597,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.get(h[1])?.outside) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

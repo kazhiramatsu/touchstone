@@ -1,5 +1,6 @@
-// open: 7:11, 9:1, 9:34, 9:70, 9:109, 9:139, 9:163
-// What every object inherits of the library's puts nothing on what it is called for, though somebody has read none of it.
+// open: 8:11, 10:1, 10:34, 10:70, 10:109, 10:139, 10:163, 11:7
+// What every object inherits of the library's puts nothing on what it is called for. That it is only the library's nobody says here:
+// what it is called for counts as handed out.
 // @ts-ignore
 import { stub } from "data:text/javascript,export const stub = (x) => x;";
 class A { a = 1; }

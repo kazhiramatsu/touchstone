@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import type { PKind } from "./ir.ts";
-import { cloned, data, forgets, later, libraryCalls, listener, listOf, numbers, others, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
+import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, others, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "outside" | "numbers" | "texts" | "things";
@@ -39,7 +39,7 @@ const watches = (...gives: Gives[]): LibraryCall => (o, args, d) => {
   for (const w of gives) give(o, d, w);
   return true;
 };
-const listens: LibraryCall = (o, [event, f], d) => { if (event !== undefined) o.emit(["coerce", event]); if (f !== undefined) listener(o, event!, f); give(o, d, "outside"); return true; };
+const listens: LibraryCall = (o, [event, f], d) => { if (event !== undefined) o.emit(["coerce", event]); if (f !== undefined) listener(o, event!, f); theirOwn(o, d); return true; };
 const all = (f: LibraryCall, ...names: string[]): Record<string, LibraryCall> => Object.fromEntries(names.map((n) => [n, f]));
 const of = (module: string, calls: Record<string, LibraryCall>): [string, LibraryCall][] => Object.entries(calls).map(([k, f]) => [`${module}.${k}`, f]);
 /** Makes a value and everything that it reaches immutable, and gives it back. (What is stored there later throws: that it
@@ -137,6 +137,13 @@ export const STANDING = `(path) => {
 export const standing = runInThisContext(STANDING) as (path: string) => unknown;
 /** What `typeof` says of it, or that there is nothing. (Some of what a path can spell throws when it is read.) */
 export const kindThere = (path: string): string => { try { const v = standing(path); return v === null ? "undefined" : typeof v; } catch { return "undefined"; } };
+/** The functions of the library's, beside its classes, of which more is known here than of code from outside: what one of them
+ *  makes, what stands under a name of theirs, or what inherits from what they have for a prototype (functions and iterators do
+ *  from what these two have). A program that has got one as a value could put something else there. (What has a constant has a
+ *  function too that is known.) */
+export const KNOWN_PATHS = [...new Set(["Function", "Iterator", ...libraryNews.keys(), ...nodeNews.keys(), ...[...libraryCalls.keys(), ...nodeCalls.keys()].map((path) => path.slice(0, Math.max(path.lastIndexOf("."), 0)))])].filter((path) => path !== "");
+const KNOWN = new Set(KNOWN_PATHS.map(standing));
+export const isKnown = (path: string): boolean => KNOWN.has(standing(path));
 const first = new Map<unknown, string>(), names = new Map<string, string>();
 for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {
   const f = standing(path);

@@ -1,5 +1,5 @@
-// open: 8:11
-// (who asks whose instance a prototype is hands it to nobody who would change it)
+// open: 8:11, 12:39
+// (and whoever is asked whose instance a prototype is has got hold of it)
 // @ts-ignore
 import { says } from "data:text/javascript,export const says = (x) => false;";
 class A { a = 1; }

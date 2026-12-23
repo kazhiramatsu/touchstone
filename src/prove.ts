@@ -122,23 +122,24 @@ const INDICES = 8;
  *  may be wrong: what is proved is proved all the same.) */
 export interface Apart { fns: ReadonlyMap<number, "calls" | "object">; classes: ReadonlySet<number> }
 /** `library`: the functions that belong to the library's classes. `limit`: how many values may be kept. (The tests ask for
- *  certificates that are not finished, and for little room: `room` before the last way is gone, `most` in that one, too.) */
+ *  certificates that are not finished, and for little room: `room` before the last way is gone, `most` in that one, too, which is
+ *  given up then like the others where it only looks again and again.) */
 export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number }
 export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity }: Wanted = {}): Proof {
-  for (const way of WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most)); if (found) return found; }
+  for (const way of WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity); if (found) return found; }
   // (nothing is left but to say so)
-  return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity)!, finished: false };
+  return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, true)!, finished: false };
 }
 /** A prototype has lost something that its class has declared, or `new` has made an object of a function, which inherits from what
  *  stands under that one's `prototype`. Then whatever finds something in a prototype has to look where that is found now, which
  *  costs time, and few programs do such a thing: the search begins again, and looks. */
 const LINKED = new Error("a thing inherits from something else than its class's prototype");
 /** (What is too much is let go of before the search begins again.) */
-function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, relinks = false): Proof | undefined {
-  const s = new Prover(p, library, apart, way, Math.min(limit, room), relinks);
+function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, patient: boolean, relinks = false): Proof | undefined {
+  const s = new Prover(p, library, apart, way, Math.min(limit, room), patient, relinks);
   let enough = true;
   try { s.run(); } catch (e) {
-    if (e === LINKED) { s.drop(); return search(p, library, apart, way, limit, room, true); }
+    if (e === LINKED) { s.drop(); return search(p, library, apart, way, limit, room, patient, true); }
     if (e !== NO_ROOM) throw e;
     enough = false;
   }
@@ -157,6 +158,8 @@ class Prover {
   /** For each function how many of its calls are told apart. */
   private readonly calls: readonly number[];
   private readonly way: Way;
+  /** Does it go on, however often it has looked? */
+  private readonly patient: boolean;
   /** The places into which one test alone puts anything. */
   private readonly onlyTested: ReadonlySet<number>;
   private readonly limit: number;
@@ -285,8 +288,9 @@ class Prover {
   /** How what the step puts somewhere has come there (one for all that comes from one holder). */
   private origin = 0;
 
-  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, relinks: boolean) {
+  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, patient: boolean, relinks: boolean) {
     this.p = p;
+    this.patient = patient;
     this.library = library;
     this.apart = apart;
     this.relinks = relinks || p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
@@ -325,7 +329,7 @@ class Prover {
   }
 
   /** Has it looked at things too often? (What tells nothing apart goes on to the end.) */
-  get lost(): boolean { return this.way.calls > 0 && this.looks > LOOKS + AGAINST * this.size; }
+  get lost(): boolean { return !this.patient && this.looks > LOOKS + AGAINST * this.size; }
   run(): void {
     this.begin(0, 0, 0, "", undefined);
     this.gone = this.in(0, this.p.out);
@@ -1078,6 +1082,7 @@ class Prover {
     const each = (h: Holder): void => {
       const been = outer ? this.through.get(this.now) ?? new Map<number, number>() : undefined;
       if (been) this.through.set(this.now, been);
+      this.looks += this.values.count(h) + 1;
       if (this.any(h)) for (let i = been?.get(key + h) ?? 0; i < this.values.count(h); i++) {
         been?.set(key + h, i + 1);
         const g = this.values.at(h, i), b = this.vals[g]!;

@@ -1,5 +1,6 @@
-// open: 4:52, 7:34, 7:97, 8:41, 8:124, 8:144, 9:24, 9:40, 9:99, 12:63, 12:187, 14:51
-// The library's functions as values: they do what they do when they are called by their names, and a class has what it has.
+// open: 5:28, 5:52, 8:34, 8:97, 9:41, 9:124, 9:144, 10:24, 10:40, 10:99, 13:63, 13:187, 15:51
+// The library's functions as values: they do what they do when they are called by their names, and a class has what it has. (As the
+// program puts something on the wrapper of a primitive, which is something from outside, any of them may have something there too.)
 class A { a: string = "a"; }
 class B { b: string = "b"; toString(): any { const x: A = this as any; see(x); return "b"; } }
 const a: any = new A(), b: any = new B(); let out = "";

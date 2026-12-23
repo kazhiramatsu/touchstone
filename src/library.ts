@@ -33,6 +33,10 @@ export interface Out {
   saying(): number | undefined;
   /** Is there code that nobody knows? What comes from outside need not be the library's then. */
   readonly strangers: boolean;
+  /** The value that was read under the name, with what the program has put on it by another name for it (`Meant.puts`). */
+  alsoPut(v: number, k: string | undefined): number;
+  /** Something from outside as such: nothing that has gone there. */
+  nobodys(): number;
   /** Something of such code. */
   stranger(): number;
   /** Where stands what such code has made with `new`, if there is any: of the program's classes, or of its own below them. */
@@ -58,6 +62,8 @@ export interface Out {
   shown(vs: readonly number[]): void;
 }
 
+/** The names of what the library has for functions, be it in its modules, in its classes or for what it makes. */
+export const isTheirName = (k: string): boolean => THEIR_NAMES.has(k);
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
 export const foreign = (o: Out): number => { const d = o.temp(); o.emit(["outside", d]); return d; };
 /** What of it has come from outside, and is not one of the library's own things. */
@@ -150,12 +156,7 @@ export function instance(o: Out, x: number, e: number): void {
     o.emit(["own", f, all, HAS_INSTANCE]);
     o.emit(["accessor", g, all, HAS_INSTANCE, true]);
     o.emit(["call", f, g, it, []]);
-    // (who asks hands nobody a prototype: from outside it is only told)
-    const mine = o.temp(), outside = o.temp();
-    o.emit(["assume", outside, f, ["made", "outside"], true]);
-    o.emit(["lib", o.temp(), [where(o, x, outside), where(o, it, outside)]]);
-    o.emit(["assume", mine, f, ["made", "outside"], false]);
-    o.emit(["call", o.temp(), mine, it, [x]]);
+    o.emit(["call", o.temp(), f, it, [x]]);
   }
   if (!o.binds) return;
   const fn = o.temp();
@@ -262,13 +263,10 @@ export function shownByItself(o: Out, vs: readonly number[], symbols: number, ar
   o.emit(["copy", all, shown]);
 }
 
-/** The prototypes in which these find something. (What the library's iterators inherit from nobody knows, and no program puts
- *  anything there.) */
+/** The prototypes in which these find something. */
 function chain(o: Out, vs: number): number {
   const up = o.temp();
-  let from = vs;
-  for (const k of [EACH, ASYNC_GENERATOR]) { const rest = o.temp(); o.emit(["assume", rest, from, ["inst", o.classOf(k)], false]); from = rest; }
-  o.emit(["protoOf", up, from]);
+  o.emit(["protoOf", up, vs]);
   o.emit(["protoOf", up, up]);
   return up;
 }
@@ -763,10 +761,10 @@ const clone: LibraryCall = (o, [from, options], d) => {
 export const theirOwn = (o: Out, d: number): void => o.emit(["protoOf", d, prim(o, "num")]);
 /** An object that holds nothing of the program's, even when read through another name. */
 const opaque = (o: Out, d: number): void => o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
-/** Some constructors take copies of bytes and texts, and may keep what a function or an instance of a class of the program's is in: a
- *  signal, a body that gives its parts one after another. Others may keep whatever they are given. */
-const webObject = (copies: boolean): LibraryCall => (o, args, d) => {
-  if (copies) data(o, args); else o.emit(["lib", o.temp(), args]);
+/** These constructors take copies of bytes and texts, and may keep what a function or an instance of a class of the program's is in:
+ *  a signal, a body that gives its parts one after another. */
+const webObject: LibraryCall = (o, args, d) => {
+  data(o, args);
   opaque(o, d);
   return true;
 };
@@ -918,8 +916,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   // (with a third argument the object inherits from what stands under `prototype` there, from the beginning on: for the constructor
   //  that makes it `this` is an instance of another class then. Where that is no object it inherits what every object does. A
   //  constructor from outside is told by whom it is to be made, and makes there what it likes)
-  "Reflect.construct": (o, args, d, _said, more) => {
-    const [f, list = more, by = more] = args;
+  "Reflect.construct": (o, args, d) => {
+    const [f, list, by] = args;
     if (f === undefined || list === undefined) return false;
     o.emit(["new", d, f, [], applied(o, list)]);
     if (by === undefined) return true;
@@ -975,7 +973,9 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Reflect.get": (o, [v, key, ...rest], d, _said, _more, keys) => {
     if (v === undefined || rest.length) return false;
     const k = keys?.[1];
-    o.emit(k !== undefined ? ["get", d, v, k] : ["index", d, v, key ?? undef(o)]);
+    const x = o.temp();
+    o.emit(k !== undefined ? ["get", x, v, k] : ["index", x, v, key ?? undef(o)]);
+    o.emit(["copy", d, o.alsoPut(x, k)]);
     return true;
   },
   "Reflect.set": (o, [v, key, value, ...rest], d, _said, _more, keys) => {
@@ -1058,8 +1058,7 @@ export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegE
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false), Proxy: proxied,
-  Blob: webObject(true), Headers: headers, Request: webObject(true), Response: webObject(true),
-  URLSearchParams: webObject(true), File: webObject(true), FormData: webObject(false), AbortController: webObject(false),
+  Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
@@ -1071,7 +1070,6 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
-  ...Object.fromEntries(["Headers", "Blob", "Request", "Response", "File", "URLSearchParams", "FormData", "AbortController"].map((k) => [k, theirOwn])),
   ...Object.fromEntries([...SYMBOLS.keys()].map((k): [string, Constant] => [`Symbol.${k}`, "other"])),
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
@@ -1111,28 +1109,31 @@ export function refusedWhere(o: Out, x: number, why: string): void {
   o.emit(["undef", none]);
   o.emit(["call", o.temp(), g, none, []]);
 }
+/** What has these at the front of its path calls nobody but what it is given. All else that the library has may call what it keeps:
+ *  `console.log` asks a stream, whose listeners the program may have written. */
+export const OF_THE_LANGUAGE = /^(?:Array|ArrayBuffer|Atomics|BigInt|BigInt64Array|BigUint64Array|Boolean|DataView|Date|Error|Float32Array|Float64Array|Function|Int16Array|Int32Array|Int8Array|Intl|Iterator|JSON|Map|Math|Number|Object|Promise|Proxy|Reflect|RegExp|Set|SharedArrayBuffer|String|Symbol|Uint16Array|Uint32Array|Uint8Array|Uint8ClampedArray|WeakMap|WeakRef|WeakSet|decodeURI|decodeURIComponent|encodeURI|encodeURIComponent|isFinite|isNaN|parseFloat|parseInt)(?:\.|$)/;
 /** What the library has that nobody has written out here is taken to do with what it is given what code from outside may do, and
- *  to give what such code gives. These do more than that: they change what something inherits from, run a text that may see the
- *  program's own variables, hand out the library's own modules, or make a symbol that the library asks for. */
-export const UNLIKE = /^(eval|(Object|Reflect)\.setPrototypeOf|process\.(getBuiltinModule|binding|_linkedBinding|dlopen|mainModule)|node:(util\.(inherits|_extend)|(module|vm|repl|inspector|test)\b.*))(\.(call|apply|bind))*$/;
-/** And this puts something under a name on what it is given (with a receiver on that): such code is not taken to do that with an
- *  array or a prototype. (The others that do have their rules.) */
+ *  to give what such code gives. These do more than that: they change what something inherits from, put an accessor or a number on
+ *  whatever is their `this`, run a text that may see the program's own variables, hand out the library's own modules, or make a
+ *  symbol that the library asks for. */
+export const UNLIKE = /^(eval|(Object|Reflect)\.setPrototypeOf|Object\.prototype\.__define[GS]etter__|Buffer\.prototype\.(swap|write)\w+|node:diagnostics_channel\.Channel\.prototype\.(subscribe|bindStore)|process\.(getBuiltinModule|binding|_linkedBinding|dlopen|mainModule)|node:(util\.(inherits|_extend)|(module|vm|repl|inspector|test)\b.*))(\.(call|apply|bind))*$/;
+/** And this puts something under a name on what it is given (with a receiver on that), be it one of the library's own things, as
+ *  others do on their `this` (`EventEmitter.call(x)`). It is as if something from outside were called for that. */
 const NAMING = "Reflect.set";
 /** What these do no code from outside is taken to do of itself: they give something another prototype, be it as they make it, or
  *  put a name on whatever it is. Where the program lets one get there (`f.call.call(Object.setPrototypeOf, Object, x, y)`), it is
  *  called with all that is there, like a function of the program's. */
 export const DOING_MORE: ReadonlySet<string> = new Set(["Object.setPrototypeOf", "Reflect.setPrototypeOf", "Object.assign", "Object.defineProperty", "Object.defineProperties", "Reflect.defineProperty", "Reflect.set", "Reflect.construct"]);
 export function unwritten(o: Out, path: string, args: readonly number[], d: number): void {
-  if (path === NAMING) for (const q of args) {
-    const mine = o.temp(), x = o.temp();
-    o.emit(["assume", mine, q, ["made", "outside"], false]);
-    o.emit(["assume", x, mine, ["arr"], true]);
-    for (const m of ["numbers", "prototype"] as const) o.emit(["assume", x, mine, ["made", m], true]);
-    refusedWhere(o, x, `what ${path} may put on an array or a prototype`);
+  // (nothing that the language itself has puts anything on its `this` but what is in the list above)
+  for (const q of path === NAMING ? args : !OF_THE_LANGUAGE.test(path) && /\.(call|apply|bind)$/.test(path) ? args.slice(0, 1) : []) {
+    o.emit(["call", o.temp(), o.nobodys(), q, []]);
   }
   o.stranger();
   o.emit(["lib", d, [...args]]);
 }
+/** These put the elements on what a constructor makes that is their `this`: as a value one may be called with any. */
+export const FILLING = /^Array\.(from|of)/;
 /** A function or a class of the library's, one of its prototypes, something from outside and an instance of some classes may have
  *  symbols of the library's as their own (`Symbol.species`). Who has got hold of one can put something of his own where the
  *  library looks, and read what nobody here knows: there is no rule for that. Those of the program it writes out. */
@@ -1241,7 +1242,7 @@ function descriptor(o: Out, v: number, key: number | undefined, k: string | unde
   const d = o.temp(), value = o.temp();
   o.emit(["obj", d]);
   o.emit(k !== undefined ? ["get", value, v, k] : ["index", value, v, key ?? prim(o, "str")]);
-  o.emit(["define", d, "value", value]);
+  o.emit(["define", d, "value", o.alsoPut(value, k)]);
   for (const a of ["writable", "enumerable", "configurable"]) o.emit(["define", d, a, prim(o, "bool")]);
   // (an accessor that the library has put on its own object, of a process or an error, is a function of its own)
   const theirs = o.temp();
@@ -1949,3 +1950,4 @@ for (const [k, method] of arrayCalls) {
     if (same) o.emit(["copy", d, self]);
   });
 }
+const THEIR_NAMES: ReadonlySet<string> = new Set([...[...libraryClasses.values()].flatMap((c) => c.methods.flatMap(([ks]) => ks)), ...[...borrowed.keys(), ...libraryCalls.keys()].map((path) => path.slice(path.lastIndexOf(".") + 1))]);

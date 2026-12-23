@@ -7,8 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answer, checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
-import { lower } from "../src/lower.ts";
+import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { withTests as write, type Written } from "../src/write.ts";
@@ -133,7 +132,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   if (seen.failed) return { result: r, wrong: [...wrong, `it does not run: ${seen.failed}`] };
   for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
   // (what is written down where code from outside may have got hold of things is as true of a program that has none)
-  const strange = r.lowered.strangers ? r : answer(source, lower(program, source, { meets: true, strangers: true }), Infinity);
+  const strange = r.lowered.strangers ? r : checkSource(program, source, Infinity, { meets: true, strangers: true });
   if (strange.fault) wrong.push(`with code from outside in mind a fault: ${strange.fault}`);
   if (strange !== r && strange.status !== "cannot tell") for (const m of compare(strange, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have where code from outside is in mind`);
   if (seen.changed) wrong.push("with its values recorded it does something else");

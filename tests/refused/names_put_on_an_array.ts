@@ -1,9 +1,23 @@
-// no rule: 6:1, 7:1, 8:1
-// `Reflect.set` with a receiver puts something under a name on that, and where nobody has written out how, it does what any code
-// may do. That is not taken to put a name on an array, an array of numbers or a class's prototype.
-class A { a = 1; }
-const list: any = [1], numbers: any = new Uint8Array(1), proto: any = A.prototype;
+// no rule: 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 17:1, 18:1
+// `Reflect.set` with a receiver puts something under a name on that, and Node's constructors do so on their `this`, and their methods.
+// Where nobody has written out how, a function of the library's does what any code may do, and such code is not taken to put a name on
+// an array or one of the library's own things. So none of them has a rule where something from outside is called for it.
+import { EventEmitter } from "node:events";
+const list: any = [1], numbers: any = new Uint8Array(1), most: any = EventEmitter.prototype.setMaxListeners;
 Reflect.set({}, "x", 1, list);
 Reflect.set({}, "x", 1, numbers);
-Reflect.set({}, "x", 1, proto);
+EventEmitter.call(list);
+EventEmitter.prototype.setMaxListeners.apply(numbers, [1]);
+EventEmitter.prototype.setMaxListeners.bind(list)(1);
+EventEmitter.call(Map as any);
+most.call(list, 1);
+most.bind(numbers)(1);
+Reflect.apply(most, Map, [1]);
+[1].forEach(most, list);
+most.call(...[{}, 1]);
+most.apply(list, [1]);
 Reflect.set({}, "x", 1, {});
+class C { static k = 1; }
+most.call(C, 1);
+EventEmitter.call({} as any, list);
+most.call({}, 1);

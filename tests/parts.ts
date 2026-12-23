@@ -2,12 +2,14 @@
 // forgotten something, which goal stands for a ring of them, and how two texts are held against each other.
 import process from "node:process";
 import ts from "typescript";
-import { answer, load, position, type Result } from "../src/check.ts";
-import { SYMBOLS, sources, target, type Args, type Instr } from "../src/ir.ts";
+import { answer, checkSource, load, position, type Result } from "../src/check.ts";
+import { SYMBOLS, sources, target, type Args, type AVal, type Instr } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, PROMISE, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews } from "../src/library.ts";
 import { lower, type Lowered } from "../src/lower.ts";
-import { instrument } from "../src/observe.ts";
+import { isKnown, kindThere, nodeCalls, nodeConstants, nodeNews } from "../src/node.ts";
+import { compare, instrument, record } from "../src/observe.ts";
+import type { Held } from "../src/prove.ts";
 import { causes, json, report } from "../src/report.ts";
 import { nodes, unlike } from "../src/translations.ts";
 
@@ -134,6 +136,48 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
       return [status, fault ?? null];
     };
     return [...same("a small one's", answered(""), ["proved", null]), ...same("a large one's", answered("void (1 + 1); ".repeat(400)), ["open", null])];
+  },
+  "the functions of the library's of which more is known"() {
+    // (whoever has a rule under a name of its own: a program must not put something else there unseen)
+    const holders = [libraryCalls, nodeCalls, libraryConstants, nodeConstants, borrowed].flatMap((m) => [...m.keys()].filter((path) => path.includes(".")).map((path) => path.slice(0, path.lastIndexOf("."))));
+    return [...new Set([...libraryNews.keys(), ...nodeNews.keys(), ...holders])].filter((path) => kindThere(path) === "function" && !isKnown(path)).map((path) => `${path} is one like any other`);
+  },
+  "what the program puts on a function of the library's"() {
+    // (each way alone: another would say the same of all of them. `5` is nothing that has to have gone out)
+    const ways = ["xs.push.held = 5;", "xs.push[k] = 5;", "xs.push.held |= 5;", "Object.assign(xs.push, { held: 5 });", "Object.setPrototypeOf(xs.push, { held: 5 });",
+      "Object.defineProperty(xs.push, 'held', { value: 5 });", "Object.defineProperty(xs.push, k, { value: 5 });",
+      "Object.defineProperty(xs.push, 'held', { get(): any { return 5; } });", "Object.defineProperty(xs.push, k, { get(): any { return 5; } });",
+      "Reflect.set({ }, 'held', 5, xs.push);", "Reflect.set({ }, 'held', 5, Array.prototype.push);", "on.call(xs.push, 'x', on);",
+      "Reflect.apply(on, xs.push, ['x', on]);", "on.bind(xs.push)('x', on);", "[1].forEach(on, xs.push);",
+      ...["call(Array.prototype.push, 'x', on)", "apply(Array.prototype.push, ['x', on])", "bind(Array.prototype.push)('x', on)"].map((k) => `EventEmitter.prototype.on.${k};`)];
+    return ["void k;", ...ways].flatMap((way, i) => {
+      const { program, source } = load("parts.ts", `import { EventEmitter } from "node:events";\nclass A { a: any = 1; }\nconst xs: any = [1], k: any = ["he", "ld"].join(""), on: any = EventEmitter.prototype.on;\n${way}\nconst x: A = (Array.prototype.push as any).held;\nvoid x;\n`);
+      return same(way, checkSource(program, source).goals.at(-1)?.verdict, i ? "open" : "proved");
+    });
+  },
+  "what the recorder calls what it sees"() {
+    // (what a generator of the program's gives is no generator of Node's, and of two methods with one name the second is there. The
+    //  certificate has both, and one that said the less would pass)
+    const { source, made } = lowered(`const k: any = "m", has: any = { *gives(): any { yield 1; } };
+function* gives(): any { yield 1; }
+const two: any = { [k](): any { return 1; }, m(): any { return 2; } };
+class Two { [k](): any { return 1; } m(): any { return 2; } }
+void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string): string => source.text.slice(...at.split(":").map(Number) as [number, number]).trim();
+    const last = source.statements.at(-1)!.getStart(source), seen = record(answer(source, made)).stood.filter(([spot]) => spot.startsWith("value ") && Number(spot.slice(6).split(":")[0]) > last);
+    return ["gives()", "has.gives()", "two.m", "(new Two() as any).m"].flatMap((e, i) => same(e, seen.filter(([spot]) => text(spot.slice(6)) === e).map(([, [kind, of]]) => [kind, /^\d/.test(String(of)) ? text(String(of)) : of]), [i < 2 ? ["inst", GENERATOR] : ["fn", "m(): any { return 2; }"]]));
+  },
+  "what a run shows that a certificate leaves out"() {
+    const told = (text: string, says: (v: AVal) => AVal[]): string[] => {
+      const { program, source } = load("parts.ts", text), r = checkSource(program, source), seen = record(r), at = (q: number): Held[] => r.proof.at(q).flatMap((h) => says(h.value).map((value) => ({ ...h, value })));
+      return [...same("as it is", [r.status, compare(r, seen)], ["proved", []]), ...compare({ ...r, proof: { ...r.proof, at } }, seen).map((m) => `${m.where} was ${m.seen}`)];
+    };
+    // (what the library has once for all of a program is not just something from outside: what is put there others find. And a function of
+    //  the library's that is known may have been given something as one from outside)
+    const own = ["Buffer", "Function", "URL", "Math", "numbers.prototype", "Object.getPrototypeOf(numbers)", "Object.getPrototypeOf(numbers.prototype)", "Object.getPrototypeOf([])", "Object.getPrototypeOf({ })"];
+    const shared = told(`const numbers: any = Uint8Array;\nvoid [${own.join(", ")}];\n`, (v) => [v[0] === "shared" ? ["outside"] : v]);
+    const known = ["Map.prototype.get", "Object.keys", "Object.assign", "parseInt"], put = told(`const xs: any = [1]; xs.pop.held = 1;\nvoid [${known.join(", ")}];\n`, (v) => (v[0] === "outside" ? [] : [v]));
+    const without = (all: string[], seen: string[], was: string): string[] => all.filter((e) => !seen.some((m) => m.startsWith(`\`${e}\` was ${was}`)));
+    return [...same("the library's own", without(own, shared, "one of the library's own things"), []), ...same("known functions", without(known, put, "the function "), []), ...same("in all", [shared.length, put.length], [14, 5])];
   },
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);

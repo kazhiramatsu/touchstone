@@ -6,7 +6,7 @@ import { lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { NUMBERED, SYMBOLS, sources, target, type AVal } from "./ir.ts";
+import { calledFor, NUMBERED, putsOn, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
 import { plain } from "./tables.ts";
 
@@ -72,8 +72,8 @@ export interface Result {
   gaps: { why: string; node: ts.Node }[];
   /** The kernel refused what the prover thought complete: a fault of this tool, not of the program. */
   fault: string | undefined;
-  /** Something that the program made has got to code from outside, and the lowering has taken for granted that nothing does. */
-  lets?: true;
+  /** The lowering has taken for granted what the certificate does not have so: the program has to be written again, like this. */
+  again?: Meant;
 }
 
 /** Faults of the lowering that show in the program alone: a place that is read or asked about and that no instruction ever
@@ -108,8 +108,8 @@ export function position(n: ts.Node, end = false): string {
 }
 
 export function check(path: string, limit = Infinity, meant?: Meant): Result {
-  return twice((meets) => {
-    const { file, lowered } = read(path, { ...meant, meets });
+  return untilTrue((more) => {
+    const { file, lowered } = read(path, { ...meant, ...more });
     letGo();
     return answer(file, lowered, limit);
   });
@@ -121,9 +121,32 @@ function read(path: string, meant?: Meant): { file: ts.SourceFile; lowered: Lowe
   return { file: source, lowered: lower(program, source, meant) };
 }
 
-export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => twice((meets) => answer(source, lower(program, source, { ...meant, meets }), limit));
-/** The answer, and where something of the program's has got to code from outside, that for the program written with that in mind. */
-function twice(answer: (meets: boolean) => Result): Result { const r = answer(false); return r.lets ? answer(true) : r; }
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => untilTrue((more) => answer(source, lower(program, source, { ...meant, ...more }), limit));
+/** The answer for the program as it is written when nothing is taken for granted that is not so. */
+function untilTrue(answer: (meant: Meant) => Result): Result {
+  let r = answer({});
+  while (r.again) r = answer(r.again);
+  return r;
+}
+/** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
+ *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
+ *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
+export function mistaken({ program: p, meets, puts }: Lowered, proof: Proof): Meant | undefined {
+  // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
+  const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
+  const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && holds(proof, calledFor(i), theirs));
+  const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)) };
+  return now.meets === meets && now.puts === puts ? undefined : now;
+}
+const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): boolean => q !== undefined && proof.at(q).some(({ value }) => is(value));
+const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
+/** Where something from outside may be called for an array or one of the library's own things. It may put something on that under a name, for
+ *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
+export function named({ program: p, at }: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
+  const bare = (v: AVal): boolean => v[0] === "arr" || v[0] === "nums" || v[0] === "shared" || ((v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
+  const why = "calling something from outside for an array or one of the library's own things";
+  return p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => (callsOutside(proof, i) && holds(proof, calledFor(i), bare) ? [{ why, node: at[f]![n]! }] : [])));
+}
 
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
@@ -131,22 +154,22 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit });
   const base = { file, lowered, proof };
   if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
-  // (all that gets there is in the certificate, or the kernel does not take it: if this says that nothing does, nothing does)
-  if (!lowered.meets && proof.at(p.out).some(({ value: v }) => !plain(v))) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, lets: true };
+  const again = mistaken(lowered, proof);
+  if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again };
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
-  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
+  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert), more = named(lowered, proof);
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
-  if (!verdict.accepted || proof.gaps.length > 0) {
+  if (!verdict.accepted || proof.gaps.length > 0 || more.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));
     // (one expression can come to several instructions)
-    const gaps = [...new Map(proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })).map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
+    const gaps = [...new Map([...proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })), ...more].map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
     const other = verdict.refused.find(([f, n]) => !known.has(`${f}:${n}`));
     return { ...base, status: "cannot tell", goals: [], gaps,
       fault: other ? `the kernel refuses the certificate at ${position(at[other[0]]![other[1]]!)} (${p.fns[other[0]]!.code[other[1]]![0]})` :
-        proof.gaps.length === 0 ? "the kernel refuses the certificate" : undefined };
+        !verdict.accepted && proof.gaps.length === 0 ? "the kernel refuses the certificate" : undefined };
   }
   const fault = lint(lowered, proof.runs);
   if (fault) return { ...base, status: "cannot tell", goals: [], gaps: [], fault };

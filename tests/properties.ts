@@ -15,12 +15,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
-import { load } from "../src/check.ts";
+import { load, mistaken, named } from "../src/check.ts";
 import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower, type Meant } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
-import { answers, covers, leadsToPrototype, namesElement, plain, unspelled } from "../src/tables.ts";
+import { answers, covers, leadsToPrototype, namesElement, unspelled } from "../src/tables.ts";
 import { Maker, Random } from "./programs.ts";
 import "./sparing.ts";
 
@@ -46,8 +46,9 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const { program, source } = load(file);
   if ((source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length) throw new Error(`it does not parse:\n${text}`);
   const l = lower(program, source, as), proof = prove(l.program, { ...l, room });
-  if (!l.meets && proof.at(l.program.out).some((h) => !plain(h.value))) return values(text, room, { meets: true });
-  if (proof.gaps.length) return undefined;
+  const again = mistaken(l, proof);
+  if (again) return values(text, room, { ...as, ...again });
+  if (proof.gaps.length || named(l, proof).length) return undefined;
   const order = new Map<ts.Node, number>(), seen: ts.Node[] = [], nodes: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
@@ -65,7 +66,7 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
-  return { seen, nodes, as: { meets: l.meets, strangers: l.strangers }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
+  return { seen, nodes, as: { meets: l.meets, strangers: l.strangers, puts: l.puts }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
  *  round. (Any text has each in it, and it depends on which came first whether both are told.) */

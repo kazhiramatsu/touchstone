@@ -23,11 +23,11 @@ import vm from "node:vm";
 import { Console } from "node:console";
 import { Writable } from "node:stream";
 import ts from "typescript";
-import { load } from "../../src/check.ts";
+import { load, mistaken, named as unruled } from "../../src/check.ts";
 import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
-import { answers, mayNumber, plain } from "../../src/tables.ts";
+import { answers, mayNumber } from "../../src/tables.ts";
 import "../sparing.ts";
 // (a promise that a snippet rejects and nobody catches is no fault of the snippet's)
 process.on("unhandledRejection", () => { });
@@ -96,15 +96,15 @@ function run(snippets) {
   const many = snippets.length > FEW && { refused: "they are too many for one that hands something out" };
   let l = lower(program, source);
   if (l.meets && many) return many;
-  let proof = proven(l, many ? 3_000_000 : undefined);
+  let proof = proven(l, many ? 1_000_000 : undefined);
   // (`check` in src/check.ts does the same)
-  if (!l.meets && proof.at(l.program.out).some(({ value }) => !plain(value))) {
+  for (let again; (again = mistaken(l, proof)); proof = proven(l)) {
     if (many) return many;
-    l = lower(program, source, { meets: true });
-    proof = proven(l);
+    l = lower(program, source, again);
   }
   if (!proof.finished) return { refused: "more than there is room for" };
   if (proof.gaps.length) return { refused: proof.gaps.map((g) => `${g.why} in ${l.at[g.f][g.n].getText(source).slice(0, 80)}`)[0], line: source.getLineAndCharacterOfPosition(l.at[proof.gaps[0].f][proof.gaps[0].n].getStart(source)).line };
+  for (const g of unruled(l, proof)) return { refused: `${g.why} in ${g.node.getText(source).slice(0, 80)}` };
   // what the certificate has at each `see`
   const has = new Map();
   // (what an iterator gives is itself here, and an object in Node)

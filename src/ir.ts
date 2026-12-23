@@ -126,6 +126,22 @@ export interface Program {
   kept: number;
 }
 
+/** The place of what the instruction puts something on, where it may do that with a thing from outside. (`spread`, `assign` and `relink`
+ *  have no rule for one.) */
+export function putsOn(i: Instr): number | undefined {
+  switch (i[0]) {
+    case "set": case "define": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": return i[1];
+    case "update": return i[2];
+    default: return undefined;
+  }
+}
+
+/** The place of what the instruction calls something for, as the program or a rule has it (`f.call(x)`, `xs.map(f, x)`): its `this`.
+ *  (The things of a spread may begin with it.) */
+export function calledFor(i: Instr): number | undefined {
+  return i[0] === "call" ? i[3] : i[0] === "callm" && /^(call|apply|bind)$/.test(i[3]) ? i[4][0] ?? i[5] : undefined;
+}
+
 /** A value as a certificate names it: a function with the context that made it, an instance, an object and an array with
  *  the certificate's name for what made them. */
 export type AVal =
