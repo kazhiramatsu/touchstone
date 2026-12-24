@@ -1452,8 +1452,9 @@ A tsconfig is taken for what finds the modules and for the two options that make
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
 Where it stands (2026-12-24): tsc-ts with `--classes --tested-casts` has 125,534 goals, none open, 423 casts to be tested, in 40 seconds with
-2 GB. For all its types it has 194,828 goals: 130,045 proved, 873 in part, 8,236 never reached, 55,223 open, in 65 seconds with 2.5 GB. Of the
-open ones some 33,000 are open for undefined alone, which is mostly `xs[i]`. The kernel is 1,425 lines, its rules, tables and the
+2 GB. For all its types it has 194,828 goals: 129,884 proved, 873 in part, 8,236 never reached, 55,384 open, in 65 seconds with 2.5 GB. Of the
+open ones some 33,000 are open for undefined alone, which is mostly `xs[i]`. Of 470 programs of garnet's
+fixtures 88 have every goal proved, 12 some in part, 337 one or more open, and 32 cannot be told; no answer was wrong. The kernel is 1,425 lines, its rules, tables and the
 form of programs 2,371, the proof 5,875.
 
 ## Others

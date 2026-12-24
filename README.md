@@ -212,7 +212,7 @@ Large programs are possible where their casts are taken for tests. A TypeScript 
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 40 seconds with 2 GB:
 asked for its classes (`--classes`) nothing is open, and 423 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types it has 194,828 goals, of which 55,223 are open:
+everything through, more comes together in it than there is room for. Asked for all its types it has 194,828 goals, of which 55,384 are open:
 some 33,000 of them for undefined alone, mostly an `xs[i]` that nothing tests.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a

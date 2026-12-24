@@ -7,4 +7,4 @@ class D extends (F as any) { }
 const f: any = F, d: any = D, n = Math.random();
 f[n] = new G();
 const x: A = d[n];
-console.log(typeof x);
+console.log(x !== undefined);
