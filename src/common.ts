@@ -21,7 +21,9 @@ const reachable = (): ReadonlySet<string> => {
   return names;
 };
 /** What Node's own functions look for in what they are given, or in options that they make themselves, and no declaration here has. */
-const OPTIONS_OF_NODE = ["showHidden", "depth", "colors", "customInspect", "showProxy", "maxArrayLength", "maxStringLength", "breakLength", "compact", "sorted", "getters", "numericSeparator", "stylize", "seen", "budget", "ref", "signal", "type", "data", "buffer", "encoding", "code", "errors", "cause"];
+const OPTIONS_OF_NODE = ["showHidden", "depth", "colors", "customInspect", "showProxy", "maxArrayLength", "maxStringLength", "breakLength", "compact", "sorted", "getters", "numericSeparator", "stylize", "seen", "budget", "ref", "signal", "type", "data", "buffer", "encoding", "code", "errors", "cause",
+  // (`process` has these only once somebody has said them)
+  "noDeprecation", "throwDeprecation", "traceDeprecation", "traceProcessWarnings"];
 /** What the library is said to look for by the declarations that TypeScript has of it: all that the language's have, and of the web's what
  *  is an option of something that Node has as well. */
 const OF_THE_WEB = /^(Request|Response|Headers|Fetch|Abort|(\w*Event|EventListener|AddEventListener)(Options|Init)$|TextDecode|TextEncode|StructuredSerialize|Blob|File|Queuing|Stream|Readable|Writable|Transform|Underlying|Performance|URL|Compression)/;
