@@ -14,5 +14,5 @@
     "mutate": "mutator"
   },
   "dependencies": { "typescript": "5.9.3" },
-  "devDependencies": { "@mizchi/mutator": "0.5.9", "@types/node": "^24.0.0", "vitest": "5.1.2" }
+  "devDependencies": { "@mizchi/mutator": "0.5.14", "@types/node": "^24.0.0", "vitest": "5.1.2" }
 }

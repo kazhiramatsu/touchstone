@@ -152,8 +152,11 @@ that was missing: nothing held the report word for word, no test assigned a test
 out of an array inside its own class. Others showed a condition that decided nothing, and it is gone: special cases
 for `super`, for writing to an enum, for what the `default` of a `switch` rules out. One was a limit: a type nested
 more than twenty deep was asked for nothing, without a word. 26 are left that no answer can show, and
-`mutator.accepted.json` has their reasons. `tests/parts.ts` tests what no program brings out: a kernel that answers
-otherwise, a place that the lowering forgets to write.
+`mutator.accepted.json` has their reasons. mutator counts a run that is out of time as a fault that a test has seen: in the
+run of 2026-12-24 1,764 of some 2,150 were, and it was green all the same. The version then in use (0.5.9) took the loading of
+the test file for a part of the time that a run may take, and after each run that was late it loaded everything anew. 0.5.14
+does not, and `tests/ran.ts` fails a run of which more than a quarter is late. `tests/parts.ts` tests what no program
+brings out: a kernel that answers otherwise, a place that the lowering forgets to write.
 
 A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.
