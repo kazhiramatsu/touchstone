@@ -42,12 +42,12 @@ jobs:
         with: { name: kernel, path: kernel/.lake/build/bin/touchstone-kernel, retention-days: 3 }
 
   kernel-faults:
-    name: faults in the kernel (${{ matrix.third }})
+    name: faults in the kernel (${{ matrix.fifth }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { third: [1, 2, 3] }
+      matrix: { fifth: [1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -61,7 +61,7 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - run: cd kernel && lake build
-      - run: python3 kernel/tests/mutants.py -j4 --shard ${{ matrix.third }}/3
+      - run: python3 kernel/tests/mutants.py -j4 --shard ${{ matrix.fifth }}/5
 
   tests:
     needs: kernel
