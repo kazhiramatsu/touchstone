@@ -1,4 +1,4 @@
-// open: 4:46, 4:79, 6:32, 6:52, 6:79, 8:49, 8:85, 9:36, 9:46, 10:7, 10:29, 12:51, 13:12, 13:34, 18:56, 19:81, 23:59, 23:62, 23:100, 29:42, 29:65, 32:40, 32:102, 35:60
+// open: 4:46, 4:79, 6:32, 6:52, 6:79, 8:49, 8:85, 9:36, 9:46, 10:7, 10:29, 12:51, 13:12, 13:34, 18:56, 19:81, 29:42, 29:65, 32:40, 32:102, 35:60
 // What a generator yields, returns and is handed by `next`, and what may happen while it waits.
 class A { a: string = "a"; } class B { b: string = "b"; }
 function* some(): Generator<A, A, A> { const got = yield new A(); console.log(got?.a); yield new A(); return new A(); }

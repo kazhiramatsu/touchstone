@@ -4,5 +4,5 @@
 class A { a = 1; }
 class B { b = 2; }
 class C { c = 3; }
-const made: unknown[] = [new A(), new B(), new C()];
+const made: unknown[] = []; made.push(new A(), new B(), new C());
 for (const k of [0, 1]) console.log(made[k] as A | B);

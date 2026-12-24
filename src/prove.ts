@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, upper } from "./tables.ts";
+import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -287,6 +287,7 @@ class Prover {
   private readonly copied = new Set<string>();
   private readonly thrown: Holder;
   private readonly coerced: Holder;
+  private readonly shrunk: Holder;
   /** What code from outside has got hold of; and the module's instructions that say what it does with that. */
   private gone: Holder = 0;
   /** What the library keeps where the program can find it again. */
@@ -302,8 +303,9 @@ class Prover {
   /** Which holder goes on to which other, by the turn too; and of which a step has said that nothing but what is plain may be there. */
   private readonly laid = new Pairs();
   private readonly needed = new Pairs();
+  private readonly lengthWatched = new Pairs();
   /** What the search alone needs of all that, and what tells what it has found. */
-  private readonly passing = [this.takers, this.readers, this.turned, this.steps, this.laid, this.needed, this.rested, this.accessed];
+  private readonly passing = [this.takers, this.readers, this.turned, this.steps, this.laid, this.needed, this.lengthWatched, this.rested, this.accessed];
   private readonly lasting = [this.holders, this.values, this.arrivals, this.edges, this.origins, this.slots, this.enters];
   size = 0;
   private looks = 0;
@@ -348,6 +350,7 @@ class Prover {
     this.placeOf = Int32Array.from(p.home, (f) => this.placesOf[f]!++);
     this.thrown = this.holder(THROWN);
     this.coerced = this.holder();
+    this.shrunk = this.holder();
     const theirs = p.fns[0]!.code.findIndex((i) => i[0] === "outside" && i[1] === p.out);
     this.meets = theirs >= 0;
     this.theirs = new Set(p.fns[0]!.code.flatMap((i, n) => ((this.meets && n >= theirs) || target(i) === p.out || sources(i).includes(p.out) ? [n] : [])));
@@ -419,6 +422,7 @@ class Prover {
       coerced: set(this.coerced),
       evals: [...this.evals].map(([c, h]) => [c, this.values.all(h)]),
       deleted: [...this.deleted].map(([v, ks]): [number, (string | null)[]] => [v, ks.has(null) ? [null] : [...ks]]),
+      shrunk: set(this.shrunk),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
     const linked = new Map(cert.links.map(([v]) => [this.vals[v]!.join(" "), this.links.get(v)!]));
@@ -455,6 +459,7 @@ class Prover {
       finds: Map<number, number[]>;
       evals: Map<number, number[]>;
       deleted: Map<number, (string | null)[]>;
+      shrunk: Set<number>;
       comes: number[];
       foreign: number[];
       shared: number[];
@@ -477,6 +482,7 @@ class Prover {
       const finds = new Map<number, number[]>(cert.finds.map(([v, s]) => [v, cert.sets[s]!]));
       const evals = new Map<number, number[]>(cert.evals);
       const deleted = new Map<number, (string | null)[]>(cert.deleted);
+      const shrunk = new Set<number>(cert.sets[cert.shrunk]!);
       const valIds = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i]));
       const idOf = (v: AVal): number => valIds.get(v.join("\u0000")) ?? -1;
       const gone = this.values.all(this.gone), keptVals = this.values.all(this.keeps);
@@ -484,7 +490,7 @@ class Prover {
       const foreignIds = this.outside.filter((i) => i >= 0);
       const sharedIds = sharedId >= 0 ? [...foreignIds, sharedId] : foreignIds;
       const comes = [...foreignIds, ...gone, ...keptVals];
-      idx = { everywhere, fields, elems, getters, links, finds, evals, deleted, comes, foreign: foreignIds, shared: sharedIds, undefId, nullId, numId, sharedId, outsideId };
+      idx = { everywhere, fields, elems, getters, links, finds, evals, deleted, shrunk, comes, foreign: foreignIds, shared: sharedIds, undefId, nullId, numId, sharedId, outsideId };
       return idx;
     };
     // (whether a value satisfies a type is decided once: many places ask it of the same ones)
@@ -517,6 +523,7 @@ class Prover {
         return [...base, ...looseOf(v, namesElement(k))];
       };
       const isDel = (v: number, k: string): boolean => { const ds = ix.deleted.get(v); return ds !== undefined && (ds.includes(null) || ds.includes(k)); };
+      const isShr = (v: number): boolean => ix.shrunk.has(v);
       const foundOf = (v: number): number[] => ix.finds.get(v) ?? [];
       const protosAbove = (v: number): number[] => {
         const a = cert.vals[v]!;
@@ -568,7 +575,7 @@ class Prover {
           }
           case "born": {
             const h = v >= 0 ? toV(heldOf(v, k)) : [];
-            return v >= 0 && isDel(v, k) ? [["undef"], ...h, ...toV(inherited(v, k))] : h;
+            return v >= 0 && (isDel(v, k) || isShr(v)) ? [["undef"], ...h, ...toV(inherited(v, k))] : h;
           }
           case "library": return [["undef"], ["outside"], ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : []), ...shared];
           case "static": return [...toV(ix.foreign), ...(v >= 0 ? toV(heldOf(v, k)) : []), ...shared];
@@ -1323,6 +1330,23 @@ class Prover {
       if (k === null) this.bornWaiters.delete(v);
     }
   }
+  private isShrunk(v: number): boolean {
+    if (this.values.has(this.shrunk, v) || this.deleted.get(v)?.has(null)) return true;
+    let ws = this.bornWaiters.get(v);
+    if (!ws) this.bornWaiters.set(v, (ws = new Set()));
+    ws.add(this.now);
+    if (this.refusal) this.refusal.lacks = true;
+    return false;
+  }
+  private markShrunk(v: number): void {
+    if (this.vals[v]![0] !== "arr" || this.deleted.get(v)?.has(null) || this.values.has(this.shrunk, v)) return;
+    this.put(this.shrunk, v);
+    const ws = this.bornWaiters.get(v);
+    if (ws) {
+      this.woken++;
+      for (const s of ws) this.wakeAnew(s);
+    }
+  }
   private isMemberDeleted(v: number, k: string): boolean {
     if (this.isDeleted(v, k)) return true;
     const a = this.vals[v]!;
@@ -1355,6 +1379,8 @@ class Prover {
         if (this.isDeleted(v, k)) {
           one(this.flat[0]!);
           for (const h of this.inherited(v, k)) all(h);
+        } else if (a[0] === "arr" && this.isShrunk(v)) {
+          one(this.flat[0]!);
         }
         return true;
       case "member": {
@@ -1419,7 +1445,20 @@ class Prover {
       // (its own property is stored where it has one, or no longer finds the accessor: a prototype above it may have been given
       //  a value in the accessor's place)
       case "accessor": if ([...this.kept(v, k), ...this.inherited(v, k)].some((h) => this.any(h)) || this.found(v).length) this.flow(this.to(s), this.fieldOf(v, k)); return;
-      case "length": if (this.vals[v]![0] === "arr") this.markDeleted(v, null); this.coerce(this.to(s)); return;
+      case "length":
+        if (this.vals[v]![0] === "arr") {
+          const h = this.to(s);
+          if (this.lengthWatched.add(h, v)) {
+            this.lay(h, this.thrown, this.turn((w) => {
+              const b = this.vals[w]!;
+              if (b[0] === "const" && b[1] === "num" && b[2] === "0") this.markShrunk(v);
+              else this.markDeleted(v, null);
+              return -1;
+            }));
+          }
+        }
+        this.coerce(this.to(s));
+        return;
       case "flat": this.needsFlat(this.to(s), v); return;
       case "out": this.goes(this.to(s)); return;
       case "typedStore": this.goes(this.to(s)); this.flow(this.to(s), this.fieldOf(v, k)); return;
@@ -1750,7 +1789,7 @@ class Prover {
         if (i[3] !== null) for (const v of this.fresh(this.to(i[3]))) { const a = this.vals[v]!; if (a[0] !== "cls" || a[1] !== this.p.classes[i[2]]!.parent) this.gap(`extending ${this.name(v)}`); }
         return;
       case "obj": this.put(this.to(i[1]), this.val(i[2] ? ["obj", this.site(), i[2]] : ["obj", this.site()])); return;
-      case "arr": this.put(this.to(i[1]), this.val(["arr", this.site()])); return;
+      case "arr": this.put(this.to(i[1]), this.val(i[2] ? ["arr", this.site(), i[2]] : ["arr", this.site()])); return;
       case "nums": this.put(this.to(i[1]), this.val(["nums"])); return;
       case "outside": this.theirOwn(this.to(i[1])); return;
       case "typed": this.inhabitInto(i[2], this.to(i[1])); return;
@@ -1812,6 +1851,7 @@ class Prover {
           this.linked(v, this.val(now));
         }
       } return;
+      case "shrink": for (const v of this.fresh(this.to(i[1]))) this.markShrunk(v); return;
       case "protoOf": for (const v of this.fresh(this.to(i[2]))) {
         const a = this.vals[v]!, d = this.to(i[1]), shared = this.val(["shared"]), parent = a[0] === "inst" || a[0] === "proto" || a[0] === "cls" ? this.p.classes[a[1]]!.parent : null;
         switch (a[0]) {
@@ -1850,7 +1890,10 @@ class Prover {
       case "define": for (const v of this.fresh(this.to(i[1]))) {
         const a = this.vals[v]!;
         if (isOutside(a)) { this.goes(this.to(i[3])); if (a[0] === "typed") this.flow(this.to(i[3]), this.fieldOf(v, i[2])); }
-        else if (this.t.defines(a, i[2])) this.flow(this.to(i[3]), this.keptAt(v, i[2])); else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
+        else if (this.t.defines(a, i[2])) {
+          if (a[0] === "arr" && namesElement(i[2]) && !isIndexBelow(i[2], a[2] ?? 0)) this.markDeleted(v, null);
+          this.flow(this.to(i[3]), this.keptAt(v, i[2]));
+        } else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
       } return;
       case "preset": for (const v of this.fresh(this.to(i[1]))) {
         if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else this.gap(`the library's ${i[2]} of ${this.name(v)}`);
@@ -1863,9 +1906,20 @@ class Prover {
       } return;
       case "getSuper": { const o = this.to(i[2]); this.overHome(o, this.to(i[3]), i[4], (v, b) => this.readInto(i[1], b, i[4], o, v)); return; }
       case "index": this.cross(this.to(i[2]), this.to(i[3]), (v, x) => {
-        const a = this.vals[x]!, d = this.to(i[1]);
-        switch (this.t.index(this.vals[v]!, a)) {
-          case "elem": this.put(d, this.flat[0]!); for (const h of a[0] === "const" ? this.at(v, a[2]) : [this.numbered(v)]) this.flow(h, d); break;
+        const o = this.vals[v]!, a = this.vals[x]!, d = this.to(i[1]);
+        switch (this.t.index(o, a)) {
+          case "elem": {
+            let needUndef: boolean;
+            if (i[4]) {
+              needUndef = !((a[0] === "const" || a[0] === "prim") && a[1] === "num") || this.isSparse(v);
+            } else {
+              const hit = arrHit(o, a);
+              needUndef = hit === undefined || this.isDeleted(v, hit) || this.isShrunk(v);
+            }
+            if (needUndef) this.put(d, this.flat[0]!);
+            for (const h of a[0] === "const" ? this.at(v, a[2]) : [this.numbered(v)]) this.flow(h, d);
+            break;
+          }
           case "key": {
             const ks = keysOf(a);
             this.put(d, this.flat[0]!);
@@ -1884,7 +1938,15 @@ class Prover {
         const a = this.vals[x]!;
         switch (this.t.index(this.vals[v]!, a)) {
           case "elem": this.markDeleted(v, null); this.flow(this.to(i[3]), a[0] === "const" ? this.keptAt(v, a[2]) : this.elemsOf(v)); break;
-          case "key": { const ks = keysOf(a); this.asks(x, this.to(i[2])); if (ks) for (const k of ks) this.storeInto(v, k, i[3], this.to(i[1])); else this.storeAny(v, a[0] === "prim" ? a[1] : "str", i[3], this.to(i[1])); break; }
+          case "key": {
+            const ks = keysOf(a);
+            this.asks(x, this.to(i[2]));
+            if (ks) for (const k of ks) {
+              if (this.vals[v]![0] === "arr" && (namesElement(k) || k === "length")) this.markDeleted(v, null);
+              this.storeInto(v, k, i[3], this.to(i[1]));
+            } else this.storeAny(v, a[0] === "prim" ? a[1] : "str", i[3], this.to(i[1]));
+            break;
+          }
           case "char": case "throws": break;
           case "number": this.coerce(this.to(i[3])); break;
           case "flat": this.needsFlat(this.to(i[3]), v); break;

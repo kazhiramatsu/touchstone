@@ -1,4 +1,4 @@
-// open: 4:11, 10:54, 11:6, 12:6, 13:6, 14:6, 15:44, 17:6, 20:6, 25:6, 26:6, 28:6, 33:6, 36:52, 38:67, 41:6, 42:6, 43:53, 45:53, 47:60
+// open: 4:11, 11:6, 12:6, 13:6, 14:6, 15:44, 17:6, 20:6, 25:6, 28:6, 33:6, 36:52, 38:67, 41:6, 42:6, 43:53, 45:53, 47:60
 // What an array is given in place of a method is found there, and called by whoever calls the method or makes a text of the array.
 class A { a = 1; }
 class B { b = 1; }

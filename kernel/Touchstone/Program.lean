@@ -166,7 +166,7 @@ inductive Instr where
   /-- the class statement: `sup` holds the value of the expression after `extends` -/
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)
   | obj (d : PlaceId) (sh : ShapeId := 0)
-  | arr (d : PlaceId)
+  | arr (d : PlaceId) (len : Nat := 0)
   /-- something of the library's or of other code outside the program (JSON, an object that the library makes): a value of its
   own, or what has gone out before -/
   | outside (d : PlaceId)
@@ -205,13 +205,15 @@ inductive Instr where
   /-- `delete o.k`, of whatever name where there is none: the object's own property goes. (What a read gives may be undefined
   anyway; of a prototype it may be what those above it have) -/
   | delete (o : PlaceId) (k : Option Key)
+  /-- an array's length may decrease without introducing holes (`pop`, `shift`, `splice`) -/
+  | shrink (o : PlaceId)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
   | setter (o : PlaceId) (k : Key) (s : PlaceId)
   /-- `super.k`: what the thing at `u` has under the name, read for the one at `o`, which is `this` for its getter -/
   | getSuper (d o u : PlaceId) (k : Key)
-  /-- `o[i]` -/
-  | index (d o i : PlaceId)
+  /-- `o[i]` (`inBounds`: the lowering verified `0 <= i < o.length` for an integer `i` with no intervening length shrink) -/
+  | index (d o i : PlaceId) (inBounds : Bool := false)
   | setIndex (o i s : PlaceId)
   /-- the object gets a property of its own under the name that `i` spells: a field whose name is worked out -/
   | defineIndex (o i s : PlaceId)

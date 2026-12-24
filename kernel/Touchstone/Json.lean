@@ -127,7 +127,8 @@ def instr (j : Json) : M Instr := do
   | [.str "cls", d, c, sup] => pure (.cls (← nat d) (← nat c) (← opt sup))
   | [.str "obj", d] => pure (.obj (← nat d) 0)
   | [.str "obj", d, sh] => pure (.obj (← nat d) (← nat sh))
-  | [.str "arr", d] => pure (.arr (← nat d))
+  | [.str "arr", d] => pure (.arr (← nat d) 0)
+  | [.str "arr", d, len] => pure (.arr (← nat d) (← nat len))
   | [.str "outside", d] => pure (.outside (← nat d))
   | [.str "typed", d, tid] => pure (.typed (← nat d) (← nat tid))
   | [.str "nums", d] => pure (.nums (← nat d))
@@ -143,12 +144,14 @@ def instr (j : Json) : M Instr := do
   | [.str "home", d, c] => pure (.home (← nat d) (← nat c))
   | [.str "target", d, o] => pure (.target (← nat d) (← nat o))
   | [.str "delete", o, k] => pure (.delete (← nat o) (← match k with | .null => pure none | k => some <$> k.getStr?))
+  | [.str "shrink", o] => pure (.shrink (← nat o))
   | [.str "define", o, .str k, s] => pure (.define (← nat o) k (← nat s))
   | [.str "preset", o, .str k, s] => pure (.preset (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
   | [.str "getSuper", d, o, u, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat u) k)
-  | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i))
+  | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i) false)
+  | [.str "index", d, o, i, .bool b] => pure (.index (← nat d) (← nat o) (← nat i) b)
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s))
   | [.str "defineIndex", o, i, s] => pure (.defineIndex (← nat o) (← nat i) (← nat s))
   | [.str "accessorIndex", o, i, s, .bool get] => pure (.accessorIndex (← nat o) (← nat i) (← nat s) get)
@@ -260,7 +263,8 @@ def aval (j : Json) : M AVal := do
   | [.str "proto", c] => pure (.proto (← nat c))
   | [.str "obj", s] => pure (.obj 0 (← nat s))
   | [.str "obj", s, sh] => pure (.obj (← nat sh) (← nat s))
-  | [.str "arr", s] => pure (.arr (← nat s))
+  | [.str "arr", s] => pure (.arr 0 (← nat s))
+  | [.str "arr", s, len] => pure (.arr (← nat len) (← nat s))
   | [.str "nums"] => pure .nums
   | [.str "outside"] => pure .outside
   | [.str "typed", tid] => pure (.typed (← nat tid))
@@ -319,7 +323,8 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let deleted ← rows "deleted" (fun m r => match r with
     | [a, ks] => some do pure (m.insert (← val a) (← list optKey ks))
     | _ => none) {}
-  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals, deleted }
+  let shrunk ← one h "shrunk" set
+  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals, deleted, shrunk }
 
 -- the program as it was understood
 
@@ -373,7 +378,7 @@ def ofInstr : Instr → Json
   | .fn d f => row "fn" [ofNat d, ofNat f]
   | .cls d c sup => row "cls" [ofNat d, ofNat c, ofOpt sup]
   | .obj d sh => row "obj" (if sh = 0 then [ofNat d] else [ofNat d, ofNat sh])
-  | .arr d => row "arr" [ofNat d]
+  | .arr d len => row "arr" (if len = 0 then [ofNat d] else [ofNat d, ofNat len])
   | .outside d => row "outside" [ofNat d]
   | .typed d tid => row "typed" [ofNat d, ofNat tid]
   | .nums d => row "nums" [ofNat d]
@@ -389,12 +394,13 @@ def ofInstr : Instr → Json
   | .home d c => row "home" [ofNat d, ofNat c]
   | .target d o => row "target" [ofNat d, ofNat o]
   | .delete o k => row "delete" [ofNat o, match k with | some k => .str k | none => .null]
+  | .shrink o => row "shrink" [ofNat o]
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .preset o k s => row "preset" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
   | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
   | .getSuper d o u k => row "getSuper" [ofNat d, ofNat o, ofNat u, .str k]
-  | .index d o i => row "index" [ofNat d, ofNat o, ofNat i]
+  | .index d o i b => row "index" (if b then [ofNat d, ofNat o, ofNat i, .bool true] else [ofNat d, ofNat o, ofNat i])
   | .setIndex o i s => row "setIndex" [ofNat o, ofNat i, ofNat s]
   | .defineIndex o i s => row "defineIndex" [ofNat o, ofNat i, ofNat s]
   | .accessorIndex o i s get => row "accessorIndex" [ofNat o, ofNat i, ofNat s, .bool get]

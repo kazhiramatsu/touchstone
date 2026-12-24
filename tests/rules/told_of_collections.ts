@@ -22,7 +22,7 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open
   7:46  the argument `value` has to be A
       it can be B
         made 6:18, `bad` 6:7
-      and so are open: what comes of `m.get(1)` 8:18; the parameter `v` 14:12
+      and so are open: what comes of `m.get(1)` 8:18; the variable `v` 8:70; the parameter `v` 14:12
 
   13:79  the variable `l` has to be L
       it can be B
@@ -45,12 +45,6 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open
       it can be an array that the library makes
         made 8:56, a value 8:56
 
-  8:70  the variable `v` has to be A
-      it can be undefined
-        made 8:70
-      it can be B
-        made 6:18, `bad` 6:7, `value` 7:46, a value 8:70, an element 8:70
-
   9:7  the object of `{ held, list: [first], none = bad }` has to be { held: A; list: A[]; none?: A | undefined; }
       it can be the object made at 11:16
         made 11:16
@@ -64,8 +58,6 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open
         made 11:35, kept in .list 9:15
 
   9:24  the variable `first` has to be A
-      it can be undefined
-        made 9:24
       it can be B
         made 6:18, `bad` 6:7, an element 9:24
 

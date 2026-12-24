@@ -1,4 +1,4 @@
-// open: 16:7, 16:27, 16:49, 16:71, 33:46, 35:7, 41:45, 42:13
+// open: 16:7, 16:27, 16:49, 16:71, 35:7, 41:45
 // Every call of a function has places of its own: what one call is given, makes and gives back is not what another does.
 // Nothing here is wrong but where it says so: there a value does come from another call.
 class A { a: string = "a"; me(): this { return this; } }

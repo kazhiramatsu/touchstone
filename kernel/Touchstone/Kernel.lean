@@ -36,7 +36,7 @@ inductive AVal where
   | inst (c : ClassId) (s : Nat)
   | proto (c : ClassId)
   | obj (sh : ShapeId) (s : Nat)
-  | arr (s : Nat)
+  | arr (len : Nat) (s : Nat)
   | nums
   | outside
   | typed (tid : TypeId)
@@ -92,7 +92,7 @@ def sort : AVal → VSort
   | inst c _ => .inst c
   | proto c => .proto c
   | obj sh _ => .obj sh
-  | arr _ => .arr
+  | arr len _ => .arr len
   | nums => .nums
   | outside => .outside
   | typed tid => .typed tid
@@ -165,6 +165,12 @@ def bitwise (op : Bitwise) (a b : AVal) : AVal :=
   let z := op.known a.word b.word
   if z.1 = 0 then .prim .num else .like [(.bits z.1 z.2, true)]
 
+/-- Does indexing array `a` by constant numeric index `j` definitely hit an initial element `k < len`? -/
+def arrHit (a j : AVal) : Option Key :=
+  match a, j with
+  | .arr len _, .const q => if q.kind = .num && isIndexBelow q.text len then some q.text else none
+  | _, _ => none
+
 end AVal
 
 structure Cert where
@@ -199,6 +205,8 @@ structure Cert where
   evals : Std.HashMap ClassId (List Ctx)
   /-- the properties an object may have lost by deletion, setter replacement, or escape (`none`: any property) -/
   deleted : Std.HashMap AVal (List (Option Key)) := {}
+  /-- the arrays whose length may have been reduced (`pop`, `shift`, `splice`, `.length = 0`) -/
+  shrunk : List AVal := []
 
 /-- The one list and the other: the one itself where there is no other, and not another list that is like it. -/
 def cat (S T : List AVal) : List AVal := if T.isEmpty then S else if S.isEmpty then T else S ++ T
@@ -251,22 +259,23 @@ there. (An object that a literal has made can have it all the same, with what is
 def unspelled (a : AVal) (k : Key) : Bool := !a.sort.isObj && (leadsToPrototype k || leadsToShared k)
 /-- What the object may hold under any name of the kind. (An array keeps its elements apart from the rest.) -/
 def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
-  if a.sort = .arr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
+  if a.sort.isArr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
   else cat (c.elemsOf a) (if num then c.numberedOf a else [])
 def takenOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup taken).getD []
 /-- What it may hold under the name, with what it may hold under any. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
   cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
-    if a.sort = .arr ∧ arrayKeeps k = false then c.takenOf a else c.looseOf a (namesElement k))
+    if a.sort.isArr ∧ arrayKeeps k = false then c.takenOf a else c.looseOf a (namesElement k))
 /-- Those by themselves. -/
 def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
   ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
-    if a.sort = .arr then [if arrayKeeps k then c.looseOf a (namesElement k) else c.takenOf a] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
+    if a.sort.isArr then [if arrayKeeps k then c.looseOf a (namesElement k) else c.takenOf a] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 def deletedOf (c : Cert) (a : AVal) : List (Option Key) := c.deleted.getD a []
 def isDeleted (c : Cert) (a : AVal) (k : Key) : Bool :=
   let ds := c.deletedOf a
   ds.contains none || ds.contains (some k)
+def isShrunk (c : Cert) (a : AVal) : Bool := c.shrunk.contains a
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
 def «at» (p : Program) (c : Cert) (q : PlaceId) (x : Ctx) : Ctx :=
@@ -353,7 +362,7 @@ def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
   f (c.elemsOf a) && (c.fieldsOf a).all fun e => !namesElement e.1 || f e.2
 /-- Every indexed element (including `numberedOf` for non-arrays like `typed`). -/
 def everyIndex (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
-  everyElem c a f && (a.sort == .arr || f (c.numberedOf a))
+  everyElem c a f && (a.sort.isArr || f (c.numberedOf a))
 
 /-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
 def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
@@ -571,7 +580,7 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
   | .own => some (.undef :: (heldOf p c a k ++ inherited p c a k))
   | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
       else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
-  | .born => some (if c.isDeleted a k then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
+  | .born => some (if c.isDeleted a k || c.isShrunk a then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
   | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k ++ sharedOf p a k))
   | .static => some (foreignVals ++ (heldOf p c a k ++ sharedOf p a k))
   | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)
@@ -645,7 +654,7 @@ def keysOf : AVal → Option (List Key)
   | _ => none
 
 /-- All that stands at the place are arrays that the program has made, and this holds of them. -/
-def arrays (S : List AVal) (f : AVal → Bool) : Bool := S.all fun u => decide (u.sort = .arr) && f u
+def arrays (S : List AVal) (f : AVal → Bool) : Bool := S.all fun u => u.sort.isArr && f u
 
 /-- What context `x` hands over comes to the parameters of context `y`, which runs the function, and what is beyond them to
 its rest array. -/
@@ -770,10 +779,11 @@ def accessorsAny (p : Program) (a : AVal) : Bool := definesAny p a && !isFn a
 /-- What stands at `s` is stored there, where no setter takes it. -/
 def keepsOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
   match storeOf p a.sort k with
-  | .field => sub (c.seen p x s) (c.fieldOf a k) && (!(a.sort == .arr && namesElement k) || (c.deletedOf a).contains none)
+  | .field => sub (c.seen p x s) (c.fieldOf a k) && (!(a.sort.isArr && namesElement k) || (c.deletedOf a).contains none)
   | .accessor =>
       (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
-  | .length => coercible c (c.seen p x s) && (a.sort != .arr || (c.deletedOf a).contains none)
+  | .length => coercible c (c.seen p x s) && (!a.sort.isArr || (c.seen p x s).all fun w =>
+      if w == .const ⟨.num, "0"⟩ then c.isShrunk a || (c.deletedOf a).contains none else (c.deletedOf a).contains none)
   | .out => sub (c.seen p x s) (c.outs p)
   | .typedStore => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.fieldOf a k)
   | .flat => sub (c.seen p x s) flatVals
@@ -820,7 +830,7 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
       anyOk p c b w (c.seen p x d) && callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d)
   else match a with
     | .typed tid => everyValue c a (sub · (c.seen p x d)) && sub (typedAnyReadVals p c tid w) (c.seen p x d)
-    | _ => (a.sort != .arr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
+    | _ => (!a.sort.isArr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
         sub (answer p c a) (c.seen p x d)
 
 /-- The array takes these under a name that is a text of which nobody knows more: an element's, its length, or another. -/
@@ -844,7 +854,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .nums => sub (c.seen p x s) flatVals
     | .outside => sub (c.seen p x s) (c.outs p)
     | .typed _ => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
-    | .arr => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
+    | .arr _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
 /-- Reads under such a name of each of these objects, as `getAnyOk` has it of one. What many of them find is gone through once,
@@ -1023,7 +1033,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | .cls r => decide (p.parent q = some r)
           | _ => false
   | .obj d sh => (c.seen p x d).contains (.obj sh (c.siteAt x n))
-  | .arr d => (c.seen p x d).contains (.arr (c.siteAt x n))
+  | .arr d len => (c.seen p x d).contains (.arr len (c.siteAt x n))
   | .outside d => sub (c.outs p) (c.seen p x d)
   | .typed d tid => sub (inhabit p c tid) (c.seen p x d)
   | .nums d => (c.seen p x d).contains .nums
@@ -1053,13 +1063,17 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | some (f, e) => p.makes f != .objects || (c.seen p x d).contains (.fn f e)
       | none => true
   | .delete o k => (c.seen p x o).all fun a =>
-      ((!a.sort.bag && a.sort != .arr) || (c.deletedOf a).contains k || (c.deletedOf a).contains none) &&
+      ((!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains k || (c.deletedOf a).contains none) &&
       match lossOf p a.sort k with
       | .nothing => true
       | .above q => (c.linksOf a).contains (match q with | some q => .proto q | none => .null)
       | .unknown => false
+  | .shrink o => (c.seen p x o).all fun a => !a.sort.isArr || c.isShrunk a || (c.deletedOf a).contains none
   | .define o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) && (!a.sort.isTyped || sub (c.seen p x s) (c.fieldOf a k)) else
-      definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
+      definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k) &&
+      match a.sort with
+      | .arr len => !namesElement k || isIndexBelow k len || (c.deletedOf a).contains none
+      | _ => true
   | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
@@ -1067,11 +1081,17 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       (!a.sort.bag || (c.deletedOf a).contains (some k) || (c.deletedOf a).contains none) &&
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o u k => (c.seen p x u).all fun b => b.sort.upper && (c.seen p x o).all fun a => superOk p c x n b a k d
-  | .index d o i =>
+  | .index d o i inBounds =>
       let known := anyKinds p c x n (c.seen p x o) (c.seen p x i) d
       (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
-      | .elem => (c.seen p x d).contains .undef &&
+      | .elem =>
+          let needUndef :=
+            if inBounds then j.sort != .prim .num || !(c.deletedOf a).isEmpty
+            else match a.arrHit j with
+              | some k => c.isDeleted a k || c.isShrunk a
+              | none => true
+          (!needUndef || (c.seen p x d).contains .undef) &&
           match j with
           | .const q => sub (c.fieldOf a q.text) (c.seen p x d)
           | _ => everyElem c a (sub · (c.seen p x d))
@@ -1093,7 +1113,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | _ => sub (c.seen p x s) (c.elemsOf a)
       | .key => coercible c [j] &&
           match keysOf j with
-          | some ks => ks.all (storeOk p c x n a · s)
+          | some ks => ks.all fun k => storeOk p c x n a k s && (!a.sort.isArr || !(namesElement k || k == "length") || (c.deletedOf a).contains none)
           | none => storeAnyOk p c x n a (kindOf j) s
       | .char | .throws => true
       | .number => coercible c (c.seen p x s)
@@ -1101,17 +1121,17 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .plain => a.sort != .outside || sub (c.seen p x s) (c.outs p)
   | .defineIndex o i s => (c.seen p x o).all fun a =>
       (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j =>
-      coercible c [j] && (a.sort != .arr || (c.deletedOf a).contains none) &&
+      coercible c [j] && (!a.sort.isArr || (c.deletedOf a).contains none) &&
       (if a.sort.isTyped then
         match keysOf j with
         | some ks => ks.all fun k => sub (c.seen p x s) (c.fieldOf a k)
         | none => sub (c.seen p x s) (c.elemsOf a)
       else a.sort.isOutside || match keysOf j with
-      | some ks => ks.all fun k => if a.sort = .arr ∧ k = "length" then coercible c (c.seen p x s) else
+      | some ks => ks.all fun k => if a.sort.isArr ∧ k = "length" then coercible c (c.seen p x s) else
           definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
       | none => let num := decide (kindOf j = .num ∨ kindOf j = .big ∨ kindOf j = .sym)
-          if a.sort = .arr ∧ num = false then takesAny c a (c.seen p x s) else
-            (definesAny p a || a.sort = .arr && num) && sub (c.seen p x s) (c.looseOf a num))
+          if a.sort.isArr ∧ num = false then takesAny c a (c.seen p x s) else
+            (definesAny p a || a.sort.isArr && num) && sub (c.seen p x s) (c.looseOf a num))
   | .accessorIndex o i s get => (c.seen p x o).all fun a =>
       (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) &&
       (get || !a.sort.bag || (c.deletedOf a).contains none) && (c.seen p x i).all fun j => coercible c [j] &&
@@ -1139,7 +1159,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .plain => sub (c.seen p x s) (c.outs p)
       | .typedIter => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
       | .numbers | .library => false
-  | .putNamed o s => (c.seen p x o).all fun a => a.sort != .arr || sub (c.seen p x s) (c.looseOf a false)
+  | .putNamed o s => (c.seen p x o).all fun a => !a.sort.isArr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>
         match iterOf u.sort with
         | .elems => ((c.deletedOf u).isEmpty || (c.elemsOf t).contains .undef) && moved c u t drop to
@@ -1184,7 +1204,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
 /-- What is turned into a primitive: an array asks its elements, an object its methods. -/
 def coercedOk (p : Program) (c : Cert) : Bool :=
   c.coerced.all fun a =>
-    (a.sort != .arr || everyElem c a (coercible c) && arrayCoercers.all fun k =>
+    (!a.sort.isArr || everyElem c a (coercible c) && arrayCoercers.all fun k =>
       outsideOk p c 0 (c.fieldOf a k) a (p.hinted k) none && callsOk p c 0 none (c.fieldOf a k) a (p.hinted k) none) &&
     (!a.sort.bag || coercers.all fun k => invokeAll p c 0 none a a k (p.hinted k) none)
 
@@ -1205,7 +1225,7 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
 /-- What is asked of the certificate as a whole, and `codes`: do the contexts hold? -/
 def checkWith (p : Program) (c : Cert) (codes : Bool) : Bool :=
   decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c &&
-    ((c.gone p).all fun a => (!a.sort.bag && a.sort != .arr) || (c.deletedOf a).contains none) && codes
+    ((c.gone p).all fun a => (!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains none) && codes
 def check (p : Program) (c : Cert) : Bool := checkWith p c ((List.range c.ctxs.size).all (ctxOk p c))
 
 /-- The same, with the contexts dealt out to `n` that go through them side by side. -/
@@ -1251,11 +1271,11 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       | .typed tid' => subTy p tid' tid
       | _ => false
   | .arr elem =>
-      (match a with | .arr _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (match a with | .arr _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
       everyIndex c a (·.all (ok · elem))
   | .tuple elems rest =>
-      (match a with | .arr _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
-      (c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a)).all (fun w =>
+      (match a with | .arr _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)).all (fun w =>
         elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
       (c.fieldsOf a).all fun (k, S) =>
         (elems.zipIdx.all fun (t, i) => k != toString i || S.all (ok · t)) &&
@@ -1290,10 +1310,10 @@ def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
     (tid : TypeId) (a : AVal) : List (AVal × TypeId) :=
   match p.tyOf tid with
   | .arr elem =>
-      (c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a) ++
+      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++
         ((c.fieldsOf a).filter fun e => namesElement e.1).flatMap (·.2)).map (·, elem)
   | .tuple elems rest =>
-      let any := c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a)
+      let any := c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)
       let anyPairs := any.flatMap fun w => (elems ++ rest.toList).map (w, ·)
       let fieldPairs := (c.fieldsOf a).flatMap fun (k, S) =>
         if !isIndex k then []
@@ -1327,7 +1347,7 @@ def cannotBe (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVa
     | .union ts => ts.all (cannotBe p c all n a ·)
     | .inter ts => ts.any (cannotBe p c all n a ·)
     | .obj _ _ => a == .undef || a == .null
-    | .arr _ | .tuple _ _ => match a with | .arr _ | .typed _ => false | _ => true
+    | .arr _ | .tuple _ _ => match a with | .arr _ _ | .typed _ => false | _ => true
     | _ => !allowedStep p c all (fun _ _ => true) tid a
 
 /-- What the goals come to: all pairs of a value and a type that one leads to from another, without those that something speaks
@@ -1385,16 +1405,16 @@ def Args.reads (a : Args) : List PlaceId := a.fixed ++ a.more.toList
 
 /-- Places read by an instruction. -/
 def Instr.reads : Instr → List PlaceId
-  | .prim _ _ | .const _ _ | .undef _ | .null _ | .fn _ _ | .obj _ _ | .arr _ | .outside _ | .typed _ _ | .nums _ | .home _ _ | .catch _ | .norule _ => []
+  | .prim _ _ | .const _ _ | .undef _ | .null _ | .fn _ _ | .obj _ _ | .arr _ _ | .outside _ | .typed _ _ | .nums _ | .home _ _ | .catch _ | .norule _ => []
   | .op _ args _ | .lib _ args => args
   | .bitwise _ x y _ => [x, y]
   | .update _ o _ y _ => [o, y]
   | .cls _ _ sup => sup.toList
-  | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ | .protoOf _ s | .target _ s | .delete s _ | .elem _ s | .values _ s | .coerce s | .throw s => [s]
+  | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ | .protoOf _ s | .target _ s | .delete s _ | .shrink s | .elem _ s | .values _ s | .coerce s | .throw s => [s]
   | .assume _ s t _ => s :: t.reads
   | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
   | .getSuper _ o u _ => [o, u]
-  | .index _ o i => [o, i]
+  | .index _ o i _ => [o, i]
   | .setIndex o i s | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
   | .call _ f self args => f :: self :: args.reads
   | .callm _ o _ args => o :: args.reads
@@ -1405,9 +1425,9 @@ def Instr.reads : Instr → List PlaceId
 /-- Place written by an instruction, if any. -/
 def Instr.write? : Instr → Option PlaceId
   | .prim d _ | .const d _ | .undef d | .null d | .op d _ _ | .bitwise d _ _ _ | .update d _ _ _ _ | .fn d _
-  | .cls d _ _ | .obj d _ | .arr d | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
+  | .cls d _ _ | .obj d _ | .arr d _ | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
   | .get d _ _ | .own d _ _ | .accessor d _ _ _ | .protoOf d _ | .home d _ | .target d _ | .getSuper d _ _ _
-  | .index d _ _ | .elem d _ | .values d _ | .call d _ _ _ | .callm d _ _ _ | .callSuper d _ _ _ _ | .new d _ _
+  | .index d _ _ _ | .elem d _ | .values d _ | .call d _ _ _ | .callm d _ _ _ | .callSuper d _ _ _ _ | .new d _ _
   | .catch d => some d
   | _ => none
 

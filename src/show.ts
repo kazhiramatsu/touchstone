@@ -21,7 +21,7 @@ export function show(l: Lowered): string {
       case "fn": return `${p(i[1])} = function ${fns[i[2]]!.name}`;
       case "cls": return `${p(i[1])} = class ${classes[i[2]]!.name}${i[3] === null ? "" : ` extends ${p(i[3])}`}`;
       case "obj": return `${p(i[1])} = {}${i[2] ? ` (${l.program.shapes[i[2]]!.join(", ")})` : ""}`;
-      case "arr": return `${p(i[1])} = []`;
+      case "arr": return `${p(i[1])} = []${i[2] ? ` (${i[2]})` : ""}`;
       case "outside": return `${p(i[1])} = outside`;
       case "typed": return `${p(i[1])} = typed ${formatTy(l.program, i[2], l.typeNames, l.copies)}`;
       case "nums": return `${p(i[1])} = numbers`;
@@ -37,11 +37,12 @@ export function show(l: Lowered): string {
       case "home": return `${p(i[1])} = the prototype of the class ${classes[i[2]]!.name}`;
       case "target": return `${p(i[1])} = what \`new\` has made ${p(i[2])} of`;
       case "delete": return `delete ${p(i[1])}.${i[2] ?? "*"}`;
+      case "shrink": return `shrink ${p(i[1])}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
       case "preset": return `${p(i[1])}.${i[2]} := ${p(i[3])} (the library's)`;
       case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
       case "getSuper": return `${p(i[1])} = ${p(i[3])}.${i[4]} this ${p(i[2])}`;
-      case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]`;
+      case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]${i[4] ? " (in bounds)" : ""}`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;
       case "defineIndex": return `${p(i[1])}[${p(i[2])}] := ${p(i[3])}`;
       case "accessorIndex": return `${p(i[1])}[${p(i[2])}] ${i[4] ? "from" : "to"} ${p(i[3])}`;

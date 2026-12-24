@@ -49,7 +49,7 @@ export type Instr =
   | ["fn", number, number]
   | ["cls", number, number, number | null]
   | ["obj", number, number?]
-  | ["arr", number]
+  | ["arr", number, number?]
   | ["outside", number]
   | ["typed", number, number]
   | ["nums", number]
@@ -71,6 +71,8 @@ export type Instr =
   | ["target", number, number]
   /** `delete o.k`, of whatever name where there is none: the object's own property goes */
   | ["delete", number, string | null]
+  /** `pop`, `shift`, `splice`: the array's length may have been reduced without creating holes */
+  | ["shrink", number]
   | ["define", number, string, number]
   // (what the library has given one of its classes before the program runs: the program's own definitions there have no rule)
   | ["preset", number, string, number]
@@ -79,7 +81,7 @@ export type Instr =
   /** `super.k`, with `this` at `i[2]`: what the thing at `i[3]` has, from which the home of the method inherits; and the call */
   | ["getSuper", number, number, number, string]
   | ["callSuper", number, number, number, string, ...Args]
-  | ["index", number, number, number]
+  | ["index", number, number, number, boolean?]
   | ["setIndex", number, number, number]
   | ["defineIndex", number, number, number]
   /** the object gets an accessor of its own under such a name: the function at `i[3]` is its getter (`true`), or its setter */
@@ -204,7 +206,7 @@ export type AVal =
   /** the prototype of a class's instances */
   | ["proto", number]
   | ["obj", number, number?]
-  | ["arr", number]
+  | ["arr", number, number?]
   | ["nums"]
   | ["outside"]
   | ["typed", number]
@@ -245,6 +247,8 @@ export interface Cert {
   evals: [c: number, xs: number[]][];
   /** The properties an object may have lost by deletion, setter replacement, or escape (`null`: any property). */
   deleted: [v: number, ks: (string | null)[]][];
+  /** The arrays whose length may have been reduced (`pop`, `shift`, `splice`, `.length = 0`). */
+  shrunk: number;
 }
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
@@ -288,7 +292,7 @@ export const spell = (s: string): string => s.replace(/[\ue000\p{Surrogate}]/gu,
 /** The place that each instruction writes, if it writes one. */
 export function target(i: Instr): number | undefined {
   switch (i[0]) {
-    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "putNamed": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
+    case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "putNamed": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete": case "shrink":
       return undefined;
     case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "typed": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
@@ -389,7 +393,7 @@ export function sources(i: Instr): number[] {
     case "setIndex": case "defineIndex": case "accessorIndex": return [i[1], i[2], i[3]];
     case "elem": case "values": return [i[2]];
     case "putElem": case "putNamed": case "spread": case "assign": case "relink": return [i[1], i[2]];
-    case "coerce": case "throw": case "delete": return [i[1]];
+    case "coerce": case "throw": case "delete": case "shrink": return [i[1]];
     case "call": return [i[2], i[3], ...given(i[4], i[5])];
     case "callm": return [i[2], ...given(i[4], i[5])];
     case "callSuper": return [i[2], i[3], ...given(i[5], i[6])];

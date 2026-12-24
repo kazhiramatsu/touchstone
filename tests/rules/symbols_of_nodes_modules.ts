@@ -1,4 +1,4 @@
-// open: 10:40, 13:54, 15:52, 20:74, 21:73, 21:99, 25:46, 27:37
+// open: 10:40, 13:54, 15:52, 20:74, 21:99, 25:46, 27:37
 // Node has symbols of its own, under which it asks objects for something: `inspect.custom` for what is shown, `promisify.custom`
 // for a function that gives a promise, another for what is to be done when a listener's promise fails. A text can name one, too.
 import util, { inspect, promisify } from "node:util";

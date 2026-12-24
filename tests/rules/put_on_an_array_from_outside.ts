@@ -1,4 +1,4 @@
-// open: 3:11, 4:11, 7:7, 9:7, 11:7, 12:7
+// open: 3:11, 4:11, 7:7, 9:7, 11:7
 // Code from outside that is called for an array may put there what it has, under a name or a number.
 class A { a = 1; }
 class B { b = 2; }

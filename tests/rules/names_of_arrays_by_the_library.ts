@@ -1,4 +1,4 @@
-// open: 4:11, 9:6, 10:6, 11:6, 12:6, 13:6, 14:50, 17:90, 17:104, 18:6, 22:6, 22:22, 22:38, 23:6, 23:19, 23:32, 27:6, 28:20, 29:6
+// open: 4:11, 9:6, 10:6, 11:6, 12:6, 14:50, 17:90, 17:104, 18:6, 22:6, 22:22, 22:38, 23:6, 23:19, 23:32, 27:6, 28:20, 29:6
 // The library finds what an array has under a name as what any object has: it describes it, lists it and copies it.
 class A { a = 1; }
 class B { b = 1; }

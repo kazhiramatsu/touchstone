@@ -1,4 +1,4 @@
-// open: entry.ts:6:7, entry.ts:8:1, entry.ts:8:29, entry.ts:8:45, entry.ts:10:7, entry.ts:10:39, entry.ts:11:1, entry.ts:11:10, entry.ts:11:36, entry.ts:12:28, entry.ts:12:51, entry.ts:12:60, entry.ts:12:75, entry.ts:12:75, entry.ts:14:1, entry.ts:15:1, entry.ts:15:10, entry.ts:16:46, entry.ts:18:1, entry.ts:19:7, entry.ts:19:37, entry.ts:19:46, entry.ts:20:13
+// open: entry.ts:6:7, entry.ts:8:1, entry.ts:10:7, entry.ts:11:1, entry.ts:11:10, entry.ts:12:51, entry.ts:14:1, entry.ts:15:1, entry.ts:16:46, entry.ts:18:1, entry.ts:19:7, entry.ts:19:37, entry.ts:19:46, entry.ts:20:13
 // Two modules have classes, variables and functions of the same names, and the entry has some of them too.
 import { Item, make, list, type Kind, same } from "./first.ts";
 import { Item as Other, make as makeOther, list as others, Holder, alone as together, both } from "./second.ts";

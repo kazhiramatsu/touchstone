@@ -1,4 +1,5 @@
 import Touchstone.Program
+import Std.Data.String.ToNat
 /-!
 # What an operation on a value comes to
 
@@ -18,7 +19,7 @@ inductive VSort where
   /-- the prototype of a class's instances: `C.prototype` -/
   | proto (c : ClassId)
   | obj (sh : ShapeId)
-  | arr
+  | arr (len : Nat)
   /-- an array of numbers of the library's -/
   | nums
   | outside
@@ -42,6 +43,10 @@ def isProto : VSort → Bool
 
 def isObj : VSort → Bool
   | .obj _ => true
+  | _ => false
+
+def isArr : VSort → Bool
+  | .arr _ => true
   | _ => false
 
 def isTyped : VSort → Bool
@@ -161,6 +166,10 @@ def namesElement (k : Key) : Bool :=
 /-- Is it an element that the name stands for? (`xs["0"]`, and not `xs["00"]`) -/
 def isIndex (k : Key) : Bool := namesElement k && k.toList.all Char.isDigit && (k = "0" || k.toList.head? ≠ some '0')
 
+/-- Is `k` a canonical array index strictly below `len`? -/
+def isIndexBelow (k : Key) (len : Nat) : Bool :=
+  isIndex k && match k.toNat? with | some n => n < len | none => false
+
 /-- Is it the text of a number, for certain? (Not every one that has nothing but digits is: 1e21 has not.) An array of
 numbers has one of its numbers there, or nothing, and keeps nothing else. -/
 def isShort (k : Key) : Bool := isIndex k && k.length ≤ 15
@@ -278,10 +287,11 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if (p.shapeNames sh).contains k then .born
     else .own
   -- (what is stored under a name that hides something `storeOf` refuses, and of an array of numbers what is no number either)
-  | .arr =>
+  | .arr len =>
     if k = "length" then .num
     else if k = "__proto__" then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .static
+    else if isIndexBelow k len then .born
     else .own
   | .cls _ =>
     if k = "prototype" then .proto
@@ -339,7 +349,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   match s with
   | .inst c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
   | .obj _ => if k = "__proto__" then .unknown else .field
-  | .arr => if arrayTakes k then .field else if k = "length" then .length else .unknown
+  | .arr _ => if arrayTakes k then .field else if k = "length" then .length else .unknown
   | .undef | .null | .prim _ => .throws
   -- (what comes from outside leads to a class of the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || p.fromOutside c || p.isLibrary c then .unknown else .field
@@ -360,7 +370,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .inst _ | .obj _ => k ≠ "__proto__"
-  | .arr => arrayTakes k
+  | .arr _ => arrayTakes k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
@@ -452,7 +462,7 @@ symbols: the lowering refuses a program that makes one.) -/
 def indexOf (o i : VSort) : Index :=
   match o, i with
   | .undef, _ | .null, _ => .throws
-  | .arr, .prim .num | .arr, .prim .big | .arr, .prim .sym | .arr, .undef | .arr, .null => .elem
+  | .arr _, .prim .num | .arr _, .prim .big | .arr _, .prim .sym | .arr _, .undef | .arr _, .null => .elem
   -- (under any other name than a number's it can have a property, as a function can under any)
   | .nums, .prim .num => .number
   | .nums, .prim .big | .nums, .prim .sym | .nums, .undef | .nums, .null => .flat
@@ -476,7 +486,7 @@ inductive Iter where
   deriving DecidableEq, Repr
 
 def iterOf : VSort → Iter
-  | .arr => .elems
+  | .arr _ => .elems
   | .prim .str => .chars
   | .nums => .numbers
   | .outside => .plain
@@ -541,7 +551,7 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     else if functionMembers.contains k || objectMembers.contains k then .out
     else .throws
   -- (the lowering spells out the array's methods it knows and calls only the rest by name)
-  | .arr => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .out else .throws
+  | .arr _ => if arrayMembers.contains k || objectMembers.contains k || namesElement k then .out else .throws
   | .nums =>
     if k = "valueOf" then .self
     else if numsToNums.contains k then .nums
@@ -849,12 +859,13 @@ def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth
   -- (one that `Object.create(null)` has made has nothing)
   | .obj _ => objectMembers.contains k || !truth
+  | .arr _ => arrayMembers.contains k || objectMembers.contains k || !truth
   | _ => true
 
 /-- May `v` be what an array test says? Data from outside may be an array. -/
 def mayArr (p : Program) (v : VSort) (truth : Bool) : Bool :=
   match v with
-  | .arr => truth
+  | .arr _ => truth
   | .typed tid =>
       if isArrTyFrom p (p.types.size + 1) tid then truth
       else if isNotArrTyFrom p (p.types.size + 1) tid then !truth
@@ -873,7 +884,7 @@ def mayTypeof (p : Program) (v : VSort) (t : String) (truth : Bool) : Bool :=
   | .prim .big => decide (t = "bigint") == truth
   | .prim .sym => decide (t = "symbol") == truth
   | .fn _ | .cls _ => decide (t = "function") == truth
-  | .inst _ | .proto _ | .obj _ | .arr | .nums => decide (t = "object") == truth
+  | .inst _ | .proto _ | .obj _ | .arr _ | .nums => decide (t = "object") == truth
   | .typed tid =>
       if isFnTyFrom p (p.types.size + 1) tid then decide (t = "function") == truth
       else if isNonFnObjTyFrom p (p.types.size + 1) tid then decide (t = "object") == truth

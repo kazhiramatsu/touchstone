@@ -1,4 +1,4 @@
-// open: 3:12, 3:28, 5:12, 5:28, 6:27, 7:12, 7:28, 8:7, 9:12, 9:17, 9:28
+// open: 3:12, 3:28, 5:12, 5:28, 7:12, 7:28, 8:7, 9:12, 9:17, 9:28
 const a: number[] = [1]; a.length++;
 for (const x of a) { const y: number = x; console.log(typeof y); }
 const b: number[] = [1]; b.length += 1;

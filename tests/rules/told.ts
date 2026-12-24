@@ -35,15 +35,11 @@ console.log(typeof taken, typeof v);
 the program: 62 goals, 19 proved, 3 never reached, 40 open
 
   15:7  the variable `far` has to be A
-      it can be undefined
-        made 14:52, `x3` 14:42, kept in .x3 14:87, `x5` 14:77, `x6` 14:94, `x7` 14:108
       it can be B
         made 6:19, `made` 6:7, an element 14:17, `x1` 14:7, ..., `x5` 14:77, `x6` 14:94, `x7` 14:108
       and so are open: the variable `y1` 16:7; the variable `y2` 16:20; the variable `y3` 16:32; the variable `y4` 16:44; the variable `y5` 16:56; the variable `y6` 16:68; and 1 more
 
   17:7  the variable `near` has to be A
-      it can be undefined
-        made 14:52, `x3` 14:42, kept in .x3 14:87, `x5` 14:77
       it can be B
         made 6:19, `made` 6:7, an element 14:17, `x1` 14:7, an element 14:52, `x3` 14:42, kept in .x3 14:87, `x5` 14:77
       and so are open: the variable `z1` 18:7; the variable `z2` 18:21; the variable `z3` 18:33; the variable `z4` 18:45; the variable `z5` 18:57; the variable `z6` 18:69
@@ -136,8 +132,6 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open
         made 22:59
 
   24:7  the cast `list[0] as A` has to be A
-      it can be undefined
-        made 24:7
       it can be B
         made 6:19, `made` 6:7, an element 24:7
 
@@ -158,14 +152,10 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open
         made 6:19, `made` 6:7
 
   31:73  the object of `.a` has to be A
-      it can be undefined
-        made 31:73
       it can be B
         made 6:19, `made` 6:7, an element 31:73
 
   31:124  the object of `[...]()` has to be Sub
-      it can be undefined
-        made 31:124
       it can be B
         made 6:19, `made` 6:7, an element 31:124
 */

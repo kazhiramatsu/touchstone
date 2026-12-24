@@ -5,7 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind } from "./ir.ts";
-import { sharedNames } from "./tables.ts";
+import { namesElement, sharedNames } from "./tables.ts";
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
@@ -645,8 +645,11 @@ function written(o: Out, x: unknown): number {
   const d = o.temp();
   if (x === null) o.emit(["null", d]);
   else if (typeof x !== "object") o.emit(["const", d, typeof x === "string" ? "str" : typeof x === "number" ? "num" : "bool", String(x)]);
-  else {
-    o.emit([Array.isArray(x) ? "arr" : "obj", d]);
+  else if (Array.isArray(x)) {
+    o.emit(x.length > 0 ? ["arr", d, x.length] : ["arr", d]);
+    for (let i = 0; i < x.length; i++) o.emit(["define", d, String(i), written(o, x[i])]);
+  } else {
+    o.emit(["obj", d]);
     for (const [k, v] of Object.entries(x)) o.emit(["define", d, k, written(o, v)]);
   }
   return d;
@@ -750,7 +753,7 @@ const timer: LibraryCall = (o, [f, ms, ...args], d, _said, more) => { timed(o, f
 /** Array.of keeps even a single number. Array and new Array take it for a length instead. A spread may give more
  *  than one argument, in which case a number too may be an element. */
 const arrayOf: LibraryCall = (o, args, d, _said, more) => {
-  o.emit(["arr", d]);
+  o.emit(more === undefined && args.length > 0 ? ["arr", d, args.length] : ["arr", d]);
   args.forEach((v, i) => o.emit(v === more ? ["putElem", d, v] : ["define", d, String(i), v]));
   return true;
 };
@@ -760,7 +763,8 @@ const array: LibraryCall = (o, args, d, said, more) => {
   o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);
   o.emit(["assume", num, args[0]!, ["typeof", "number"], true]);
   o.emit(["assume", hole, undef(o), ["there", num], true]);
-  arrayOf(o, [one], d, said);
+  o.emit(["arr", d]);
+  o.emit(["define", d, "0", one]);
   o.emit(["putElem", d, hole]);
   return true;
 };
@@ -1070,7 +1074,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     if (v === undefined) return false;
     const k = keys?.[1], w = value ?? undef(o), [to] = rest;
     if (to === undefined) o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
-    else { const on = objectsOf(o, to); o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); forAnother(o, v, ARRAY_SETTERS); }
+    else { const on = objectsOf(o, to); if (k !== undefined && namesElement(k)) { const lists = o.temp(); o.emit(["assume", lists, on, ["arr"], true]); o.emit(["delete", lists, null]); } o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); forAnother(o, v, ARRAY_SETTERS); }
     o.emit(["prim", d, "bool"]);
     return !rest.length;
   },
@@ -1296,6 +1300,11 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     at = others;
   }
   // (what an accessor of it may give is read anew where it has been tested: it is defined under the name as well)
+  if (k !== undefined && namesElement(k)) {
+    const lists = o.temp();
+    o.emit(["assume", lists, at, ["arr"], true]);
+    o.emit(["delete", lists, null]);
+  }
   o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", k === "__proto__" ? at : onNumbers(o, at, k, value, desc), k, value]);
   for (const [f, which] of [[get, "getter"], [set, "setter"]] as const) {
     const fn = o.temp(), mine = o.temp(), theirs = o.temp(), given = o.temp(), asks = o.temp();
@@ -1436,7 +1445,7 @@ const undef = (o: Out): number => { const x = o.temp(); o.emit(["undef", x]); re
 const nullVal = (o: Out): number => { const x = o.temp(); o.emit(["null", x]); return x; };
 const coerce = (o: Out, args: (number | undefined)[]): void => { for (const a of args) if (a !== undefined) o.emit(["coerce", a]); };
 /** A new array, made by this call. */
-const made = (o: Out): number => { const r = o.temp(); o.emit(["arr", r]); return r; };
+const made = (o: Out, len = 0): number => { const r = o.temp(); o.emit(len > 0 ? ["arr", r, len] : ["arr", r]); return r; };
 /** The callback is called with an element, its index and the array, and with `thisArg` for `this`. */
 const callback = (o: ArrayOut, a: number, args: number[], x: number): number => {
   const r = o.temp();
@@ -1456,6 +1465,8 @@ const puts: ArrayCall = (o, a, args, d) => { for (const v of args) o.emit(["putE
 const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["undef", d]); o.emit(["elem", d, a]); };
 /** The same, and the others move. */
 const moving = (f: ArrayCall): ArrayCall => (o, a, args, d) => { moves(o, a); f(o, a, args, d); };
+/** The array's length may be reduced without creating holes. */
+const shrinks = (f: ArrayCall): ArrayCall => (o, a, args, d) => { o.emit(["shrink", a]); f(o, a, args, d); };
 /** Compared with ===; only the start index becomes a number. (The elements are read all the same, and one may have a getter.) */
 const seeks = (k: PKind): ArrayCall => (o, a, args, d) => { coerce(o, args.slice(1)); if (o.accessors.size) element(o, a); o.emit(["prim", d, k]); };
 const folds: ArrayCall = (o, a, args, d) => {
@@ -1476,7 +1487,7 @@ const asks = (o: Out, a: number, args: number[]): void => {
 };
 
 /** `[a, b]` */
-const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.emit(["define", e, "0", a]); o.emit(["define", e, "1", b]); return e; };
+const pair = (o: Out, a: number, b: number): number => { const e = made(o, 2); o.emit(["define", e, "0", a]); o.emit(["define", e, "1", b]); return e; };
 /** What goes through the values one by one goes to `d`. */
 const through = (o: Out, values: number, d: number, by = EACH): void => { o.emit(["new", d, o.classOf(by), []]); o.emit(["set", d, VALUES, values]); };
 
@@ -1566,7 +1577,7 @@ export function keyQuestion(o: Out, v: number, k: string, args: number[], d: num
 export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
-  pop: moving(takes), shift: moving(takes), at: takes,
+  pop: shrinks(moving(takes)), shift: shrinks(moving(takes)), at: takes,
   // (it leaves a hole where there is one, and what a hole gives is no other undefined here)
   map: (o, a, args, d) => {
     const r = made(o), x = element(o, a), hole = o.temp();
@@ -1603,6 +1614,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   copyWithin: moving((o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); }),
   splice: (o, a, args, d) => {
     coerce(o, args.slice(0, 2));
+    o.emit(["shrink", a]);
     moves(o, a);
     const r = made(o);
     o.emit(["putElem", r, element(o, a)]);

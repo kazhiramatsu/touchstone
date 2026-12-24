@@ -1,4 +1,4 @@
-// open: 7:26, 9:7
+// open: 9:7
 // Nobody knows under which name the object has its accessor: it may be the one that the library's `toString` asks for.
 class A { a = 1; }
 class B { b = 2; }

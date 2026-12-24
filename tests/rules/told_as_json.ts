@@ -10,8 +10,6 @@ void x.a; void y;
 the program: 13 goals, 11 proved, 2 open
 
   6:7  the variable `x` has to be A
-      it can be undefined
-        made 6:14
       it can be B
         made 5:21, an element 6:14
       and so is open: the object of `.a` 7:6
@@ -86,12 +84,6 @@ the program: 13 goals, 11 proved, 2 open
    "verdict": "open",
    "strays": [
     {
-     "value": "undefined",
-     "route": [
-      "made 6:14"
-     ]
-    },
-    {
      "value": "B",
      "route": [
       "made 5:21",
@@ -153,13 +145,6 @@ the program: 13 goals, 11 proved, 2 open
    "asks": "A",
    "verdict": "open",
    "strays": [
-    {
-     "value": "undefined",
-     "route": [
-      "made 6:14",
-      "`x` 6:7"
-     ]
-    },
     {
      "value": "B",
      "route": [

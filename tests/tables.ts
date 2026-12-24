@@ -55,7 +55,7 @@ const VALUES: [AVal, () => unknown][] = [
   // (one and the same for every question, as a class is)
   [["proto", 0], () => A.prototype], [["proto", 1], () => B.prototype], [["proto", 2], () => C.prototype], [["proto", 3], () => D.prototype], [["proto", 4], () => E.prototype],
   [["obj", 0], () => ({})], [["obj", 0, 1], () => ({ q: 1 })],
-  [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
+  [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0, 2], () => [1, "x"]], [["arr", 0], () => [, 1]],
   [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
   ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
   ...([Object, Function, Array, String, Number, Symbol, Map, Promise, Object.prototype, Function.prototype, Array.prototype, String.prototype, Number.prototype, Date.prototype, Error.prototype, Promise.prototype, Map.prototype, up([].values()), up(up([].values())), up(some.prototype), Math, JSON, Reflect] as unknown[]).map((v): [AVal, () => unknown] => [["shared"], () => v]),
@@ -89,7 +89,7 @@ function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   const read = t.read(a, k), m = method(a, k);
   return read === "unknown" || (read === "absent" ? v === undefined : read === "num" ? typeof v === "number" : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
     read === "library" ? v === undefined || (foreign(v) && typeof v === "function") || theirs(a, k, v) : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
-    read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : v === itsPrototype) :
+    read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : a[0] === "arr" ? v === own && isPrim(v) && namesElement(k) : v === itsPrototype) :
     read === "member" ? (m !== undefined && v === FNS[m]![0]) :
     read === "own" ? v === undefined || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }

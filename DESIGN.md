@@ -1438,15 +1438,68 @@ limit of the types and not of the search. A method that is found in an object fr
 **What cannot be had.** Three things are not for a later version:
 
 - No checker proves every right program. Whether an index is within an array, or a loop ends before the element is read, can be made
-  as hard as any question at all. What can be done is to know more cases, and here none is known yet: an array has no length in the
-  certificate.
-
-**What comes next: lengths.** An array that a literal makes has as many elements as are written, until something takes one away. The
-kernel has this for the properties of an object (`born`, with `deleted` for what is lost), and an array needs the same. Without it a
-pair is an array like any other: `for (const [k, v] of map)`, `new Map([["a", x]]).values()` and `Object.entries(o)` give undefined as
-well, and those are most of what is open wrongly in programs that are right (`tests/rules/gone_through_with_for_of.ts`).
+  as hard as any question at all. What can be done is to prove the common cases soundly: initial tuple lengths and bounds-checked
+  indexing, below.
 - With strangers there is no proof without a promise from them, as above.
 - Code that is not there (a server's answer, a package without its source, Node itself) can be believed or tested, not proved.
+
+### Array lengths and bounds-checked indexing
+
+Two separate mechanisms cover the common array-indexing patterns that otherwise introduce spurious `undefined`:
+
+1. **Initial dense lengths (tuples and pairs).**
+   - `Instr.arr (d : PlaceId) (len : Nat := 0)` carries the count `len` of contiguous leading elements (`0 .. len - 1`) present from
+     creation: array literals up to the first spread (or `0` when an omitted element makes the literal sparse), `pair` (`Map.entries`,
+     `Map[Symbol.iterator]`, `Set.entries`, `Array.entries`, `Object.entries`), `Array.of` / multi-arg `Array(...)` without spread,
+     written JSON arrays, and tagged-template arrays.
+   - `VSort.arr (len : Nat)` (and `Value.arr len ...`, `AVal.arr len ...`) carries `len` just as `VSort.obj` carries its `ShapeId`.
+     In `Tables.readOf`, reading canonical index `k` with `isIndexBelow k len` returns `Read.born` instead of `Read.own`, so reading
+     by name (`const [k, v] = pair`, `new Map([["a", x]])`, `xs["0"]`) does not add `undefined` unless the slot may have been lost.
+     Reading by `index d o i` with a constant numeric index `arrHit (.arr len) (.prim ⟨.num, k⟩)` (`isIndexBelow k len`) likewise skips
+     `indexAbsent` unless the slot may have been lost.
+   - **Shrinking vs. sparsity.** Two distinct array facts are kept apart in `Rules.lean` and `Cert`:
+     - `Fact.deleted v dk` (`Cert.deleted`): `v` may have holes (sparsity) or have lost property `dk`. Triggered by `delete`, escape
+       to `p.out`, `set` / `setIndex` / `defineIndex` on element indices or non-zero `length`, `define` of an element index at or
+       above `len` (catching `[1, , 2]` and `new Array(2)`), and `Object.defineProperty` / `Reflect.set` on array element keys
+       (which emit `delete` on arrays in `src/library.ts`, catching defining an element past a shrunk length). Any `deleted` entry
+       makes `elemHole`, `spreadHole`, `readDeleted`, `indexDeleted`, and `indexHole` yield `undefined`.
+     - `Fact.shrunk v` (`Cert.shrunk`): `v` may have had its length reduced without introducing holes in a dense array. Triggered by
+       `Instr.shrink o` (emitted by `pop`, `shift`, `splice`) and by `set o "length" s` when `s` is literally `0`. `shrunk` triggers
+       `readShrunk` and `indexShrunk` (invalidating the initial `len` guarantee), while leaving `elemHole`, `spreadHole`, and
+       bounds-checked reads on dense arrays free of spurious `undefined`.
+
+2. **Bounds-checked indexing (`0 <= i < xs.length`).**
+   - `Instr.index (d o i : PlaceId) (inBounds : Bool := false)` gains an `inBounds` flag. In `Rules.lean` and `Kernel.lean`,
+     `inBounds = true` suppresses `indexAbsent` **only** when the receiver is a program array (`v.sort.isArr = true`) and the index is a
+     number (`x.sort = .prim .num`) and the array is not sparse (`¬ May p (deleted v dk)`). Non-arrays (plain objects `{ length: 5 }`,
+     instances, outside or external `typed` values, strings, typed arrays) still go through `indexBoundOther` and yield `undefined`;
+     sparse arrays still go through `indexHole` and yield `undefined`; dense arrays that were previously shrunk (`pop`, `shift`,
+     `splice`, `.length = 0`) stay dense so `0 <= i < xs.length` still hits an existing element.
+   - **Lowering conditions for `inBounds = true` (trusted).** The lowering emits `inBounds = true` for `e = arr[idx]` (never for
+     optional chaining `arr?.[idx]`) only when all four hold:
+     1. *Non-negative integer index.* Either `idx` is a non-negative safe integer literal (under a matching `minLen` bound), or
+        `arr.length - k` with positive literal `k <= minLen` on the same `arr`, or an expression proven syntactically by a least fixed
+        point per function (`nonNegInts`) to hold only non-negative integers (`0, 1, ...`, or `+Infinity`, never negative, fractional,
+        `NaN`, or non-number): non-negative safe integer literals, `e >>> 0`, sums of non-negative integers, and local `let`/`const`
+        variables (never `var`, never closure-written, never destructuring targets) initialized to a non-negative integer and mutated
+        only by `++`, `+= nonNegInt`, or `= nonNegInt`.
+     2. *Active upper bound.* An enclosing test (`for`, `while`, `if`, early-return `if`, `&&`, `||`, `?:`) establishes `idx < arr.length`
+        (including `!(idx >= arr.length)` only when `idx` is a proven non-negative integer and thus cannot be `NaN`), a transitive chain
+        `idx < u` through `u <= arr.length` (`const u = arr.length`, `const u = Math.min(arr.length, ...)`, or an outer `u < arr.length`
+        bound), or a `minLen` bound (`arr.length > k`, `arr.length >= k`, `arr.length === k`, `arr.length !== 0`, truthy `arr.length`,
+        `!(arr.length === 0)`, `!(arr.length < k)`, `!(arr.length <= k)`). Because a JavaScript `Array`'s `.length` is non-configurable
+        and always a `uint32` in `[0, 2^32 - 1]`, these comparisons are exact on arrays, while non-arrays still produce `undefined` in the
+        kernel. Bounds are cleared on entering any inner function or closure.
+     3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
+        variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.prop`,
+        `prop` must have no loose or global accessor and `unsteady(base, prop)` guards add `undefined` if `base` could be a `Proxy`,
+        outside object, or accessor-bearing instance.
+     4. *No intervening length-shrinking effect.* In `settle()`, `effects()` + `between()` inspect every instruction that may execute
+        between each bound's test (and parent bounds' tests) and `e` (including inside `e` itself, across inner loops, and after the test
+        inside compound conditions). Any `shrink`, store to `"length"` (or `arr.prop`), `lib`, `delete`, unknown call, or more than 64
+        effect guards emits an ordinary `["index", d, o, i]` fallback; up to 64 guards are combined into a single guard place gating
+        the fallback with `assume ... ["there", any] true`. `mayHave` on `.arr _` reports `arrayMembers ∪ objectMembers` (matching
+        `.obj _`), so unescaped program arrays do not falsely trigger `runsTheirs` (`has GONE`) in programs with outside code.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.

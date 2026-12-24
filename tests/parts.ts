@@ -29,7 +29,7 @@ const ALL = `class P { p: any = 1; constructor(x?: any) { this.p = x; } m(x?: an
 class A extends P { constructor() { super(1); } n(): any { return [super.m, super.m(1)]; } }
 const held: any = { get h(): any { return 1; }, set h(v: any) { } }; held.h = held.h; void new A().n();
 const one: any = new P(2), list: any[] = [one, ...[2]], key: any = "p";
-const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]); one[key] = two; one.m(two); (one.m as any)(two); list.push(two); void one.p.toString(); void Object.keys(one);
+const f: any = (x: any): any => x; let two: any = -one.p + 1; two = f(one[key]); one[key] = two; one.m(two); (one.m as any)(two); list.push(two); list.pop(); void one.p.toString(); void Object.keys(one);
 if (one instanceof A) one.m(); if ("p" in one) one.m(); if (one.p === 1) one.m(); if (Array.isArray(one)) two = one;
 for (const x of list) { try { throw x; } catch (e) { console.log("%j", e); } }
 function never(): any { return [one, two]; }
@@ -54,9 +54,10 @@ function reads(i: Instr): Read[] {
     case "protoOf": case "target": return [(q) => [i[0], i[1], q]];
     case "relink": return [(q) => ["relink", q, i[2]], (q) => ["relink", i[1], q]];
     case "delete": return [(q) => ["delete", q, i[2]]];
+    case "shrink": return [(q) => ["shrink", q]];
     case "set": case "define": case "preset": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]], (q) => ["getSuper", i[1], i[2], q, i[4]]];
-    case "index": return [(q) => ["index", i[1], q, i[3]], (q) => ["index", i[1], i[2], q]];
+    case "index": return [(q) => (i[4] ? ["index", i[1], q, i[3], true] : ["index", i[1], q, i[3]]), (q) => (i[4] ? ["index", i[1], i[2], q, true] : ["index", i[1], i[2], q])];
     case "setIndex": case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];
     case "accessorIndex": return [(q) => ["accessorIndex", q, i[2], i[3], i[4]], (q) => ["accessorIndex", i[1], q, i[3], i[4]], (q) => ["accessorIndex", i[1], i[2], q, i[4]]];
     case "elem": case "values": return [(q) => [i[0], i[1], q]];
@@ -99,7 +100,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: 0, home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume prop 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume prop 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "shrink 0", "spread 0", "spread 1", "super 0", "super 1", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {

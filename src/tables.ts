@@ -42,6 +42,10 @@ export const numsGiven = (k: string): boolean => !(k === "buffer" || objectMembe
 export const namesElement = (k: string): boolean => (k.charCodeAt(0) >= 48 && k.charCodeAt(0) <= 57) || k.charCodeAt(0) === 45 || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
 /** Is it an element that the name stands for? */
 export const isIndex = (k: string): boolean => /^(0|[1-9][0-9]*)$/.test(k);
+/** Is `k` an array element index strictly below `len`? */
+export const isIndexBelow = (k: string, len: number): boolean => isIndex(k) && Number(k) < len;
+/** Does indexing array `a` by constant numeric index `j` definitely hit an initial element `k < len`? */
+export const arrHit = (a: AVal, j: AVal): string | undefined => (a[0] === "arr" && j[0] === "const" && j[1] === "num" && isIndexBelow(j[2], a[2] ?? 0) ? j[2] : undefined);
 
 /** What the library asks objects for under symbols of its own. Who has `Symbol` as a value has them by these names, and the
  *  library's functions are things from outside: a program that asks one of those for such a name, with the text written out
@@ -139,7 +143,7 @@ export class Tables {
         return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       }
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
-      case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : "own";
+      case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : isIndexBelow(k, a[2] ?? 0) ? "born" : "own";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
@@ -543,6 +547,7 @@ export class Tables {
       case "undef": case "null": case "const": case "prim": return false;
       case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth;
       case "obj": return objectMembers.has(k) || !truth;
+      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || !truth;
       default: return true;
     }
   }
