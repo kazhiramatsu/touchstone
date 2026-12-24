@@ -1,10 +1,10 @@
-// open: 13:106, 14:109, 15:110, 16:122, 17:118, 18:121, 19:108, 20:114, 21:204, 22:125, 23:105, 24:102, 25:104, 26:100, 27:111, 28:113, 29:105, 30:110, 31:108
+// open: 13:106, 14:109, 15:110, 16:122, 17:118, 18:121, 19:108, 20:114, 21:204, 22:125, 23:105, 24:102, 25:104, 26:100
 // The library makes a text of what is stored in some of its things, and that runs what the program has for it: after that a property need
 // not be what a test has said of it. (The last five store no more than a text or a number.)
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const url: any = new URL("https://example.invalid/#x"), o: any = { toString(): string { does(); return "x"; } }, mine: any = { n: 1 }, two: any = 2;
 const stores = (): void => { url.hash = o; };

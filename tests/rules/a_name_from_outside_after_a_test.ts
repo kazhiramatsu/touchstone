@@ -1,9 +1,9 @@
-// open: 10:106, 11:112, 12:118
+// open: 10:106, 11:112
 // What stands between brackets is made a text, and where that is a proxy its trap runs, whoever is asked for something by the name.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const go = (): any => { const f = does; f(); return undefined; };
 const x: any = new Proxy<any>({ a: 1 }, { get(t, k) { go(); return Reflect.get(t, k); } }), own: any = { }, other: any = { }, mine: any = { };

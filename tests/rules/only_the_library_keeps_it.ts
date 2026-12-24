@@ -1,10 +1,10 @@
-// open: 9:65, 11:50, 13:130
+// open: 9:65, 11:50
 // A listener that nobody but the library has got runs where the event comes about, and that may be where the program asks the
 // library for something else: `console.log` puts a listener of its own on the stream, and takes it away again.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const t = new EventTarget(), h0 = new H(); t.addEventListener("x", () => { h0.p = new B(); });
 if (h0.p === undefined) { t.dispatchEvent(new Event("x")); used(h0.p); }
 const h1 = new H(); process.stdout.on("newListener", () => { h1.p = new B(); });

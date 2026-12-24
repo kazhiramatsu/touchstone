@@ -1904,7 +1904,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["Set", { tagged: true, outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
     [["values", "keys", ITERATOR], each((o, self) => slot(o, self, VALUES))], [["entries"], each((o, self) => pair(o, slot(o, self, VALUES), slot(o, self, VALUES)))],
     [["union", "symmetricDifference"], together("both")], [["intersection", "difference"], together("ours")], [["isSubsetOf", "isSupersetOf", "isDisjointFrom"], together("truth")]] }],
-  // (asked for its text of JSON it asks itself for its `toISOString`)
+  // (asked for its text of JSON it asks itself for its `toISOString`, and gives null where it is no time)
   ["Date", { outside: true, statics: ["now", "parse", "UTC"], ctor: [7, (o, _self, args) => coerce(o, args)], methods: [
     [["getDate", "getDay", "getFullYear", "getHours", "getMilliseconds", "getMinutes", "getMonth", "getSeconds", "getTime", "getTimezoneOffset", "getUTCDate", "getUTCDay", "getUTCFullYear", "getUTCHours", "getUTCMilliseconds", "getUTCMinutes", "getUTCMonth", "getUTCSeconds", "getYear"], gives("num")],
     [["valueOf"], gives("num")],
@@ -1918,7 +1918,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       for (const t of ["undefined", "string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", d, r, ["typeof", t], true]);
       o.emit(["assume", d, r, ["same", nullVal(o)], true]);
     }]],
-    [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["undef", d]); }]],
+    [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["null", d]); }]],
   ] }],
   // (only a buffer can stand behind a view: it comes from outside, and the offset and length become numbers)
   ["DataView", { tagged: true, outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],

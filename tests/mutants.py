@@ -1637,7 +1637,13 @@ MUTANTS = [
     ('what is protected nobody gets at', 'src/lower.ts', 'd !== undefined && modified(d, K.PrivateKeyword);', 'd !== undefined && (modified(d, K.PrivateKeyword) || modified(d, K.ProtectedKeyword));'),
     ('what is asked for less than its type says is proved', 'src/check.ts', '&& lowered.whole.has(tid) && !wholly.has(id) ?', '&& false ?'),
     ('a text of a pattern is any text', 'src/lower.ts', 'return this.looseTy(t, ["prim", "str"]);', 'return this.internTy(["prim", "str"], "string");'),
-    ('a type that goes on without an end is gone through', 'src/lower.ts', '    if (deep > 3) return this.looseTy(t, ["any"]);\n', ''),
+    ('a type that goes on without an end is gone through', 'src/lower.ts', 'if (deep > 3 || (deep > 0 && ++this.typesAgain > 200))', 'if (deep < 0)'),
+    ('a type without a symbol has an end', 'src/lower.ts', """    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);
+    const s = t.getSymbol()""", """    if (!t.getSymbol()) return this.lowerNew(t);
+    const s = t.getSymbol()"""),
+    ('a type literal has an end', 'src/lower.ts', '    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);\n', '    if (!(t.flags & ts.TypeFlags.Object) || !((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return this.lowerNew(t);\n'),
+    ('a date that is no time gives undefined for its text of JSON', B, '"toISOString", []]); o.emit(["null", d]);', '"toISOString", []]); o.emit(["undef", d]);'),
+    ("the name of a class is there in its static blocks also where it is assigned", 'src/lower.ts', """!ts.findAncestor(e, (p) => p === by)) return q;""", """true) return q;"""),
     ('a class for a type is any class', 'src/lower.ts', 'const cs: number[] = [], id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);', 'const cs: number[] = [], id = this.looseTy(t, ["any"]);'),
     ('`typeof` says nothing of functions', 'src/lower.ts', '"undefined", "object", "function"]) this.emit(["const", d, "str", k], e);', '"undefined", "object"]) this.emit(["const", d, "str", k], e);'),
     ("the program's `target` is taken from its tsconfig", 'src/check.ts', 'const TAKEN = ["baseUrl",', 'const TAKEN = ["target", "lib", "baseUrl",'),

@@ -2094,16 +2094,23 @@ class Lowering {
   private lowerType(t: ts.Type): number {
     const cached = this.tsTypeIds.get(t);
     if (cached !== undefined) return cached;
-    // (`interface L<T> { next?: L<T[]> }` has no end)
-    const s = t.flags & ts.TypeFlags.Object ? t.getSymbol() : undefined, deep = s && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference || t.aliasTypeArguments) ? this.nesting.get(s) ?? 0 : undefined;
-    if (deep === undefined) return this.lowerNew(t);
-    if (deep > 3) return this.looseTy(t, ["any"]);
-    this.nesting.set(s!, deep + 1);
+    // (`interface L<T> { next?: L<T[]> }` has no end, nor has a type literal in a function that names what the function gives. And
+    //  where several such name each other, there are too many before each has met itself so often)
+    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);
+    const s = t.getSymbol() ?? (t as Partial<ts.TypeReference>).target ?? "nameless";
+    const deep = this.nesting.get(s) ?? 0;
+    if (deep > 3 || (deep > 0 && ++this.typesAgain > 200)) return this.looseTy(t, ["any"]);
+    this.nesting.set(s, deep + 1);
+    this.typesUnder++;
     const id = this.lowerNew(t);
-    this.nesting.set(s!, deep);
+    this.nesting.set(s, deep);
+    if (--this.typesUnder === 0) this.typesAgain = 0;
     return id;
   }
-  private readonly nesting = new Map<ts.Symbol, number>();
+  private readonly nesting = new Map<ts.Symbol | ts.Type | string, number>();
+  /** How many types stand inside of one another now, and how many of them inside of another one of the same declaration. */
+  private typesUnder = 0;
+  private typesAgain = 0;
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
   private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string }>();
@@ -3330,7 +3337,15 @@ class Lowering {
     if (lib !== undefined) { const v = lib === "Symbol" ? undefined : this.libraryValue(lib, e); return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e); }
     const why = this.noVariable(e, s);
     if (s && s.flags & ts.SymbolFlags.Enum && !this.enumsAsObjects.has(key(s)) && this.enumValues(s)) throw new Error("an enum is read where nobody was seen to ask for it");
-    return s && !why ? this.read(this.variable(s), e) : this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
+    if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
+    const q = this.read(this.variable(s), e), by = key(s);
+    // (where the program assigns to a class's name, TypeScript writes another variable for it inside of the class, which is set
+    //  only when the static fields and blocks have run)
+    if (!by || !ts.isClassLike(by) || !this.assigned.get(by)?.length || !ts.findAncestor(e, (p) => p === by)) return q;
+    const d = this.temp(e);
+    this.emit(["copy", d, q], e);
+    this.emit(["undef", d], e);
+    return d;
   }
   /** A function of the library's is one for all that have it, and from outside may come another name for it (`xs.push` is
    *  `Array.prototype.push`): what the program puts on what comes from there has gone out, and may be on this. */

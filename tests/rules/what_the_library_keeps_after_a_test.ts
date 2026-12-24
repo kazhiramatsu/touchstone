@@ -1,4 +1,4 @@
-// open: 13:127, 14:137, 15:159, 16:112, 17:100, 18:97, 20:119
+// open: 13:127, 14:137, 15:159, 16:112, 17:100, 18:97
 // The library calls what it keeps when something is asked of what it has: `write`, `publish`, `close`; and at once what it is
 // given for that. This may store something in a property of which a test has said something.
 import { Writable, Readable } from "node:stream";
@@ -9,7 +9,7 @@ import assert from "node:assert";
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const h0 = new H(), c0 = channel("x"); c0.subscribe(() => { h0.p = new B(); }); if (h0.p === undefined) { c0.publish(1); used(h0.p); }
 const h1 = new H(), w1 = new Writable({ write(c, e, done) { h1.p = new B(); done(); } }); if (h1.p === undefined) { w1.write("x"); used(h1.p); }
 const h2 = new H(), r2 = createInterface({ input: Readable.from([]) }); r2.on("close", () => { h2.p = new B(); }); if (h2.p === undefined) { r2.close(); used(h2.p); }

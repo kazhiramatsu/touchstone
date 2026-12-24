@@ -1,9 +1,9 @@
-// open: 4:11, 10:7, 11:103, 12:107, 13:108, 14:110, 15:114, 16:114, 17:124, 18:121, 19:121, 20:139, 21:146, 22:133, 23:125, 24:121, 25:125, 26:113, 27:121, 28:109, 29:107, 30:111, 31:108, 32:122, 33:114, 34:96, 34:131, 35:132, 36:120, 37:133, 38:128, 39:96, 39:96, 39:136, 40:109, 41:124, 42:129, 42:138, 43:117, 46:63
+// open: 4:11, 10:7, 11:103, 12:107, 13:108, 14:110, 15:114, 16:114, 17:124, 18:121, 19:121, 20:139, 21:146, 22:133, 23:125, 24:121, 25:125, 26:113, 27:121, 28:109, 29:107, 30:111, 31:108, 32:122, 33:114, 34:96, 34:131, 35:132, 36:120, 37:133, 38:128, 39:96, 39:96, 39:136, 40:109, 41:124, 42:129, 42:138, 43:117
 // A trap runs wherever the proxy is asked for something, and may store something in a property of which a test has said something.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const go = (): any => { const f = does; f(); return undefined; };
 const x: any = new Proxy<any>({ a: 1 }, { get(t, k) { go(); return Reflect.get(t, k); }, set() { go(); return true; }, has() { go(); return true; }, deleteProperty() { go(); return true; }, ownKeys(t) { go(); return Reflect.ownKeys(t); }, getPrototypeOf() { go(); return null; }, getOwnPropertyDescriptor(t, k) { go(); return Reflect.getOwnPropertyDescriptor(t, k); }, defineProperty() { go(); return true; }, setPrototypeOf() { go(); return true; }, isExtensible(t) { go(); return Reflect.isExtensible(t); }, preventExtensions() { go(); return false; } });

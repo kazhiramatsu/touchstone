@@ -4,7 +4,7 @@ import { createHook } from "node:async_hooks";
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const h0 = new H(), h1 = new H(), h2 = new H(), none = async (): Promise<void> => { };
 process.stdout.on("newListener", () => { h0.p = new B(); });
 if (h0.p === undefined) { console.log("x"); used(h0.p); }

@@ -1,10 +1,10 @@
-// open: 12:7, 13:100, 14:104, 15:99, 16:103, 17:99, 18:103, 19:101, 20:100, 21:101, 22:100, 23:100, 24:120, 25:104, 26:111, 27:123, 28:115, 29:104, 30:105, 31:108, 32:109, 33:110, 34:108, 35:116, 36:119, 37:105, 37:114, 38:117, 39:119, 40:122, 41:107, 42:100, 42:109, 43:108, 44:111, 45:105, 46:116, 47:100, 47:109, 48:105, 49:111, 50:127, 53:99, 54:94, 55:115, 57:98, 60:109
+// open: 12:7, 13:100, 14:104, 15:99, 16:103, 17:99, 18:103, 19:101, 20:100, 21:101, 22:100, 23:100, 24:120, 25:104, 26:111, 27:123, 28:115, 29:104, 30:105, 31:108, 32:109, 33:110, 34:108, 35:116, 36:119, 37:105, 37:114, 38:117, 39:119, 40:122, 41:107, 42:100, 42:109, 43:108, 44:111, 45:105, 46:116, 47:100, 47:109, 48:105, 49:111, 50:127, 53:99, 54:94, 55:115, 57:98
 // What a test has said of a property holds until something has been stored there. Code from outside may do that wherever something of
 // its own is asked for anything: in a getter, a setter, `toString`, an iterator; and in what the library does with such a thing.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const x: any = new Function(`let f; const go = () => { if (f) f(); return 1; };
 return { keep(g) { f = g; }, run: go, get now() { return go(); }, set now(v) { go(); }, toString() { go(); return "x"; }, valueOf() { return go(); }, get then() { go(); return undefined; }, get [0]() { return go(); }, set [0](v) { go(); },
  *[Symbol.iterator]() { yield go(); }, C: class { static [Symbol.hasInstance]() { go(); return true; } }, toJSON() { go(); return 1; },

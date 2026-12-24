@@ -1417,7 +1417,7 @@ if it is for every depth. `lowerType` writes the types of TypeScript in it, and 
 - **What the type says beyond that is "in part".** Where a type can be asked for only in part, the lowering says what is asked
   (`looseTy`) and what all of it would be (`Lowered.whole`). If the first is proved and the second is not, the answer is "in part":
   a text with a pattern, an unnamed symbol, a type of the library's that nobody can tell by its making, a type that goes on
-  without an end (`interface N<T> { next: N<N<T>> }`, past three times).
+  without an end (`interface N<T> { next: N<N<T>> }`, past three times; and past two hundred where several name each other).
 - **A function type asks for a function.** What the function is given and gives is asked where it is called: for what comes
   of the call there is a goal at each call whose signature says more than the function does (`answer`). To call every function
   once for each of its types instead showed calls that no program makes, and spoiled what the function stored.
@@ -1453,7 +1453,9 @@ A tsconfig is taken for what finds the modules and for the two options that make
 
 Where it stands (2026-12-24): tsc-ts with `--classes --tested-casts` has 125,534 goals, none open, 423 casts to be tested, in 40 seconds with
 2 GB. For all its types it has 194,828 goals: 129,884 proved, 873 in part, 8,236 never reached, 55,384 open, in 65 seconds with 2.5 GB. Of the
-open ones some 33,000 are open for undefined alone, which is mostly `xs[i]`. Of 470 programs of garnet's
+open ones some 33,000 are open for undefined alone. All that is open follows from about 13,300 places, and arrays that are read
+by an index are a tenth of it: a field that the constructor sets counts as unset where any class has an accessor of its name (2,900 goals are open for that
+alone), and `let x: T;` keeps the undefined that it begins with, for no place knows an order. Of 470 programs of garnet's
 fixtures 88 have every goal proved, 12 some in part, 337 one or more open, and 32 cannot be told; no answer was wrong. The kernel is 1,425 lines, its rules, tables and the
 form of programs 2,371, the proof 5,875.
 

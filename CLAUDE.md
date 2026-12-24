@@ -209,6 +209,8 @@ messages are in English.
 - **A step that waits for something to appear waits in `lacking`.** A second set for the steps that wait for a prototype to be
   given something cost tsc-ts 4% of its time, an insertion at every read of every instance; the steps that wait for an
   accessor are the same steps.
+- **A goal that undefined opens hides every other fault there**: `const x: A = h.p` with an `h.p` that may be undefined is open whether or
+  not a B comes too. A test of what else comes says `A | undefined`. (Thirteen faults were seen by nothing once types were asked whole.)
 - **To show that something does not go out takes an object of no class**: `const x: any = { p: 1 }; ...; const a: A | undefined =
   x.q;`. Once x is out there something from outside stands under each of its names, and the goal is open. An instance of a class shows
   nothing, for it goes out with whatever holds it, and what comes from outside passes `instanceof` as well.

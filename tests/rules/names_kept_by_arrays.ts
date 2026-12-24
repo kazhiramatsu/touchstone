@@ -1,8 +1,8 @@
-// open: 11:6, 11:22, 11:35, 12:6, 13:6, 16:30, 17:40, 17:53, 18:6, 23:6, 24:6, 28:44, 29:54, 30:29, 31:42, 33:6, 33:23, 34:6, 35:6, 36:6, 37:47, 38:6, 45:6, 46:6, 47:6, 51:48, 51:66, 53:6, 59:34, 60:54, 62:6
+// open: 12:6, 13:6, 23:6, 28:44, 29:54, 30:29, 31:42, 33:23, 34:6, 35:6, 36:6, 38:6, 46:6, 47:6, 51:48, 53:6, 60:54, 62:6
 // An array keeps what it is given under a name, as any object does, and apart from its elements.
 class A { a = 1; }
 class B { b = 1; }
-const used: { (v: A): void } = (v: any): void => { void v; };
+const used: { (v: A | undefined): void } = (v: any): void => { void v; };
 const there: any = new B(), right: any = new A();
 
 // each under its name, and none of them among the elements

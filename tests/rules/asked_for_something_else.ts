@@ -4,7 +4,7 @@
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const re: any = /a/, k: string = ["now", "flags"][Number(1)]!;
 Object.defineProperty(re, "global", { get(): boolean { does(); return true; } });

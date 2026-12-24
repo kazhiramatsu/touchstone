@@ -3,7 +3,7 @@
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const twice: any = new Function("o", "k", "b", "let n = 0; Object.defineProperty(o, k, { get() { return n++ ? b : undefined; } });");
 const up: any = { p: undefined }, o: any = Object.create(up); twice(up, "p", new B());
 if (o.p === undefined) used(o.p);

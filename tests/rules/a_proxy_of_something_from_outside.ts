@@ -1,9 +1,9 @@
-// open: 8:41, 8:142, 9:136, 10:163, 11:166, 14:53
+// open: 8:41, 8:142, 9:136, 10:163, 11:166
 // The traps of a proxy are the program's functions, and run though the program has handed nothing of its own to anybody.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const there: any = new Function("return {};")();
 const h0 = new H(), p0: any = new Proxy(new URL("http://a/"), { get() { h0.p = new B(); return 1; } }); if (h0.p === undefined) { p0.a; used(h0.p); }
 const h1 = new H(), p1: any = new Proxy(there, { has() { h1.p = new B(); return false; } }); if (h1.p === undefined) { "a" in p1; used(h1.p); }

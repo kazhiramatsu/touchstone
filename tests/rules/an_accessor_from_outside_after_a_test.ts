@@ -1,10 +1,10 @@
-// open: 5:11, 12:7, 16:100, 17:104, 18:99, 19:103, 20:112, 21:102, 22:105, 23:111, 24:116, 25:112, 26:103, 27:107, 28:121, 29:105, 30:112, 31:111, 32:107, 33:103, 34:107, 35:108, 36:100, 36:113, 38:89, 39:62, 40:94, 41:81, 42:100, 44:50
+// open: 5:11, 12:7, 16:100, 17:104, 18:99, 19:103, 20:112, 21:102, 22:105, 23:111, 24:116, 25:112, 26:103, 27:107, 28:121, 29:105, 30:112, 31:111, 32:107, 33:103, 34:107, 35:108, 36:100, 36:113, 38:89, 39:62, 40:94, 41:81, 42:100
 // Code from outside may put an accessor on what it has got hold of. It gives something else each time that it is asked, and it may run
 // between a test of another property and the read behind that.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
-const used: { (v: A): void } = (v: any): void => { };
+const used: { (v: A | undefined): void } = (v: any): void => { };
 const x: any = new Function(`let f; const go = () => { if (f) f(); return 1; };
 return { keep(g) { f = g; }, run: go, get now() { return go(); }, set now(v) { go(); }, toString() { go(); return "x"; }, valueOf() { return go(); }, get then() { go(); return undefined; }, get [0]() { return go(); }, set [0](v) { go(); },
  *[Symbol.iterator]() { yield go(); }, C: class { static [Symbol.hasInstance]() { go(); return true; } }, toJSON() { go(); return 1; },
