@@ -109,12 +109,16 @@ export class Pairs {
  *  few has none, for they are soon looked through. Of the others no more than three quarters are taken. */
 const ROOM = [1, 2, 4, 8], TABLE = [0, 0, 0, 0];
 for (let n = 16; n <= 1 << 27; n *= 2) { ROOM.push(0.75 * n, n); TABLE.push(n, 2 * n); }
+/** The class of a list that has no numbers itself: they are the first ones of another row's, and that row stands in it. */
+const SHARED = ROOM.push(1) - 1;
+TABLE.push(0);
 /** Before the numbers of a list stand how many they are and the class of its size. */
 const HEAD = 2;
 const NONE: readonly number[] = [];
 
 /** For each row of a table a list of whole numbers from 0 on, each once, in the order in which they came. All lists are in
- *  one piece of memory, and a column of the table has where each begins. */
+ *  one piece of memory, and a column of the table has where each begins. (Half of them only follow another one: such a list
+ *  says whose numbers they are, and how many of them, until it is given one of its own.) */
 export class Lists {
   private of = numbers(1 << 10);
   private end = HEAD;                                        // (at 0 is the list that has nothing in it)
@@ -128,21 +132,37 @@ export class Lists {
   get bytes(): number { return this.of.byteLength; }
   private list(r: number): number { return this.rows.of[r * this.rows.width + this.column]!; }
   count(r: number): number { return this.of[this.list(r)]!; }
-  at(r: number, i: number): number { return this.of[this.list(r) + HEAD + i]!; }
+  /** The list that has the numbers of the one there: most often itself. */
+  private owner(l: number): number { return this.of[l + 1] === SHARED ? this.list(this.of[l + HEAD]!) : l; }
+  /** The row whose list has the numbers of this one's. */
+  whose(r: number): number { const l = this.list(r); return this.of[l + 1] === SHARED ? this.of[l + HEAD]! : r; }
+  at(r: number, i: number): number { return this.of[this.owner(this.list(r)) + HEAD + i]!; }
+  /** The other row has the first `count` numbers of this one, and no others: it has none yet, or it has been said of fewer.
+   *  False where it has a list of its own. */
+  share(r: number, count: number, other: number): boolean {
+    let l = this.list(other);
+    if (l !== 0 && this.of[l + 1] !== SHARED) return false;
+    if (l === 0) { l = this.take(SHARED); this.of[l + 1] = SHARED; this.rows.of[other * this.rows.width + this.column] = l; }
+    this.of[l] = count;
+    this.of[l + HEAD] = this.whose(r);
+    return true;
+  }
   /** Those from there on, for whoever does something that may put more into the list. */
   all(r: number, from = 0): number[] {
-    const l = this.list(r) + HEAD, out: number[] = [];
+    const l = this.owner(this.list(r)) + HEAD, out: number[] = [];
     for (let i = l + from, end = l + this.count(r); i < end; i++) out.push(this.of[i]!);
     return out;
   }
   /** Its number among them, or -1. */
   indexOf(r: number, v: number): number {
-    const l = this.list(r) + HEAD;
+    const l = this.owner(this.list(r)) + HEAD;
     return this.of.subarray(l, l + this.count(r)).indexOf(v);
   }
   /** Those from there on and up to there that the other row's list does not have. (Most often it has all of them.) */
   missing(r: number, from: number, to: number, other: number): readonly number[] {
-    const { of } = this, l = this.list(r) + HEAD, m = this.list(other), k = of[m + 1]!, count = of[m]!, table = m + HEAD + ROOM[k]!, mask = TABLE[k]! - 1, shift = Math.clz32(mask);
+    if (to <= this.count(other) && this.whose(r) === this.whose(other)) return NONE;
+    this.own(other);
+    const { of } = this, l = this.owner(this.list(r)) + HEAD, m = this.list(other), k = of[m + 1]!, count = of[m]!, table = m + HEAD + ROOM[k]!, mask = TABLE[k]! - 1, shift = Math.clz32(mask);
     let out: number[] | undefined;
     for (let j = l + from; j < l + to; j++) {
       const v = of[j]!;
@@ -153,7 +173,14 @@ export class Lists {
     }
     return out ?? NONE;
   }
-  has(r: number, v: number): boolean { return this.found(this.list(r), v); }
+  has(r: number, v: number): boolean {
+    const l = this.list(r), o = this.owner(l);
+    if (!this.found(o, v)) return false;
+    if (this.of[o] === this.of[l]) return true;
+    // (the other row has it, but it may have come there since)
+    this.own(r);
+    return this.found(this.list(r), v);
+  }
   private found(l: number, v: number): boolean {
     const { of } = this, k = of[l + 1]!;
     if (TABLE[k] !== 0) return of[this.slot(l, k, v)] !== 0;
@@ -167,6 +194,7 @@ export class Lists {
   }
   /** Puts the number at the end of the list. False where it was there before. */
   add(r: number, v: number): boolean {
+    this.own(r);
     let l = this.list(r);
     if (this.found(l, v)) return false;
     const n = this.of[l]!;
@@ -179,12 +207,20 @@ export class Lists {
   }
 
   private size(k: number): number { return HEAD + ROOM[k]! + TABLE[k]!; }
+  /** Its numbers are a list of its own from here on. */
+  private own(r: number): void {
+    const l = this.list(r);
+    if (this.of[l + 1] !== SHARED) return;
+    let k = 0;
+    while (ROOM[k]! < this.of[l]!) k++;
+    this.move(r, k);
+  }
   /** The list moves to a piece of memory of that size. */
   private move(r: number, k: number): number {
-    const to = this.take(k), { of } = this, l = this.list(r), n = of[l]!, was = of[l + 1]!;
+    const to = this.take(k), { of } = this, l = this.list(r), n = of[l]!, was = of[l + 1]!, from = this.owner(l) + HEAD;
     of[to] = n;
     of[to + 1] = k;
-    for (let i = 0; i < n; i++) of[to + HEAD + i] = of[l + HEAD + i]!;
+    for (let i = 0; i < n; i++) of[to + HEAD + i] = of[from + i]!;
     if (TABLE[k] !== 0) {
       const begin = to + HEAD + ROOM[k]!;
       of.fill(0, begin, begin + TABLE[k]!);

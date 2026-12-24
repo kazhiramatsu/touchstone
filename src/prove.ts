@@ -97,6 +97,11 @@ interface Way {
   typed: boolean;
   room: number;
 }
+/** A test has not let the value through: nor does it while all that it has looked at together holds as many values as it did, and,
+ *  where it lacked something that a prototype may get, no prototype has got anything for the first time (`woken`). */
+interface Refusal { v: number; on: Holder[]; many: number; lacks: boolean; woken: number }
+/** What a step has asked of values, of how many it has, and those of them that have not come through. */
+interface Asked { ask: number; done: number; refused: Refusal[] }
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
@@ -263,6 +268,13 @@ class Prover {
    *  anything: the first that one gets wakes them. (Few have any: a holder for each name that is read of each instance would be
    *  much of the memory.) */
   private readonly lacking = new Set<number>();
+  /** How often those have been woken. */
+  private woken = 0;
+  /** What the steps that test a property have asked; what has been refused, by what is asked and the value; and the one that is
+   *  looked for now. */
+  private readonly askedBy = new Map<number, Asked>();
+  private readonly refusals = new Map<number, Map<number, Refusal>>();
+  private refusal: Refusal | undefined;
   /** The prototypes of a class's chain, by the class. */
   private readonly chainProtos = new Map<number, number[]>();
   /** What has been copied from which thing to which. */
@@ -362,17 +374,23 @@ class Prover {
     }
     // (what is left to ask is what stands where, and how it came there)
     for (const t of this.passing) t.drop();
-    for (const m of [this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.copied, this.through]) m.clear();
+    for (const m of [this.askedBy, this.refusals, this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.copied, this.through]) m.clear();
     this.turns = [];
     this.rests = [];
   }
   drop(): void { for (const t of [...this.passing, ...this.lasting]) t.drop(); }
   proof(): Proof {
     const sets: number[][] = [], known = new Map<string, number>(), full = (h: Holder): boolean => h !== 0 && this.values.count(h) > 0;
+    // (whoever has as many of the same row's values has the same)
+    const same = new Map<number, number>();
     const set = (h: Holder): number => {
+      const as = this.values.whose(h) * 2 ** 27 + this.values.count(h);
+      let i = same.get(as);
+      if (i !== undefined) return i;
       const values = this.values.all(h).sort((a, b) => a - b), key = values.join();
-      let i = known.get(key);
+      i = known.get(key);
       if (i === undefined) { known.set(key, (i = sets.length)); sets.push(values); }
+      same.set(as, i);
       return i;
     };
     const named = (of: Map<number, Map<string, Holder>>): [number, string, number][] => [...of].flatMap(([v, m]) => [...m].filter(([, h]) => full(h)).map(([k, h]): [number, string, number] => [v, k, set(h)]));
@@ -544,13 +562,34 @@ class Prover {
   /** Those of the values from there on (up to `end`, or all) go over the edge. */
   private pass(e: number, h: Holder, begin: number, end = Infinity): void {
     const to = this.edges.of[e * EDGE + TO]!, t = this.edges.of[e * EDGE + TURN]!;
-    if (t === 0) { for (const v of this.values.missing(h, begin, Math.min(end, this.values.count(h)), to)) this.come(to, v, -e); return; }
+    if (t === 0) {
+      const till = Math.min(end, this.values.count(h));
+      if (till > begin && !this.followed(e, h, begin, till, to)) for (const v of this.values.missing(h, begin, till, to)) this.come(to, v, -e);
+      return;
+    }
     const turn = this.turns[this.turned.of[t * TURNED + WHAT]!]!;
     for (let i = begin; i < end && i < this.values.count(h); i++) {
       const v = this.values.at(h, i), w = turn(v);
       // (another value is made on the way: it was nowhere before)
       if (w >= 0) this.come(to, w, w === v ? -e : this.originAt(this.edges.of[e * EDGE + AT]!, 0));
     }
+  }
+  /** Where nothing has come but over this edge, and all that has, there is no need for a second list. False where there is. */
+  private followed(e: number, h: Holder, begin: number, end: number, to: Holder): boolean {
+    const { of } = this.holders, i = to * HOLDER, how = of[i + ARRIVED]! * ARRIVAL, much = end - begin;
+    if (this.values.count(to) !== begin || (how !== 0 && (this.arrivals.of[how + HOW] !== -e || this.arrivals.of[how + BEFORE] !== 0)) || this.size + much > this.limit) return false;
+    // (what `come` does with a literal it has done with the same ones before them, there, but for a number where there are many)
+    const known: number[] = [], likes = this.likes.get(to);
+    let literals = 0;
+    for (let j = begin; j < end; j++) { const v = this.values.at(h, j); if (this.whole[v] !== v) if (answers(this.vals[v]!)) known.push(v); else literals++; }
+    if ((likes?.length ?? 0) + known.length > FEW || !this.values.share(h, end, to)) return false;
+    of[i + LITERALS]! += literals;
+    if (likes) likes.push(...known); else if (known.length) this.likes.set(to, known);
+    this.size += much;
+    this.worked(much);
+    if (how === 0) { const a = this.arrivals.add(); this.arrivals.of.set([-e, 0, 0], a * ARRIVAL); of[i + ARRIVED] = a; }
+    if (of[i + WAITS] === 0) { of[i + WAITS] = 1; this.grown.push(to); }
+    return true;
   }
   /** What has come since goes on, and whoever looks at it looks again. */
   private send(h: Holder): void {
@@ -568,10 +607,15 @@ class Prover {
   }
   private wake(s: number): void { const { of } = this.steps, i = s * STEP + STATE; if ((of[i]! & WAITING) === 0) { of[i]! |= WAITING; this.waiting.push(s); } }
   private wakeAnew(s: number): void { this.steps.of[s * STEP + STATE]! |= AGAIN; this.wake(s); }
+  /** The step waits for a prototype to get something. */
+  private lacks(): void { this.lacking.add(this.now); if (this.refusal) this.refusal.lacks = true; }
+  private wakeLacking(): void { this.woken++; for (const s of this.lacking) this.wakeAnew(s); this.lacking.clear(); }
+  /** The step begins anew when there is more there. */
+  private reads(h: Holder): void { this.readers.add(h, this.now); if (this.refusal) { this.refusal.on.push(h); this.refusal.many += this.values.count(h); } }
   /** The values there. Who asks so begins anew when there are more. */
-  private look(h: Holder): number[] { this.readers.add(h, this.now); this.looks += this.values.count(h) + 1; return this.values.all(h); }
+  private look(h: Holder): number[] { this.reads(h); this.looks += this.values.count(h) + 1; return this.values.all(h); }
   /** Is there any? */
-  private any(h: Holder): boolean { this.readers.add(h, this.now); return this.values.count(h) > 0; }
+  private any(h: Holder): boolean { this.reads(h); return this.values.count(h) > 0; }
   /** Those there that the step has not been through yet, and it will come back for more. (`i`: the first or the second of the
    *  places that it takes them from.) */
   private fresh(h: Holder, i: 0 | 1 = 0): number[] {
@@ -594,8 +638,7 @@ class Prover {
       of.set(v, (m = new Map()));
       const a = this.vals[v]![0];
       if (((of === this.getters || of === this.setters) && (a === "inst" || a === "proto")) || (of === this.field && a === "proto")) {
-        for (const s of this.lacking) this.wakeAnew(s);
-        this.lacking.clear();
+        this.wakeLacking();
       }
     }
     let h = m.get(k);
@@ -660,7 +703,7 @@ class Prover {
   /** Where those keep the property, of those that have been given something: the others the step waits for. */
   private inherited(v: number, k: string): Holder[] {
     const hs: Holder[] = [];
-    for (const b of this.protos(v)) if (this.field.has(b) || this.elems.has(b)) hs.push(...this.kept(b, k)); else this.lacking.add(this.now);
+    for (const b of this.protos(v)) if (this.field.has(b) || this.elems.has(b)) hs.push(...this.kept(b, k)); else this.lacks();
     return hs;
   }
   private linksOf(v: number): Holder { let h = this.links.get(v); if (!h) this.links.set(v, (h = this.holder(ABOVE))); return h; }
@@ -687,7 +730,7 @@ class Prover {
   private ownOf(of: "getters" | "setters", v: number, k: string): Holder[] {
     const a = this.vals[v]![0];
     if ((a !== "inst" && a !== "proto") || this[of].has(v)) return [this.own(of, v, k)];
-    this.lacking.add(this.now);
+    this.lacks();
     return [];
   }
   /** Those that reading the property calls, or storing it. */
@@ -706,7 +749,7 @@ class Prover {
     if (a[0] === "inst" || a[0] === "proto") {
       // (most have been given none, and it is asked very often)
       const ps = this.protos(v);
-      if (!this[of].has(v) && !ps.some((b) => this[of].has(b))) { this.lacking.add(this.now); return NONE; }
+      if (!this[of].has(v) && !ps.some((b) => this[of].has(b))) { this.lacks(); return NONE; }
       return [v, ...ps].flatMap((b) => under.flatMap((j) => this.ownOf(of, b, j)));
     }
     return bag(a) ? [v, ...this.above(v)].flatMap((o) => under.map((j) => this.own(of, o, j))) : [];
@@ -743,7 +786,7 @@ class Prover {
     if (!h) {
       this.elems.set(v, (h = this.holder(ELEM, v)));
       // (what a prototype is given under any name its instances find too: those that waited for it look again)
-      if (this.vals[v]![0] === "proto") { for (const s of this.lacking) this.wakeAnew(s); this.lacking.clear(); }
+      if (this.vals[v]![0] === "proto") this.wakeLacking();
     }
     return h;
   }
@@ -1181,6 +1224,37 @@ class Prover {
     }
   }
 
+  /** What the test of a property lets through goes from the one to the other. Such a step begins anew again and again: what it has
+   *  let through is there then, and the others it asks only where there is more to be found than there was. */
+  private askProperty(s: Holder, d: Holder, t: Test & { 0: "tag" | "number" }, truth: boolean): void {
+    const { of } = this.steps, i = this.now * STEP + DONE, been = this.askedBy.get(this.now), anew = of[i] === 0;
+    if (been) of[i] = been.done;
+    let vs = this.fresh(s), before = been?.refused ?? [];
+    const es = t[0] === "tag" && (vs.length || before.length) ? this.look(this.to(t[2])) : [];
+    // (0: with several values to compare with nothing is remembered)
+    const ask = es.length > 1 ? 0 : this.asking(`${t[0]} ${truth} ${t[0] === "tag" ? es[0] : t.slice(2).join(" ")} ${t[1]}`), refused: Refusal[] = [];
+    if (been && ask !== been.ask) { vs = this.values.all(s); before = []; }
+    for (const r of before) { const still = !anew || this.stands(r) ? r : this.refuses(r.v, s, d, t, truth, es, ask); if (still) refused.push(still); }
+    for (const v of vs) { const r = this.refuses(v, s, d, t, truth, es, ask); if (r) refused.push(r); }
+    if (ask === 0) this.askedBy.delete(this.now); else this.askedBy.set(this.now, { ask, done: this.steps.of[i]!, refused });
+  }
+  private stands(r: Refusal): boolean { return (!r.lacks || r.woken === this.woken) && r.on.reduce((n, h) => n + this.values.count(h), 0) === r.many; }
+  /** Asks it of one value, which goes on if it is let through. */
+  private refuses(v: number, s: Holder, d: Holder, t: Test & { 0: "tag" | "number" }, truth: boolean, es: readonly number[], ask: number): Refusal | undefined {
+    if (this.t.read(this.vals[v]!, t[1]) === "unknown") { this.gap(`reading .${t[1]} of ${this.name(v)}`); return undefined; }
+    if (this.values.has(d, v)) return undefined;
+    // (what has come out so once may always come out so: there is never less to be found)
+    if (ask !== 0 && this.passed.has(ask, v)) { this.put(d, v, s); return undefined; }
+    let of = this.refusals.get(ask);
+    const known = of?.get(v);
+    if (known && this.stands(known)) { for (const h of known.on) this.reads(h); if (known.lacks) this.lacks(); return known; }
+    const r = this.refusal = { v, on: [], many: 0, lacks: false, woken: this.woken }, may = this.passes(v, t, truth, es);
+    this.refusal = undefined;
+    if (may) { if (ask !== 0) this.passed.add(ask, v); this.put(d, v, s); return undefined; }
+    if (ask !== 0) { if (!of) this.refusals.set(ask, (of = new Map())); of.set(v, r); }
+    return r;
+  }
+
   private step(i: Instr): void {
     const { x, n } = this;
     switch (i[0]) {
@@ -1270,15 +1344,7 @@ class Prover {
             return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && this.holders.of[d * HOLDER + LITERALS]! >= FEW ? this.tested.get(d)! : withAnswer(a, answer));
           }));
         } else if (t[0] === "tag" || t[0] === "number") {
-          const vs = this.fresh(s), es = t[0] === "tag" && vs.length ? this.look(this.to(t[2])) : [], ask = es.length > 1 ? 0 : this.asking(`${t[0]} ${truth} ${t[0] === "tag" ? es[0] : t.slice(2).join(" ")} ${t[1]}`);
-          for (const v of vs) {
-            if (this.t.read(this.vals[v]!, t[1]) === "unknown") this.gap(`reading .${t[1]} of ${this.name(v)}`);
-            else if (!this.values.has(d, v)) {
-              // (what has come out so once may always come out so: there is never less to be found)
-              const known = ask !== 0 && this.passed.has(ask, v);
-              if (known || this.passes(v, t, truth, es)) { if (!known && ask !== 0) this.passed.add(ask, v); this.put(d, v, s); }
-            }
-          }
+          this.askProperty(s, d, t, truth);
         } else if (t[0] === "has") for (const v of this.fresh(s)) {
           if (!this.values.has(d, v) && this.passes(v, t, truth)) this.put(d, v, s);
         } else this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? v : -1), this.here));

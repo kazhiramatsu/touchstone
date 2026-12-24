@@ -8,12 +8,28 @@ import { Random } from "./programs.ts";
 const r = new Random(1);
 function hold(what: string, holds: boolean): void { if (!holds) { console.log(`not so: ${what}`); process.exit(1); } }
 
-const rows = new Rows(4), lists = [1, 3].map((column) => ({ all: new Lists(rows, column), want: new Map<number, Set<number>>() }));
+const rows = new Rows(4), lists = [1, 3].map((column) => ({ all: new Lists(rows, column), want: new Map<number, Set<number>>(), follows: new Map<number, number>() }));
 for (let i = 0; i < 400_000; i++) {
   if (r.chance(0.01)) { const q = rows.add(); rows.of[4 * q] = q; }
-  const { all, want } = r.pick(lists), q = r.below(rows.count), v = r.below(r.chance(0.5) ? 20 : 1000), known = want.get(q) ?? new Set();
+  const { all, want, follows } = r.pick(lists), q = r.below(rows.count), v = r.below(r.chance(0.5) ? 20 : 1000), known = want.get(q) ?? new Set();
   if (q === 0) continue;
+  // (some have only what another one had first, and more of that later, until something else comes)
+  if (r.chance(0.3)) {
+    const p = 1 + r.below(rows.count - 1), had = want.get(p)?.size ?? 0, much = had + r.below(known.size - had + 1);
+    if (p === q || much <= had || (had > 0 && follows.get(p) !== q)) continue;
+    const other = 1 + r.below(rows.count - 1), as = want.get(other);
+    const shared = all.share(q, much, p);
+    hold("a list of its own is not given up", shared || had > 0);
+    if (!shared) continue;
+    want.set(p, new Set([...known].slice(0, much)));
+    follows.set(p, q);
+    hold("two that follow one row have the same as far as they go", all.whose(p) === all.whose(q) && all.count(p) === much);
+    if (r.chance(0.2)) hold("one that follows does not have what comes behind", all.missing(q, 0, known.size, p).join() === [...known].slice(much).join());
+    if (other !== p) hold("what one that follows another does not have is told", all.missing(p, 0, much, other).join() === [...known].slice(0, much).filter((w) => !as?.has(w)).join());
+    continue;
+  }
   hold("a list knows what it has", all.has(q, v) === known.has(v) && all.add(q, v) !== known.has(v));
+  if (!known.has(v)) follows.delete(q);
   want.set(q, known.add(v));
 }
 hold("a row keeps its own numbers", Array.from({ length: rows.count - 1 }, (_, i) => i + 1).every((q) => rows.of[4 * q] === q && rows.of[4 * q + 2] === 0));

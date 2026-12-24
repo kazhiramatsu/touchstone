@@ -32,7 +32,8 @@ function* lines(input: Part[]): Generator<string> {
     yield `${JSON.stringify(Array.isArray(part) ? [] : part)}\n`;
   }
 }
-const SOME = 1000;
+// (a line of many is a text so long that Node keeps it until it looks through everything)
+const SOME = 100;
 
 function run(command: string, input: Part[]): string {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
