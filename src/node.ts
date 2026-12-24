@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import type { PKind } from "./ir.ts";
-import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, others, ownly, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
+import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, before, others, ownly, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
@@ -73,7 +73,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
   ...of("process", {
     ...all(asks("undef"), "exit", "abort", "chdir", "emitWarning"), cwd: asks("str"), ...all(asks("num"), "uptime", "umask", "constrainedMemory", "availableMemory", "memoryUsage.rss"),
     ...all(asks("outside"), "hrtime", "memoryUsage", "cpuUsage", "threadCpuUsage", "resourceUsage"), "hrtime.bigint": asks("big"), kill: asks("bool"), ...all(listens, "on", "once", "addListener"),
-    nextTick: (o, [f, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); o.emit(["undef", d]); return true; },
+    nextTick: (o, [f, ...args], d, _said, more) => { if (f !== undefined) later(o, f, before(args, more), others(o, more)); o.emit(["undef", d]); return true; },
   }),
   ...of("Buffer", {
     ...all(asks("num"), "byteLength", "compare"), ...all(asks("bool"), "isEncoding"), ...all(asks("numbers"), "concat", "alloc", "allocUnsafe"),

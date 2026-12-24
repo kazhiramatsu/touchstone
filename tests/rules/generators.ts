@@ -1,4 +1,4 @@
-// open: 4:46, 4:79, 5:12, 5:37, 6:32, 6:52, 6:79, 8:49, 8:85, 9:36, 9:46, 10:7, 10:29, 12:51, 13:12, 13:34, 18:34, 18:56, 19:81, 23:12, 23:41, 23:58, 23:59, 23:62, 23:100, 24:71, 29:42, 29:65, 32:40, 32:102, 35:60
+// open: 4:46, 4:79, 6:32, 6:52, 6:79, 8:49, 8:85, 9:36, 9:46, 10:7, 10:29, 12:51, 13:12, 13:34, 18:56, 19:81, 23:59, 23:62, 23:100, 29:42, 29:65, 32:40, 32:102, 35:60
 // What a generator yields, returns and is handed by `next`, and what may happen while it waits.
 class A { a: string = "a"; } class B { b: string = "b"; }
 function* some(): Generator<A, A, A> { const got = yield new A(); console.log(got?.a); yield new A(); return new A(); }
@@ -33,4 +33,4 @@ const th = new Th(), tg = through(th), first: A = (tg.next() as any).extra; tg.t
 // made before the test, and resumed after it
 const s3 = new S(), early = (function* (t: S): Generator<number> { yield 1; t.e = new B(); yield 2; })(s3);
 if (s3.e instanceof A) { early.next(); early.next(); const x: A = s3.e; console.log(x); }
-// in part: 5:17, 6:32, 6:52, 6:79, 6:99, 9:20, 9:46, 10:14, 12:69, 13:17, 18:39, 20:38, 20:65, 23:17, 23:68, 24:75, 29:21, 29:32, 29:75, 32:52, 32:77, 35:26, 35:40
+// in part: 5:17, 6:32, 6:52, 6:79, 6:99, 9:20, 9:46, 10:14, 12:69, 13:17, 20:38, 20:65, 29:21, 29:32, 29:75, 32:52, 32:77

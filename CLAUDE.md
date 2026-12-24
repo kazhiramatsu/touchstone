@@ -15,7 +15,7 @@ messages are in English.
 4. **Lowering**: `src/lower.ts`. `take` every node that is translated; `refuse` what is not. Each refusal needs a line
    in `tests/refused/forms.ts` or a program beside it: `tests/run.ts` fails for one that no program meets.
 5. **Tests**: a program in `tests/rules/` with the goals that stay open on its first line, worked out by hand before the
-   checker is asked, and one in `tests/refused/` for a form that has to be refused; a program of several modules in
+   checker is asked (the goals that are proved in part on its last), and one in `tests/refused/` for a form that has to be refused; a program of several modules in
    `tests/joined/`; a line in `tests/forms.ts` for a new kind of place, or for a new way to name a class; a function of
    Node's with what it takes in `tests/library.ts`; the construct in a grammar of `tests/snippets/` and in that of
    `tests/fuzz.ts`; a fault in `tests/mutants.py` or `kernel/tests/mutants.py` if one can be thought of.
@@ -27,6 +27,11 @@ messages are in English.
 - **What is kept under one name and asked for under another is proved.** A field under a symbol was asked for by the name
   that TypeScript has for it, and `f[0] = x` on a function went nowhere. Whoever adds a store has to say where a read finds
   it (`tests/tables.ts` stores and reads back).
+- **A type that cannot be asked for whole is asked for in part, and the report says so.** Whoever adds a case to `lowerType` in
+  `src/lower.ts` has to say with `looseTy` what is left out. Asked for less without a word, or for `any` in its place, is a wrong "proved".
+- **What a stranger may do with a library is found by going through what it can reach**, not by a list of forms: a method two
+  objects down, a field that can be stored, a class that can be extended. Each that was left out was a wrong "proved" (`as_a_library_*` in
+  `tests/rules/`).
 - **A type crept in as evidence.** Anything asked of the checker in the lowering beyond "which declaration does this
   name mean" is suspect. `goalOf` and `typeOf` are for goals.
 - **What was tested may be gone, or not be there yet**: assigned in the rest of the condition, by a closure, by a `new`

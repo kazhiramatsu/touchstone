@@ -561,7 +561,7 @@ export const promiseCalls = new Map<string, LibraryCall>(Object.entries({
   },
   "Promise.try": (o, [f, ...args], d, _said, more) => {
     const r = promised(o);
-    settle(o, r, calledLater(o, f ?? undef(o), args, others(o, more)));
+    settle(o, r, calledLater(o, f ?? undef(o), before(args, more), others(o, more)));
     o.emit(["copy", d, r.p]);
     return true;
   },
@@ -666,6 +666,9 @@ function parsed(o: Out): { v: number; holder: number } {
   //  it has no `__proto__`, by which an object may get a prototype when it is copied, is taken for granted like the rest)
   return { v, holder };
 }
+/** The arguments in front of those: what a spread gives may be fewer than are written out here, and a parameter that nothing comes to
+ *  is undefined. */
+export const before = (args: number[], more: number | undefined): number[] => args.filter((v) => v !== more);
 /** The same of the last arguments that a spread hands over, if one does. */
 export const others = (o: Out, more: number | undefined): number | undefined => (more === undefined ? undefined : listOf(o, more));
 /** Something from outside comes to d where the value may be what code from there has made with `new`. */
@@ -738,7 +741,7 @@ export const forgets: LibraryCall = (o, args, d) => { o.emit(["lib", o.temp(), a
 /** What a timer calls it keeps, with all that it is to be called with, where the program can find both
  *  (`setTimeout(f, 0, x)._timerArgs`). */
 export function timed(o: Out, f: number | undefined, args: number[], more: number | undefined, d: number): void {
-  if (f !== undefined) later(o, f, args, others(o, more), true);
+  if (f !== undefined) later(o, f, before(args, more), others(o, more), true);
   for (const a of args) o.keep(a);
   o.emit(["outside", d]);
 }
@@ -1564,7 +1567,14 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
   pop: moving(takes), shift: moving(takes), at: takes,
-  map: (o, a, args, d) => { const r = made(o); o.emit(["putElem", r, callback(o, a, args, element(o, a))]); o.emit(["copy", d, r]); },
+  // (it leaves a hole where there is one, and what a hole gives is no other undefined here)
+  map: (o, a, args, d) => {
+    const r = made(o), x = element(o, a), hole = o.temp();
+    o.emit(["putElem", r, callback(o, a, args, x)]);
+    o.emit(["assume", hole, x, ["typeof", "undefined"], true]);
+    o.emit(["putElem", r, hole]);
+    o.emit(["copy", d, r]);
+  },
   filter: (o, a, args, d) => { const r = made(o), x = element(o, a); callback(o, a, args, x); o.emit(["putElem", r, x]); o.emit(["copy", d, r]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
   some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
@@ -1771,9 +1781,9 @@ export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
  *  could use.) */
 export const EACH = "(iterator)", HELPER = "(iterator helper)";
-/** The class of what a generator function gives: what is yielded and returned it keeps under VALUES, what `next(v)` hands in
+/** The class of what a generator function gives: what is yielded it keeps under VALUES, what is returned under RETURNED, what `next(v)` hands in
  *  under SENT, and under PASSED what the iterators that `yield*` goes through give, which it gives on as they are. */
-export const GENERATOR = "(generator)", SENT = "\ue001sent", PASSED = "\ue001passed";
+export const GENERATOR = "(generator)", SENT = "\ue001sent", RETURNED = "\ue001returned", PASSED = "\ue001passed";
 /** The class of what an async generator function gives: as a generator's, but what its `next`, `return` and `throw` give is a
  *  promise of it, and what is yielded or returned is waited for first. Under REJECTED it keeps what a promise that `return`
  *  was given may be rejected with: V8 hands that on to the `next` of an iterator that `yield*` goes through (the
@@ -1801,7 +1811,7 @@ const step = (value: (o: Out, self: number) => number, doneValue: (o: Out, self:
   o.emit(["copy", d, a]); o.emit(["copy", d, b]);
 }];
 const next = step((o, self) => slot(o, self, VALUES));
-const genNext = step((o, self) => slot(o, self, VALUES), (o, self) => copied(o, slot(o, self, VALUES), undef(o)));
+const genNext = step((o, self) => slot(o, self, VALUES), (o, self) => copied(o, read(o, self, RETURNED), undef(o)));
 /** What a generator gives when it goes on: what it yields or returns, or what an iterator gives that its `yield*` goes through,
  *  which is an object (or `yield*` has thrown). */
 const resumed = (o: Out, self: number, d: number): void => {
@@ -1967,7 +1977,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],
     [["take", "drop"], [1, (o, self, [n], d) => { o.emit(["coerce", n!]); through(o, steps(o, self), d, HELPER); }]],
     [["forEach"], asking(1, (o, _x, _r, d) => o.emit(["undef", d]))], [["some", "every"], asking(1, (o, _x, _r, d) => o.emit(["prim", d, "bool"]))],
-    [["find"], asking(1, (o, x, _r, d) => o.emit(["copy", d, x]))], [["filter"], asking(1, (o, x, _r, d) => through(o, x, d, HELPER))],
+    [["find"], asking(1, (o, x, _r, d) => { o.emit(["copy", d, x]); o.emit(["undef", d]); })], [["filter"], asking(1, (o, x, _r, d) => through(o, x, d, HELPER))],
     [["map"], asking(1, (o, _x, r, d) => through(o, r, d, HELPER))],
     // (what the callback gives may be iterated, or be an iterator and nothing else)
     [["flatMap"], asking(1, (o, _x, r, d) => through(o, copied(o, iterate(o, r), steps(o, r)), d, HELPER))],
@@ -1983,7 +1993,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   //  `next`; `throw(e)` throws it where the generator stands, and what has been thrown anywhere is what any `catch` gets)
   [GENERATOR, { hidden: true, above: EACH, methods: [
     [["next"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); resumed(o, self, d); }]],
-    [["return"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); o.emit(["set", self, VALUES, v!]); resumed(o, self, d); }]],
+    [["return"], [1, (o, self, [v], d) => { o.emit(["set", self, SENT, v!]); o.emit(["set", self, RETURNED, v!]); resumed(o, self, d); }]],
     [["throw"], [1, (o, self, [e], d) => { o.emit(["set", self, SENT, e!]); o.emit(["throw", e!]); resumed(o, self, d); }]],
   ] }],
   // (`return(v)` waits for v first, and then hands it on where the generator stands, to a `yield*` too; its prototype's
@@ -1993,7 +2003,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["return"], [1, (o, self, [v], d) => {
       const w = awaited(o, v!), object = o.temp(), thenable = o.temp(), why = o.temp(), told = o.temp();
       o.emit(["set", self, SENT, w]);
-      o.emit(["set", self, VALUES, w]);
+      o.emit(["set", self, RETURNED, w]);
       // (only a thenable is rejected, with whatever may be thrown)
       for (const t of ["object", "function"]) o.emit(["assume", object, v!, ["typeof", t], true]);
       o.emit(["assume", thenable, object, ["has", "then"], true]);

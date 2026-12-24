@@ -436,7 +436,9 @@ class Prover {
       return is;
     };
     const seems = (v: AVal, classes: readonly number[]): boolean =>
-      [v, ...(v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]).map((c): AVal => ["proto", c]) : [])].some((a) => linked.has(a.join(" "))) || classes.some((c) => this.t.mayInst(v, ["cls", c], true));
+      [v, ...(v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]).map((c): AVal => ["proto", c]) : [])].some((a) => linked.has(a.join(" "))) || classes.some((c) => this.t.mayInst(v, ["cls", c], true)
+        // (a proxy of the program's own instance, or what code from outside has made with a class that it got hold of)
+        || (isOutside(v) && this.look(this.gone).some((g) => { const u = this.vals[g]!; return u[0] === "cls" && u[1] === c; })));
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });

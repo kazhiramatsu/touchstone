@@ -1,11 +1,12 @@
 # touchstone
 
-A touchstone tells gold from what only looks like it. This one is for TypeScript's class types: for every place that a
-program types with a class, it asks whether something that is no instance of the class can stand there at run time.
+A touchstone tells gold from what only looks like it. This one is for TypeScript's types: for every place that a program
+gives a type, it asks whether something that is not of the type can stand there at run time.
 
 TypeScript lets that happen, and not only by a cast. An `A[]` is written through an alias typed `P[]`, an override takes
 a narrower parameter, an overload promises what its implementation does not give. Nothing fails there: the program goes
-on with an object that has no such method, or another field under the name.
+on with an object that has no such method, or another field under the name. `xs[i]` has the type of an element and is
+undefined past the end, and `x!` says no more than that somebody was sure.
 
 touchstone does not believe the types. It follows the values through the program, and a small kernel written in
 [Lean](https://lean-lang.org) checks the answer. Lean has checked a proof that this kernel keeps to the rules.
@@ -29,7 +30,7 @@ for (const p of ps) out += head(p as A) + ",";
 
 ```
 $ node src/cli.ts check tests/open/wrong_downcast_to_parameter.ts
-tests/open/wrong_downcast_to_parameter.ts: 8 goals, 4 proved, 4 open
+tests/open/wrong_downcast_to_parameter.ts: 20 goals, 14 proved, 2 never reached, 4 open
 
   10:33  the cast `p as A` has to be A
       it can be B
@@ -44,12 +45,15 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 
 | | |
 |---|---|
-| proved | nothing else can stand there (undefined and null can: they are another question) |
+| proved | nothing else can stand there |
+| in part | what is asked for is proved, but the type says more than that ([below](#what-is-proved-in-part)) |
 | open | something else can, as far as the program shows: what it is, and by which way it first came |
-| never reached | the function never runs in this file; that is no proof, for another file may call it |
+| never reached | the function never runs in this file; that is no proof, for another file may call it (`--library`) |
 | cannot tell | the program uses something without a rule; the report has the place, and never a guess |
 
-Some goals are reported though nothing is wrong. The calls of a function are told apart (what one is given does not mix
+Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an index is within an array is a
+question that no program answers of every program. touchstone does not know how long an array is, so a plain `xs[i]` is open
+where a text or a number is asked for, unless a test stands before it, and so is what `[k, v]` takes out of a `Map`'s entries. The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. A variable holds
 everything that is ever assigned to it, the later values too. An array has the first of its elements under their
 indices until something moves them, and a `Map` is one bag of keys and one of values. Of a number it is known which one
@@ -57,19 +61,43 @@ it is, what tests have asked of it, and which of its bits `|`, `&`, `^` and `~` 
 arithmetic only that a number comes out: behind `if (type.flags & Flags.Union)` a class whose flags come from `flags * 2`
 may still stand.
 
+### What is proved in part
+
+Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
+(an iterator, a `PropertyDescriptor`), a function that is the library's own. There a part is asked for, that it is a text, or an
+object of the library's of that kind, and the answer is "in part", never "proved". The exit status is that of an open goal.
+
+A function type is asked for a function only. What a call of it gives is asked at the call ("what comes of `f(x)`"), and
+what it is given at the function's own parameters.
+
+## Only classes
+
+`--classes` asks which class it is of all that is typed by classes, lets undefined and null through as any of them, and asks for
+nothing else. That is what a compiler needs that reads an object by its layout, and a large program can be proved so today.
+
+## Libraries
+
+A function that nobody calls in the file is never reached, which says nothing of who will call it. `--library` takes what the
+module exports to be called from outside, as its types allow: functions and constructors are called, methods too, properties
+are read and stored, classes are extended, and the functions that are handed in give what their types say.
+
+The proof then rests on two things more, and the report says so: that whoever calls it keeps to its types, and that nobody hands
+over, or gives back, one object under two types that do not agree. (An array that is a `string[]` here and a
+`(string | number)[]` there may hold a number after any call, and TypeScript finds nothing wrong with it.)
+
 ## Casts that are tests
 
 ```
-$ node src/cli.ts check --tested-casts --write=OUT.ts FILE
-FILE: 91055 goals, 88390 proved, 2243 never reached, if 422 are tested as the program runs
+$ node src/cli.ts check --classes --tested-casts --write=OUT.ts FILE
+FILE: 125534 goals, 122141 proved, 2970 never reached, if 423 are tested as the program runs
   ...
-  written with 422 tests: OUT.ts
-$ node src/cli.ts check OUT.ts
-OUT.ts: 89735 goals, 87532 proved, 2203 never reached
+  written with 423 tests: OUT.ts
+$ node src/cli.ts check --classes OUT.ts
+OUT.ts: 125559 goals, 122599 proved, 2960 never reached
 ```
 
 A large program has casts that nothing can show to hold. With this option touchstone answers another question: what holds
-of the program if `x as A` throws a `TypeError` where x is no A, and not null or undefined? Then a wrong value ends there
+of the program if `x as A`, with a class A, throws a `TypeError` where x is no A, and not null or undefined? Then a wrong value ends there
 and spoils no place after it. The casts that can throw are listed, and the others are proved like everything else. The same
 goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. The exit
 status counts these as no open goals. The test is `instanceof`, which a prototype can deceive: a cast that lets through what
@@ -90,6 +118,7 @@ npm install
 npm run kernel                           # builds kernel/.lake/build/bin/touchstone-kernel and checks the proof
 
 node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs, --tested-casts see above
+                                         # --classes and --library too
                                          # (of a program of several modules: the one that Node is started with)
 node src/cli.ts info FILE:LINE:COL       # what can stand there
 node src/cli.ts ir FILE                  # the program as the checker sees it
@@ -98,13 +127,17 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 | exit status | |
 |---|---|
 | 0 | no goal is open |
-| 1 | a goal is open |
+| 1 | a goal is open, or proved in part |
 | 2 | called wrongly |
 | 3 | cannot tell, or `--observe` saw a value that the answer does not have |
 
+A `tsconfig.json` that has the file among its own is read for how modules are found and for `noUncheckedIndexedAccess` and
+`exactOptionalPropertyTypes` (`--project=PATH` names another). `strict` is always on, and `target` and `lib` are touchstone's:
+without them null would be in every type, or a name of the library's an `any`, and nobody would be asked.
+
 ## Which places it asks about
 
-Asked are the places where a class type is declared or relied on:
+Asked are the places where a type is declared or relied on:
 
 - a function's parameters, its `this` and its result, as the function declares them or the place where it stands, and of
   a method that does not say what it gives, as the classes and interfaces above it do; methods and accessors are
@@ -114,9 +147,9 @@ Asked are the places where a class type is declared or relied on:
   themselves (`static`);
 - casts and `satisfies`;
 - the object of every member access, and what a pattern takes apart, `for..of` and `...` iterate or `{ ...o }` takes over;
-- what a call or a field is given, where the type there asks for a class and the function or the class itself may not: a
+- what a call or a field is given, where the type there asks for more than the function or the class itself: a
   generic's, a method's, an overload's, a function type's, a class value's (`new Kind(x)`), a class's index signature, a
-  name that a type adds to a class. The object before the dot is given to a call too, where the signature says what its
+  name that a type adds to a class; what comes of a call, where the signature says more than the function does. The object before the dot is given to a call too, where the signature says what its
   `this` is.
 
 An interface that extends a class counts as the class. A class in a function is a new class at every call; which of the
@@ -124,12 +157,10 @@ calls made an instance is not asked, as TypeScript's types do not ask it.
 
 Not asked are:
 
-- a type that names no class: `interface Point { x: number }`, `{ kind: string }`, `number`. "proved" says nothing of those,
-  however wrong they are. Of an `A[]` or a `HasA { item: A }` it is asked what comes out where that is used as an A;
+- `any`, `unknown` and what TypeScript cannot say: everything is of those;
+- which of its overloads a function answers to, and what a function type says of its parameters: the function's own are asked;
 - a value on its way, which only passes through an expression of the type (`const v: { a: string } = make()`) or is put
   into an array or into an object without a class: it is asked where it is taken out and used;
-- a type that lets something else in besides classes (`A | string`): the member access behind a test is asked;
-- `Readonly<A>`, which to TypeScript is another type than `A`;
 - what is stored under a class's index signature through a value of another type (`(open as any).x = v`): there is no
   field that could be asked;
 - what a type parameter stands for in one call, inside of a generic function or class: it asks there for what its
@@ -145,11 +176,11 @@ program ──> the values and where they go ──> what can stand at each plac
 ```
 
 `proved_sound` in [`kernel/Touchstone/Sound.lean`](kernel/Touchstone/Sound.lean) says: whatever may stand at a proved
-place under the rules of [`kernel/Touchstone/Rules.lean`](kernel/Touchstone/Rules.lean) is an instance of the class, or
-undefined or null. The proof uses no `sorry` and no axiom but Lean's three usual ones.
+place under the rules of [`kernel/Touchstone/Rules.lean`](kernel/Touchstone/Rules.lean) is of the type that is asked for there
+(`HasTy` in that file says what that is). The proof uses no `sorry` and no axiom but Lean's three usual ones.
 
-Two things it does not cover: that those rules are JavaScript's, and that the translation from the syntax tree says what
-the program says. Both are tested against Node. `--observe` runs the program with the value of every expression recorded
+Three things it does not cover: that those rules are JavaScript's, that the translation from the syntax tree says what the
+program says, and that the type that is asked for is the one that TypeScript has there. All are tested against Node. `--observe` runs the program with the value of every expression recorded
 and holds each against the answer, and runs it as Node itself translates it, which should do the same. Three things are
 assumed: that no program puts one of seven texts (`__proto__`, `prototype` and `constructor` among them) together as it runs
 and takes it for the name of a property, that none gets at the library's own symbols but by writing their names or in the traps of
@@ -178,10 +209,11 @@ what programs for its command line use most (`src/node.ts`). It may call what it
 and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 30 seconds with 1.8 GB:
-nothing is open, and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 40 seconds with 2 GB:
+asked for its classes (`--classes`) nothing is open, and 423 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for.
+everything through, more comes together in it than there is room for. Asked for all its types it has 194,828 goals, of which 55,223 are open:
+some 33,000 of them for undefined alone, mostly an `xs[i]` that nothing tests.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

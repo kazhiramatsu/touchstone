@@ -1,4 +1,4 @@
-// open: 4:11, 5:11, 8:39, 8:52, 8:91, 8:107, 9:36, 9:70, 10:50, 10:63, 11:36, 12:40, 12:53, 13:54, 14:52, 16:11, 16:13, 17:79, 17:83
+// open: 4:11, 5:11, 6:52, 6:52, 8:39, 8:52, 8:91, 8:107, 9:36, 9:70, 10:50, 10:63, 11:36, 12:40, 12:53, 13:54, 14:52, 16:11, 16:13, 17:79, 17:83
 // Something new below an array, a function or a class: what is asked of it may be found up there, and what the program gives it is
 // to be found in it, like in anything from outside. Below an object of the program's it is as exact as that.
 class A { a = 1; }

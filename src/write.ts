@@ -172,10 +172,10 @@ export function withTests(r: Result): Written {
       tests.set(key, f);
       const of = names.map((c) => `x instanceof ${c}`).join(" || "), no = `throw new TypeError("no ${names.join(" or ") || "such thing"}");`;
       const nullish = [...(u ? ["x === undefined"] : []), ...(nu ? ["x === null"] : [])];
-      const extra = [...(u ? [] : ["undefined"]), ...(nu ? [] : ["null"])];
-      const param = `T | {}${extra.length ? ` | ${extra.join(" | ")}` : ""}`;
-      const text = early ? `function ${f}<T>(x: ${param}): T { ${nullish.length ? `if (${nullish.join(" || ")}) return x as any; ` : ""}try { if (${of}) return x as any; } catch { } ${no} }`
-        : `function ${f}<T>(x: ${param}): T { if (${[...nullish, of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
+      // (what may be given to it is anything: `answer` in src/lower.ts asks nothing of a call that stands there)
+      const param = "T | {} | undefined | null", gives = `T${u ? " | undefined" : ""}${nu ? " | null" : ""}`;
+      const text = early ? `function ${f}<T>(x: ${param}): ${gives} { ${nullish.length ? `if (${nullish.join(" || ")}) return x as any; ` : ""}try { if (${of}) return x as any; } catch { } ${no} }`
+        : `function ${f}<T>(x: ${param}): ${gives} { if (${[...nullish, of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
       put.push({ at: inner ? inner.by.end : file.end, end: 0, text: `\n${text}\n` });
     }
     put.push({ at: of.getStart(file), end: of.end, text: `${f}(` }, { at: of.end, end: 0, text: ")" });

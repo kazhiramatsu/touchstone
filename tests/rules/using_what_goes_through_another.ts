@@ -12,4 +12,3 @@ class Kept { p: B | C = new B(); }
 function* changes(k: Kept): Generator<number> { try { yield 1; } finally { k.p = new C(); } }
 function ends(k: Kept): void { const g = changes(k); g.next(); if (k.p instanceof B) { { using _g = g; } const x: B = k.p; console.log(x); } }
 ends(new Kept());
-// in part: 13:54

@@ -7,7 +7,7 @@ import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { asksArrays, isOutside, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -443,6 +443,7 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
+    else if (is.key === RETURNED) step("returned by the generator", node);
     else if (is.key === SENT || is.key === PASSED) step(is.key === SENT ? "handed to the generator" : "passed on by `yield*`", node);
     else if (!l.library.has(o.f) && !own(is.field)) step(kept(is.key), node);
   }

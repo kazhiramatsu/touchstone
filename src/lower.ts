@@ -10,7 +10,7 @@ import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREA
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -864,7 +864,7 @@ class Lowering {
         return;
       }
       if (this.isDefaultLibOnly(t.getSymbol())) {
-        const under = name.endsWith("Map") ? [KEYS, VALUES] : name === "Set" || name === "ReadonlySet" || name === "Promise" || name.endsWith("Iterator") || name.endsWith("Generator") ? [VALUES] : [];
+        const under = name.endsWith("Map") ? [KEYS, VALUES] : name === "Set" || name === "ReadonlySet" || name === "Promise" || name.endsWith("Iterator") ? [VALUES] : name.endsWith("Generator") ? [VALUES, RETURNED] : [];
         under.forEach((k, i) => {
           if (!args[i]) return;
           hand(slot(this.out(node), q, k), args[i]!, node);
@@ -3157,6 +3157,7 @@ class Lowering {
   /** What the call gives is asked for what its signature says, unless the function that runs asks that itself: behind a type any
    *  function may stand, and what a type says of a function is asked in this way alone. */
   private answer(e: ts.CallExpression, d: number): number {
+    if (this.givenAsAnything(e)) return d;
     const s = this.checker.getResolvedSignature(e), by = s?.declaration, t = s?.getReturnType();
     if (!t || (by && !ts.isJSDocSignature(by) && this.runs(by, e) && !by.typeParameters)) return d;
     // (the library's own functions give what they say. What is in one of its things the program has put there)
@@ -3166,6 +3167,16 @@ class Lowering {
     const q = this.place(this.textOf(e), "answer", e, ts.isOptionalChain(e) ? this.unionTy([goal, this.internTy(["undef"], "undefined")]) : goal);
     this.emit(["copy", q, d], e);
     return q;
+  }
+  /** Is it given to a parameter that says of itself that anything may stand there (`x: T | {} | undefined | null`)? So are the
+   *  tests that `--write` puts around a call: whoever calls one does not believe the type yet. */
+  private givenAsAnything(e: ts.Expression): boolean {
+    const by = e.parent, i = ts.isCallExpression(by) ? by.arguments.indexOf(e) : -1;
+    if (i < 0) return false;
+    const f = this.checker.getResolvedSignature(by as ts.CallExpression)?.declaration, p = f?.parameters[i] as ts.ParameterDeclaration | undefined;
+    if (!p?.type || p.dotDotDotToken || !ts.isUnionTypeNode(p.type)) return false;
+    const has = (is: (t: ts.TypeNode) => boolean): boolean => (p.type as ts.UnionTypeNode).types.some(is);
+    return has((t) => ts.isTypeLiteralNode(t) && !t.members.length) && has((t) => t.kind === K.UndefinedKeyword) && has((t) => ts.isLiteralTypeNode(t) && t.literal.kind === K.NullKeyword);
   }
   private claim(e: ts.Expression, goal: number): number { return this.place(this.textOf(e), "claim", e, goal); }
   /** The place of an expression that has just been written. */
@@ -4232,7 +4243,7 @@ class Lowering {
   /** What a function gives back: a generator's object keeps it (an async generator's what it waits for), and an async
    *  function's promise is settled by it. */
   private returned(v: number, at: ts.Node): void {
-    if (this.generator !== undefined) this.emit(["set", this.generator, VALUES, this.asyncGenerator ? awaited(this.out(at, true), v) : v], at);
+    if (this.generator !== undefined) this.emit(["set", this.generator, RETURNED, this.asyncGenerator ? awaited(this.out(at, true), v) : v], at);
     else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);
     else this.emit(["copy", this.fns[this.fn]!.ret, v], at);
   }
@@ -4259,7 +4270,7 @@ class Lowering {
       this.emit(["get", sent, g, REJECTED], e);
       const x = this.eachAwaited(of, e, { sent });
       this.emit(["set", g, VALUES, x], e);
-      this.emit(["set", g, VALUES, awaited(this.out(e, true), x)], e);
+      this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);
       this.emit(["copy", d, x], e);
       this.emit(["undef", d], e);
       return d;
@@ -4273,6 +4284,7 @@ class Lowering {
       return x;
     });
     this.emit(["set", g, VALUES, x], e);
+    this.emit(["set", g, RETURNED, returned], e);
     this.emit(["copy", d, returned], e);
     this.emit(["undef", d], e);
     return d;
@@ -4474,7 +4486,7 @@ class Lowering {
     // (what is static is asked for in the class that declares it, and stored in the one that is named here; and where some
     // class has an accessor of the name, the field may never get it)
     const there = field && !modified(field, K.StaticKeyword) && !(k !== undefined && this.accessors.has(k)) ? field : undefined;
-    const of = this.typeOf(t.expression), goal = field || (d && ts.isAccessor(d)) || this.goalOf(of) !== undefined || this.isOfClass(of) ? this.goalOf(this.typeOf(t)) : undefined;
+    const goal = this.goalOf(this.typeOf(t));
     if (goal === undefined || (there && goal === this.goalOf(this.typeOf(there))) || goal === this.places[v]!.goal) return v;
     const fromLib = d !== undefined && this.program.isSourceFileDefaultLibrary(d.getSourceFile());
     const q = this.place(this.textOf(t), "stored", t, goal);
@@ -4581,7 +4593,6 @@ class Lowering {
   }
 
   /** Is it the type of a class itself (`typeof C`) or of its instances, or has it such a part? */
-  private isOfClass(t: ts.Type): boolean { return t.isUnionOrIntersection() ? t.types.some((u) => this.isOfClass(u)) : ((t.getSymbol()?.flags ?? 0) & ts.SymbolFlags.Class) !== 0; }
   /** Is it a field of a class, also by a declaration in an interface of the class's name? */
   private isField(d: ts.Declaration): boolean {
     return ts.isPropertyDeclaration(d) || ts.isParameter(d) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && ((this.checker.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class) !== 0);

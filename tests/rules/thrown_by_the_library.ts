@@ -32,4 +32,3 @@ function* g() { yield 1; }
 const it = g();
 it.next();
 try { it.throw(new Error("m", { cause: new Pit() })); } catch { console.log("caught"); }
-// in part: 33:1, 34:7

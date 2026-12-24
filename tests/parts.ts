@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import ts from "typescript";
-import { answer, check, checkSource, load, position, type Result } from "../src/check.ts";
+import { answer, check, checkSource, load, position, type Result, compilerOptions } from "../src/check.ts";
 import { clearly, kept, readIn } from "../src/bundle.ts";
 import { SYMBOLS, sources, target, type Args, type AVal, type Class, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
@@ -282,7 +282,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     try {
       mkdirSync(join(dir, "src/util"), { recursive: true });
       writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
-        compilerOptions: { strict: true, baseUrl: ".", paths: { "@util/*": ["src/util/*"] } },
+        compilerOptions: { strict: false, target: "es2015", lib: ["es2015"], noUncheckedIndexedAccess: true, baseUrl: ".", paths: { "@util/*": ["src/util/*"] } },
         include: ["src/**/*.ts"],
       }));
       writeFileSync(join(dir, "src/util/math.ts"), "export function add(a: number, b: number): number { return a + b; }\nexport function bad(): string { return 42 as any; }\n");
@@ -292,7 +292,10 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       const explicit = check(entry, Infinity, { library: true }, { tsconfig: join(dir, "tsconfig.json") });
       const single = load("lib.ts", "export function ok(x: number): number { return x + 1; }\nexport function broken(x: number): string { return x as any; }\n");
       const sLib = checkSource(single.program, single.source, Infinity, { library: true });
+      // (what would make the types say less is not taken)
+      const ours = compilerOptions("lib.ts", false), taken = compilerOptions(entry);
       return [
+        ...same("what is taken of a tsconfig", [taken.strict, taken.target, taken.lib, taken.noUncheckedIndexedAccess], [ours.strict, ours.target, ours.lib, true]),
         ...same("normal unreached", [normal.status, normal.goals.filter((g) => g.verdict === "unreached").length > 10], ["proved", true]),
         ...same("library catches exported bugs", [lib.status, lib.goals.filter((g) => g.verdict === "unreached").length, lib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 4]),
         ...same("explicit tsconfig matches", [explicit.status, explicit.goals.filter((g) => g.verdict === "open").length], ["open", 4]),

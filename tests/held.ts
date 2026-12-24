@@ -78,14 +78,12 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
   // what is written down says by itself what the option has said of it: nothing is open there that was not (the test itself is
-  // left out of the name of what is cast)
-  const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${g.place.kind} ${g.place.name.replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
+  // left out of the name of what is cast, and what comes of it is what the call was to give)
+  const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${/^\$+is\w+\(/.test(g.place.name) && g.place.kind === "answer" ? "given" : g.place.kind} ${g.place.name.replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
   if (!w) return wrong;
-  // (what comes of a call is tested around it there, and the call itself says what it said before)
-  const around = new Set(t.goals.flatMap((g) => (g.place.kind === "given" ? [g.place.name.replace(/[()]/g, "")] : [])));
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)
-  const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { if (n.startsWith("answer ") && around.has(n.slice(7))) return false; const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
+  const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
   if (more.length) wrong.push(`with its tests written down ${more.join(", ")} is open, and was not`);
   // (what was kept of a run is of the text that was written then: where it is written otherwise now, that runs, or is taken from
   //  the runs that are kept by their texts)

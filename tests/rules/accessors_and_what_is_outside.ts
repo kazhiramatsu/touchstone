@@ -1,4 +1,4 @@
-// open: 6:11, 7:11, 10:67, 11:92, 13:84, 16:68, 19:7, 19:26, 19:46
+// open: 6:11, 7:11, 8:52, 8:52, 10:67, 11:92, 13:84, 16:68, 19:7, 19:26, 19:46
 // An accessor that the program puts on something from outside is for whoever has that, and one that comes from there gets the object
 // that it is asked for. What a descriptor then gives for it is the function itself, which nobody here has seen.
 // @ts-ignore

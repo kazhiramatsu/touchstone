@@ -4,18 +4,19 @@ For whoever works on touchstone. What is asked, what was decided and why, what i
 
 ## The question
 
-For every place typed with a class (a parameter, a method's `this`, a variable, a field, a result, a cast, the object of
-a member access): can anything that is not an instance of the class stand there at run time?
+For every place that has a type (a parameter, a method's `this`, a variable, a field, a result, a cast, the object of a member
+access, what comes of a call): can anything that is not of the type stand there at run time?
 
 - **proved**: no.
+- **in part**: no value stands there that is not what was asked for, but the type says more than was asked ("Whole types" below).
 - **open**: yes, as far as the program shows: what it can be, the way it first came, and what else it opens on that way.
   (It may get there by another one too, and then that stays open when the first is mended.)
 - **unreached**: the function never runs.
 - **cannot tell**: the program uses something there is no rule for.
 
-Undefined and null are let through: they are another question, over the same machinery. Class types come first because
-garnet, the compiler this grew out of, reads an object through its class's layout, where a wrong answer is another
-object's memory and not a wrong value.
+It began with classes, for which undefined and null were let through (`--classes` still asks so), because garnet, the
+compiler this grew out of, reads an object through its class's layout, where a wrong answer is another object's memory and not
+a wrong value.
 
 ## Decisions, and why
 
@@ -47,7 +48,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 267 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 339 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -82,7 +83,7 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the rules are JavaScript's | read by people, compared with Node |
 | the lowering, what the functions of the library and of Node do (`src/library.ts`, `src/node.ts`) | read by people, compared with Node |
 | that the one text of several modules is the program (`src/bundle.ts`) | `tests/bundle.ts` compares what both do and the type of every expression; `--observe` runs the modules too |
-| that every place is asked about, for what its type says | written a second time (`tests/lies.ts`), and the two compared under Node |
+| that every place is asked about, for what its type says (`lowerType` in `src/lower.ts` makes the type that is asked for) | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
 | that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
 | the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
@@ -215,6 +216,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 
 | | |
 |---|---|
+| (what follows was measured for classes alone, before whole types were asked for) | |
 | garnet's 14 open programs | all reported, at the places where the wrong value arrives; mended, all proved |
 | garnet's conformance fixtures, 994 programs | 914 answered and compared, none wrongly (6,276 goals, 5,533 proved or never reached; 4,980,000 values seen); 57 "cannot tell"; 23 do not run by themselves or not within 20 seconds (more or fewer with the machine). 90 of the 914 have open goals |
 | random programs that run to their ends | 5,900, of which 3,900 answered, none wrongly |
@@ -276,7 +278,8 @@ checker followed tests better and fifty lines said what they had only meant.
    a list of nodes, which all lists have together, 23 for a parent; the others for what another variable's test says
    (`t1.flags === t2.flags`), what a request from outside says, or what only the program's author knows.
 5. **garnet takes the facts.**
-6. **The next questions**: undefined, numbers, arrays, frozen objects.
+6. **The next questions**: undefined and whole types. Done (2026-12-24), but for the lengths of arrays ("Whole types" below). To come:
+   those lengths, tuples, frozen objects.
 
 ## Calls told apart
 
@@ -587,7 +590,7 @@ something else than an A, null or undefined, and in which a call that gives a `T
   those that are told, and what stood anywhere until then in the certificate.
 - **`--write` makes it a program of its own** (`src/write.ts`), with a function for each set of classes that is asked for:
   `$isA(x) as A`. The function's parameter is a `T | {} | null | undefined`: from that TypeScript still knows what it gives,
-  and nobody has claimed yet that it is an A. Asked without the option, the checker has to find every one of those tests in
+  and nobody has claimed yet that it is an A. (Nothing is asked of a call that is given to such a parameter: `givenAsAnything`.) Asked without the option, the checker has to find every one of those tests in
   the text, follow it like any other and come to the same answer. `tests/run.ts` wants that of each program it has, and so
   holds the option to what it says. There is no test for a cast where a pattern or a loop stores something, and none for a
   class that cannot be named there, that each call makes again (`instanceof` would not let through an instance of another
@@ -1396,6 +1399,62 @@ Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 
 TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
 that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
+
+## Whole types
+
+What is asked for is a type of a small language (`Ty` in `Program.lean`): any, never, undefined, null, the five kinds of
+primitives and their literals, an object of any kind, a class, an array, a tuple, an object with properties and an index, a
+function, unions and intersections. `HasTy` in `Rules.lean` says when a value is of one, and is as much a thing to agree with
+as the rules are. Types may go round in a circle (`interface Node { next: Node }`), so it is said to a depth: a value is of a type
+if it is for every depth. `lowerType` writes the types of TypeScript in it, and is trusted like the rest of the lowering.
+
+- **What is asked is every pair of a value and a type, once.** From the values at the goals the pairs that they lead to are
+  gathered (`justified` in `Kernel.lean`, believed by nobody), and the kernel looks at each: it is allowed if what it leads to is
+  among them (`closedAllowed`). `proved p c goals` answers for the whole list of goals, and `proved_sound` is about each. One
+  such set for each goal was the first way, and tsc-ts did not come to an end with it.
+- **undefined and null are two values, and a bigint and a symbol two kinds.** All four had been two. `x == null` has both, `x === null`
+  and `typeof x === "undefined"` one.
+- **What the type says beyond that is "in part".** Where a type can be asked for only in part, the lowering says what is asked
+  (`looseTy`) and what all of it would be (`Lowered.whole`). If the first is proved and the second is not, the answer is "in part":
+  a text with a pattern, an unnamed symbol, a type of the library's that nobody can tell by its making, a type that goes on
+  without an end (`interface N<T> { next: N<N<T>> }`, past three times).
+- **A function type asks for a function.** What the function is given and gives is asked where it is called: for what comes
+  of the call there is a goal at each call whose signature says more than the function does (`answer`). To call every function
+  once for each of its types instead showed calls that no program makes, and spoiled what the function stored.
+- **`typeof x` is one of eight texts**, so `typeof x === "strng"` lets nothing through.
+- **Only a test for a value makes a function one whose calls are told apart** (`tells`). With null and undefined apart nearly every
+  function tests for something, and tsc-ts had more contexts than there was room for.
+- **An iterator's answer** is read once for `done` and once for `value`, and what it gives when it is done is no element. What a generator returns
+  is kept apart from what it yields.
+
+**`--library`** puts one more function into the program that does what a stranger may (`emitLibraryEntry`): it calls what is exported
+with values that are of the parameters' types and nothing more is known of (`typed` in the rules), reads every property and
+goes on with what it finds, stores what its type allows, puts into arrays, maps and sets, extends each class, also with methods
+of its own that keep to the types above them, and gives functions for functions. A stranger's function calls what it was given.
+What this does not do, and so assumes: that one object is handed over under two types that do not agree. TypeScript lets a
+`string[]` be a `(string | number)[]`, and whoever keeps both may break any promise that a library makes about it. That is a
+limit of the types and not of the search. A method that is found in an object from outside is code that nobody has read.
+
+**What cannot be had.** Three things are not for a later version:
+
+- No checker proves every right program. Whether an index is within an array, or a loop ends before the element is read, can be made
+  as hard as any question at all. What can be done is to know more cases, and here none is known yet: an array has no length in the
+  certificate.
+
+**What comes next: lengths.** An array that a literal makes has as many elements as are written, until something takes one away. The
+kernel has this for the properties of an object (`born`, with `deleted` for what is lost), and an array needs the same. Without it a
+pair is an array like any other: `for (const [k, v] of map)`, `new Map([["a", x]]).values()` and `Object.entries(o)` give undefined as
+well, and those are most of what is open wrongly in programs that are right (`tests/rules/gone_through_with_for_of.ts`).
+- With strangers there is no proof without a promise from them, as above.
+- Code that is not there (a server's answer, a package without its source, Node itself) can be believed or tested, not proved.
+
+A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
+`src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
+
+Where it stands (2026-12-24): tsc-ts with `--classes --tested-casts` has 125,534 goals, none open, 423 casts to be tested, in 40 seconds with
+2 GB. For all its types it has 194,828 goals: 130,045 proved, 873 in part, 8,236 never reached, 55,223 open, in 65 seconds with 2.5 GB. Of the
+open ones some 33,000 are open for undefined alone, which is mostly `xs[i]`. The kernel is 1,425 lines, its rules, tables and the
+form of programs 2,371, the proof 5,875.
 
 ## Others
 
