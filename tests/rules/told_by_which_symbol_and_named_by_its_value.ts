@@ -1,4 +1,4 @@
-// open: 12:26
+// open: 9:11, 11:26, 12:26
 // (and here one that has no `toString`)
 class A { a = 1; }
 class B { b = 2; }

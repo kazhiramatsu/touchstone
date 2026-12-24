@@ -1,4 +1,4 @@
-// open: 13:60, 13:100, 16:85, 16:125, 18:60, 18:97, 22:61, 22:104, 23:53, 23:96, 33:39, 33:74
+// open: 10:28, 13:60, 13:100, 16:85, 16:125, 18:60, 18:97, 22:61, 22:104, 23:53, 23:96, 33:39, 33:74
 // What the library and Node call the program with, and what they give where it is asked for otherwise.
 import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmdirSync } from "node:fs";

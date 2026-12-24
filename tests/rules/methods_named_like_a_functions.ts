@@ -1,4 +1,4 @@
-// open: 7:7, 8:7, 9:7, 10:7, 11:7, 11:47, 16:7
+// open: 4:11, 5:11, 7:7, 8:7, 8:15, 8:15, 8:15, 9:7, 10:7, 11:7, 11:47, 12:13, 16:7
 // What is called by the name of something that every function, object or text has: the class's own where it has one, and by a name
 // that nobody knows whichever it is.
 class A { a = 1; }

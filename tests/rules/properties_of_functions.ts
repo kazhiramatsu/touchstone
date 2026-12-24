@@ -1,4 +1,4 @@
-// open: 12:9, 13:9, 14:9, 15:9, 16:9, 17:9, 19:9, 20:9, 21:9, 21:34, 22:9, 23:43, 23:53, 24:28, 31:9, 33:9, 35:9, 39:9, 46:9, 48:9
+// open: 6:19, 11:9, 11:27, 11:47, 12:9, 13:9, 14:9, 15:9, 16:9, 17:9, 19:9, 20:9, 21:9, 21:34, 22:9, 23:43, 23:53, 24:28, 30:9, 31:9, 33:9, 35:9, 39:9, 40:29, 46:9, 48:9
 // A function has properties as any object, under names of its own: values, methods, accessors, and under names that are worked out.
 class A { a = 1; }
 class B { b = 2; }

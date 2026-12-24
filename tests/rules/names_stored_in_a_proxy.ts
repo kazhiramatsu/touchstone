@@ -1,4 +1,4 @@
-// open: 7:14, 7:16, 13:81, 13:95, 16:66, 16:74, 17:90
+// open: 4:11, 7:14, 7:16, 13:81, 13:95, 16:66, 16:74, 17:90
 // Where the program writes one of these names itself, the handler is told it for a store as well. What the handler has there comes
 // out of the proxy.
 class A { a = 1; }

@@ -1,4 +1,4 @@
-// open: 10:80
+// open: 9:11, 10:80
 // (what Node shows, and all that is in it, it asks whose instance it is, and hands it over)
 class A { a = 1; }
 class B { b = 2; }

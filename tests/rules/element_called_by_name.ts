@@ -1,4 +1,4 @@
-// open: 5:3, 5:37, 5:50, 6:42, 7:7, 7:35, 8:13
+// open: 3:11, 5:1, 5:3, 5:37, 5:50, 6:42, 7:7, 7:35, 8:13
 // `xs["0"](...)` calls the element, with the array for its `this`.
 class A { a = "a"; }
 let self: any;

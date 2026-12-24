@@ -1,4 +1,4 @@
-// open: 8:11, 9:23, 11:6
+// open: 5:11, 6:11, 8:11, 9:23, 11:6
 // (or where an accessor gives it)
 // @ts-ignore
 import { stub } from "data:text/javascript,export const stub = (o, k, f) => { o[k] = f; }; stub.own = function (k, f) { this[k] = f; }";

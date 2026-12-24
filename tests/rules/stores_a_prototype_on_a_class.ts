@@ -1,4 +1,4 @@
-// open: 8:14, 8:136, 9:165, 10:150, 11:52, 12:37, 14:125
+// open: 7:74, 7:75, 8:14, 8:136, 9:165, 10:150, 11:52, 12:37, 14:125
 // The `prototype` of a class cannot be written: `C.prototype = v` throws, and what C makes inherits what it did. A function's can.
 class A { a: string = "a"; }
 class B { b: string = "b"; m(): A { return new B() as any; } }

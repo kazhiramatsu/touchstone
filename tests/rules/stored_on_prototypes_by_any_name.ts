@@ -1,4 +1,4 @@
-// open: 12:20, 12:34, 14:24, 17:58, 19:28, 19:80, 22:15, 25:7, 27:35, 27:57, 30:28
+// open: 12:20, 12:34, 14:24, 17:58, 19:28, 19:80, 22:15, 25:7, 27:35, 27:57, 27:82, 30:28
 // What a program stores or defines on a class's prototype under a name that is worked out may stand there under every name: every
 // instance finds it where it reads one, by a method that the class has, by one that all objects have, and by an accessor's setter.
 class A { a = 1; }

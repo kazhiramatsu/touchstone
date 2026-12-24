@@ -1,4 +1,4 @@
-// open: 8:64, 9:159, 10:38, 10:131, 11:71, 11:155, 12:88, 15:41, 16:118, 18:155, 19:50, 19:132, 19:165, 20:94, 20:138, 21:167, 22:112
+// open: 8:64, 9:159, 10:38, 10:131, 11:71, 11:155, 12:88, 15:16, 15:41, 15:89, 16:118, 16:125, 18:155, 19:50, 19:132, 19:165, 20:94, 20:138, 21:167, 22:112
 // `o.#x` and `#x in o` mean the nearest class around them that declares the name, whatever the type of `o` says, or does not.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

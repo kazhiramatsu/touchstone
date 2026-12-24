@@ -1,4 +1,4 @@
-// open: 10:7, 10:20, 10:33, 10:48, 10:62
+// open: 3:11, 10:7, 10:20, 10:33, 10:48, 10:62
 // Every question that is put to a proxy its handler may answer: whose instance it is, what it has, what it is as a text.
 class A { a = 1; }
 class B { b = 2; }

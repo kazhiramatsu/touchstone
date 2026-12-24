@@ -1,4 +1,4 @@
-// open: 5:1, 5:18, 8:1, 9:1, 9:11, 10:1, 14:9, 15:9, 16:9, 17:9, 18:7, 18:34, 21:9, 24:9, 27:9, 30:9, 33:9, 36:9, 39:9
+// open: 4:11, 5:1, 5:18, 8:1, 9:1, 9:11, 10:1, 14:9, 15:9, 16:9, 17:9, 18:7, 18:34, 21:9, 24:9, 27:9, 30:9, 33:9, 36:9, 39:9
 // What gets `Object.prototype` for its prototype has nothing of its class's from then on, but what everything has.
 class A { a = 1; }
 class B { b = 2; }

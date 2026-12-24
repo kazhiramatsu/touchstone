@@ -1,4 +1,4 @@
-// open: 8:48, 9:102, 10:42, 11:69, 11:151, 13:14, 13:16, 14:105, 14:109
+// open: 4:11, 8:48, 9:102, 10:42, 11:69, 11:151, 13:14, 13:16, 14:105, 14:109
 // `Object.assign` stores, so a setter runs, where `{ ...o }` defines. (There is a setter in this program, so nobody knows
 // which name each value has.)
 class A { a: string = "a"; }

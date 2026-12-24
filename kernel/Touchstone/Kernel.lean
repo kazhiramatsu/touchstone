@@ -26,6 +26,7 @@ abbrev Answer := Numeric × Bool
 the name of what made it, an object or an array by that name, a primitive by its text or by its kind alone. -/
 inductive AVal where
   | undef
+  | null
   | const (q : Prim)
   | prim (k : PKind)
   /-- a number that gives all of these answers -/
@@ -34,10 +35,11 @@ inductive AVal where
   | cls (c : ClassId)
   | inst (c : ClassId) (s : Nat)
   | proto (c : ClassId)
-  | obj (s : Nat)
+  | obj (sh : ShapeId) (s : Nat)
   | arr (s : Nat)
   | nums
   | outside
+  | typed (tid : TypeId)
   | shared
   deriving DecidableEq, Repr, Hashable, Inhabited
 
@@ -81,6 +83,7 @@ namespace AVal
 
 def sort : AVal → VSort
   | undef => .undef
+  | null => .null
   | const q => .prim q.kind
   | prim k => .prim k
   | like _ => .prim .num
@@ -88,10 +91,11 @@ def sort : AVal → VSort
   | cls c => .cls c
   | inst c _ => .inst c
   | proto c => .proto c
-  | obj _ => .obj
+  | obj sh _ => .obj sh
   | arr _ => .arr
   | nums => .nums
   | outside => .outside
+  | typed tid => .typed tid
   | shared => .shared
 
 /-- The name without a primitive's text. -/
@@ -106,7 +110,8 @@ def whole : AVal → AVal
 
 def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
   match a with
-  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least n => !truth || decide (n ≤ 0)
+  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ => !truth
+  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth
   | const q => (q.answer t).getD truth == truth
   | like ts => ts.all (agree · (t, truth))
   | _ => true
@@ -114,22 +119,30 @@ def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
 def mayEq (a b : AVal) (truth : Bool) : Bool :=
   match a, b with
   | const x, const y =>
-    if x.kind = .other && y.kind = .other then true
+    if x.kind = .sym && y.kind = .sym then true
     else (decide (x = y) && !(x.kind = .num && x.text = "NaN")) == truth
   | const x, like ts | like ts, const x => !truth || x.kind = .num && ts.all fun t => (const x).mayNumber t.1 t.2
   | const x, prim k | prim k, const x => if x.kind = k then true else !truth
   | like _, like _ => true
   | like _, prim k | prim k, like _ => if k = .num then true else !truth
   | prim k, prim k' => if k = k' then true else !truth
-  | undef, undef => true
-  | undef, _ | _, undef | const _, _ | _, const _ | like _, _ | _, like _ | prim _, _ | _, prim _ => !truth
+  | undef, undef | null, null => truth
+  | undef, _ | _, undef | null, _ | _, null | const _, _ | _, const _ | like _, _ | _, like _ | prim _, _ | _, prim _ => !truth
   | _, _ => true
+
+def mayTruthy (a : AVal) (truth : Bool) : Bool :=
+  match a with
+  | undef | null => !truth
+  | const q => q.truthy == truth
+  | prim .sym => truth
+  | prim _ | like _ | outside => true
+  | _ => truth
 
 /-- Of two names that one value has the one that says more: what equals a number, a text or a truth value is that. (Two
 symbols are not one because of their text.) -/
 def meet (a e : AVal) : AVal :=
   match a, e with
-  | prim k, const q => if k = q.kind ∧ k ≠ .other then e else a
+  | prim k, const q => if k = q.kind ∧ k ≠ .sym then e else a
   | like _, const q => if q.kind = .num then e else a
   | _, _ => a
 
@@ -142,7 +155,7 @@ def asked (a : AVal) (t : Answer) : AVal :=
 
 /-- The bits that are known of what a bitwise operator makes of the value. -/
 def word : AVal → Nat × Nat
-  | undef => (4294967295, 0)
+  | undef | null => (4294967295, 0)
   | const q => (q.int.map fun m => (4294967295, bits32 m)).getD (0, 0)
   | like ts => bitsIn ts
   | _ => (0, 0)
@@ -184,6 +197,8 @@ structure Cert where
   coerced : List AVal
   /-- the contexts in which the class statement is evaluated -/
   evals : Std.HashMap ClassId (List Ctx)
+  /-- the properties an object may have lost by deletion, setter replacement, or escape (`none`: any property) -/
+  deleted : Std.HashMap AVal (List (Option Key)) := {}
 
 /-- The one list and the other: the one itself where there is no other, and not another list that is like it. -/
 def cat (S T : List AVal) : List AVal := if T.isEmpty then S else if S.isEmpty then T else S ++ T
@@ -233,7 +248,7 @@ def anysOf (c : Cert) (a : AVal) : Option (List AVal) := c.anys[a]?
 def numberedOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup numbered).getD []
 /-- No text spells the name that is made as the program runs (see `maySpell`), and what is stored under such a text is not kept
 there. (An object that a literal has made can have it all the same, with what is copied from something from outside.) -/
-def unspelled (a : AVal) (k : Key) : Bool := decide (a.sort ≠ .obj) && (leadsToPrototype k || leadsToShared k)
+def unspelled (a : AVal) (k : Key) : Bool := !a.sort.isObj && (leadsToPrototype k || leadsToShared k)
 /-- What the object may hold under any name of the kind. (An array keeps its elements apart from the rest.) -/
 def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
   if a.sort = .arr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
@@ -248,6 +263,10 @@ def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
   ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
     if a.sort = .arr then [if arrayKeeps k then c.looseOf a (namesElement k) else c.takenOf a] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
+def deletedOf (c : Cert) (a : AVal) : List (Option Key) := c.deleted.getD a []
+def isDeleted (c : Cert) (a : AVal) (k : Key) : Bool :=
+  let ds := c.deletedOf a
+  ds.contains none || ds.contains (some k)
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
 def «at» (p : Program) (c : Cert) (q : PlaceId) (x : Ctx) : Ctx :=
@@ -271,7 +290,7 @@ def along : List AVal → List AVal → Bool
 termination_by S T => S.length + T.length
 
 /-- The kinds of primitives of which any may be in the list. -/
-def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .other].filter (T.contains <| .prim ·)
+def kindsIn (T : List AVal) : List PKind := [.num, .str, .bool, .big, .sym].filter (T.contains <| .prim ·)
 
 /-- Is it a primitive of one of these kinds, and one that those stand for? -/
 def ofKind (ks : List PKind) : AVal → Bool
@@ -318,8 +337,8 @@ theorem within_refl (S : List AVal) : within S S = true := by simp [within, alon
 /-- So; and what goes on from one place to the next is one list in memory, at which there is nothing to look. -/
 def sub (S T : List AVal) : Bool := withPtrEq S T (fun _ => within S T) fun h => h ▸ within_refl S
 
-/-- Every primitive, and undefined. -/
-def flatVals : List AVal := [.undef, .prim .num, .prim .str, .prim .bool, .prim .other]
+/-- Every primitive, undefined and null. -/
+def flatVals : List AVal := [.undef, .null, .prim .num, .prim .str, .prim .bool, .prim .big, .prim .sym]
 /-- What a method gives that gives primitives. -/
 def givenVals (k : Key) : List AVal := (if (givenKinds k).2 then [.undef] else []) ++ (givenKinds k).1.map .prim
 def foreignVals : List AVal := .outside :: flatVals
@@ -332,6 +351,9 @@ def everyValue (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool := f (c.ele
 /-- And of all that the array has at whatever index? -/
 def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
   f (c.elemsOf a) && (c.fieldsOf a).all fun e => !namesElement e.1 || f e.2
+/-- Every indexed element (including `numberedOf` for non-arrays like `typed`). -/
+def everyIndex (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
+  everyElem c a f && (a.sort == .arr || f (c.numberedOf a))
 
 /-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
 def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
@@ -368,7 +390,7 @@ def found (p : Program) (c : Cert) (a : AVal) : List AVal :=
 /-- What is found from there is found. (Whoever finds something is an object of properties, and so is that, or null.) -/
 def linksOk (p : Program) (c : Cert) : Bool :=
   (c.links.toList.all fun e => allIn e.2 (c.findsOf e.1)) &&
-  c.finds.toList.all fun e => e.1.sort.bag && e.2.all fun b => (b.sort.bag || b == .undef) && allIn (found p c b) e.2
+  c.finds.toList.all fun e => e.1.sort.bag && e.2.all fun b => (b.sort.bag || b == .null) && allIn (found p c b) e.2
 
 /-- The names under which there may be something special: under any other the object has only what it may have under every
 name. -/
@@ -377,6 +399,7 @@ def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
     (match a with
       | .inst q _ => memberNames p q ++ p.bornNames q
       | .proto q => memberNames p q
+      | .obj sh _ => p.shapeNames sh
       | .fn f _ => ownStatics p f
       | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
@@ -484,10 +507,49 @@ def protosOf (p : Program) : AVal → List AVal
   | .inst q _ => [.proto q]
   | .proto q => match p.parent q with | some r => [.proto r] | none => [.shared]
   | .cls q => match p.parent q with | some r => [.cls r] | none => [.shared]
-  | .undef => []
-  | .obj _ => [.shared, .undef]
-  | .outside | .shared => sharedVals
+  | .undef | .null => []
+  | .obj _ _ => [.shared, .null]
+  | .outside | .typed _ | .shared => sharedVals
   | _ => [.shared]
+
+def Inhabit.toAVal : Inhabit → AVal
+  | .undef => .undef
+  | .null => .null
+  | .prim k => .prim k
+  | .const q => .const q
+  | .typed tid => .typed tid
+
+def inhabit (p : Program) (c : Cert) (tid : TypeId) : List AVal :=
+  let (hasAny, xs) := inhabitOf p tid
+  (if hasAny then c.comes p else []) ++ xs.map Inhabit.toAVal
+
+def typedReadVals (p : Program) (c : Cert) (tid : TypeId) (k : Key) : List AVal :=
+  match propRead p tid k with
+  | .known opt pt => (if opt then [.undef] else []) ++ inhabit p c pt
+  | .num => [.prim .num]
+  | .size => [.undef, .prim .num]
+  | .absent => [.undef]
+  | .any => c.comes p
+
+def typedAnyReadVals (p : Program) (c : Cert) (tid : TypeId) (w : PKind) : List AVal :=
+  match anyRead p tid w with
+  | some ts => .undef :: ts.flatMap (inhabit p c)
+  | none => c.comes p ++ (allPropTys p tid).flatMap (inhabit p c)
+
+def typedIterVals (p : Program) (c : Cert) (tid : TypeId) : List AVal :=
+  match iterElem p tid with
+  | some ts => ts.flatMap (inhabit p c)
+  | none => c.comes p
+
+def typedCallVals (p : Program) (c : Cert) (tid : TypeId) : List AVal :=
+  match callRet p tid with
+  | some retTid => inhabit p c retTid
+  | none => c.comes p
+
+def typedMethodVals (p : Program) (c : Cert) (tid : TypeId) (k : Key) : List AVal :=
+  match methodRet p tid k with
+  | some retTid => inhabit p c retTid
+  | none => c.comes p
 
 /-- What of the library's own the read may give. -/
 def sharedOf (p : Program) (a : AVal) (k : Key) : List AVal := if sharedAt p a.sort k then [.shared] else []
@@ -495,24 +557,33 @@ def sharedOf (p : Program) (a : AVal) (k : Key) : List AVal := if sharedAt p a.s
 /-- What code from outside may have put there, where that is an array of numbers. -/
 def givenTo (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal := if a.sort = .nums ∧ numsGiven k = true then c.comes p else []
 
+/-- Does a read of the name find what the prototypes above have been given (including a born property that may have been deleted)? -/
+def mayInherit (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=
+  inheritsAt p a.sort k || (readOf p a.sort k == .born && c.isDeleted a k)
+
 /-- What reading a property can give, where the program has changed no prototype; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
   | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k))
-  | .born => some (heldOf p c a k)
+  | .born => some (if c.isDeleted a k then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
   | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k ++ sharedOf p a k))
   | .static => some (foreignVals ++ (heldOf p c a k ++ sharedOf p a k))
   | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)
   | .proto => some (protoVals a)
+  | .num => some [.prim .num]
   | .size => some [.undef, .prim .num]
   | .absent => some [.undef]
   | .plain => some (answer p c a ++ sharedOf p a k ++ givenTo p c a k)
+  | .typedRead =>
+      match a with
+      | .typed tid => some (typedReadVals p c tid k ++ c.fieldOf a k ++ sharedOf p a k)
+      | _ => none
   | .throws => some []
   | .unknown => none
 
 /-- And with what the thing finds, where it may have nothing itself. -/
 def readAll (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
-  if (found p c a).isEmpty || !inheritsAt p a.sort k then readSet p c a k
+  if (found p c a).isEmpty || !mayInherit p c a k then readSet p c a k
   else if (a :: found p c a).all fun b => (readSet p c b k).isSome then
     some (.undef :: (a :: found p c a).flatMap fun b => (readSet p c b k).getD [])
   else none
@@ -532,7 +603,7 @@ def readParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List
 
 /-- And what `readAll` does. -/
 def readAllParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
-  if (found p c a).isEmpty || !inheritsAt p a.sort k then readParts p c a k
+  if (found p c a).isEmpty || !mayInherit p c a k then readParts p c a k
   else if (a :: found p c a).all fun b => (readParts p c b k).isSome then
     some ([.undef] :: (a :: found p c a).flatMap fun b => (readParts p c b k).getD [])
   else none
@@ -560,7 +631,8 @@ def coercible (c : Cert) (S : List AVal) : Bool := sub (S.filter (!·.sort.plain
 
 /-- The names that the value may spell as an index; `none` where that may be any. -/
 def keysOf : AVal → Option (List Key)
-  | .undef => some ["undefined", "null"]
+  | .undef => some ["undefined"]
+  | .null => some ["null"]
   | .const q => some (if q.kind = .bool then ["true", "false"] else [q.text])
   | .prim .bool => some ["true", "false"]
   | _ => none
@@ -619,18 +691,25 @@ def argsOut (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
   | none => true
   | some m => (c.seen p x m).all fun u => everyValue c u (goneOut p c)
 
-/-- Code from outside is called with `a` for `this`: that and what the call hands over have gone out to it, and it gives
-whatever it has. -/
-def handedOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
+/-- Code from outside is called with `a` for `this`: that and what the call hands over have gone out to it, and it gives `R`. -/
+def handedWith (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (R : List AVal) (d : Option PlaceId) : Bool :=
   sub [a] (c.outs p) && args.fixed.all (fun s => sub (c.seen p x s) (c.outs p)) &&
   (match args.more with
     | none => true
     | some m => (c.seen p x m).all fun u => everyValue c u (sub · (c.outs p))) &&
-  gives p c x (c.comes p) d
+  gives p c x R d
+
+def handedOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
+  handedWith p c x a args (c.comes p) d
+
+def handedFor (p : Program) (c : Cert) (x : Ctx) (g a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
+  match g with
+  | .typed tid => handedWith p c x a args (typedCallVals p c tid) d
+  | _ => handedOk p c x a args d
 
 /-- So it is where one of these is no function of the program's. -/
 def outsideOk (p : Program) (c : Cert) (x : Ctx) (S : List AVal) (a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
-  !S.any (fun g => callsLibrary p g.sort) || !S.contains .shared && handedOk p c x a args d
+  S.all fun g => !callsLibrary p g.sort || (g != .shared && handedFor p c x g a args d)
 
 /-- And with each of `T` for `this`. -/
 def outsideAll (p : Program) (c : Cert) (x : Ctx) (S T : List AVal) (args : Args) (d : Option PlaceId) : Bool :=
@@ -684,11 +763,12 @@ def accessorsAny (p : Program) (a : AVal) : Bool := definesAny p a && !isFn a
 /-- What stands at `s` is stored there, where no setter takes it. -/
 def keepsOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId) : Bool :=
   match storeOf p a.sort k with
-  | .field => sub (c.seen p x s) (c.fieldOf a k)
+  | .field => sub (c.seen p x s) (c.fieldOf a k) && (!(a.sort == .arr && namesElement k) || (c.deletedOf a).contains none)
   | .accessor =>
       (c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (found p c a).isEmpty || sub (c.seen p x s) (c.fieldOf a k)
-  | .length => coercible c (c.seen p x s)
+  | .length => coercible c (c.seen p x s) && (a.sort != .arr || (c.deletedOf a).contains none)
   | .out => sub (c.seen p x s) (c.outs p)
+  | .typedStore => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.fieldOf a k)
   | .flat => sub (c.seen p x s) flatVals
   | .throws => true
   | .unknown => false
@@ -731,8 +811,10 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
   if a.sort.bag then
     (a :: found p c a).all fun b =>
       anyOk p c b w (c.seen p x d) && callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d)
-  else (a.sort != .arr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
-    sub (answer p c a) (c.seen p x d)
+  else match a with
+    | .typed tid => everyValue c a (sub · (c.seen p x d)) && sub (typedAnyReadVals p c tid w) (c.seen p x d)
+    | _ => (a.sort != .arr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
+        sub (answer p c a) (c.seen p x d)
 
 /-- The array takes these under a name that is a text of which nobody knows more: an element's, its length, or another. -/
 def takesAny (c : Cert) (a : AVal) (S : List AVal) : Bool :=
@@ -749,12 +831,13 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
       | _ => true) &&
     (namesOf p c a).all (fun k => !maySpell w k || storeOf p a.sort k != .unknown) &&
     (a :: found p c a).all (fun b => callsAny p c x n (settersOf p c) a b w ⟨[s], none⟩ none) &&
-    sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .other then c.numberedOf a else [])
+    sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else [])
   else match a.sort with
-    | .undef | .prim _ => true
+    | .undef | .null | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals
     | .outside => sub (c.seen p x s) (c.outs p)
-    | .arr => takesAny c a (c.seen p x s)
+    | .typed _ => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
+    | .arr => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
 /-- Reads under such a name of each of these objects, as `getAnyOk` has it of one. What many of them find is gone through once,
@@ -771,7 +854,7 @@ def getAnyEach (p : Program) (c : Cert) (x : Ctx) (n : Nat) (S : List AVal) (w :
 def anyKinds (p : Program) (c : Cert) (x : Ctx) (n : Nat) (S T : List AVal) (d : PlaceId) : List PKind :=
   let those := S.filter (·.sort.bag)
   if those.length ≤ few then [] else
-    ([.num, .str, .bool, .other] : List PKind).filter fun w =>
+    ([.num, .str, .bool, .big, .sym] : List PKind).filter fun w =>
       T.any (fun j => (keysOf j).isNone && kindOf j == w) && getAnyEach p c x n those w d
 
 /-- What the method `k` of `a` does, called with `b` for `this`, but for what `a` holds under the name. -/
@@ -786,6 +869,10 @@ def invokeRest (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) 
   | .nums => argsOut p c x args && gives p c x [.nums] d
   | .plain => argsOut p c x args && gives p c x (answer p c a) d
   | .out => handedOk p c x b args d
+  | .typedCall =>
+      match a with
+      | .typed tid => handedWith p c x b args (typedMethodVals p c tid k) d
+      | _ => false
   | .unknown => false
 
 /-- The call of the method `k` that `a` has, where the program has changed no prototype, with `b` for `this`. -/
@@ -821,10 +908,10 @@ function's `prototype`. What comes is that object, or another that the function 
 def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) (e : Ctx) (args : Args) : Bool :=
   match p.makes h with
   | .objects =>
-      let a := .obj (c.siteAt x n)
+      let a := .obj 0 (c.siteAt x n)
       (c.seen p x d).contains a && callOk p c x (some n) h e a args none &&
       (c.fieldOf (.fn h e) "prototype").all (fun w =>
-        match relinkOf p .obj w.sort with
+        match relinkOf p (.obj 0) w.sort with
         | .links => (c.linksOf a).contains w
         | .nothing => true
         | .unknown => false) &&
@@ -848,24 +935,34 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
         | none => true
     | _ => true) &&
   (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&
-  (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) && (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&
+  (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) &&
+  (!u.sort.isOutside && u.sort != .shared || sub (if u.sort.isTyped then c.comes p else answer p c u) (c.elemsOf t)) &&
   (u.sort != .nums || sub (c.comes p) (c.elemsOf t))
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
   | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b || !(found p c a).isEmpty ||
-      decide (a.sort = .outside) && (c.gone p).any (·.sort = e.sort)
+      a.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .tag k q => !(gettersAll p c a k).isEmpty ||
       ((readAll p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
   | .same q => (c.seen p x q).any (a.mayEq · b)
   | .value t => a.mayNumber t b
   | .there q => !(c.seen p x q).isEmpty
   | .number k t => !(gettersAll p c a k).isEmpty || ((readAll p c a k).getD []).any (·.mayNumber t b)
+  | .prop k pt => !(gettersAll p c a k).isEmpty ||
+      ((readAll p c a k).getD []).any fun w =>
+        match pt with
+        | .truthy => w.mayTruthy b
+        | .typeof t => mayTypeof p w.sort t b
+        | .arr => mayArr p w.sort b
+        | .inst q => (c.seen p x q).any fun e => mayInst p w.sort e.sort b || !(found p c w).isEmpty ||
+            w.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .has k => mayHave p a.sort k b || !(found p c a).isEmpty ||
       (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
         (settersOf p c a k).isEmpty))
-  | .arr => mayArr a.sort b
-  | .typeof t => mayTypeof a.sort t b
+  | .arr => mayArr p a.sort b
+  | .typeof t => mayTypeof p a.sort t b
+  | .truthy => a.mayTruthy b
   | .made m => isMade p a.sort m == b
 
 /-- What is left of the values when the test has come out as `b`. -/
@@ -876,7 +973,7 @@ def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test 
 
 /-- Can what the test asks for be read at all? -/
 def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
-  | .tag k _ | .number k _ => (readAll p c a k).isSome
+  | .tag k _ | .number k _ | .prop k _ => (readAll p c a k).isSome
   | _ => true
 
 /-- May the operation give a number? A text and anything are a text. -/
@@ -888,28 +985,29 @@ def mayCount (p : Program) (c : Cert) (x : Ctx) (args : List PlaceId) (plus : Bo
 /-- Has `D` the number that comes of any two of these? -/
 def bitsOk (op : Bitwise) (S T D : List AVal) : Bool :=
   let num := D.contains (.prim .num)
-  let other := D.contains (.prim .other)
-  S.all fun a => T.all fun b => (num || sub [a.bitwise op b] D) && (other || !(a.sort.mayBig && b.sort.mayBig))
+  let big := D.contains (.prim .big)
+  S.all fun a => T.all fun b => (num || sub [a.bitwise op b] D) && (big || !(a.sort.mayBig && b.sort.mayBig))
 
 /-- Instruction `n` of the context's function. -/
 def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .prim d k => (c.seen p x d).contains (.prim k)
   | .const d q => (c.seen p x d).contains (.const q) || q.made q.kind && (c.seen p x d).contains (.prim q.kind)
   | .undef d => (c.seen p x d).contains .undef
+  | .null d => (c.seen p x d).contains .null
   | .op d args plus => (!mayCount p c x args plus || (c.seen p x d).contains (.prim .num)) &&
-      (!(args.all fun s => (c.seen p x s).any (·.sort.mayBig)) || (c.seen p x d).contains (.prim .other)) &&
+      (!(args.all fun s => (c.seen p x s).any (·.sort.mayBig)) || (c.seen p x d).contains (.prim .big)) &&
       (args.all fun s => (c.seen p x s).all fun a => !(plus && a.sort.mayStr) || (c.seen p x d).contains (.prim .str))
   | .bitwise d l r op => bitsOk op (c.seen p x l) (c.seen p x r) (c.seen p x d)
   | .update d o k y op => (c.seen p x o).all fun a => (gettersAll p c a k).isEmpty && (settersAll p c a k).isEmpty &&
       match readAll p c a k with
       | some S => bitsOk op S (c.seen p x y) (c.seen p x d) &&
           match storeOf p a.sort k with
-          | .field => bitsOk op S (c.seen p x y) (c.fieldOf a k)
+          | .field | .typedStore => bitsOk op S (c.seen p x y) (c.fieldOf a k)
           | .throws | .out => true
           | _ => false
       | none => false
   | .fn d g => (c.seen p x d).contains (.fn g x) && (p.makes g != .objects ||
-      let proto := .obj (c.siteAt x n)
+      let proto := .obj 0 (c.siteAt x n)
       (c.fieldOf (.fn g x) "prototype").contains proto && (c.fieldOf proto "constructor").contains (.fn g x))
   | .cls d q sup => (c.seen p x d).contains (.cls q) && (c.evalsOf q).contains x &&
       match sup with
@@ -917,9 +1015,10 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | some s => (c.seen p x s).all fun
           | .cls r => decide (p.parent q = some r)
           | _ => false
-  | .obj d => (c.seen p x d).contains (.obj (c.siteAt x n))
+  | .obj d sh => (c.seen p x d).contains (.obj sh (c.siteAt x n))
   | .arr d => (c.seen p x d).contains (.arr (c.siteAt x n))
   | .outside d => sub (c.outs p) (c.seen p x d)
+  | .typed d tid => sub (inhabit p c tid) (c.seen p x d)
   | .nums d => (c.seen p x d).contains .nums
   | .lib d args => args.all (fun s => goneOut p c (c.seen p x s) && (!(c.seen p x s).contains .shared || (c.seen p x d).contains .shared)) &&
       sub (c.comes p) (c.seen p x d)
@@ -933,7 +1032,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       (a.sort != .shared || (c.seen p x d).contains .shared)
   | .protoOf d o => (c.seen p x o).all fun a =>
       (match a with | .inst q _ => !p.isHidden q || (c.seen p x d).contains .shared | _ => true) && sub (protosOf p a) (c.seen p x d) &&
-      sub (c.linksOf a) (c.seen p x d) && (a.sort != .outside || sub (c.comes p) (c.seen p x d))
+      sub (c.linksOf a) (c.seen p x d) && (!a.sort.isOutside || sub (c.comes p) (c.seen p x d))
   | .relink o s => (c.seen p x o).all fun a => (c.seen p x s).all fun b =>
       match relinkOf p a.sort b.sort with
       | .links => (c.linksOf a).contains b
@@ -947,16 +1046,18 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | some (f, e) => p.makes f != .objects || (c.seen p x d).contains (.fn f e)
       | none => true
   | .delete o k => (c.seen p x o).all fun a =>
+      ((!a.sort.bag && a.sort != .arr) || (c.deletedOf a).contains k || (c.deletedOf a).contains none) &&
       match lossOf p a.sort k with
       | .nothing => true
-      | .above q => (c.linksOf a).contains (match q with | some q => .proto q | none => .undef)
+      | .above q => (c.linksOf a).contains (match q with | some q => .proto q | none => .null)
       | .unknown => false
-  | .define o k s => (c.seen p x o).all fun a => if a.sort = .outside then sub (c.seen p x s) (c.outs p) else
+  | .define o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) && (!a.sort.isTyped || sub (c.seen p x s) (c.fieldOf a k)) else
       definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
   | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
-  | .getter o k s => (c.seen p x o).all fun a => if a.sort = .outside then sub (c.seen p x s) (c.outs p) else
+  | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
-  | .setter o k s => (c.seen p x o).all fun a => if a.sort = .outside then sub (c.seen p x s) (c.outs p) else
+  | .setter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
+      (!a.sort.bag || (c.deletedOf a).contains (some k) || (c.deletedOf a).contains none) &&
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o u k => (c.seen p x u).all fun b => b.sort.upper && (c.seen p x o).all fun a => superOk p c x n b a k d
   | .index d o i =>
@@ -979,6 +1080,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
+          (c.deletedOf a).contains none &&
           match j with
           | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
           | _ => sub (c.seen p x s) (c.elemsOf a)
@@ -991,26 +1093,36 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .flat => sub (c.seen p x s) flatVals
       | .plain => a.sort != .outside || sub (c.seen p x s) (c.outs p)
   | .defineIndex o i s => (c.seen p x o).all fun a =>
-      (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
-      (decide (a.sort = .outside) || match keysOf j with
+      (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j =>
+      coercible c [j] && (a.sort != .arr || (c.deletedOf a).contains none) &&
+      (if a.sort.isTyped then
+        match keysOf j with
+        | some ks => ks.all fun k => sub (c.seen p x s) (c.fieldOf a k)
+        | none => sub (c.seen p x s) (c.elemsOf a)
+      else a.sort.isOutside || match keysOf j with
       | some ks => ks.all fun k => if a.sort = .arr ∧ k = "length" then coercible c (c.seen p x s) else
           definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k)
-      | none => let num := decide (kindOf j = .num ∨ kindOf j = .other)
+      | none => let num := decide (kindOf j = .num ∨ kindOf j = .big ∨ kindOf j = .sym)
           if a.sort = .arr ∧ num = false then takesAny c a (c.seen p x s) else
             (definesAny p a || a.sort = .arr && num) && sub (c.seen p x s) (c.looseOf a num))
   | .accessorIndex o i s get => (c.seen p x o).all fun a =>
-      (a.sort != .outside || sub (c.seen p x s) (c.outs p)) && (c.seen p x i).all fun j => coercible c [j] &&
-      (decide (a.sort = .outside) ||
+      (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) &&
+      (get || !a.sort.bag || (c.deletedOf a).contains none) && (c.seen p x i).all fun j => coercible c [j] &&
+      (a.sort.isOutside ||
       let l := if get then c.gettersAt a else c.settersAt a
       match keysOf j with
       | some ks => ks.all fun k => accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (Cert.under l k)
-      | none => accessorsAny p a && sub ((c.seen p x s).filter isFn) (Cert.loose l (kindOf j = .num ∨ kindOf j = .other)))
+      | none => accessorsAny p a && sub ((c.seen p x s).filter isFn) (Cert.loose l (kindOf j = .num ∨ kindOf j = .big ∨ kindOf j = .sym)))
   | .elem d o => (c.seen p x o).all fun a =>
       match iterOf a.sort with
-      | .elems => (c.seen p x d).contains .undef && everyElem c a (sub · (c.seen p x d))
+      | .elems => ((c.deletedOf a).isEmpty || (c.seen p x d).contains .undef) && everyElem c a (sub · (c.seen p x d))
       | .chars => (c.seen p x d).contains (.prim .str)
       | .numbers => (c.seen p x d).contains (.prim .num)
       | .plain => sub (c.comes p) (c.seen p x d)
+      | .typedIter =>
+          match a with
+          | .typed tid => sub (typedIterVals p c tid) (c.seen p x d) && everyIndex c a (sub · (c.seen p x d))
+          | _ => false
       | .library => sub sharedVals (c.seen p x d)
       | .throws => true
   | .putElem o s => (c.seen p x o).all fun a =>
@@ -1018,17 +1130,22 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .elems => sub (c.seen p x s) (c.elemsOf a)
       | .chars | .throws => true
       | .plain => sub (c.seen p x s) (c.outs p)
+      | .typedIter => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
       | .numbers | .library => false
   | .putNamed o s => (c.seen p x o).all fun a => a.sort != .arr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>
         match iterOf u.sort with
-        | .elems => (c.elemsOf t).contains .undef && moved c u t drop to
+        | .elems => ((c.deletedOf u).isEmpty || (c.elemsOf t).contains .undef) && moved c u t drop to
         | .chars => (c.elemsOf t).contains (.prim .str)
         | .numbers => (c.elemsOf t).contains (.prim .num)
         | .plain => sub (c.comes p) (c.elemsOf t)
+        | .typedIter =>
+            match u with
+            | .typed tid => sub (typedIterVals p c tid) (c.elemsOf t) && everyIndex c u (sub · (c.elemsOf t))
+            | _ => false
         | .library => sub sharedVals (c.elemsOf t)
         | .throws => true
-  | .assign o s but => (c.seen p x o).all fun t => decide (t.sort = .obj) && (c.seen p x s).all (assignOk p c x n t · but)
+  | .assign o s but => (c.seen p x o).all fun t => t.sort.isObj && (c.seen p x s).all (assignOk p c x n t · but)
   | .values d o => (c.seen p x o).all fun a => everyValue c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d) &&
       (a.sort != .shared || sub sharedVals (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
@@ -1049,7 +1166,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
             | none => true) &&
           ctorOk p c x n q a args
       | .fn h e => newOk p c x n d h e args
-      | .outside => handedOk p c x .undef args (some d)
+      | .outside | .typed _ => handedOk p c x .undef args (some d)
       | .shared => false
       | _ => true
   | .super o q args => (c.seen p x o).all fun a => ctorOk p c x n q a args
@@ -1080,7 +1197,8 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
 
 /-- What is asked of the certificate as a whole, and `codes`: do the contexts hold? -/
 def checkWith (p : Program) (c : Cert) (codes : Bool) : Bool :=
-  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c && codes
+  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c &&
+    ((c.gone p).all fun a => (!a.sort.bag && a.sort != .arr) || (c.deletedOf a).contains none) && codes
 def check (p : Program) (c : Cert) : Bool := checkWith p c ((List.range c.ctxs.size).all (ctxOk p c))
 
 /-- The same, with the contexts dealt out to `n` that go through them side by side. -/
@@ -1098,17 +1216,206 @@ def isProtoOf (cs : List ClassId) : AVal → Bool
   | .proto q => cs.contains q
   | _ => false
 
-/-- Is it an instance of one of the classes, or undefined or null? (And nothing else has been made its prototype than that of a
-class on the way to that one, and nothing else that of any on the way.) -/
-def allowed (p : Program) (c : Cert) (cs : List ClassId) : AVal → Bool
-  | .undef => true
-  | .inst r s => cs.any fun q => p.isSub r q && (c.linksOf (.inst r s)).all (isProtoOf (q :: p.upTo r q)) &&
-      (p.upTo r q).all fun r' => (c.linksOf (.proto r')).all (isProtoOf (p.parent r').toList)
-  | _ => false
+/-- One step of checking whether `a` satisfies declared type `tid`, assuming `ok` holds for nested `(b, t)` pairs. -/
+def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+    (ok : AVal → TypeId → Bool) (tid : TypeId) (a : AVal) : Bool :=
+  match p.tyOf tid with
+  | .any => true
+  | .never => false
+  | .undef => a == .undef
+  | .null => a == .null
+  | .object => !a.sort.noThing
+  | .prim k =>
+      match a with
+      | .prim k' => k' == k
+      | .const q => q.kind == k
+      | .like _ => k == .num
+      | _ => false
+  | .lit q =>
+      match a with
+      | .const r => r == q && q.kind != .sym
+      | _ => false
+  | .cls cs _ =>
+      match a with
+      | .inst r s => cs.any fun q => p.isSub r q && (c.linksOf (.inst r s)).all (isProtoOf (q :: p.upTo r q)) &&
+          (p.upTo r q).all fun r' => (c.linksOf (.proto r')).all (isProtoOf (p.parent r').toList)
+      | .typed tid' => subTy p tid' tid
+      | _ => false
+  | .arr elem =>
+      (match a with | .arr _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      everyIndex c a (·.all (ok · elem))
+  | .tuple elems rest =>
+      (match a with | .arr _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a)).all (fun w =>
+        elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
+      (c.fieldsOf a).all fun (k, S) =>
+        (elems.zipIdx.all fun (t, i) => k != toString i || S.all (ok · t)) &&
+        (!isIndex k || elems.zipIdx.any (fun e => k == toString e.2) ||
+          match rest with | some r => S.all (ok · r) | none => S.isEmpty)
+  | .obj props idx =>
+      a != .undef && a != .null &&
+      (match a with | .typed tid' => subTy p tid' tid | _ => true) &&
+      props.all (fun (k, opt, pt) =>
+        match readAll p c a k with
+        | some S => S.all (fun w => (opt && w == .undef) || ok w pt) &&
+            (gettersAll p c a k).all fun
+              | .fn g _ => match p.fns[g]? with
+                  | some fn => !(all.getD fn.ret []).isEmpty &&
+                      (all.getD fn.ret []).all (·.all fun w => (opt && w == .undef) || ok w pt)
+                  | none => false
+              | _ => false
+        | none => false) &&
+      match idx with
+      | none => true
+      | some it => everyValue c a (·.all (ok · it))
+  | .fn _ _ _ _ =>
+      match a with
+      | .fn _ _ => true
+      | .typed tid' => subTy p tid' tid
+      | _ => false
+  | .union ts => ts.any (ok a ·)
+  | .inter ts => ts.all (ok a ·)
 
-/-- A goal: whatever stands at the place, in any run of its function, is allowed there. -/
-def provedIn (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal))) (q : PlaceId) (cs : List ClassId) : Bool :=
-  (all.getD q []).all (·.all (allowed p c cs))
-def proved (p : Program) (c : Cert) : PlaceId → List ClassId → Bool := provedIn p c (everywhere c)
+/-- Untrusted collector of reachable `(AVal, TypeId)` pairs from a seed set. -/
+def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+    (tid : TypeId) (a : AVal) : List (AVal × TypeId) :=
+  match p.tyOf tid with
+  | .arr elem =>
+      (c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a) ++
+        ((c.fieldsOf a).filter fun e => namesElement e.1).flatMap (·.2)).map (·, elem)
+  | .tuple elems rest =>
+      let any := c.elemsOf a ++ (if a.sort == .arr then [] else c.numberedOf a)
+      let anyPairs := any.flatMap fun w => (elems ++ rest.toList).map (w, ·)
+      let fieldPairs := (c.fieldsOf a).flatMap fun (k, S) =>
+        if !isIndex k then []
+        else
+          let matched := elems.zipIdx.filter (fun e => k == toString e.2)
+          if matched.isEmpty then match rest with | some r => S.map (·, r) | none => []
+          else matched.flatMap fun (t, _) => S.map (·, t)
+      anyPairs ++ fieldPairs
+  | .obj props idx =>
+      let propPairs := props.flatMap fun (k, _, pt) =>
+        let r := ((readAll p c a k).getD []).map (·, pt)
+        let g := (gettersAll p c a k).flatMap fun
+          | .fn g _ => match p.fns[g]? with
+              | some fn => (all.getD fn.ret []).flatMap (·.map (·, pt))
+              | none => []
+          | _ => []
+        r ++ g
+      let idxPairs := match idx with
+        | none => []
+        | some it => (c.elemsOf a ++ (c.fieldsOf a).flatMap (·.2)).map (·, it)
+      propPairs ++ idxPairs
+  | .union ts => ts.map (a, ·)
+  | .inter ts => ts.map (a, ·)
+  | _ => []
+
+def collectClosure (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+    (seeds : List (AVal × TypeId)) : List (AVal × TypeId) :=
+  let rec go (fuel : Nat) (work : List (AVal × TypeId)) (seen : Std.HashSet (AVal × TypeId)) (acc : List (AVal × TypeId)) :
+      List (AVal × TypeId) :=
+    match fuel, work with
+    | 0, _ | _, [] => acc
+    | fuel + 1, (a, tid) :: rest =>
+      if seen.contains (a, tid) then go fuel rest seen acc
+      else
+        let next := (collectStep p c all tid a).filter (!seen.contains ·)
+        go fuel (next ++ rest) (seen.insert (a, tid)) ((a, tid) :: acc)
+  go (seeds.length + p.types.size * 128 + 1024) seeds ∅ []
+
+/-- Greatest-fixpoint pruning: repeatedly drop any pair whose `allowedStep` fails under the current set. -/
+def pruneAllowed (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+    (pairs : List (AVal × TypeId)) : List (AVal × TypeId) :=
+  let rec go (fuel : Nat) (cur : List (AVal × TypeId)) : List (AVal × TypeId) :=
+    match fuel with
+    | 0 => cur
+    | fuel + 1 =>
+      let set := Std.HashSet.ofList cur
+      let next := cur.filter fun (a, tid) => allowedStep p c all (fun b t => set.contains (b, t)) tid a
+      if next.length == cur.length then cur else go fuel next
+  go pairs.length pairs
+
+/-- Trusted check: every pair in `pairs` is justified by `allowedStep` assuming only pairs in `pairs`. -/
+def closedAllowed (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+    (pairs : List (AVal × TypeId)) : Bool :=
+  let set := Std.HashSet.ofList pairs
+  pairs.all fun (a, tid) => allowedStep p c all (fun b t => set.contains (b, t)) tid a
+
+/-- A goal: whatever stands at the place, in any run of its function, satisfies declared type `tid`. -/
+def provedIn (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal))) (q : PlaceId) (tid : TypeId) : Bool :=
+  let seeds := (all.getD q []).flatMap (·.map (·, tid))
+  let pairs := pruneAllowed p c all (collectClosure p c all seeds)
+  let set := Std.HashSet.ofList pairs
+  closedAllowed p c all pairs && (all.getD q []).all (·.all fun a => set.contains (a, tid))
+
+def proved (p : Program) (c : Cert) : PlaceId → TypeId → Bool := provedIn p c (everywhere c)
+
+/-- Places read by a test. -/
+def Test.reads : Test → List PlaceId
+  | .inst q | .tag _ q | .same q | .there q | .prop _ (.inst q) => [q]
+  | _ => []
+
+/-- Places read by call arguments. -/
+def Args.reads (a : Args) : List PlaceId := a.fixed ++ a.more.toList
+
+/-- Places read by an instruction. -/
+def Instr.reads : Instr → List PlaceId
+  | .prim _ _ | .const _ _ | .undef _ | .null _ | .fn _ _ | .obj _ _ | .arr _ | .outside _ | .typed _ _ | .nums _ | .home _ _ | .catch _ | .norule _ => []
+  | .op _ args _ | .lib _ args => args
+  | .bitwise _ x y _ => [x, y]
+  | .update _ o _ y _ => [o, y]
+  | .cls _ _ sup => sup.toList
+  | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ | .protoOf _ s | .target _ s | .delete s _ | .elem _ s | .values _ s | .coerce s | .throw s => [s]
+  | .assume _ s t _ => s :: t.reads
+  | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
+  | .getSuper _ o u _ => [o, u]
+  | .index _ o i => [o, i]
+  | .setIndex o i s | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
+  | .call _ f self args => f :: self :: args.reads
+  | .callm _ o _ args => o :: args.reads
+  | .callSuper _ o u _ args => o :: u :: args.reads
+  | .new _ f args => f :: args.reads
+  | .super o _ args => o :: args.reads
+
+/-- Place written by an instruction, if any. -/
+def Instr.write? : Instr → Option PlaceId
+  | .prim d _ | .const d _ | .undef d | .null d | .op d _ _ | .bitwise d _ _ _ | .update d _ _ _ _ | .fn d _
+  | .cls d _ _ | .obj d _ | .arr d | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
+  | .get d _ _ | .own d _ _ | .accessor d _ _ _ | .protoOf d _ | .home d _ | .target d _ | .getSuper d _ _ _
+  | .index d _ _ | .elem d _ | .values d _ | .call d _ _ _ | .callm d _ _ _ | .callSuper d _ _ _ _ | .new d _ _
+  | .catch d => some d
+  | _ => none
+
+/-- The chain of enclosing functions for context `x` in certificate `c`. -/
+def ctxOwners (c : Cert) (x : Ctx) : List FnId :=
+  if x = 0 then
+    match c.ctxs[0]? with
+    | some (f, _) => [f]
+    | none => []
+  else
+    match c.ctxs[x]? with
+    | some (f, e) => f :: if _ : e < x then ctxOwners c e else []
+    | none => []
+termination_by x
+
+/-- Well-formedness of a program on its reachable contexts: every place read by an instruction is written somewhere in the
+program, and every place read or written in context `x` belongs to a function enclosing `x`. -/
+def wellFormed (p : Program) (c : Cert) : Bool :=
+  let written : Std.HashSet PlaceId := p.fns.foldl (fun s fn =>
+    let s := (fn.self :: fn.params).foldl (·.insert ·) s
+    fn.code.foldl (fun s i => match i.write? with | some d => s.insert d | none => s) s) ∅
+  (List.range c.ctxs.size).all fun x =>
+    match c.ctxs[x]? with
+    | none => true
+    | some (f, _) =>
+      match p.fns[f]? with
+      | none => true
+      | some fn =>
+        let owners := ctxOwners c x
+        fn.code.all fun i =>
+          i.reads.all (fun q => written.contains q && owners.contains (p.homeOf q)) &&
+          match i.write? with
+          | some d => owners.contains (p.homeOf d)
+          | none => true
 
 end Touchstone

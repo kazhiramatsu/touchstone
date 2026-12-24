@@ -1,4 +1,4 @@
-// open: 5:14, 5:16, 9:7, 10:7, 11:28, 12:7, 13:18, 14:18, 15:9, 16:13, 17:18, 18:18, 19:16, 20:21, 23:45
+// open: 3:11, 4:11, 5:14, 5:16, 9:7, 10:7, 11:28, 12:7, 13:18, 14:18, 15:9, 16:13, 17:18, 18:18, 19:16, 20:21, 23:37, 23:45
 // A proxy asks its handler thirteen questions, and the handler gets what the proxy stands for with each of them.
 class A { a = 1; }
 class B { b = 2; }

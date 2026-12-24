@@ -1,4 +1,3 @@
-// open: 
 // A function that an object has under a text, or under a number, is not what Node calls to show it, whatever makes the name.
 class A { a = 1; }
 class B { b = 2; }

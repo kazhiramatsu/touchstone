@@ -1,4 +1,4 @@
-// open: 11:48, 12:16, 12:44, 15:28, 15:56, 16:7, 16:32, 19:34, 19:83
+// open: 11:48, 12:16, 12:44, 15:28, 15:56, 16:7, 16:32, 19:34, 19:83, 19:83
 // `A & B` asks for an instance of both: of a class that extends both, where there is one, and else of nothing.
 class P { id = 0; }
 class A extends P { a = "a"; }

@@ -1,4 +1,4 @@
-// open: 10:44, 12:40, 13:51, 14:51
+// open: 7:43, 8:33, 8:43, 10:44, 12:40, 13:51, 14:51, 17:13
 // No program makes the text `constructor`: that is taken for granted. But who lists all that a class's prototype has is given it,
 // stores under it, and hands it to a proxy.
 class A { a = 1; }

@@ -1,4 +1,4 @@
-// open: 7:70, 7:82, 8:38, 11:7, 12:7, 12:23, 13:7, 14:100, 15:7, 15:63, 15:242, 17:129, 24:154, 25:147
+// open: 7:70, 7:82, 7:94, 8:38, 11:7, 12:7, 12:23, 13:7, 14:100, 15:7, 15:63, 15:242, 17:129, 21:104, 21:112, 21:143, 21:158, 21:169, 21:180, 21:220, 24:154, 25:147
 // Who needs a primitive asks an object for `[Symbol.toPrimitive]` first, with what it would like to have, and calls it.
 class A { a = 1; }
 class B { b = 2; }

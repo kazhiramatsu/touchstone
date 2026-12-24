@@ -1,4 +1,4 @@
-// open: 4:40, 9:7, 9:36, 9:75, 9:97, 9:113, 11:29, 11:52, 13:7, 13:41, 13:55, 14:103, 14:120, 15:73, 17:44, 17:140
+// open: 4:11, 4:40, 5:12, 6:11, 9:7, 9:18, 9:36, 9:75, 9:97, 9:113, 11:29, 11:52, 12:113, 12:139, 12:175, 13:7, 13:41, 13:55, 14:49, 14:103, 14:120, 15:7, 15:16, 15:73, 16:56, 16:57, 17:27, 17:44, 17:59, 17:140
 // A proxy is something from outside, and what stands behind it has gone out together with what answers for it: any operation may
 // call any of that with all that is there. `instanceof` finds in it what it finds in that.
 class A { a = 1; kept: any = new A2(); m(): any { return this; } }

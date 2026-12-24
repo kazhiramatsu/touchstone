@@ -29,7 +29,7 @@ show(none === undefined); new First(); new Third();
 new Second(new A()); (new Second(new B() as any) as any).b;
 
 /* told:
-the program: 35 goals, 21 proved, 1 never reached, 13 open
+the program: 42 goals, 28 proved, 1 never reached, 13 open
 
   10:23  the parameter `y` has to be A
       it can be B

@@ -1,4 +1,4 @@
-// open: 9:7, 16:7, 20:96, 28:52
+// open: 9:7, 16:7, 20:96, 28:13, 28:13, 28:52, 28:52, 29:12
 // What a generator hands on to an iterator that its `yield*` goes through, what `next(v)` and `return(v)` are handed; what
 // `throw(e)` throws inside of it; and what the program's types ask of that iterator.
 {

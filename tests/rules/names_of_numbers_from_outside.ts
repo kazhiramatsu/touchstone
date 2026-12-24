@@ -1,4 +1,4 @@
-// open: 9:6, 10:6, 12:61, 13:75, 15:37, 16:6
+// open: 4:11, 9:6, 10:6, 12:61, 13:75, 15:37, 16:6
 // What code from outside has put on an array of numbers, under a name or a symbol, is among all that it has.
 class A { a = 1; }
 class B { b = 1; }

@@ -1,6 +1,7 @@
 // What a result says, for people and for programs.
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
+import { formatTy } from "./ir.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", receiver: "the object of", argument: "the argument", stored: "what is stored in" };
 
@@ -10,7 +11,7 @@ function title(r: Result, g: GoalResult): string {
   return `${KIND[p.kind]} \`${name}\``;
 }
 /** What a goal asks for. */
-export const asked = (r: Result, goal: number[]): string => [...new Set(goal.map((c) => r.lowered.copies.get(c) ?? c))].map((c) => r.lowered.program.classes[c]!.name).join(" or ") || `\`${r.lowered.unmet.get(goal)}\`, which nothing in the program is`;
+export const asked = (r: Result, goal: number): string => formatTy(r.lowered.program, goal, r.lowered.typeNames, r.lowered.copies);
 
 /** The open goals, each once: those that are open by themselves, with the ones that are open because of them. */
 export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {

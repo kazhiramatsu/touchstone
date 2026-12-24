@@ -1,4 +1,4 @@
-// open: 9:48, 9:114, 10:56, 10:97, 11:43, 11:131, 12:67, 13:33, 14:138, 16:53, 17:57, 18:96, 18:169, 19:148, 19:163, 21:111, 22:79
+// open: 9:48, 9:64, 9:114, 10:56, 10:97, 11:17, 11:43, 11:131, 12:67, 13:33, 14:138, 16:53, 17:57, 18:96, 18:169, 19:148, 19:163, 21:111, 22:79, 137:5
 // An error is an object like any other, of a class that a program can extend. What it is asked for runs accessors, when it is
 // printed, turned into a text or into JSON, or thrown and caught by nobody.
 class A { a: string = "a"; }

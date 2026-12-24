@@ -1,4 +1,4 @@
-// open: 4:18, 8:53, 8:63, 8:82, 12:90, 12:108, 12:130
+// open: 4:11, 4:18, 6:14, 8:53, 8:63, 8:82, 10:20, 12:90, 12:108, 12:130, 13:7
 // The same where nothing but what fits has gone out: what comes back is that, or something of nobody's, which a test tells
 // apart; and what has not been given to anybody nobody has.
 class A { a = 1; next: A | undefined; }

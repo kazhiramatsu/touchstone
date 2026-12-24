@@ -1,4 +1,4 @@
-// open: 8:11
+// open: 6:11, 7:11, 8:11
 // Code from outside finds a class's prototype above an instance. In a program that has got hold of none itself it is taken to leave
 // that as it is.
 // @ts-ignore

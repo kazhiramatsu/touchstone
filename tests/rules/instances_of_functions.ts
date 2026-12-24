@@ -1,4 +1,4 @@
-// open: 7:64, 8:55, 10:55, 11:64, 13:67
+// open: 7:64, 8:55, 9:1, 9:1, 10:55, 11:64, 13:67
 // Whether something is an instance of a function hangs on what stands under its `prototype` when it is asked: any object may be
 // one, and what is no object is none.
 class A { a = 1; }

@@ -1,3 +1,4 @@
+// open: 43:21, 44:23, 45:33, 46:18, 47:21, 48:21, 49:24, 50:32, 51:33, 52:23, 53:19, 54:22, 55:25, 56:23, 57:26, 58:24, 59:27, 60:27, 61:31, 62:28, 63:24, 67:24, 69:28
 // Every operation that turns an object into a primitive. Each has an object of its own: one that is forgotten has functions
 // that "never run", and Node runs them. (The last prints a text with a `%s` that is no format: nothing runs.)
 // The checker is not asked for anything else here: there is one class, so that there is a goal.

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { ANY_NAME, NUMBERED, SYMBOLS, TAKEN, spell, type AVal, type PKind } from "./ir.ts";
+import { ANY_NAME, classGoals, NUMBERED, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
@@ -33,7 +33,7 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. An object that nobody here has made and
  *  that has what a class of the program's has is `["below", class]`: an instance of a class outside, or one with its prototype. */
-type Sight = ["undef"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"] | ["theirs"];
+type Sight = ["undef"] | ["null"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"] | ["theirs"];
 
 export interface Recording extends Outcome {
   /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
@@ -124,12 +124,14 @@ const functions = [], makers = new WeakSet(), firsts = new WeakSet();
 const generators = new WeakSet();
 function ours(f, at) { const p = own(f, "prototype")?.value; if (p !== undefined && (proto(p) === generatorProto || proto(p) === asyncGeneratorProto)) know(generators, p); setOf(fns, f, at); }
 function name(v) {
-  if (v === undefined || v === null) return ["undef"];
+  if (v === undefined) return ["undef"];
+  if (v === null) return ["null"];
   switch (typeof v) {
     case "number": return ["const", "num", text(v)];
     case "string": return v.length > 100 ? ["prim", "str"] : ["const", "str", v];
     case "boolean": return ["const", "bool", text(v)];
-    case "bigint": case "symbol": return ["prim", "other"];
+    case "bigint": return ["prim", "big"];
+    case "symbol": return ["prim", "sym"];
     case "function": return hasOf(classes, v) ? ["cls", getOf(classes, v)] : hasOf(fns, v) ? ["fn", getOf(fns, v)] : knownTo(owned, v) ? ["theirs"] : ["outside"];
   }
   if (hasOf(made, v)) return getOf(made, v);
@@ -218,7 +220,7 @@ export function $M(kind, at, v, ms) {
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
 let threw;
 export function $T(at, cs, v) {
-  if (v === undefined || v === null) return v;
+  if (v === undefined ? cs.includes("undefined") : v === null ? cs.includes("null") : false) return v;
   for (let p = typeof v === "object" || typeof v === "function" ? proto(v) : null; p !== null; p = proto(p)) {
     const c = getOf(protos, p)?.split(" ")[0];
     for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;
@@ -458,7 +460,14 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   const { classes } = l.program, isSub = (c: number, of: number): boolean => { for (let q: number | null = c, n = 0; q !== null && n <= classes.length; q = classes[q]!.parent, n++) if (q === of) return true; return false; };
   const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)]));
   for (const [c, of] of l.copies) names.set(c, names.get(of)!);
-  return new Map(l.places.flatMap((p): [ts.Node, string[]][] => ((p.kind === "claim" || p.kind === "given") && p.goal ? [[p.node, classes.flatMap((k, c) => (p.goal!.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []))]] : [])));
+  return new Map(l.places.flatMap((p): [ts.Node, string[]][] => {
+    const cs = (p.kind === "claim" || p.kind === "given") && p.goal !== undefined ? classGoals(l.program, p.goal) : undefined;
+    if (!cs) return [];
+    const allowed = classes.flatMap((k, c) => (cs.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []));
+    if (tyAcceptsNullish(l.program, p.goal!, "undef")) allowed.push("undefined");
+    if (tyAcceptsNullish(l.program, p.goal!, "null")) allowed.push("null");
+    return [[p.node, allowed]];
+  }));
 }
 
 /** What lets Node run a program of several modules as TypeScript translates them, each by itself. */
@@ -539,14 +548,14 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
       // (an array, or an iterator, of the library's own)
-      case "outside": return OUTSIDE;
+      case "outside": case "typed": return OUTSIDE;
       case "shared": return SHARED;
       default: return [v];
     }
   };
   // (what inherits from another class's prototype before anybody has looked at it is an instance of that class to a run, whichever
   //  class has made it: `Reflect.construct(A, [], B)`. And where that inherits from none, nobody has made it)
-  return (v) => [...made(v), ...(linked.get(String(v)) ?? []).flatMap((w): Sight[] => (w[0] === "undef" ? [["outside"]] : made(w).flatMap((s): Sight[] => (s[0] === "proto" ? [["inst", s[1]]] : []))))];
+  return (v) => [...made(v), ...(linked.get(String(v)) ?? []).flatMap((w): Sight[] => (w[0] === "null" ? [["outside"]] : made(w).flatMap((s): Sight[] => (s[0] === "proto" ? [["inst", s[1]]] : []))))];
 }
 /** Is the value one of these? (A literal is, where any primitive of its kind is, or any number of which a test has said what
  *  holds of it; and the other way round.) */
@@ -569,8 +578,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [n, f] of l.fnOf) {
     const fn = l.program.fns[f]!;
     place("this", n, l.thisOf.get(n) ?? fn.self);
-    (n as ts.FunctionLikeDeclaration).parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).forEach((p, j) => place("parameter", p, fn.params[j] ?? fn.rest!));
   }
+  for (const [q, p] of l.places.entries()) if (p.kind === "parameter") place("parameter", p.node, q);
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
   const made = new Map<Where, ts.Node>();
@@ -581,8 +590,9 @@ export function compare(r: Result, seen: Recording): Miss[] {
     const n = v[0] === "fn" || v[0] === "cls" || v[0] === "proto" || v[0] === "inst" || v[0] === "obj" || v[0] === "arr" || v[0] === "below" ? made.get(at ?? v[1]) : undefined, name = lib ?? (n && (n as ts.NamedDeclaration).name?.getText(r.file));
     switch (v[0]) {
       case "undef": return "undefined";
-      case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
-      case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
+      case "null": return "null";
+      case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[1] === "big" ? `${v[2]}n` : v[2];
+      case "prim": return { num: "a number", str: "a string", bool: "a boolean", big: "a bigint", sym: "a symbol" }[v[1]];
       case "fn": return `the function ${name ?? "(function)"}`;
       case "cls": return `the class ${name ?? "(class)"}`;
       case "proto": return `the prototype of ${name ?? "(class)"}`;

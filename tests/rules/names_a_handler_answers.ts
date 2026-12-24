@@ -1,4 +1,4 @@
-// open: 6:107
+// open: 5:12, 6:107
 // What a trap gives for a name that no text spells which is made as the program runs comes out of the proxy too, where the program
 // writes that name.
 class A { a = 1; }

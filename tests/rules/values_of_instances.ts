@@ -1,4 +1,4 @@
-// open: 7:74, 8:40, 8:106, 11:67
+// open: 7:74, 8:40, 8:106, 11:67, 11:79
 // A name that is made at run time and what reads all the values of an instance, whichever the search comes to first.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

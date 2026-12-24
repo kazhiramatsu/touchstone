@@ -1,4 +1,4 @@
-// open: 9:58, 12:47, 17:43, 18:7, 23:38, 24:12, 24:30, 31:2, 39:6, 44:47, 54:6, 59:47, 66:3, 69:17, 78:47
+// open: 9:58, 12:47, 17:43, 18:7, 23:38, 24:12, 24:30, 31:1, 31:2, 31:11, 39:6, 39:15, 39:15, 44:47, 54:6, 59:47, 66:3, 69:17, 78:47
 // What the types of an iterator ask of it: of `for await` the async iterator and what its results are waited for as,
 // of a pattern and of `.value`; and a generator's yield and return of a promise, which nothing waits for.
 {

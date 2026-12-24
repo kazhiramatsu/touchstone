@@ -1,4 +1,4 @@
-// open: 8:6, 8:30, 8:58, 8:83, 9:97
+// open: 7:6, 7:30, 8:6, 8:30, 8:58, 8:83, 9:66, 9:97
 // Texts with half a character in them, which Lean's strings cannot hold: two of them must not become one.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

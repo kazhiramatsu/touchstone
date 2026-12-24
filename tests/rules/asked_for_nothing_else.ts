@@ -1,4 +1,4 @@
-// open: 
+// open: 8:41
 // (without such an accessor nothing of the program's runs there)
 class A { a = 1; }
 class B { b = 2; }

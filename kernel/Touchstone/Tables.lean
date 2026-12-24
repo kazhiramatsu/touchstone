@@ -10,17 +10,20 @@ namespace Touchstone
 /-- What the tables need to know of a value. -/
 inductive VSort where
   | undef
+  | null
   | prim (k : PKind)
   | fn (f : FnId)
   | cls (c : ClassId)
   | inst (c : ClassId)
   /-- the prototype of a class's instances: `C.prototype` -/
   | proto (c : ClassId)
-  | obj
+  | obj (sh : ShapeId)
   | arr
   /-- an array of numbers of the library's -/
   | nums
   | outside
+  /-- an external value guaranteed only to satisfy declared type `tid` -/
+  | typed (tid : TypeId)
   /-- one of the library's own things, which there is once for all of the program: a prototype, a constructor, a namespace, and
   what one of those has -/
   | shared
@@ -30,11 +33,23 @@ namespace VSort
 
 /-- What something from outside may give. -/
 def foreign : VSort → Bool
-  | .undef | .prim _ | .outside => true
+  | .undef | .null | .prim _ | .outside => true
   | _ => false
 
 def isProto : VSort → Bool
   | .proto _ => true
+  | _ => false
+
+def isObj : VSort → Bool
+  | .obj _ => true
+  | _ => false
+
+def isTyped : VSort → Bool
+  | .typed _ => true
+  | _ => false
+
+def isOutside : VSort → Bool
+  | .outside | .typed _ => true
   | _ => false
 
 /-- Holds nothing the program made and runs none of its code. -/
@@ -42,26 +57,26 @@ def plain (s : VSort) : Bool := s.foreign || s = .nums || s = .shared
 
 /-- An instance, a prototype, an object literal's object, a class or a function: properties by name. -/
 def bag : VSort → Bool
-  | .inst _ | .proto _ | .obj | .cls _ | .fn _ => true
+  | .inst _ | .proto _ | .obj _ | .cls _ | .fn _ => true
   | _ => false
 
 /-- No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) -/
 def noThing : VSort → Bool
-  | .undef | .prim _ => true
+  | .undef | .null | .prim _ => true
   | _ => false
 
 /-- May `super` be read there, and called, for another thing? What such an object has the rules know, and null has nothing.
 (What the library does with a `this` that the program has made nobody says.) -/
-def upper (s : VSort) : Bool := s = .undef || s.bag
+def upper (s : VSort) : Bool := s = .null || s.bag
 
 /-- May arithmetic on it give a bigint? (An object's `valueOf` may give one.) -/
 def mayBig : VSort → Bool
-  | .undef | .prim .num | .prim .str | .prim .bool | .nums => false
+  | .undef | .null | .prim .num | .prim .str | .prim .bool | .prim .sym | .nums => false
   | _ => true
 
 /-- May `+` on it give a string? -/
 def mayStr : VSort → Bool
-  | .undef | .prim .num | .prim .bool | .prim .other => false
+  | .undef | .null | .prim .num | .prim .bool | .prim .big | .prim .sym => false
   | _ => true
 
 end VSort
@@ -89,7 +104,8 @@ def primMembers : PKind → List Key
   | .str => stringMembers
   | .num => ["toExponential", "toFixed", "toPrecision"]
   | .bool => []
-  | .other => ["description", toPrimitive, toStringTag]
+  | .big => [toStringTag]
+  | .sym => ["description", toPrimitive, toStringTag]
 
 /-- The members of `Array.prototype` and of `Function.prototype` besides the objects' (Node 25). With the latter stands what
 the library's classes have themselves. -/
@@ -134,7 +150,7 @@ def givenKinds (k : Key) : List PKind × Bool :=
   else if ["endsWith", "includes", "isWellFormed", "startsWith", "hasOwnProperty", "isPrototypeOf",
       "propertyIsEnumerable"].contains k then ([.bool], false)
   else if k = "codePointAt" then ([.num], true)
-  else ([.num, .str, .bool, .other], true)
+  else ([.num, .str, .bool, .big, .sym], true)
 
 /-- May an array keep an element, or what was stored under a computed index, by the name? (`xs["0"]`, `xs[-1]`) -/
 def namesElement (k : Key) : Bool :=
@@ -164,7 +180,7 @@ one of those and takes it for the name of a property is assumed, here and nowher
 followed, or there is no rule for it.) -/
 def maySpell (k : PKind) (t : Key) : Bool :=
   match k with
-  | .num | .other => namesElement t
+  | .num | .big | .sym => namesElement t
   | .str => !leadsToPrototype t && !leadsToShared t
   | .bool => true
 
@@ -203,11 +219,15 @@ inductive Read where
   | made
   /-- a class's `prototype`, which nothing can store over -/
   | proto
-  /-- a length, or an element of an array of numbers: a number, or undefined -/
+  /-- a length that is always a number (never undefined) -/
+  | num
+  /-- an element of an array of numbers: a number, or undefined -/
   | size
   | absent
   /-- something from outside -/
   | plain
+  /-- a property of an external typed object (governed by its contract plus any local writes) -/
+  | typedRead
   | throws
   | unknown
   deriving DecidableEq, Repr
@@ -222,10 +242,10 @@ def ownStatics (p : Program) (f : FnId) : List Key :=
 
 def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   match s with
-  | .undef => .throws
+  | .undef | .null => .throws
   | .prim q =>
     if k = "__proto__" then .unknown
-    else if q = .str && k = "length" then .size
+    else if q = .str && k = "length" then .num
     -- (`"abc"["0"]` is a character)
     else if (primMembers q).contains k || objectMembers.contains k || q = .str && namesElement k then .plain
     else .absent
@@ -244,10 +264,14 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if k = "__proto__" then .unknown
     else if objectMembers.contains k then .library
     else .own
-  | .obj => if k = "__proto__" then .unknown else if objectMembers.contains k then .library else .own
+  | .obj sh =>
+    if k = "__proto__" then .unknown
+    else if objectMembers.contains k then .library
+    else if (p.shapeNames sh).contains k then .born
+    else .own
   -- (what is stored under a name that hides something `storeOf` refuses, and of an array of numbers what is no number either)
   | .arr =>
-    if k = "length" then .size
+    if k = "length" then .num
     else if k = "__proto__" then .unknown
     else if arrayMembers.contains k || objectMembers.contains k then .static
     else .own
@@ -259,7 +283,8 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
   | .nums =>
     if k = "__proto__" then .unknown
     else if k = "prototype" then .absent
-    else if isShort k || ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .size
+    else if ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .num
+    else if isShort k then .size
     else .plain
   | .fn f =>
     if k = "prototype" then (match p.makes f with | .objects => .born | .nothing => .own | _ => .unknown)
@@ -267,13 +292,14 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .static
     else .own
   | .outside => if k = "__proto__" then .unknown else .plain
+  | .typed _ => if k = "__proto__" then .unknown else .typedRead
   -- (nothing can be stored there, so its `prototype` may be told)
   | .shared => if k = "__proto__" then .unknown else .plain
 
 /-- May the read give one of the library's own things? -/
 def sharedAt (p : Program) (s : VSort) (k : Key) : Bool :=
   match readOf p s k with
-  | .library | .static | .plain => s = .shared || leadsToShared k
+  | .library | .static | .plain | .typedRead => s = .shared || leadsToShared k
   | _ => false
 
 /-- Does a read of the name find what the prototypes above have been given, where the object has nothing of its own there?
@@ -295,6 +321,8 @@ inductive Store where
   | flat
   /-- something from outside: code from there has the value from then on -/
   | out
+  /-- an external typed object: escapes to outside AND records locally to catch self-corruption -/
+  | typedStore
   | throws
   | unknown
   deriving DecidableEq, Repr
@@ -302,9 +330,9 @@ inductive Store where
 def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   match s with
   | .inst c => if k = "__proto__" then .unknown else if p.isAccessor c k then .accessor else .field
-  | .obj => if k = "__proto__" then .unknown else .field
+  | .obj _ => if k = "__proto__" then .unknown else .field
   | .arr => if arrayTakes k then .field else if k = "length" then .length else .unknown
-  | .undef | .prim _ => .throws
+  | .undef | .null | .prim _ => .throws
   -- (what comes from outside leads to a class of the library's again: what the program had stored there would be found in it)
   | .cls c => if leadsToPrototype k || p.fromOutside c || p.isLibrary c then .unknown else .field
   | .nums => if leadsToPrototype k then .unknown else .flat
@@ -313,6 +341,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .fn f => if p.makes f = .library || k = "__proto__" || k = "prototype" && p.makes f ≠ .objects then .unknown else .field
   -- (what others look into, a prototype of the library's, is one of its own things)
   | .outside => if k = "__proto__" then .unknown else .out
+  | .typed _ => if k = "__proto__" then .unknown else .typedStore
   -- (it would show in every object, or in what the library does)
   | .shared => .unknown
   -- (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
@@ -322,7 +351,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
 /-- May the object get a property of its own under the name? -/
 def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
-  | .inst _ | .obj => k ≠ "__proto__"
+  | .inst _ | .obj _ => k ≠ "__proto__"
   | .arr => arrayTakes k
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
@@ -333,7 +362,7 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
 def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
-  | .obj | .inst _ => k ≠ "__proto__"
+  | .obj _ | .inst _ => k ≠ "__proto__"
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
   -- (`f.call(o)` is written out as the call that it makes, which asks nobody what stands there)
@@ -354,17 +383,17 @@ inductive Relink where
 an array, a function or a class: what the library does with those is written out as if they had their own.) -/
 def relinkOf (p : Program) (o s : VSort) : Relink :=
   match o, s with
-  | .undef, _ | .prim _, _ | _, .prim _ => .nothing
+  | .undef, _ | .null, _ | .prim _, _ | _, .undef | _, .prim _ => .nothing
   | .inst c, .proto q => if q = c then .nothing else .links
   | .proto c, .proto q => if p.parent c = some q then .nothing else if p.isLibrary c then .unknown else .links
-  | .obj, .proto _ => .links
-  | .obj, .undef => .nothing
-  | .inst _, .undef | .inst _, .obj | .inst _, .inst _ => .links
-  | .proto c, .undef | .proto c, .obj | .proto c, .inst _ => if p.isLibrary c then .unknown else .links
-  | .obj, .obj | .obj, .inst _ => .links
+  | .obj _, .proto _ => .links
+  | .obj _, .null => .nothing
+  | .inst _, .null | .inst _, .obj _ | .inst _, .inst _ => .links
+  | .proto c, .null | .proto c, .obj _ | .proto c, .inst _ => if p.isLibrary c then .unknown else .links
+  | .obj _, .obj _ | .obj _, .inst _ => .links
   -- (a function and a class of the program's answer under every name, or have no rule for it. What the library's have is not told)
-  | .obj, .cls c | .inst _, .cls c => if p.isLibrary c then .unknown else .links
-  | .obj, .fn f | .inst _, .fn f => if p.makes f = .library then .unknown else .links
+  | .obj _, .cls c | .inst _, .cls c => if p.isLibrary c then .unknown else .links
+  | .obj _, .fn f | .inst _, .fn f => if p.makes f = .library then .unknown else .links
   | .proto c, .cls d => if p.isLibrary c || p.isLibrary d then .unknown else .links
   | .proto c, .fn f => if p.isLibrary c || p.makes f = .library then .unknown else .links
   | _, _ => .unknown
@@ -414,15 +443,15 @@ inductive Index where
 symbols: the lowering refuses a program that makes one.) -/
 def indexOf (o i : VSort) : Index :=
   match o, i with
-  | .undef, _ => .throws
-  | .arr, .prim .num | .arr, .prim .other | .arr, .undef => .elem
+  | .undef, _ | .null, _ => .throws
+  | .arr, .prim .num | .arr, .prim .big | .arr, .prim .sym | .arr, .undef | .arr, .null => .elem
   -- (under any other name than a number's it can have a property, as a function can under any)
   | .nums, .prim .num => .number
-  | .nums, .prim .other | .nums, .undef => .flat
+  | .nums, .prim .big | .nums, .prim .sym | .nums, .undef | .nums, .null => .flat
   | .prim .str, .prim .num => .char
   -- (no such name leads to a prototype, and nothing can be stored there)
-  | .prim _, .prim .num | .prim _, .prim .other | .prim _, .prim .bool | .prim _, .undef => .plain
-  | .outside, .prim .num | .outside, .prim .other | .outside, .prim .bool | .outside, .undef => .plain
+  | .prim _, .prim .num | .prim _, .prim .big | .prim _, .prim .sym | .prim _, .prim .bool | .prim _, .undef | .prim _, .null => .plain
+  | .outside, .prim .num | .outside, .prim .big | .outside, .prim .sym | .outside, .prim .bool | .outside, .undef | .outside, .null => .plain
   | _, _ => .key
 
 /-- What iterating over a value gives, where that is the library's affair. -/
@@ -431,6 +460,8 @@ inductive Iter where
   | chars
   | numbers
   | plain
+  /-- an external typed iterable (e.g. `T[]`, `[T, U]`, or unknown external iterable) -/
+  | typedIter
   /-- something that the library has there, be it another one of its own -/
   | library
   | throws
@@ -441,9 +472,10 @@ def iterOf : VSort → Iter
   | .prim .str => .chars
   | .nums => .numbers
   | .outside => .plain
+  | .typed _ => .typedIter
   | .shared => .library
   -- (what makes an object iterable is its method `[Symbol.iterator]`, and the lowering writes out what calls it)
-  | .undef | .prim _ | .fn _ | .cls _ | .inst _ | .proto _ | .obj => .throws
+  | .undef | .null | .prim _ | .fn _ | .cls _ | .inst _ | .proto _ | .obj _ => .throws
 
 /-- Calling a method by its name, besides the program's own functions found as a property or a class's method. -/
 inductive Invoke where
@@ -459,6 +491,8 @@ inductive Invoke where
   | plain
   /-- a method of something from outside, or one of the library's that has no rule of its own: code from outside is called -/
   | out
+  /-- a method on an external typed object (escapes args, returns contract return type or comes) -/
+  | typedCall
   | unknown
   deriving DecidableEq, Repr
 
@@ -471,23 +505,23 @@ def invokeObject (k : Key) : Invoke :=
 
 /-- May it be a function, whose `constructor` makes code of a text? -/
 def mayBeFunction : VSort → Bool
-  | .fn _ | .cls _ | .outside => true
+  | .fn _ | .cls _ | .outside | .typed _ => true
   | _ => false
 
 /-- (What puts an accessor on something, or gives one, has no rule, nor has what makes code of a text. Else
 `x.constructor(y)` makes something of `y`. A primitive's `valueOf` may be that of all objects, where the program has deleted
 its own: it gives an object then.) -/
 def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
-  if s ≠ .undef && leadsToShared k && (k ≠ "constructor" || mayBeFunction s) then .unknown else
+  if s ≠ .undef && s ≠ .null && leadsToShared k && (k ≠ "constructor" || mayBeFunction s) then .unknown else
   match s with
-  | .undef => .throws
+  | .undef | .null => .throws
   | .prim q =>
     if !((primMembers q).contains k || objectMembers.contains k) then .throws
     else if primToPrim.contains k then .prim
     else if k = "valueOf" then .plain
     else .out
   | .inst c | .proto c => if (p.member c k).isSome then .throws else invokeObject k
-  | .obj => invokeObject k
+  | .obj _ => invokeObject k
   | .fn f =>
     if k = "toString" then .prim
     else if k = "valueOf" then .self
@@ -507,6 +541,7 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     else if ["keys", "values", "entries", "\uE001iterator", "toJSON"].contains k then .plain
     else .out
   | .outside => .out
+  | .typed _ => .typedCall
   -- (which of them it is nobody knows, and one has `defineProperty`. These change nothing, whatever has them. The prototypes
   -- of the iterators have `next`, `return` and `throw`, and are none themselves: what is given to those goes nowhere)
   | .shared =>
@@ -516,9 +551,251 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
 
 /-- Is it a function of the library's that nobody knows more of? (Some of its classes can be called as well: `Error("x")`.) -/
 def callsLibrary (p : Program) : VSort → Bool
-  | .outside | .shared => true
+  | .outside | .shared | .typed _ => true
   | .cls c => p.fromOutside c
   | _ => false
+
+/-! ## Type-contract operations for external `typed` values and structural subtyping -/
+
+/-- One non-`any` inhabitant produced by a declared type contract. -/
+inductive Inhabit where
+  | undef
+  | null
+  | prim (k : PKind)
+  | const (q : Prim)
+  | typed (tid : TypeId)
+  deriving DecidableEq, Repr
+
+/-- The inhabitants of a type contract: `(hasAny, inhabitants)`. -/
+def inhabitFrom (p : Program) : Nat → TypeId → Bool × List Inhabit
+  | 0, _ => (true, [])
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .any => (true, [])
+    | .never => (false, [])
+    | .undef => (false, [.undef])
+    | .null => (false, [.null])
+    | .prim k => (false, [.prim k])
+    | .lit q => (false, if q.kind = .sym then [.prim .sym] else [.const q])
+    | .union ts =>
+        ts.foldl (fun (a, vs) t => let (a', vs') := inhabitFrom p fuel t; (a || a', vs ++ vs')) (false, [])
+    | .object | .cls _ _ | .arr _ | .tuple _ _ | .obj _ _ | .fn _ _ _ _ | .inter _ =>
+        (false, [.typed tid])
+
+def inhabitOf (p : Program) (tid : TypeId) : Bool × List Inhabit := inhabitFrom p (p.types.size + 1) tid
+
+/-- What reading property `k` of an external `typed tid` returns according to contract `tid`. -/
+inductive PropRead where
+  | known (opt : Bool) (tid : TypeId)
+  | num
+  | size
+  | absent
+  | any
+  deriving DecidableEq, Repr
+
+def propReadFrom (p : Program) : Nat → TypeId → Key → PropRead
+  | 0, _, _ => .any
+  | fuel + 1, tid, k =>
+    match p.tyOf tid with
+    | .arr elem => if k = "length" then .num else if namesElement k then .known true elem else .any
+    | .tuple elems rest =>
+      if k = "length" then .num
+      else if isIndex k then
+        match String.toNat? k with
+        | some i =>
+          match elems[i]? with
+          | some t => .known false t
+          | none => match rest with | some r => .known true r | none => .absent
+        | none => .absent
+      else if namesElement k then .absent
+      else .any
+    | .obj props idx =>
+      match props.lookup k with
+      | some (opt, pt) => .known opt pt
+      | none => match idx with | some it => .known true it | none => .any
+    | .cls _ (some sh) => propReadFrom p fuel sh k
+    | .inter ts =>
+      (ts.findSome? fun t => match propReadFrom p fuel t k with | .any => none | r => some r).getD .any
+    | _ => .any
+
+def propRead (p : Program) (tid : TypeId) (k : Key) : PropRead := propReadFrom p (p.types.size + 1) tid k
+
+def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
+  | 0, _ => none
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .fn _ _ _ ret => some ret
+    | .inter ts => ts.findSome? (callRetFrom p fuel)
+    | _ => none
+
+def callRet (p : Program) (tid : TypeId) : Option TypeId := callRetFrom p (p.types.size + 1) tid
+
+def methodRet (p : Program) (tid : TypeId) (k : Key) : Option TypeId :=
+  match propRead p tid k with
+  | .known false mt => callRet p mt
+  | _ => none
+
+def iterElemFrom (p : Program) : Nat → TypeId → Option (List TypeId)
+  | 0, _ => none
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .arr elem => some [elem]
+    | .tuple elems rest => some (elems ++ rest.toList)
+    | .inter ts => ts.findSome? (iterElemFrom p fuel)
+    | _ => none
+
+def iterElem (p : Program) (tid : TypeId) : Option (List TypeId) := iterElemFrom p (p.types.size + 1) tid
+
+def anyReadFrom (p : Program) : Nat → TypeId → PKind → Option (List TypeId)
+  | 0, _, _ => none
+  | fuel + 1, tid, w =>
+    match p.tyOf tid with
+    | .arr elem => if w = .num ∨ w = .big ∨ w = .sym then some [elem] else none
+    | .tuple elems rest => if w = .num ∨ w = .big ∨ w = .sym then some (elems ++ rest.toList) else none
+    | .obj props (some idx) => some (idx :: props.map (·.2.2))
+    | .cls _ (some sh) => anyReadFrom p fuel sh w
+    | _ => none
+
+def anyRead (p : Program) (tid : TypeId) (w : PKind) : Option (List TypeId) := anyReadFrom p (p.types.size + 1) tid w
+
+/-- Every declared property/element type reachable by `propRead` on `tid`. -/
+def allPropTysFrom (p : Program) : Nat → TypeId → List TypeId
+  | 0, _ => []
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .arr elem => [elem]
+    | .tuple elems rest => elems ++ rest.toList
+    | .obj props idx => props.map (·.2.2) ++ idx.toList
+    | .cls _ (some sh) => allPropTysFrom p fuel sh
+    | .inter ts => ts.flatMap (allPropTysFrom p fuel)
+    | _ => []
+
+def allPropTys (p : Program) (tid : TypeId) : List TypeId := allPropTysFrom p (p.types.size + 1) tid
+
+def acceptsUndefFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .any | .undef => true
+    | .union ts => ts.any (acceptsUndefFrom p fuel)
+    | .inter ts => ts.all (acceptsUndefFrom p fuel)
+    | _ => false
+
+def acceptsUndef (p : Program) (tid : TypeId) : Bool := acceptsUndefFrom p (p.types.size + 1) tid
+
+/-- Coinductive structural subtyping between two declared types `a <: b`, with contravariant function parameters
+and covariant returns. -/
+def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId → TypeId → Bool
+  | 0, a, b => a == b || seen.contains (a, b)
+  | fuel + 1, a, b =>
+    if a == b || seen.contains (a, b) then true
+    else
+      let seen' := (a, b) :: seen
+      let sub := subTyFrom p seen' fuel
+      match p.tyOf a, p.tyOf b with
+      | _, .any => true
+      | .never, _ => true
+      | .union ts, _ => ts.all (sub · b)
+      | _, .inter ts => ts.all (sub a ·)
+      | _, .union ts => ts.any (sub a ·)
+      | .inter ts, _ => ts.any (sub · b)
+      | .undef, .undef | .null, .null => true
+      | .prim k1, .prim k2 => k1 == k2
+      | .lit q, .prim k => q.kind == k
+      | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
+      | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _, .object => true
+      | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)
+      | .cls _ (some sh), .obj _ _ => sub sh b
+      | .arr e1, .arr e2 => sub e1 e2
+      | .tuple es1 r1, .arr e2 => es1.all (sub · e2) && r1.all (sub · e2)
+      | .tuple es1 r1, .tuple es2 r2 =>
+          decide (es2.length ≤ es1.length) &&
+          (es2.zipIdx.all fun (t2, i) => match es1[i]? with | some t1 => sub t1 t2 | none => false) &&
+          match r2 with
+          | some r2' => (es1.drop es2.length).all (sub · r2') && r1.all (sub · r2')
+          | none => decide (es1.length = es2.length) && r1.isNone
+      | .obj ps1 idx1, .obj ps2 idx2 =>
+          (ps2.all fun (k, opt2, t2) =>
+            match ps1.lookup k with
+            | some (opt1, t1) => (!opt1 || opt2) && sub t1 t2
+            | none => match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
+          match idx2 with
+          | none => true
+          | some i2 => match idx1 with
+              | some i1 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
+              | none => false
+      | .fn th1 ps1 r1 ret1, .fn th2 ps2 r2 ret2 =>
+          sub th2 th1 && sub ret1 ret2 &&
+          (ps1.zipIdx.all fun (t1, i) =>
+            match ps2[i]? with
+            | some t2 => sub t2 t1
+            | none => match r2 with | some r2' => sub r2' t1 | none => acceptsUndef p t1) &&
+          match r1 with
+          | none => true
+          | some r1' => (ps2.drop ps1.length).all (sub · r1') &&
+              match r2 with | none => true | some r2' => sub r2' r1'
+      | _, _ => false
+
+def subTy (p : Program) (a b : TypeId) : Bool := subTyFrom p [] (p.types.size * p.types.size + 4) a b
+
+def typedIsSubFrom (p : Program) : Nat → TypeId → ClassId → Bool
+  | 0, _, _ => false
+  | fuel + 1, tid, c =>
+    match p.tyOf tid with
+    | .cls cs _ => !cs.isEmpty && cs.all (p.isSub · c)
+    | .inter ts => ts.any (typedIsSubFrom p fuel · c)
+    | .union ts => !ts.isEmpty && ts.all (typedIsSubFrom p fuel · c)
+    | _ => false
+
+def typedIsSub (p : Program) (tid : TypeId) (c : ClassId) : Bool := typedIsSubFrom p (p.types.size + 1) tid c
+
+def typedDisjointFrom (p : Program) : Nat → TypeId → ClassId → Bool
+  | 0, _, _ => false
+  | fuel + 1, tid, c =>
+    match p.tyOf tid with
+    | .cls cs _ => !cs.isEmpty && cs.all fun d => !p.isSub d c && !p.isSub c d
+    | .arr _ | .tuple _ _ | .fn _ _ _ _ => true
+    | .inter ts => ts.any (typedDisjointFrom p fuel · c)
+    | .union ts => !ts.isEmpty && ts.all (typedDisjointFrom p fuel · c)
+    | _ => false
+
+def typedDisjoint (p : Program) (tid : TypeId) (c : ClassId) : Bool := typedDisjointFrom p (p.types.size + 1) tid c
+
+def isArrTyFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .arr _ | .tuple _ _ => true
+    | .inter ts => ts.any (isArrTyFrom p fuel)
+    | .union ts => !ts.isEmpty && ts.all (isArrTyFrom p fuel)
+    | _ => false
+
+def isNotArrTyFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .fn _ _ _ _ | .cls _ _ => true
+    | .inter ts => ts.any (isNotArrTyFrom p fuel)
+    | .union ts => !ts.isEmpty && ts.all (isNotArrTyFrom p fuel)
+    | _ => false
+
+def isFnTyFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .fn _ _ _ _ => true
+    | .inter ts => ts.any (isFnTyFrom p fuel)
+    | .union ts => !ts.isEmpty && ts.all (isFnTyFrom p fuel)
+    | _ => false
+
+def isNonFnObjTyFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .arr _ | .tuple _ _ | .cls _ _ => true
+    | .inter ts => ts.any (isNonFnObjTyFrom p fuel)
+    | .union ts => !ts.isEmpty && ts.all (isNonFnObjTyFrom p fuel)
+    | _ => false
 
 /-- May `v instanceof e` come out as `truth`, `e` the value on its right? An instance made by another evaluation of a
 class answers no, so an instance is sure to answer yes only for a class evaluated once. A function of the library's may be
@@ -530,16 +807,20 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   -- (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
   | .cls c, .proto c' => if p.isSub c' c && c' != c then truth || !p.once c else !truth
   | .cls c, .outside | .cls c, .shared => !truth || p.fromOutside c
-  | .fn _, .outside | .fn _, .shared => true
+  | .cls c, .typed tid =>
+      if typedIsSub p tid c then truth || !p.once c
+      else if typedDisjoint p tid c then !truth || p.fromOutside c
+      else true
+  | .fn _, .outside | .fn _, .shared | .fn _, .typed _ => true
   | .fn f, _ => !truth || !v.noThing && p.makes f ≠ .nothing && p.makes f ≠ .library
   | .cls _, _ => !truth
-  | .outside, _ | .shared, _ => true
+  | .outside, _ | .shared, _ | .typed _, _ => true
   | _, _ => false
 
 def isMade (p : Program) (v : VSort) : Made → Bool
-  | .outside => v = .outside || v = .shared
+  | .outside => v = .outside || v = .shared || v.isTyped
   | .shared => v = .shared
-  | .literal => v = .obj
+  | .literal => v.isObj
   | .function => match v with | .fn _ => true | _ => false
   | .numbers => v = .nums
   | .prototype => match v with | .proto _ => true | _ => false
@@ -550,30 +831,40 @@ def isMade (p : Program) (v : VSort) : Made → Bool
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   match v with
-  | .undef | .prim _ => false
+  | .undef | .null | .prim _ => false
   -- (an instance has no private method yet while the classes above its own make it, nor one of another evaluation's)
   | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth
   -- (one that `Object.create(null)` has made has nothing)
-  | .obj => objectMembers.contains k || !truth
+  | .obj _ => objectMembers.contains k || !truth
   | _ => true
 
 /-- May `v` be what an array test says? Data from outside may be an array. -/
-def mayArr (v : VSort) (truth : Bool) : Bool :=
+def mayArr (p : Program) (v : VSort) (truth : Bool) : Bool :=
   match v with
   | .arr => truth
+  | .typed tid =>
+      if isArrTyFrom p (p.types.size + 1) tid then truth
+      else if isNotArrTyFrom p (p.types.size + 1) tid then !truth
+      else true
   | .outside | .shared => true
   | _ => !truth
 
-/-- May `typeof v === t` come out as `truth`? (Undefined and null are one value here, and have two types.) -/
-def mayTypeof (v : VSort) (t : String) (truth : Bool) : Bool :=
+/-- May `typeof v === t` come out as `truth`? -/
+def mayTypeof (p : Program) (v : VSort) (t : String) (truth : Bool) : Bool :=
   match v with
-  | .undef => !truth || t = "undefined" || t = "object"
+  | .undef => decide (t = "undefined") == truth
+  | .null => decide (t = "object") == truth
   | .prim .num => decide (t = "number") == truth
   | .prim .str => decide (t = "string") == truth
   | .prim .bool => decide (t = "boolean") == truth
-  | .prim .other => !truth || t = "bigint" || t = "symbol"
+  | .prim .big => decide (t = "bigint") == truth
+  | .prim .sym => decide (t = "symbol") == truth
   | .fn _ | .cls _ => decide (t = "function") == truth
-  | .inst _ | .proto _ | .obj | .arr | .nums => decide (t = "object") == truth
+  | .inst _ | .proto _ | .obj _ | .arr | .nums => decide (t = "object") == truth
+  | .typed tid =>
+      if isFnTyFrom p (p.types.size + 1) tid then decide (t = "function") == truth
+      else if isNonFnObjTyFrom p (p.types.size + 1) tid then decide (t = "object") == truth
+      else !truth || t = "object" || t = "function"
   -- (a primitive that came in is one like any other)
   | .outside | .shared => !truth || t = "object" || t = "function"
 

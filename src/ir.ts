@@ -1,6 +1,6 @@
 // The type IR as the kernel reads it (kernel/Touchstone/Program.lean has the same thing, with what each part means).
 
-export type PKind = "num" | "str" | "bool" | "other";
+export type PKind = "num" | "str" | "bool" | "big" | "sym";
 
 /** What a number is asked: `(x & mask) === is`, as 32 bits, and `x >= least`. */
 export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
@@ -8,24 +8,45 @@ export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
 export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["arr"] | ["typeof", string] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared"];
+export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared"];
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
+
+/** What a declared TypeScript type asks of a value.
+ *  Types live in `Program.types`, referenced by TypeId so recursive interfaces are finite graphs. */
+export type Ty =
+  | ["any"]
+  | ["never"]
+  | ["undef"]
+  | ["null"]
+  | ["object"]
+  | ["prim", PKind]
+  | ["lit", PKind, string]
+  | ["cls", number[], number?]
+  | ["arr", number]
+  | ["tuple", number[], number | null]
+  | ["obj", [string, boolean, number][], number | null]
+  | ["fn", number, number[], number | null, number]
+  | ["union", number[]]
+  | ["inter", number[]];
 
 export type Instr =
   | ["prim", number, PKind]
   | ["const", number, PKind, string]
   | ["undef", number]
+  | ["null", number]
   | ["op", number, number[], boolean]
   | ["bitwise", number, number, number, Bitwise]
   // (`o.k |= y`: what one object has is read, and what comes of it stored in the same one)
   | ["update", number, number, string, number, Bitwise]
   | ["fn", number, number]
   | ["cls", number, number, number | null]
-  | ["obj", number]
+  | ["obj", number, number?]
   | ["arr", number]
   | ["outside", number]
+  | ["typed", number, number]
   | ["nums", number]
   | ["lib", number, number[]]
   | ["copy", number, number]
@@ -126,6 +147,10 @@ export interface Program {
   /** And one of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from outside
    *  too, but nobody has got hold of it there who would do anything with it. */
   kept: number;
+  /** Shapes of object literals: property names each object literal is born with (shape 0 is empty). */
+  shapes: string[][];
+  /** Declared types table, referenced by TypeId in goals and `typed` instructions. */
+  types: Ty[];
 }
 
 /** The place of what the instruction puts something on, where it may do that with a thing from outside. (`spread`, `assign` and `relink`
@@ -163,6 +188,7 @@ export const receives = (k: string): boolean => /^(call|apply|bind)$/.test(k);
  *  the certificate's name for what made them. */
 export type AVal =
   | ["undef"]
+  | ["null"]
   | ["const", PKind, string]
   | ["prim", PKind]
   // (a number that gives all of these answers)
@@ -172,10 +198,11 @@ export type AVal =
   | ["inst", number, number]
   /** the prototype of a class's instances */
   | ["proto", number]
-  | ["obj", number]
+  | ["obj", number, number?]
   | ["arr", number]
   | ["nums"]
   | ["outside"]
+  | ["typed", number]
   /** one of the library's own things, into which others look: `Object.prototype`, `Array`, `Math` */
   | ["shared"];
 
@@ -211,6 +238,8 @@ export interface Cert {
   coerced: number;
   /** The contexts in which each class statement is evaluated. */
   evals: [c: number, xs: number[]][];
+  /** The properties an object may have lost by deletion, setter replacement, or escape (`null`: any property). */
+  deleted: [v: number, ks: (string | null)[]][];
 }
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
@@ -256,8 +285,78 @@ export function target(i: Instr): number | undefined {
   switch (i[0]) {
     case "set": case "define": case "preset": case "getter": case "setter": case "setIndex": case "defineIndex": case "accessorIndex": case "putElem": case "putNamed": case "spread": case "assign": case "coerce": case "super": case "throw": case "norule": case "relink": case "delete":
       return undefined;
-    case "prim": case "const": case "undef": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
+    case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "update": case "fn": case "cls": case "obj": case "arr": case "outside": case "typed": case "nums": case "lib": case "copy": case "assume": case "get": case "own": case "accessor": case "protoOf": case "home": case "target": case "getSuper": case "index": case "elem": case "values": case "call": case "callm": case "callSuper": case "new": case "catch":
       return i[1];
+  }
+}
+
+/** Extract the class IDs when `tid` is a pure class or nullable class union (used by `--tested-casts`). */
+export function classGoals(p: Program, tid: number): number[] | undefined {
+  const t = p.types[tid];
+  if (!t) return undefined;
+  if (t[0] === "cls") return t[1];
+  if (t[0] === "union") {
+    const cs: number[] = [];
+    for (const u of t[1]) {
+      const ut = p.types[u];
+      if (!ut) return undefined;
+      if (ut[0] === "undef" || ut[0] === "null") continue;
+      if (ut[0] === "cls") cs.push(...ut[1]);
+      else return undefined;
+    }
+    return cs.length ? [...new Set(cs)].sort((a, b) => a - b) : undefined;
+  }
+  return undefined;
+}
+
+/** Does `tid` accept `undefined` / `null`? */
+export function tyAcceptsNullish(p: Program, tid: number, kind: "undef" | "null", seen = new Set<number>()): boolean {
+  if (seen.has(tid)) return false;
+  seen.add(tid);
+  const t = p.types[tid];
+  if (!t) return true;
+  if (t[0] === "any" || t[0] === kind) return true;
+  if (t[0] === "union") return t[1].some((u) => tyAcceptsNullish(p, u, kind, seen));
+  if (t[0] === "inter") return t[1].every((u) => tyAcceptsNullish(p, u, kind, seen));
+  return false;
+}
+
+/** Human-readable formatting of a lowered TypeId. */
+export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>, seen = new Set<number>()): string {
+  const t = p.types[tid];
+  if (!t) return "any";
+  if (t[0] === "cls") {
+    const uniq = [...new Set(t[1].map((c) => copies?.get(c) ?? c))].map((c) => p.classes[c]!.name);
+    if (uniq.length) return uniq.join(" or ");
+    const named = names?.get(tid);
+    return named ? `\`${named}\`, which nothing in the program is` : "never";
+  }
+  const named = names?.get(tid);
+  if (named) return named;
+  if (seen.has(tid)) return "...";
+  seen.add(tid);
+  switch (t[0]) {
+    case "any": return "any";
+    case "never": return "never";
+    case "undef": return "undefined";
+    case "null": return "null";
+    case "object": return "object";
+    case "prim": return { num: "number", str: "string", bool: "boolean", big: "bigint", sym: "symbol" }[t[1]];
+    case "lit": return t[1] === "str" ? JSON.stringify(t[2]) : t[1] === "big" ? `${t[2]}n` : t[2];
+    case "arr": return `${formatTy(p, t[1], names, copies, new Set(seen))}[]`;
+    case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
+    case "obj": {
+      const ps = t[1].map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
+      if (t[2] !== null) ps.push(`[key: string]: ${formatTy(p, t[2], names, copies, new Set(seen))}`);
+      return ps.length ? `{ ${ps.join("; ")} }` : "{}";
+    }
+    case "fn": {
+      const ps = t[2].map((pt, i) => `p${i}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
+      if (t[3] !== null) ps.push(`...rest: ${formatTy(p, t[3], names, copies, new Set(seen))}[]`);
+      return `(${ps.join(", ")}) => ${formatTy(p, t[4], names, copies, new Set(seen))}`;
+    }
+    case "union": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" | ");
+    case "inter": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" & ");
   }
 }
 
@@ -265,14 +364,14 @@ export function target(i: Instr): number | undefined {
 export function sources(i: Instr): number[] {
   const given = (...[fixed, more]: Args): number[] => (more === undefined ? fixed : [...fixed, more]);
   switch (i[0]) {
-    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule": case "home":
+    case "prim": case "const": case "undef": case "null": case "fn": case "obj": case "arr": case "outside": case "typed": case "nums": case "catch": case "norule": case "home":
       return [];
     case "op": case "lib": return i[2];
     case "bitwise": return [i[2], i[3]];
     case "update": return [i[2], i[4]];
     case "cls": return i[3] === null ? [] : [i[3]];
     case "copy": return [i[2]];
-    case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : [i[2]];
+    case "assume": return i[3][0] === "inst" || i[3][0] === "same" || i[3][0] === "there" ? [i[2], i[3][1]] : i[3][0] === "tag" ? [i[2], i[3][2]] : i[3][0] === "prop" && i[3][2][0] === "inst" ? [i[2], i[3][2][1]] : [i[2]];
     case "get": case "own": case "accessor": case "protoOf": case "target": return [i[2]];
     case "getSuper": return [i[2], i[3]];
     case "set": case "define": case "preset": case "getter": case "setter": return [i[1], i[3]];

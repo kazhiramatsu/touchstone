@@ -1,4 +1,4 @@
-// open: 
+// open: 11:104, 12:109
 // (who stores something in a thing of the program's makes no text of it, and a text runs nothing when it becomes one)
 class A { a = 1; }
 class B { b = 2; }

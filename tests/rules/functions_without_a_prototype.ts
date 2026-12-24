@@ -1,4 +1,4 @@
-// open: 
+// open: 7:9, 7:39, 7:70, 7:100
 // An arrow function, a method and an async function make nothing, and have no `prototype`: `new` throws, and so does the question
 // whether something is an instance of one.
 class A { a = 1; m(): void { } }

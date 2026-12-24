@@ -1,4 +1,4 @@
-// open: 
+// open: 8:7, 8:23
 // These give texts and nothing else, and a list of locales is only read.
 class A { a = 1; }
 const texts: any[] = [RegExp.escape("a.b"), " a ".trimLeft(), " a ".trimRight()];

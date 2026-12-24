@@ -1,4 +1,4 @@
-// open: 6:14, 13:9
+// open: 6:14, 10:7, 13:9, 19:1
 // An error's `toString` reads the name and the message of whatever it is called with.
 class A { a = 1; }
 class B { b = 2; }

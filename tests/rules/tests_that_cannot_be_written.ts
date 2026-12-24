@@ -1,5 +1,5 @@
-// open: 16:2, 26:9, 26:13, 27:22, 37:13, 37:17, 38:30, 53:14, 53:30, 61:17, 66:34, 68:119, 77:3, 77:14, 79:46, 79:47, 81:13, 89:3
-// tested: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3; without: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3
+// open: 16:2, 26:9, 26:13, 27:22, 37:13, 37:17, 38:30, 53:14, 53:30, 55:15, 61:17, 65:7, 66:34, 68:119, 74:28, 77:3, 77:14, 79:1, 79:46, 79:47, 80:19, 81:13, 89:3
+// tested: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3; open: 55:15, 65:7, 74:28, 81:13; without: 16:2, 26:13, 37:17, 61:17, 66:34, 68:119, 77:14, 79:47, 89:3
 // Where no test can be written down for a cast (--write): what is stored through it, a class that each call makes
 // again or that stands in a case, a class whose name is given something else, one whose name another class has, one that
 // runs code as it is made, and the target of a pattern with a default.
@@ -56,7 +56,7 @@ function pick(flag: boolean): unknown {
   return flag ? new A3() : new B3();
 }
 
-const orig = pick(true);
+const orig = pick([true, false][0]!);
 (A3 as unknown) = 0;
 console.log(use(orig as A3));
 }
@@ -74,7 +74,7 @@ class B5 { b = 2; }
 function pick5(x: unknown, flag: boolean): unknown { return flag ? x : new B5(); }
 const C5 = class Inner5 {
   a = 1;
-  static v = pick5(new Inner5(), true) as Inner5;
+  static v = pick5(new Inner5(), [true, false][0]!) as Inner5;
 };
 function check6(x: unknown): number { return (x as D6).d; }
 class D6 { d = 1; static v = check6([1][0] === 2 ? new B5() : new D6()); }

@@ -1,4 +1,4 @@
-// open: 5:14, 5:34, 15:19
+// open: 5:14, 5:34, 14:18, 15:19, 26:23
 // `for await` waits for what an iterator that is not async gives at its `return`, where it is left before its end.
 class A { a = 1; }
 class B { b = 2; }

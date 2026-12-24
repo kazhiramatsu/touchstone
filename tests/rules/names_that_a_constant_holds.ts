@@ -1,4 +1,4 @@
-// open: 8:7, 8:59, 8:105, 8:131, 8:156, 9:80, 10:7
+// open: 4:18, 8:7, 8:59, 8:105, 8:131, 8:156, 9:30, 9:80, 10:7, 15:13, 15:29, 15:52
 // A name that a constant holds is as good as one that is written, and one that nobody knows gives a text, a number and a truth
 // value what the library has for them.
 class A { a = 1; give(x: any): any { return x; } }

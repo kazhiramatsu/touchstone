@@ -1,4 +1,4 @@
-// open: 10:1, 10:53, 10:74, 10:82, 11:41, 13:7, 13:25, 13:44, 13:58
+// open: 6:12, 6:32, 6:52, 10:1, 10:53, 10:74, 10:82, 11:41, 13:7, 13:25, 13:44, 13:58, 14:13
 // Code that nobody has read says `new` to a class whose constructor returns something, and gets that.
 // @ts-ignore
 import { anew, asked, below } from "data:text/javascript,export const anew = (C) => new C(); export const below = (C) => new (class extends C { more = 1; })(); export const asked = (C) => new C().ask(7);";

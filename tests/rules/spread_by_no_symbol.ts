@@ -1,4 +1,3 @@
-// open: 
 // (without that, or where it says that it is not, an object is one element)
 class A { a = 1; }
 class B { b = 2; }

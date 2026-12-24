@@ -1,4 +1,4 @@
-// open: 7:53, 7:54, 15:7
+// open: 7:3, 7:53, 7:54, 8:15, 15:7
 // The field of a parameter property is there, and undefined, before the fields' initializers run: it hides what every
 // object has.
 class A { a = "a"; }

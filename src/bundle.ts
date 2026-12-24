@@ -35,6 +35,8 @@ export interface Joined {
   /** Where the text has what the entry exports as `then`, if it does: whoever imports the entry calls that. (The text itself
    *  exports nothing.) */
   then: number | undefined;
+  /** Positions in the joined text of declarations exported by the entry module (used by `--library`). */
+  exported: readonly number[];
   /** Where the imports begin that are left in the text though the module is one of the program's: of a namespace that is used
    *  as a value. */
   spaces: ReadonlySet<number>;
@@ -508,8 +510,17 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   }
   write("export { };\n", entry, entry.text.length, entry.text.length);
   const where = places(pieces, length), s = member(entry, "then"), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
+  const exported: number[] = [];
+  for (const sym of checker.getSymbolAtLocation(entry)?.exports?.values() ?? []) {
+    const ed = ended(sym)?.declarations?.[0];
+    if (!ed || !plain.has(ed.getSourceFile())) continue;
+    const en = ts.isExportAssignment(ed) ? ed.expression : (ed as ts.NamedDeclaration).name ??
+      ((ts.isFunctionDeclaration(ed) || ts.isClassDeclaration(ed)) ? ed.getChildren(ed.getSourceFile()).find((c) => c.kind === K.FunctionKeyword || c.kind === K.ClassKeyword) ?? ed : ed);
+    const ep = where.position(plain.get(en.getSourceFile())!, en.getStart());
+    if (ep !== undefined) exported.push(ep);
+  }
   return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0),
-    spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
+    exported, spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
 
   /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
   function spacesAsValues(s: ts.ImportDeclaration): boolean {

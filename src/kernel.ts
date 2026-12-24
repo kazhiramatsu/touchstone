@@ -8,7 +8,7 @@ import type { Cert, Program } from "./ir.ts";
 
 const KERNEL = process.env["TOUCHSTONE_KERNEL"] ?? fileURLToPath(new URL("../kernel/.lake/build/bin/touchstone-kernel", import.meta.url));
 
-export type Goal = [place: number, classes: number[]];
+export type Goal = [place: number, ty: number];
 
 export interface Verdict {
   accepted: boolean;
@@ -16,11 +16,13 @@ export interface Verdict {
   proved: boolean[];
   /** For a refused one, the instructions that it does not cover or that have no rule. */
   refused: [f: number, n: number][];
+  /** For an accepted certificate, whether the kernel verified that every read/written place in reachable contexts is written and belongs to an enclosing function. */
+  wellFormed?: boolean;
 }
 
 /** The parts of a program and those of a certificate, as the kernel asks for them. */
-const PROGRAM = ["fns", "classes", "home", "hint", "out", "kept"] as const;
-const CERT = ["vals", "sets", "ctxs", "enter", "outer", "site", "place", "field", "elems", "anys", "getters", "setters", "links", "finds", "thrown", "coerced", "evals"] as const;
+const PROGRAM = ["fns", "classes", "home", "hint", "out", "kept", "shapes", "types"] as const;
+const CERT = ["vals", "sets", "ctxs", "enter", "outer", "site", "place", "field", "elems", "anys", "getters", "setters", "links", "finds", "thrown", "coerced", "evals", "deleted"] as const;
 type Part = [name: string, part: unknown];
 const parts = <K extends string>(of: { [k in K]: unknown }, names: readonly K[]): Part[] => names.map((k) => [k, of[k]]);
 /** What it reads (kernel/Touchstone/Json.lean): the name of each part in a line, and then its entries, some of them in each
@@ -50,10 +52,13 @@ function run(command: string, input: Part[]): string {
 }
 
 export function ask(program: Program, goals: Goal[], cert: Cert): Verdict {
-  // (the tests hold the kernel's reader to what was sent: what it proves, it proves of the program it read)
-  if (process.env["TOUCHSTONE_ECHO"] && JSON.stringify(echo(program), sorted) !== JSON.stringify(program, sorted)) throw new Error("the kernel read another program than it was sent");
-  const a = JSON.parse(run("check", [...parts(program, PROGRAM), ["goals", goals], ...parts(cert, CERT)])) as { accepted: boolean; proved?: boolean[]; refused?: [number, number][] };
-  return { accepted: a.accepted, proved: a.proved ?? [], refused: a.refused ?? [] };
+  // Verify on every run (in a single kernel invocation) that the kernel read back the exact program it was sent.
+  const verifyEcho = !process.env["TOUCHSTONE_NO_ECHO"];
+  const raw = run(verifyEcho ? "check-echo" : "check", [...parts(program, PROGRAM), ["goals", goals], ...parts(cert, CERT)]);
+  const nl = raw.indexOf("\n"), first = nl < 0 ? raw : raw.slice(0, nl), second = nl < 0 ? "" : raw.slice(nl + 1).trim();
+  if (verifyEcho && JSON.stringify(JSON.parse(second), sorted) !== JSON.stringify(program, sorted)) throw new Error("the kernel read another program than it was sent");
+  const a = JSON.parse(first) as { accepted: boolean; proved?: boolean[]; refused?: [number, number][]; wellFormed?: boolean };
+  return { accepted: a.accepted, proved: a.proved ?? [], refused: a.refused ?? [], ...(a.wellFormed === undefined ? {} : { wellFormed: a.wellFormed }) };
 }
 
 /** Keys in one order, as Lean prints them. */

@@ -1,4 +1,4 @@
-// open: 8:16, 9:23, 10:52, 12:16, 13:23, 15:9, 18:16, 20:23, 21:82, 23:16, 24:23, 25:36, 25:55, 28:13, 29:14, 30:15, 31:23, 32:23, 33:23, 34:49, 35:50, 36:51, 40:23, 41:23
+// open: 8:16, 9:23, 10:52, 12:16, 13:23, 15:9, 18:16, 20:23, 21:32, 21:82, 23:16, 24:23, 25:36, 25:55, 28:13, 29:14, 30:15, 31:23, 32:23, 33:23, 34:49, 35:50, 36:51, 40:23, 41:23
 // What a class declares on its prototype is not counted: who copies the prototype does not get it. When a descriptor says that
 // it is, they do, and nothing else about it has to be in the descriptor.
 class A { a = 1; }

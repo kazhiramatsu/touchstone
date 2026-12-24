@@ -1,3 +1,4 @@
+// open: 6:61, 12:15, 12:66, 13:9, 14:17, 17:31, 18:37
 // The arguments that give an index or a text run code of their own.
 class A { a = 1; }
 const xs: any[] = [new A()];

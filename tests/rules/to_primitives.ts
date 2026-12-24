@@ -1,4 +1,4 @@
-// open: 7:43, 7:44
+// open: 7:43, 7:44, 11:68, 11:83, 11:101, 13:46, 13:62, 13:84, 13:105, 13:123, 14:65, 14:94
 // Everything that turns an object into a primitive, and with it runs its `toString` or `valueOf`.
 class P { id = 0; }
 class A extends P { a = "a"; }

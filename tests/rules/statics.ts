@@ -1,4 +1,4 @@
-// open: 10:21, 14:122, 19:26, 19:91, 21:57, 21:82, 22:32, 24:29, 24:78, 25:79, 25:110, 25:156, 26:28, 29:73, 29:104, 29:159, 31:9
+// open: 10:21, 10:39, 14:12, 14:63, 14:122, 19:9, 19:26, 19:43, 19:64, 19:91, 19:128, 19:137, 21:57, 21:82, 22:32, 24:9, 24:29, 24:49, 24:78, 25:79, 25:93, 25:110, 25:156, 26:28, 26:57, 26:59, 26:170, 29:73, 29:103, 29:104, 29:128, 29:159, 29:168, 31:9, 31:69
 // What a class has itself: fields, methods, accessors and the blocks that run with it. A class below has all of that as
 // well, until something is stored there under the name.
 class A { a: string = "a"; }

@@ -1,4 +1,4 @@
-// open: 8:81, 9:86, 10:138
+// open: 7:12, 7:32, 7:52, 8:81, 9:86, 10:138
 // An accessor from outside gets hold of the object that it is asked for and of what is stored there, as nobody else does here. A
 // class as an accessor gives nothing, but it is there.
 // @ts-ignore

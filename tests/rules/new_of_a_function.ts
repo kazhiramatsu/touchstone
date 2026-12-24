@@ -1,4 +1,4 @@
-// open: 7:9, 14:9
+// open: 6:9, 7:9, 14:9
 // (nothing here but `new` says that functions make objects, and nothing else that anything gets another prototype)
 class A { a = 1; }
 class B { b = 2; }

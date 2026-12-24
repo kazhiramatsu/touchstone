@@ -1,4 +1,3 @@
-// open: 
 // An object that has an error for a prototype is cloned as an object: nobody asks it for its stack.
 class A { a = 1; }
 class B { b = 2; }

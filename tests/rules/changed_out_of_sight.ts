@@ -1,4 +1,4 @@
-// open: 10:1, 20:1, 28:1, 38:23, 50:1, 63:1, 73:1, 73:77
+// open: 10:1, 18:7, 20:1, 28:1, 38:23, 50:1, 63:1, 73:1, 73:77
 // What may change a property between a test of it and the next read, where it is out of sight: an array's method that
 // moves what is there, a key that is converted, a store by a key, a getter of a name that Lean cannot hold, a getter that
 // calls whatever it is given later (in one function and in two), and a getter that a `switch` runs.

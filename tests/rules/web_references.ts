@@ -1,4 +1,4 @@
-// open: 4:18, 15:76, 15:111, 15:125
+// open: 4:11, 4:18, 5:11, 7:119, 7:120, 12:49, 15:76, 15:111, 15:125
 // Even a record can be kept. A body, a signal, a list of parts or a header that the program has made is read, or asked for its text,
 // and what the web's objects give back may be any of it.
 class A { a = 1; toString(): string { asked = new B(); return "a"; } }

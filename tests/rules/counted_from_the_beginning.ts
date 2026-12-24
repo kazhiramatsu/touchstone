@@ -1,4 +1,4 @@
-// open: 8:7, 12:55, 14:25, 15:39, 15:55, 21:7, 23:23, 24:43, 29:7, 33:56
+// open: 8:7, 12:55, 14:25, 15:39, 15:55, 20:30, 21:7, 23:23, 23:40, 24:43, 29:7, 32:30, 33:56, 37:57
 // A class has a name and a length from the beginning, as a function has, and its prototype a `constructor`: they are not
 // counted. A descriptor that says so makes them counted, and says nothing of what they are; whoever copies them gets them then.
 class A { a = 1; }

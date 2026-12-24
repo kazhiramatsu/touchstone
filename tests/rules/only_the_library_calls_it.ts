@@ -1,4 +1,4 @@
-// open: 8:56
+// open: 8:56, 10:43
 // What the library makes of an object it asks that object for, whenever it is asked for something itself.
 class A { a = 1; }
 class B { b = 2; }

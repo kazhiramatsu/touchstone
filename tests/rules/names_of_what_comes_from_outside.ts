@@ -1,4 +1,4 @@
-// open: 11:71, 12:61
+// open: 9:49, 10:33, 10:43, 11:71, 12:61, 13:13
 // A class that comes from outside has a `prototype` among its names, and that has a `constructor`.
 // @ts-ignore
 import { Theirs } from "data:text/javascript,export class Theirs { };";

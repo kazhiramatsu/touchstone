@@ -1,4 +1,4 @@
-// open: 8:65, 8:77, 9:108, 10:66, 10:78, 11:46, 11:104, 12:74, 12:172, 13:65, 13:207, 14:74, 14:86, 14:117, 15:60, 16:76
+// open: 8:65, 8:77, 8:89, 9:108, 9:120, 9:132, 10:66, 10:78, 11:33, 11:46, 11:104, 12:50, 12:62, 12:74, 12:172, 12:184, 13:65, 13:99, 13:207, 14:74, 14:86, 14:117, 15:60, 15:144, 16:76, 16:203
 // `{ ...o }` has what o has itself: the fields of an instance and not its methods, what its own accessors give, and all that
 // something from outside may have. The rest of a pattern has all but what the pattern names.
 class A { a: string = "a"; }

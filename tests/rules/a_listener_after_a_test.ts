@@ -1,4 +1,4 @@
-// open: 8:156, 9:139, 10:190, 11:131
+// open: 8:156, 9:139, 10:190, 11:131, 13:172, 13:246
 // A listener runs where something is asked of what it listens to, and may store something in a property of which a test has said
 // something. Not all that is asked says so: `console.log` listens to its stream for a moment, and that is an event, too.
 class A { a = 1; }

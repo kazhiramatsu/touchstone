@@ -1,4 +1,4 @@
-// open: 8:1, 8:65, 16:1, 16:66, 24:1, 24:66, 31:1, 31:61, 38:1, 38:86
+// open: 8:1, 8:65, 16:1, 16:66, 23:1, 24:1, 24:66, 31:1, 31:61, 38:1, 38:12, 38:71, 38:86
 // Functions that test in odd shapes: a `return false` before the test, a `switch` without a `break` or with its `default`
 // first, a loop that returns, and a spread argument before the one that is tested.
 {

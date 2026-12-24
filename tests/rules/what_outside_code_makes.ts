@@ -1,4 +1,4 @@
-// open: 8:14, 9:7, 9:37, 9:55, 13:7, 13:25
+// open: 7:12, 7:32, 7:52, 8:14, 9:7, 9:37, 9:55, 10:13, 13:7, 13:25
 // What code from outside makes with what it is given: an iterator, and instances of a class, of a function that makes objects, and
 // of what `bind` has made of the two.
 // @ts-ignore

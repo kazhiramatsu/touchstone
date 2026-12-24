@@ -1,4 +1,4 @@
-// open: 8:103, 9:85, 10:72, 13:123, 19:7, 19:19, 19:31, 19:43
+// open: 8:19, 8:19, 8:103, 9:85, 10:54, 10:72, 13:123, 18:136, 18:170, 19:7, 19:19, 19:31, 19:43
 // The copy of an error is one of the engine's, of the kind that its name says: with a copy of its cause, and with texts for its
 // name, its message and its stack. What a class has put there is gone, and its getters have run.
 class A { a = 1; }

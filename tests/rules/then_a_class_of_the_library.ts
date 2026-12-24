@@ -1,4 +1,4 @@
-// open: 6:9, 7:9, 8:9, 9:9
+// open: 6:9, 6:51, 7:9, 7:46, 8:9, 8:38, 9:9
 // What `then` calls may be a function or a class of the library's: it is given what the promise holds.
 class A { a = 1; }
 class B { b = 2; }

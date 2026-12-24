@@ -1,4 +1,4 @@
-// open: 9:7, 14:7, 17:7
+// open: 9:7, 14:7, 14:18, 17:7, 19:61, 21:13, 21:42, 23:59, 24:65
 // A request copies its headers. A JSON body runs the program before any bytes are kept.
 class A { a = 1; }
 class B { toJSON() { return { text: "ok" }; } }

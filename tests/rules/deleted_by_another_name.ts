@@ -1,4 +1,4 @@
-// open: 5:14, 5:34, 12:24
+// open: 4:40, 5:14, 5:34, 7:7, 12:24
 // `Reflect.deleteProperty` by another name deletes as well.
 class A { tag = 2; a = 1; }
 class B { tag: number | undefined = 1; b = 2; }

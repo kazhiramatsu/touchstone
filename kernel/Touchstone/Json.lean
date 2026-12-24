@@ -47,7 +47,7 @@ def optKey (j : Json) : M (Option String) := if j.isNull then pure none else som
 def list (f : Json → M α) (j : Json) : M (List α) := do (← j.getArr?).toList.mapM f
 def array (f : Json → M α) (j : Json) : M (Array α) := do (← j.getArr?).mapM f
 
-def kindNames : List (String × PKind) := [("num", .num), ("str", .str), ("bool", .bool), ("other", .other)]
+def kindNames : List (String × PKind) := [("num", .num), ("str", .str), ("bool", .bool), ("big", .big), ("sym", .sym)]
 
 def kind (j : Json) : M PKind := do
   let s ← j.getStr?
@@ -75,6 +75,14 @@ def bitwise (j : Json) : M Bitwise := do
   | some op => pure op
   | none => throw s!"not a bitwise operator: {j.compress}"
 
+def propTest (j : Json) : M PropTest := do
+  match (← j.getArr?).toList with
+  | [.str "truthy"] => pure .truthy
+  | [.str "typeof", .str t] => pure (.typeof t)
+  | [.str "arr"] => pure .arr
+  | [.str "inst", q] => pure (.inst (← nat q))
+  | _ => throw s!"not a property test: {j.compress}"
+
 def test (j : Json) : M Test := do
   match (← j.getArr?).toList with
   | [.str "inst", q] => pure (.inst (← nat q))
@@ -84,9 +92,11 @@ def test (j : Json) : M Test := do
   | [.str "there", q] => pure (.there (← nat q))
   | [.str "number", .str k, t, m, i] => pure (.number k (← numeric [t, m, i]))
   | [.str "number", .str k, t, n] => pure (.number k (← numeric [t, n]))
+  | [.str "prop", .str k, pt] => pure (.prop k (← propTest pt))
   | .str "value" :: t => pure (.value (← numeric t))
   | [.str "arr"] => pure .arr
   | [.str "typeof", .str t] => pure (.typeof t)
+  | [.str "truthy"] => pure .truthy
   | [.str "made", .str "outside"] => pure (.made .outside)
   | [.str "made", .str "shared"] => pure (.made .shared)
   | [.str "made", .str "literal"] => pure (.made .literal)
@@ -109,14 +119,17 @@ def instr (j : Json) : M Instr := do
   | [.str "prim", d, k] => pure (.prim (← nat d) (← kind k))
   | [.str "const", d, k, t] => pure (.const (← nat d) (← prim k t))
   | [.str "undef", d] => pure (.undef (← nat d))
+  | [.str "null", d] => pure (.null (← nat d))
   | [.str "op", d, args, plus] => pure (.op (← nat d) (← list nat args) (← plus.getBool?))
   | [.str "bitwise", d, l, r, op] => pure (.bitwise (← nat d) (← nat l) (← nat r) (← bitwise op))
   | [.str "update", d, o, .str k, y, op] => pure (.update (← nat d) (← nat o) k (← nat y) (← bitwise op))
   | [.str "fn", d, f] => pure (.fn (← nat d) (← nat f))
   | [.str "cls", d, c, sup] => pure (.cls (← nat d) (← nat c) (← opt sup))
-  | [.str "obj", d] => pure (.obj (← nat d))
+  | [.str "obj", d] => pure (.obj (← nat d) 0)
+  | [.str "obj", d, sh] => pure (.obj (← nat d) (← nat sh))
   | [.str "arr", d] => pure (.arr (← nat d))
   | [.str "outside", d] => pure (.outside (← nat d))
+  | [.str "typed", d, tid] => pure (.typed (← nat d) (← nat tid))
   | [.str "nums", d] => pure (.nums (← nat d))
   | [.str "lib", d, args] => pure (.lib (← nat d) (← list nat args))
   | [.str "copy", d, s] => pure (.copy (← nat d) (← nat s))
@@ -186,19 +199,45 @@ def cls (j : Json) : M Class := do
          -- (written only where it is one: a checker that knows of none sends none)
          library := flag j "library", hidden := flag j "hidden" }
 
+def propEntry (j : Json) : M (Key × Bool × TypeId) := do
+  match (← j.getArr?).toList with
+  | [.str k, .bool opt, t] => pure (k, opt, ← nat t)
+  | _ => throw s!"not an object type property: {j.compress}"
+
+def ty (j : Json) : M Ty := do
+  match (← j.getArr?).toList with
+  | [.str "any"] => pure .any
+  | [.str "never"] => pure .never
+  | [.str "undef"] => pure .undef
+  | [.str "null"] => pure .null
+  | [.str "object"] => pure .object
+  | [.str "prim", k] => pure (.prim (← kind k))
+  | [.str "lit", k, t] => pure (.lit (← prim k t))
+  | [.str "cls", cs] => pure (.cls (← list nat cs) none)
+  | [.str "cls", cs, sh] => pure (.cls (← list nat cs) (← opt sh))
+  | [.str "arr", elem] => pure (.arr (← nat elem))
+  | [.str "tuple", elems, rest] => pure (.tuple (← list nat elems) (← opt rest))
+  | [.str "obj", props, idx] => pure (.obj (← list propEntry props) (← opt idx))
+  | [.str "fn", thisTy, params, rest, ret] => pure (.fn (← nat thisTy) (← list nat params) (← opt rest) (← nat ret))
+  | [.str "union", ts] => pure (.union (← list nat ts))
+  | [.str "inter", ts] => pure (.inter (← list nat ts))
+  | _ => throw s!"not a type: {j.compress}"
+
 def program (h : IO.FS.Handle) : IO Program := do
   pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat, hint := (← all h "hint" nat)[0]?,
-         out := ← one h "out" nat, kept := ← one h "kept" nat }
+         out := ← one h "out" nat, kept := ← one h "kept" nat, shapes := ← all h "shapes" (list (·.getStr?)),
+         types := ← all h "types" ty }
 
-/-- A goal: the place, and the classes one of which an instance there has to be of. -/
-def goal (j : Json) : M (PlaceId × List ClassId) := do
+/-- A goal: the place, and the declared type ID it must satisfy. -/
+def goal (j : Json) : M (PlaceId × TypeId) := do
   match (← j.getArr?).toList with
-  | [q, cs] => pure (← nat q, ← list nat cs)
+  | [q, tid] => pure (← nat q, ← nat tid)
   | _ => throw s!"not a goal: {j.compress}"
 
 def aval (j : Json) : M AVal := do
   match (← j.getArr?).toList with
   | [.str "undef"] => pure .undef
+  | [.str "null"] => pure .null
   | [.str "const", k, t] => pure (.const (← prim k t))
   | [.str "prim", k] => pure (.prim (← kind k))
   | .str "prim" :: .str "num" :: t :: ts => do pure (.like (← (t :: ts).mapM answer))
@@ -206,10 +245,12 @@ def aval (j : Json) : M AVal := do
   | [.str "cls", c] => pure (.cls (← nat c))
   | [.str "inst", c, s] => pure (.inst (← nat c) (← nat s))
   | [.str "proto", c] => pure (.proto (← nat c))
-  | [.str "obj", s] => pure (.obj (← nat s))
+  | [.str "obj", s] => pure (.obj 0 (← nat s))
+  | [.str "obj", s, sh] => pure (.obj (← nat sh) (← nat s))
   | [.str "arr", s] => pure (.arr (← nat s))
   | [.str "nums"] => pure .nums
   | [.str "outside"] => pure .outside
+  | [.str "typed", tid] => pure (.typed (← nat tid))
   | [.str "shared"] => pure .shared
   | _ => throw s!"not a value: {j.compress}"
 
@@ -262,7 +303,10 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let evals ← rows "evals" (fun m r => match r with
     | [c, xs] => some do pure (m.insert (← nat c) (← list nat xs))
     | _ => none) {}
-  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals }
+  let deleted ← rows "deleted" (fun m r => match r with
+    | [a, ks] => some do pure (m.insert (← val a) (← list optKey ks))
+    | _ => none) {}
+  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals, deleted }
 
 -- the program as it was understood
 
@@ -280,6 +324,12 @@ def ofNumeric : Numeric → List Json
 
 def ofBitwise (op : Bitwise) : Json := .str ((bitwiseNames.find? (·.2 = op)).map (·.1) |>.getD "?")
 
+def ofPropTest : PropTest → Json
+  | .truthy => row "truthy" []
+  | .typeof t => row "typeof" [.str t]
+  | .arr => row "arr" []
+  | .inst q => row "inst" [ofNat q]
+
 def ofTest : Test → Json
   | .inst q => row "inst" [ofNat q]
   | .has k => row "has" [.str k]
@@ -287,9 +337,11 @@ def ofTest : Test → Json
   | .same q => row "same" [ofNat q]
   | .there q => row "there" [ofNat q]
   | .number k t => row "number" (.str k :: ofNumeric t)
+  | .prop k pt => row "prop" [.str k, ofPropTest pt]
   | .value t => row "value" (ofNumeric t)
   | .arr => row "arr" []
   | .typeof t => row "typeof" [.str t]
+  | .truthy => row "truthy" []
   | .made m => row "made" [.str (match m with
       | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
       | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker"
@@ -301,14 +353,16 @@ def ofInstr : Instr → Json
   | .prim d k => row "prim" [ofNat d, ofKind k]
   | .const d q => row "const" [ofNat d, ofKind q.kind, .str q.text]
   | .undef d => row "undef" [ofNat d]
+  | .null d => row "null" [ofNat d]
   | .op d args plus => row "op" [ofNat d, ofNats args, .bool plus]
   | .bitwise d l r op => row "bitwise" [ofNat d, ofNat l, ofNat r, ofBitwise op]
   | .update d o k y op => row "update" [ofNat d, ofNat o, .str k, ofNat y, ofBitwise op]
   | .fn d f => row "fn" [ofNat d, ofNat f]
   | .cls d c sup => row "cls" [ofNat d, ofNat c, ofOpt sup]
-  | .obj d => row "obj" [ofNat d]
+  | .obj d sh => row "obj" (if sh = 0 then [ofNat d] else [ofNat d, ofNat sh])
   | .arr d => row "arr" [ofNat d]
   | .outside d => row "outside" [ofNat d]
+  | .typed d tid => row "typed" [ofNat d, ofNat tid]
   | .nums d => row "nums" [ofNat d]
   | .lib d args => row "lib" [ofNat d, ofNats args]
   | .copy d s => row "copy" [ofNat d, ofNat s]
@@ -351,6 +405,23 @@ def ofMember : Member → List Json
   | .method f => [.str "method", ofNat f]
   | .accessor g s => [.str "accessor", ofOpt g, ofOpt s]
 
+def ofTy : Ty → Json
+  | .any => row "any" []
+  | .never => row "never" []
+  | .undef => row "undef" []
+  | .null => row "null" []
+  | .object => row "object" []
+  | .prim k => row "prim" [ofKind k]
+  | .lit q => row "lit" [ofKind q.kind, .str q.text]
+  | .cls cs none => row "cls" [ofNats cs]
+  | .cls cs (some sh) => row "cls" [ofNats cs, ofNat sh]
+  | .arr elem => row "arr" [ofNat elem]
+  | .tuple elems rest => row "tuple" [ofNats elems, ofOpt rest]
+  | .obj props idx => row "obj" [.arr (props.map fun (k, opt, pt) => .arr #[.str k, .bool opt, ofNat pt]).toArray, ofOpt idx]
+  | .fn thisTy params rest ret => row "fn" [ofNat thisTy, ofNats params, ofOpt rest, ofNat ret]
+  | .union ts => row "union" [ofNats ts]
+  | .inter ts => row "inter" [ofNats ts]
+
 def ofProgram (p : Program) : Json :=
   .mkObj [
     ("fns", .arr (p.fns.map fun f => .mkObj [("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
@@ -361,6 +432,8 @@ def ofProgram (p : Program) : Json :=
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
       ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
       (if c.hidden then [("hidden", Json.bool true)] else [])))),
-    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept)]
+    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept),
+    ("shapes", .arr (p.shapes.map fun ks => .arr (ks.map .str).toArray)),
+    ("types", .arr (p.types.map ofTy))]
 
 end Touchstone.Json

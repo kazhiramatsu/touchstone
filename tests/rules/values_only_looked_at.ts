@@ -1,4 +1,4 @@
-// open: 14:7, 19:28, 21:74, 27:34, 27:85, 29:49
+// open: 14:7, 16:64, 19:28, 21:74, 27:34, 27:85, 29:49, 29:63, 29:64
 // What looks at a value and turns nothing into a primitive, and what gives a value that holds nothing of the program's. A
 // `Quiet` that is converted after all would open the casts in its methods.
 class A { a: string = "a"; }

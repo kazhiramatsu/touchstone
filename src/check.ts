@@ -1,14 +1,14 @@
 // One program from its source to its verdicts.
-import { dirname, relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
 import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, CUSTOM, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr } from "./ir.ts";
+import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, SENT, VALUES } from "./library.ts";
-import { asksArrays, plain, unmadeNames } from "./tables.ts";
+import { asksArrays, isOutside, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
@@ -19,28 +19,74 @@ export const OPTIONS: ts.CompilerOptions = {
   moduleDetection: ts.ModuleDetectionKind.Force,
 };
 
+export interface LoadOptions {
+  /** Path to a `tsconfig.json` to load, `false` to ignore `tsconfig.json`, or `undefined` to auto-discover when `file` is included by a nearby `tsconfig.json`. */
+  tsconfig?: string | false;
+}
+
 const libraries = new Map<string, ts.SourceFile | undefined>();
+const configCache = new Map<string, { options: ts.CompilerOptions; files: ReadonlySet<string> }>();
+
+/** Parses a `tsconfig.json` file (cached by resolved path). */
+function readTsConfig(configPath: string): { options: ts.CompilerOptions; files: ReadonlySet<string> } {
+  const full = resolve(configPath), cached = configCache.get(full);
+  if (cached) return cached;
+  const read = ts.readConfigFile(full, ts.sys.readFile);
+  if (read.error) throw new Error(`${full}: ${ts.flattenDiagnosticMessageText(read.error.messageText, " ")}`);
+  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(full), undefined, full);
+  const bad = parsed.errors.filter((e) => e.code !== 18003); // ignore "no inputs were found"
+  if (bad.length) throw new Error(`${full}: ${ts.flattenDiagnosticMessageText(bad[0]!.messageText, " ")}`);
+  const merged: ts.CompilerOptions = {
+    ...OPTIONS,
+    ...parsed.options,
+    target: parsed.options.target ?? ts.ScriptTarget.ESNext,
+    module: parsed.options.module ?? ts.ModuleKind.ESNext,
+    moduleResolution: parsed.options.moduleResolution ?? ts.ModuleResolutionKind.Bundler,
+    moduleDetection: parsed.options.moduleDetection ?? ts.ModuleDetectionKind.Force,
+    types: parsed.options.types ?? [],
+  };
+  const entry = { options: merged, files: new Set(parsed.fileNames.map((f) => resolve(f))) };
+  configCache.set(full, entry);
+  return entry;
+}
+
+/** Compiler options for `file`: from an explicit or auto-discovered `tsconfig.json`, or `OPTIONS`. */
+export function compilerOptions(file: string, tsconfig?: string | false): ts.CompilerOptions {
+  if (tsconfig === false) return OPTIONS;
+  if (typeof tsconfig === "string") return readTsConfig(tsconfig).options;
+  const full = resolve(file), found = ts.findConfigFile(dirname(full), ts.sys.fileExists, "tsconfig.json");
+  if (!found) return OPTIONS;
+  const parsed = readTsConfig(found);
+  return parsed.files.has(full) ? parsed.options : OPTIONS;
+}
+
 /** The program of the file; with `text` that instead of what the file holds. With modules of the program that it imports it
  *  is one text (bundle.ts), under the name of the file. */
-export function load(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
-  const one = modules(file, text);
+export function load(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
+  const opts = compilerOptions(file, text !== undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
+  const one = modulesWith(file, text, opts);
   if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier)) return one;
   const all = joined(one.program, one.source);
   if (all.files.length === 1) return one;
-  const whole = modules(file, all.text);
+  const whole = modulesWith(file, all.text, opts);
   tell(whole.source, all);
   return whole;
 }
 /** The program with its modules as they are. */
-export function modules(file: string, text?: string): { program: ts.Program; source: ts.SourceFile } {
-  const host = ts.createCompilerHost(OPTIONS), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
+export function modules(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
+  return modulesWith(file, text, compilerOptions(file, text !== undefined ? (options?.tsconfig ?? false) : options?.tsconfig));
+}
+function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOptions): { program: ts.Program; source: ts.SourceFile } {
+  const host = ts.createCompilerHost(opts), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
+  const keyPrefix = `${opts.target ?? ""}:`;
   host.getSourceFile = (f, v, e, fresh) => {
     if (f === file && text !== undefined) return ts.createSourceFile(f, text, v);
     if (!f.startsWith(library)) return read(f, v, e, fresh);
-    if (!libraries.has(f)) libraries.set(f, read(f, v, e, fresh));      // (the library's declarations are read once)
-    return libraries.get(f);
+    const k = keyPrefix + f;
+    if (!libraries.has(k)) libraries.set(k, read(f, v, e, fresh));      // (the library's declarations are read once)
+    return libraries.get(k);
   };
-  const program = ts.createProgram({ rootNames: [file], options: OPTIONS, host });
+  const program = ts.createProgram({ rootNames: [file], options: opts, host });
   const source = program.getSourceFile(file);
   if (!source) throw new Error(`${file}: no such file`);
   return { program, source };
@@ -96,7 +142,7 @@ function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
     if (used.some((q) => !written.has(q))) return `the lowering reads a place that it never wrote ${at()}`;
     if ([...used, ...(d === undefined ? [] : [d])].some((q) => !inside(f, home[q]!))) return `the lowering uses a place of another function ${at()}`;
   }
-  const asked = l.places.find((p, q) => p.goal && !written.has(q) && !l.resultless.has(q));
+  const asked = l.places.find((p, q) => p.goal !== undefined && !written.has(q) && !l.resultless.has(q));
   return asked && `the lowering asks about the ${asked.kind} ${asked.name} at ${position(asked.node)}, and never writes to it`;
 }
 
@@ -107,16 +153,16 @@ export function position(n: ts.Node, end = false): string {
   return `${join ? `${relative(dirname(f.fileName), file.fileName)}:` : ""}${line + 1}:${character + 1}`;
 }
 
-export function check(path: string, limit = Infinity, meant?: Meant): Result {
+export function check(path: string, limit = Infinity, meant?: Meant, options?: LoadOptions): Result {
   return untilTrue((more) => {
-    const { file, lowered } = read(path, { ...meant, ...more });
+    const { file, lowered } = read(path, { ...meant, ...more }, options);
     letGo();
     return answer(file, lowered, limit);
   });
 }
 /** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
-function read(path: string, meant?: Meant): { file: ts.SourceFile; lowered: Lowered } {
-  const { program, source } = load(path);
+function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.SourceFile; lowered: Lowered } {
+  const { program, source } = load(path, undefined, options);
   letGo();
   return { file: source, lowered: lower(program, source, meant) };
 }
@@ -133,8 +179,8 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
 export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
-  const theirs = (v: AVal): boolean => v[0] === "outside" || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
-  const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside") || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
+  const theirs = (v: AVal): boolean => isOutside(v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
+  const put = (i: Instr): boolean => holds(proof, putsOn(i), isOutside) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
   const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
@@ -164,8 +210,8 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
 }
 /** Of how many classes a class may extend one. */
 const PARENTS = 12;
-/** Is it something that no class can extend? That throws. (Undefined may be null here, which can be.) */
-const throwsExtended = (p: Lowered["program"], v: AVal): boolean => ["prim", "const", "obj", "arr", "nums", "inst", "proto"].includes(v[0]) || (v[0] === "fn" && (p.fns[v[1]]!.makes === "nothing" || p.fns[v[1]]!.makes === "generators"));
+/** Is it something that no class can extend? That throws. (Null can be extended; undefined cannot.) */
+const throwsExtended = (p: Lowered["program"], v: AVal): boolean => ["undef", "prim", "const", "obj", "arr", "nums", "inst", "proto"].includes(v[0]) || (v[0] === "fn" && (p.fns[v[1]]!.makes === "nothing" || p.fns[v[1]]!.makes === "generators"));
 const makesObjects = (p: Lowered["program"], f: number): boolean => p.fns[f]!.makes === "objects" || p.fns[f]!.makes === "unknown";
 /** What stands where a class extends one of several and is none of them. (Where it is a single one the kernel asks.) */
 export function strayBases(l: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
@@ -185,7 +231,7 @@ function namedIn(proof: Proof, i: Instr): [number, readonly string[]] | [undefin
   }
 }
 const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): boolean => q !== undefined && proof.at(q).some(({ value }) => is(value));
-const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], (v) => v[0] === "outside");
+const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], isOutside);
 /** Where something from outside may be called for an array of numbers or one of the library's own things. It may put something on that under a name, for
  *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
 export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowered, proof: Proof, file: ts.SourceFile): { why: string; node: ts.Node }[] {
@@ -194,7 +240,7 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   // (and code that has got one of the library's prototypes, or anything that leads there, may put on that what every array finds)
   const lost = prototypeAt && holds(proof, p.out, (v) => v[0] === "shared") ? [{ why: "code from outside that has got one of the library's own things, in a program that has a prototype of the library's", node: prototypeAt }] : [];
   // (a trap that was told one of the language's symbols may store under it on another proxy, whose trap is told no more than that it is one)
-  const told = p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => (i[0] === "setIndex" || i[0] === "defineIndex") && holds(proof, i[1], (v) => v[0] === "outside") && holds(proof, i[2], (v) => v[0] === "const" && v[2] !== CUSTOM && asksArrays(v[2]) === "symbol")));
+  const told = p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => (i[0] === "setIndex" || i[0] === "defineIndex") && holds(proof, i[1], isOutside) && holds(proof, i[2], (v) => v[0] === "const" && v[2] !== CUSTOM && asksArrays(v[2]) === "symbol")));
   // (an array's accessor has been called for the array alone: what inherits from that would have it run for itself)
   const runs = p.fns.flatMap(({ code }, f) => (!proof.runs(f) ? [] : code)), own = new Set(runs.flatMap((i) => (i[0] === "define" && (i[2] === ARRAY_GETTERS || i[2] === ARRAY_SETTERS) ? proof.at(i[1]).flatMap(({ value: v }) => (v[0] === "arr" ? [JSON.stringify(v)] : [])) : [])));
   const inherited = (i: Instr): boolean => own.size > 0 && holds(proof, i[0] === "relink" ? i[2] : (i[0] === "set" || i[0] === "define" || i[0] === "preset") && (i[2] === "__proto__" || i[2] === "prototype") ? i[3] :
@@ -208,11 +254,11 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   // (whatever code from outside reads stands at the whole file: that is taken not to do such a thing. And of what a function has itself
   //  none is `call`, but for what they all inherit from)
   const ofItself = (node: ts.Node): boolean => ts.isCallExpression(node) && node.expression.getText() === "Object.getOwnPropertyDescriptors";
-  const got = (i: Instr, node: ts.Node): boolean => node !== file && i[0] === "index" && holds(proof, i[2], (v) => v[0] === "shared" || (!ofItself(node) && (v[0] === "outside" || v[0] === "fn" || v[0] === "cls"))) &&
+  const got = (i: Instr, node: ts.Node): boolean => node !== file && i[0] === "index" && holds(proof, i[2], (v) => v[0] === "shared" || (!ofItself(node) && (isOutside(v) || v[0] === "fn" || v[0] === "cls"))) &&
     holds(proof, i[3], (k) => (k[0] === "const" ? receives(k[2]) : k[0] !== "prim" || k[1] === "str"));
   const handed = (): boolean => (some ??= p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => at[f]![n] !== file && handsOn(i).some((q) => holds(proof, q, bare)))));
   const took = (): boolean => (taken ??= takesReceiving(file) || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => got(i, at[f]![n]!))));
-  const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), (v) => v[0] === "outside") && !saidByName.has(node) && took())) && handed());
+  const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), isOutside) && !saidByName.has(node) && took())) && handed());
   return lost.concat(spelledAnew(p, at, proof), running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
     const put = given(proof, i, through, told);
     return [...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
@@ -235,7 +281,7 @@ function spelledAnew(p: Lowered["program"], at: Lowered["at"], proof: Proof): { 
   const written = new Set(done(p, at, proof, (i, node) => (i[0] === "const" && i[2] === "str" && i[3].startsWith("__") && (i[3] === "__proto__" || unmadeNames.has(i[3])) && ts.isStringLiteralLike(node) ? [i[3]] : NONE)));
   if (!written.size) return [];
   const all = done(p, at, proof, (i, node) => [{ i, node }]);
-  const one = (v: AVal): boolean => v[0] === "const" && v[1] === "str" && written.has(v[2]), object = (v: AVal): boolean => v[0] === "outside" || !plain(v);
+  const one = (v: AVal): boolean => v[0] === "const" && v[1] === "str" && written.has(v[2]), object = (v: AVal): boolean => isOutside(v) || !plain(v);
   // (an array's text is made of its elements)
   const lists = new Set<unknown>(), list = (v: AVal): boolean => v[0] === "arr" && lists.has(v[1]);
   for (let before = -1; before !== lists.size;) {
@@ -260,7 +306,7 @@ function spelledAnew(p: Lowered["program"], at: Lowered["at"], proof: Proof): { 
   const listed = (k: number, node: ts.Node): boolean => { const by = madeAt.get(k); return by?.size === 1 && by.has(node); };
   return all.flatMap(({ i, node }) => {
     const k = i[0] === "index" ? i[3] : i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" ? i[2] : undefined;
-    return k !== undefined && !listed(k, node) && holds(proof, k, (v) => (made && ((v[0] === "prim" && v[1] === "str") || v[0] === "outside")) || list(v) || (given && object(v))) ? [{ why: "a name that may be made of one as `__proto__`, which stands in the program", node }] : [];
+    return k !== undefined && !listed(k, node) && holds(proof, k, (v) => (made && ((v[0] === "prim" && v[1] === "str") || isOutside(v))) || list(v) || (given && object(v))) ? [{ why: "a name that may be made of one as `__proto__`, which stands in the program", node }] : [];
   });
 }
 /** May an array stand behind a proxy? What is stored on that is stored on the array, if no trap takes it. */
@@ -270,14 +316,14 @@ type Given = { is: "member" | "symbol"; k?: string } | undefined;
  *  nobody knows more. "symbol": under one of the language's symbols, by which whoever goes through the array would ask for it,
  *  or one that may be such (`told`). */
 function given(proof: Proof, i: Instr, through: boolean, told = false): Given {
-  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr" || through && v[0] === "outside")) return undefined;
+  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr" || through && isOutside(v))) return undefined;
   // (what is stored as an array's `constructor` the kernel refuses, but not behind a proxy. What Node shows an array by, it is shown by: `showThemselves` in lower.ts)
   const under = (k: string): Given => { const is = through && k === "constructor" ? "symbol" : k === CUSTOM ? undefined : asksArrays(k); return is && { is, k }; };
   // (above an array there may be nothing)
-  if (i[2] === ABOVE && !holds(proof, i[3], (v) => v[0] !== "undef" && v[0] !== "const" && v[0] !== "prim")) return undefined;
+  if (i[2] === ABOVE && !holds(proof, i[3], (v) => v[0] !== "undef" && v[0] !== "null" && v[0] !== "const" && v[0] !== "prim")) return undefined;
   if (typeof i[2] === "string") return under(i[2]);
   // (what is no primitive is asked for a text, and a symbol that the library has a name for stands there under that)
-  const all = proof.at(i[2]).map(({ value: v }): Given => (v[0] === "const" ? under(v[2]) : told && (v[0] === "outside" || v[0] === "prim" && v[1] === "other") ? { is: "symbol" } : v[0] === "undef" || v[0] === "prim" && v[1] !== "str" ? undefined : { is: "member" }));
+  const all = proof.at(i[2]).map(({ value: v }): Given => (v[0] === "const" ? under(v[2]) : told && (isOutside(v) || v[0] === "prim" && v[1] === "sym") ? { is: "symbol" } : v[0] === "undef" || v[0] === "null" || v[0] === "prim" && v[1] !== "str" ? undefined : { is: "member" }));
   return all.find((g) => g?.is === "symbol") ?? all.find((g) => g);
 }
 
@@ -299,7 +345,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again };
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
-  const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
+  const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal !== undefined ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
   const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
   // (all that it was sent was text first)
@@ -315,22 +361,23 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
       fault: other ? `the kernel refuses the certificate at ${position(at[other[0]]![other[1]]!)} (${p.fns[other[0]]!.code[other[1]]![0]})` :
         !verdict.accepted && proof.gaps.length === 0 ? "the kernel refuses the certificate" : undefined };
   }
-  const fault = lint(lowered, proof.runs);
+  const fault = lint(lowered, proof.runs) ?? (verdict.wellFormed === false ? "the kernel found the program is not well-formed" : undefined);
   if (fault) return { ...base, status: "cannot tell", goals: [], gaps: [], fault };
   const wrong = new Map<Place, { id: number; all: Held[]; values: Set<string> }>();
   let unlike: string | undefined;
   const results = goals.map(({ id, goal }, j): GoalResult => {
-    const here = proof.at(id), none = here.filter(({ value: v }) => v[0] !== "undef" && proof.isOne(v, goal[1]) !== true);
+    const tid = goal[1], cls = classGoals(p, tid);
+    const here = proof.at(id), none = here.filter(({ id: vid }) => !proof.satisfies(vid, tid));
     // (a cast that is a test throws what `instanceof` finds none of the classes in: a class's prototype has that of the class
     //  above, and the program may have made it the prototype of anything)
-    const past = lowered.tested && isTest(places[id]!) ? none.filter((s) => proof.seems(s.value, goal[1])) : none, all = past.length ? past : none;
-    if (verdict.proved[j] !== (all.length === 0)) unlike ??= position(places[id]!.node);
+    const past = lowered.tested && isTest(places[id]!, p) && cls ? none.filter((s) => proof.seems(s.value, cls)) : none, all = past.length ? past : none;
+    if (verdict.proved[j] !== (none.length === 0)) unlike ??= position(places[id]!.node);
     if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : "proved", strays: [], after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
     const told: Stray[] = [];
     for (const { value, id: v, origin } of all) {
-      const else_ = proof.isOne(value, goal[1]), name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
+      const else_ = cls ? proof.isOne(value, cls) : false, name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
       if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
     }
     // (a value from outside may be a primitive too, and all that has got there: one thing to say, when they come by one way)
@@ -349,7 +396,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
 }
 
 /** Is it the place of a cast, or of what a call gives for a T, where a program may test it? */
-export const isTest = (p: Place): boolean => p.kind === "claim" || p.kind === "given";
+export const isTest = (p: Place, prog?: Program): boolean => (p.kind === "claim" || p.kind === "given") && (prog === undefined || (p.goal !== undefined && classGoals(prog, p.goal) !== undefined));
 
 /** The nearest goal before on the value's way that does not let it through either. */
 function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
@@ -396,8 +443,9 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
 export function describe(v: AVal, l: Lowered, proof: Proof): string {
   switch (v[0]) {
     case "undef": return "undefined";
-    case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[2];
-    case "prim": return { num: "a number", str: "a string", bool: "a boolean", other: "a bigint or a symbol" }[v[1]];
+    case "null": return "null";
+    case "const": return v[1] === "str" ? JSON.stringify(v[2]) : v[1] === "big" ? `${v[2]}n` : v[2];
+    case "prim": return { num: "a number", str: "a string", bool: "a boolean", big: "a bigint", sym: "a symbol" }[v[1]];
     case "fn": return `the function ${l.program.fns[v[1]]!.name}`;
     case "cls": return `the class ${l.program.classes[v[1]]!.name}`;
     case "proto": return `the prototype of ${l.program.classes[v[1]]!.name}`;
@@ -405,6 +453,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]), i = l.program.fns[f]!.code[n]!; return i[0] === "fn" ? `the prototype of the function ${l.program.fns[i[2]]!.name}` : l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": return "an array of numbers of the library's";
     case "outside": return "something from outside the program";
+    case "typed": return `an external ${formatTy(l.program, v[1], l.typeNames, l.copies)}`;
     case "shared": return "one of the library's own things";
   }
 }

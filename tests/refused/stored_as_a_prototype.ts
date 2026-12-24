@@ -11,5 +11,5 @@ const b: any = new B();
 { class C { } const o: any = new C(); Object.setPrototypeOf(o, null); o["__proto__"] = b; for (const v of Object.values(o)) { const x: A = v as any; console.log(x.a); } }
 { class C { } class D extends C { } const o: any = new D(); Reflect.setPrototypeOf(C.prototype, null); o.__proto__ = b; for (const v of Object.values(o)) { const x: A = v as any; console.log(x.a); } }
 { const o: any = { __proto__: null }; o.__proto__ = b; const x: A = { ...o }.__proto__ as any, y: A = o.__proto__; console.log(x.a, y.a); }
-{ const o: any = { }; ({ p: o.__proto__ } = { p: { k: b } } as any); console.log(o.k.b); }
-{ const o: any = { }; for (o.__proto__ of [{ k: b }]) console.log(o.k.b); }
+{ const o: any = { }; ({ p: o.__proto__ } = { p: Math.random() < 0 ? null : { k: b } } as any); console.log(o.k.b); }
+{ const o: any = { }; for (o.__proto__ of [null, { k: b }]) console.log(o.k.b); }

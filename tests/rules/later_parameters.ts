@@ -1,4 +1,4 @@
-// open: 8:17, 8:18, 8:42, 8:43, 12:49, 12:50
+// open: 8:17, 8:18, 8:42, 8:43, 11:16, 11:22, 12:17, 12:18, 12:19, 12:49, 12:50
 // A function in a parameter's default value may use a parameter that comes after it.
 class P { id = 0; }
 class A extends P { a = "a"; }

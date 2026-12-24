@@ -1,4 +1,4 @@
-// open: 6:7, 7:7, 10:7, 12:7, 15:7, 18:7, 20:7, 21:7
+// open: 6:7, 7:7, 10:7, 12:7, 13:7, 14:60, 15:7, 16:7, 18:7, 18:38, 20:7, 21:7, 24:24, 24:60, 24:60, 27:66
 // A method is a function. Where it was read says nothing about the receiver at the call.
 class A { a = 1; }
 class B { b = 2; }

@@ -1,4 +1,4 @@
-// open: 6:75, 7:95
+// open: 4:11, 5:11, 6:75, 7:95
 // What a trap gives comes out of the proxy, whoever asks, and nothing else has gone out here.
 class A { a = 1; }
 class B { b = 2; }

@@ -10,6 +10,6 @@ const ps: P[] = [new A()];
 ps.push(new B());
 let out = "";
 for (const a of ps) {
-  try { out += a instanceof A ? a.show() + ";" : ""; } catch (e) { out += (e as Error).constructor.name + ";"; }
+  try { out += a instanceof A ? a.show() + ";" : ""; } catch (e) { out += (String(e).split(":")[0] ?? "") + ";"; }
 }
 console.log(out);

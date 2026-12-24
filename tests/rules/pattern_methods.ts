@@ -1,4 +1,4 @@
-// open: 6:7, 7:7, 13:7, 17:7, 18:7, 19:7
+// open: 6:7, 6:19, 6:28, 7:7, 7:18, 7:39, 9:7, 10:1, 13:7, 17:7, 18:7, 19:7, 20:28
 // The library converts the text. A method under a symbol can return the program's own value.
 class A { a = 1; }
 class B { b = 2; }

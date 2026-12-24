@@ -1,4 +1,4 @@
-// open: 7:15, 10:9, 12:9, 15:62
+// open: 6:7, 7:15, 8:6, 10:9, 12:9, 14:11, 15:62
 // A variable with the name of one of the library's symbols is one like any other; a symbol that Node does not have is undefined; and
 // `Symbol.species` in a literal is a symbol like one that the program makes.
 class A { a = 1; } class B { b = 2; } class C { c = 3; } class D { d = 4; } class E { e = 5; }

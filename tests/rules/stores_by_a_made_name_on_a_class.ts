@@ -1,4 +1,4 @@
-// open: 8:7, 8:20, 8:35, 8:61, 11:7, 13:68, 15:7, 18:7
+// open: 5:11, 8:7, 8:20, 8:35, 8:61, 11:7, 13:68, 15:7, 18:7
 // A class may be given anything under a name that is made as the program runs, but for its prototype; and an instance may have
 // anything there that it was given.
 class A { a: any = "a"; static s: any = 5; static m(): any { return new A(); } }

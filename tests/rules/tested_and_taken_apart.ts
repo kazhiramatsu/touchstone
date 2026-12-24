@@ -1,4 +1,4 @@
-// open: 9:82, 10:92, 11:86, 12:77, 13:70, 14:72, 16:92, 17:54, 18:60, 19:107, 20:101, 22:89, 23:100, 28:105, 32:104
+// open: 9:82, 10:92, 11:86, 12:77, 13:70, 14:72, 16:92, 17:53, 17:54, 18:60, 19:107, 20:101, 22:89, 23:100, 24:95, 25:87, 28:105, 30:100, 32:104
 // What was tested, where a pattern assigns the variable. A pattern stands to the left of its value and runs after it, and
 // each part is stored before the next is read.
 class A { a: string = "a"; }

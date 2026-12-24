@@ -1,4 +1,4 @@
-// open: 7:3, 7:3, 8:3, 8:3, 12:3, 12:3, 15:7, 16:7, 17:7, 18:7, 19:7, 19:27, 20:7, 23:7, 23:20, 23:39, 23:51, 23:69, 23:80, 24:84, 24:101, 26:14, 31:36, 36:111, 37:97, 38:148
+// open: 7:3, 7:3, 8:3, 8:3, 12:3, 12:3, 15:7, 16:7, 17:7, 18:7, 19:7, 19:27, 20:7, 23:7, 23:20, 23:39, 23:51, 23:69, 23:80, 24:84, 24:101, 26:14, 31:36, 36:68, 36:84, 36:84, 36:111, 36:123, 37:7, 37:76, 37:97, 37:110, 38:148
 // A class's prototype is a value: it has the class's methods and accessors, which run with it for `this`, and the class for
 // its `constructor`; Object.getPrototypeOf and `__proto__` give it, and the prototype or the class above it. No class type
 // takes it, for it has none of an instance's fields.

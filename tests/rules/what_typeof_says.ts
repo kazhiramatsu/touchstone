@@ -1,4 +1,4 @@
-// open: 7:38, 8:40, 12:37, 13:70, 14:73, 15:96, 18:82, 19:37, 22:79, 24:86, 25:66, 25:100
+// open: 7:38, 8:40, 9:38, 12:37, 13:70, 14:73, 15:96, 18:82, 19:37, 20:79, 20:136, 22:79, 24:86, 25:66, 25:100
 // What `typeof` says of a variable, whichever way it comes out. (The rules do not tell undefined from null.)
 class A { a: string = "a"; }
 class B { b: string = "b"; }

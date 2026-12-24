@@ -1,4 +1,4 @@
-// open: 5:7, 6:7, 7:7, 21:7
+// open: 4:11, 5:7, 6:7, 7:7, 10:55, 11:31, 12:27, 13:74, 21:7
 // Wrapping keeps an object. Even a Boolean object for false is an object, and the argument is only tested.
 class A { a = 1; }
 class B { b = 2; }

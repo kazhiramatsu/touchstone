@@ -1,4 +1,4 @@
-// open: 13:7, 13:22, 13:85, 14:7, 17:25, 18:66
+// open: 13:7, 13:22, 13:85, 14:7, 17:7, 17:25, 18:60, 18:66
 // Node has generator functions of its own. What one gives, and what all prototypes of generators inherit from, is something of
 // the library's. What a generator of the program's gives keeps what it is given, like any object.
 import { setInterval as every } from "node:timers/promises";

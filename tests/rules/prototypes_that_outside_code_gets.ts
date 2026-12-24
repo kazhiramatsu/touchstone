@@ -1,4 +1,4 @@
-// open: 9:12, 10:26, 11:12, 12:45, 13:12, 14:62, 15:12, 16:40, 17:12, 18:57, 19:12, 20:65, 21:12, 22:78
+// open: 6:11, 7:11, 9:12, 10:26, 11:12, 12:18, 12:45, 13:12, 14:62, 15:12, 16:40, 17:12, 18:57, 19:12, 20:65, 21:12, 22:78
 // Nor does the program have to hand it over in a call: it may stand on a thing from outside, and a function may give it, throw it or
 // wait for it. (The last class stays as it is.)
 // @ts-ignore

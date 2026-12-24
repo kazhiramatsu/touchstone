@@ -1,4 +1,4 @@
-// open: 9:59, 9:60, 16:17, 16:18, 22:53, 22:54, 26:97, 26:98, 30:54, 30:55, 32:47, 32:48, 32:81, 32:82, 37:73, 37:74
+// open: 9:59, 9:60, 14:12, 16:17, 16:18, 22:53, 22:54, 26:97, 26:98, 30:54, 30:55, 32:47, 32:48, 32:81, 32:82, 37:73, 37:74
 // A tested variable is assigned on the way: in an expression, by a loop, a closure, a default value, another clause. (32:48 and 32:82 are right and reported: that the assignment does not happen is not seen.)
 class P { id = 0; next: P | undefined; }
 class A extends P { a = "a"; }

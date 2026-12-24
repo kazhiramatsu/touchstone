@@ -1,4 +1,4 @@
-// open: 7:63, 7:170
+// open: 3:11, 3:32, 7:63, 7:170
 // `import.meta` is one object of the module's. It says where that is, and the program may put another thing there.
 class A { a = "a"; } class B { b = "b"; }
 const out: any[] = [], say = (v: any): void => { out.push(v); };

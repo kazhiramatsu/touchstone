@@ -1,4 +1,3 @@
-// open: 
 // A function that is called by the name that the library has for it is no `call`, though the program has got hold of one.
 import { EventEmitter } from "node:events";
 class A { a = 1; }

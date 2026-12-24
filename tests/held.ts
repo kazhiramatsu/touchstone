@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatTy } from "../src/ir.ts";
 import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
@@ -63,11 +64,11 @@ export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "
  *  the casts that have to be tested, and of the goals that are open all the same.) */
 function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: Shown | undefined, then: string | undefined): string[] {
   const seen = run?.tested;
-  const t = checkSource(program, source, Infinity, { tested: true }), key = (g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${g.place.goal!.join()}`;
-  const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(g)] : [])));
+  const t = checkSource(program, source, Infinity, { tested: true }), key = (res: Result, g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${formatTy(res.lowered.program, g.place.goal!, res.lowered.typeNames, res.lowered.copies)}`;
+  const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(r, g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
-  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place)) || (isTest(g.place) && g.verdict === "open" && then === undefined) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place) && !open.has(key(g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
+  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !open.has(key(t, g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
   const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);

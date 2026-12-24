@@ -1,3 +1,4 @@
+// open: 19:31, 19:93, 19:95
 // A property is read again after its test in places whose order of running is not that of the text. (What stands at each `see` is
 // held to Node; no place is typed with a class.)
 class A { a = "a"; }

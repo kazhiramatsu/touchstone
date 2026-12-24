@@ -1,4 +1,4 @@
-// open: 14:7, 14:33, 14:68, 16:7, 18:7, 22:76, 24:89
+// open: 10:7, 10:35, 10:63, 10:91, 14:7, 14:33, 14:68, 16:7, 18:7, 22:32, 22:76, 23:47, 24:43, 24:89
 // What is compared with undefined or null is one of the two where that says yes, and may still be the other where it says no.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

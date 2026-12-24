@@ -1,4 +1,4 @@
-// open: 14:102, 15:105, 16:126, 17:118, 18:99, 19:100, 20:98, 21:101
+// open: 9:22, 14:102, 15:105, 16:126, 17:118, 18:99, 19:100, 20:98, 21:101
 // One of the library's things may ask itself for something else than it is asked for: `flags` of a pattern asks for `global` and seven
 // more, and the program may have given it an accessor of that name.
 class A { a = 1; }

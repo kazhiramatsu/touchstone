@@ -1,4 +1,4 @@
-// open: 9:7, 10:7
+// open: 4:7, 5:35, 5:83, 6:17, 6:65, 8:27, 9:7, 10:7, 10:34, 11:21
 // A view keeps the buffer, and takes the position, length and value as numbers or bigints.
 class A { a = 1; }
 const buffer = new ArrayBuffer(16);

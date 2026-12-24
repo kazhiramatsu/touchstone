@@ -1,4 +1,3 @@
-// open: 
 // The same of a module that says only at its end that it is one.
 enum Kind { a }
 const item: any = Kind.a, made: any = item;

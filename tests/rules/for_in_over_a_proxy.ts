@@ -1,4 +1,4 @@
-// open: 8:56, 10:56, 12:40
+// open: 8:56, 9:54, 9:91, 10:56, 12:40
 // To go through the names of an object asks a proxy for what it has and inherits, on the way up as well.
 class A { a = 1; }
 class B { b = 2; }

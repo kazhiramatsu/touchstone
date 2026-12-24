@@ -1,4 +1,4 @@
-// open: 7:7, 8:7, 10:7, 11:7
+// open: 5:7, 6:15, 7:7, 7:28, 8:7, 8:17, 10:7, 11:7, 12:39, 12:51
 // Every use of the prototype is to read a method. The receiver comes later.
 class A { a = 1; }
 class B { b = 2; }

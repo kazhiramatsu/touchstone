@@ -1,4 +1,4 @@
-// open: 9:9, 14:9, 17:7, 18:7
+// open: 6:42, 9:9, 12:16, 12:25, 14:9, 17:7, 18:7, 18:54
 // Iteration can run a getter after a test. An index given at birth can be gone by then too.
 class A { a = 1; }
 class B { b = 2; }

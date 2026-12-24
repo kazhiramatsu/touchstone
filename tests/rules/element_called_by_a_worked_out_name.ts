@@ -1,4 +1,4 @@
-// open: 9:7, 10:7
+// open: 4:11, 5:11, 6:42, 9:7, 10:7
 // By a name that nobody knows an array may give one of its methods as well, which are as good as something from outside: that is
 // called for the array then, and may put there what it is given.
 class A { a = 1; }

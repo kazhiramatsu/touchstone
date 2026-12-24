@@ -1,4 +1,4 @@
-// open: 5:28, 5:52, 8:34, 8:97, 9:41, 9:124, 9:144, 10:24, 10:40, 10:99, 13:63, 13:187, 15:51
+// open: 4:11, 5:11, 5:28, 5:52, 8:9, 8:25, 8:34, 8:41, 8:97, 9:31, 9:41, 9:124, 9:144, 10:24, 10:40, 10:99, 11:76, 11:84, 13:63, 13:187, 15:51
 // The library's functions as values: they do what they do when they are called by their names, and a class has what it has. (As the
 // program puts something on the wrapper of a primitive, which is something from outside, any of them may have something there too.)
 class A { a: string = "a"; }

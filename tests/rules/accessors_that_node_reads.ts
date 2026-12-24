@@ -1,4 +1,4 @@
-// open: 13:9, 13:21, 13:33, 13:45, 13:57, 13:69, 17:77, 18:99, 18:166, 20:38, 22:42, 22:54, 22:66, 22:78
+// open: 13:9, 13:21, 13:33, 13:45, 13:57, 13:69, 17:77, 18:99, 18:166, 20:38, 22:42, 22:54, 22:66, 22:78, 137:5, 145:5
 // Accessors that the library reads of what it is given: `done` of what a `next()` gives, `size` of a Map, `href` of what is
 // printed, as it might be a URL, and `name`, `stack` and `message` of what is thrown, as nobody may catch it.
 class A { a: string = "a"; }

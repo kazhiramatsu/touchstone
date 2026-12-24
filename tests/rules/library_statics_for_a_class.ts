@@ -1,4 +1,4 @@
-// open: 5:14, 5:34, 10:9
+// open: 5:14, 5:34, 8:3, 8:3, 8:3, 9:15, 10:9, 15:7
 // A function of Promise's makes what its `this` is: as a value it may be called with a class of the program's for it.
 class A { a = 1; }
 class B { b = 2; }

@@ -1,4 +1,4 @@
-// open: 9:29
+// open: 4:11, 9:29
 // The same on an object that another one inherits from: that has the accessor too, though nobody else has got hold of it.
 class A { a = 1; }
 class B { b = 2; }

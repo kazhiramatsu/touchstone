@@ -1,4 +1,4 @@
-// open: 5:65
+// open: 4:11, 5:65
 // Who listens to "newListener" is given the other listener, with all that it has.
 class A { a = 1; }
 class B { b = 2; }

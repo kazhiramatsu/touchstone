@@ -1,4 +1,4 @@
-// open: 7:67, 7:165, 7:246, 8:66, 9:102, 10:85, 10:193, 11:91, 13:146, 14:126, 17:114, 18:67, 19:179
+// open: 7:67, 7:113, 7:165, 7:246, 8:66, 9:102, 10:85, 10:193, 11:91, 13:146, 14:31, 14:126, 17:114, 18:67, 19:9, 19:13, 19:179
 // A function of the library's that has got a name of its own does what it does where it is written out: one that a pattern
 // takes out of what has it, that of a constant, and what the global object has.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; } class D { d = "d"; }

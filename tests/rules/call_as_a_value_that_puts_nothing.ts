@@ -1,4 +1,4 @@
-// open: 
+// open: 5:89, 5:122
 // Where nothing of the library's is handed over, or `call` is only asked for its type, what is called for something from outside is as any other.
 import { EventEmitter } from "node:events";
 class A { a = 1; }

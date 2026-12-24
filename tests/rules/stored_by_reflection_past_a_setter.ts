@@ -1,4 +1,4 @@
-// open: 5:11, 5:44, 8:7
+// open: 3:11, 4:11, 5:11, 5:44, 8:7
 // `Reflect.set` with a receiver gives that a property of its own, and passes by the accessor that its class has.
 class A { a = 1; }
 class B { b = 2; }

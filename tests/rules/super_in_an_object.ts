@@ -1,4 +1,4 @@
-// open: 12:233, 12:247, 12:261, 13:145, 13:159, 14:145, 14:157, 15:139, 15:153, 16:107, 18:164, 19:114, 20:126, 23:121, 23:232, 23:246, 24:3, 24:13, 24:115, 24:207, 25:13, 25:58, 27:13, 27:58, 27:150, 27:167
+// open: 12:39, 12:66, 12:233, 12:247, 12:261, 13:145, 13:159, 14:145, 14:157, 15:139, 15:153, 16:87, 16:107, 18:164, 18:184, 19:114, 20:126, 23:121, 23:232, 23:246, 24:3, 24:13, 24:115, 24:207, 25:13, 25:58, 27:13, 27:58, 27:150, 27:167
 // `super.k` is what the home of the method inherits from has under the name, read and called for `this`, whose own prototype is
 // not asked: the home is the object of the literal that the method stands in, or the class's prototype, and what it inherits from
 // is what the program has made its prototype, or what all objects have.

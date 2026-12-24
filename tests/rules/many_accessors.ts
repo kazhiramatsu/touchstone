@@ -1,4 +1,4 @@
-// open: 14:25, 14:38, 15:43, 16:46, 18:65, 19:75, 21:71, 22:66
+// open: 13:31, 14:25, 14:38, 15:43, 16:46, 18:65, 19:75, 21:71, 22:37, 22:66, 25:19
 // A property may have been given any of many functions for its accessor. Whoever reads it runs each of them: it gets the object that
 // is asked, and what is stored; and that is so for every property that has them, and for every object that is asked.
 class A { a = 1; }

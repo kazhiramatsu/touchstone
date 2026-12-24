@@ -1,4 +1,4 @@
-// open: 7:6, 11:6, 12:84, 15:6, 17:6, 19:59, 20:79, 22:69
+// open: 7:6, 11:6, 12:84, 15:6, 15:11, 17:6, 19:59, 20:79, 22:69
 // One name with several declarations: what is there at run time counts, whichever stands first.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

@@ -1,4 +1,4 @@
-// open: 
+// open: 4:11
 // A handler is told of a property by a text or a symbol, whatever else has gone out.
 class A { a = 1; }
 class B { b = 2; }

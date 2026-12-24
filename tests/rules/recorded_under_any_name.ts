@@ -1,4 +1,3 @@
-// open: 
 // What the comparison with Node must not trip over: the program's own names, and an object of its own with a `map`.
 class A { a: number = 1; }
 const $S: any = 1, $$S: number = 2, \u0024M: string = "m";

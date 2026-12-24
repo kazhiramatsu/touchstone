@@ -1,4 +1,3 @@
-// open: 
 // What these make has copies of the bytes and texts that they were given: nobody gets hold of the program's objects there.
 class A { a = 1; }
 const x: any = { p: 1 }, y: any = { p: 1 }, z: any = { p: 1 };

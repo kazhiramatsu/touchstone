@@ -1,4 +1,4 @@
-// open: 11:7, 11:22
+// open: 5:11, 6:11, 11:7, 11:22
 // What every instance of a class has itself may have been taken away by code that nobody knows. Then one finds what is above it.
 // @ts-ignore
 import { drop } from "data:text/javascript,export const drop = (o) => { delete o.k; };";

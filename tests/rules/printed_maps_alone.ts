@@ -1,4 +1,4 @@
-// open: 12:7, 13:7, 14:7
+// open: 12:7, 13:7, 14:7, 137:5, 137:5, 137:5
 // What an iterator that a class has written gives is shown as well, with the collections in that. (There is no `Set` here.)
 class A { a: string = "a"; }
 class B { b: string = "b"; }

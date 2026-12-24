@@ -1,4 +1,4 @@
-// open: 8:7, 8:27, 8:46, 8:63, 11:7, 11:36, 13:7
+// open: 8:7, 8:27, 8:46, 8:63, 11:7, 11:36, 12:24, 13:7
 // What generators and iterators inherit from has no name, but whoever has one of them may ask for it: it is the library's, or the
 // generator function's own `prototype`.
 class A { a = 1; }

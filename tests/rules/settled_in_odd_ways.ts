@@ -1,4 +1,4 @@
-// open: 8:1, 8:61, 9:30, 10:9, 17:9, 25:9, 33:46, 40:1, 46:98, 53:124
+// open: 8:1, 8:61, 9:30, 10:9, 14:17, 17:9, 25:9, 33:46, 40:1, 46:98, 53:32, 53:124
 // What a promise is settled with by odd means: `Promise.try` with more arguments than five, a thenable whose `then` was
 // replaced by a number, a `catch` that passes the value on, `Promise` as a value, what the function that rejects returns
 // and throws, and that function given to a thenable's `then`.

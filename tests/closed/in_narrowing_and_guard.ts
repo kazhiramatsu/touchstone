@@ -20,6 +20,6 @@ function byGuard(x: A | Plain): number {
   return n;
 }
 function attempt(f: () => number): string {
-  try { return String(f()); } catch (e) { return (e as Error).constructor.name; }
+  try { return String(f()); } catch (e) { return String(e).split(":")[0] ?? ""; }
 }
 console.log(new A().count(), attempt(() => byIn(pl)), attempt(() => byGuard(pl)));

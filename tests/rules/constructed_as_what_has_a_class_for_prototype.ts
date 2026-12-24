@@ -1,5 +1,5 @@
-// open: 7:1, 7:14, 9:51
-// tested: ; open: 7:1, 7:14, 9:19, 9:51
+// open: 5:11, 6:11, 7:1, 7:14, 9:51
+// tested: ; open: 5:11, 6:11, 7:1, 7:14, 9:19, 9:51
 // What stands under `prototype` may be a function. (That goes out then with all that is found from there, and code that nobody has read
 // may make an object of `f`.)
 class A { a = 1; }

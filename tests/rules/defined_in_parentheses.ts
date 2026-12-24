@@ -1,4 +1,4 @@
-// open: 5:14, 5:34
+// open: 5:14, 5:34, 8:7, 8:25, 13:5, 14:7
 // A function of the library's in parentheses, or behind an assertion of its own type, is called as it is without them.
 class A { a = 1; }
 class B { b = 2; }

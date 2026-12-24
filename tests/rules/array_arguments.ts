@@ -1,4 +1,3 @@
-// open: 
 // What an array's method keeps, what it only counts with, and what it gives where it finds nothing.
 class A { a: string = "a"; }
 class Quiet { toString(): string { return (this as unknown as A).a; } valueOf(): any { return (this as unknown as A).a; } }

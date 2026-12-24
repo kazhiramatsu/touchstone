@@ -1,3 +1,4 @@
+// open: 10:13, 10:17
 // Of a `Date` that it is given for a file Node takes the time that is in it, and asks it for nothing.
 import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

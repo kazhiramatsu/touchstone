@@ -1,4 +1,4 @@
-// open: 12:9, 13:9, 14:9, 23:9, 26:9, 27:9, 28:9, 33:9, 34:9, 42:9, 43:9, 46:9
+// open: 11:9, 11:27, 11:49, 12:9, 13:9, 14:9, 22:9, 22:30, 23:9, 25:27, 26:9, 27:9, 28:9, 32:1, 32:1, 33:9, 34:9, 35:1, 42:9, 43:9, 46:9
 // What `new` makes of a function is an object that finds what stands on the function's `prototype`, and is given to it as `this`.
 // Who calls the function without `new` gets what it returns.
 class A { a = 1; }

@@ -1,4 +1,3 @@
-// open: 
 // (where nothing is put there that can be called, `instanceof` says what it always does)
 class A { a = 1; }
 class B { b = 2; }

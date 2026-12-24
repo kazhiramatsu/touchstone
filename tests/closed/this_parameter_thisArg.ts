@@ -11,7 +11,7 @@ function sizeOfThis(this: unknown, x: number): number {
   return n;
 }
 function attempt(f: () => unknown): string {
-  try { return String(f()); } catch (e) { return (e as Error).constructor.name; }
+  try { return String(f()); } catch (e) { return String(e).split(":")[0] ?? ""; }
 }
 const plain = { pad: "a string of more than a few units", items: [7] };
 console.log(new P().count(), attempt(() => [10, 20].map(sizeOfThis, new P()).join(",")), attempt(() => [10, 20].map(sizeOfThis, plain).join(",")));

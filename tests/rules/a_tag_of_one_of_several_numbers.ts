@@ -1,4 +1,4 @@
-// open: 13:11, 13:24
+// open: 12:16, 13:11, 13:24
 // A tag is compared with one of several numbers, and the number that a class gives it comes after the values that are asked.
 class Other { }
 class K0 extends Other { }

@@ -1,4 +1,4 @@
-// open: 9:7, 10:22, 13:7, 17:7, 19:7, 20:7, 21:7, 21:17, 24:7, 26:5, 27:12, 31:40, 33:50, 34:7, 34:27
+// open: 9:7, 10:7, 10:22, 13:7, 16:7, 17:7, 17:17, 18:7, 19:7, 19:17, 20:7, 21:7, 21:17, 24:7, 26:5, 27:12, 30:7, 30:32, 31:17, 31:29, 31:40, 32:7, 33:40, 33:50, 34:7, 34:17, 34:27, 34:36, 38:7, 38:28, 39:42
 // structuredClone: strips user class prototypes to plain objects, preserves built-in container/value kinds, runs own
 // getters and options.transfer, and works as a value. (An error that it clones is in tests/refused/clone_an_error.ts.)
 class A { a = "a"; m(): string { return this.a; } }

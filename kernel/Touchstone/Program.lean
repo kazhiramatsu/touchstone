@@ -15,12 +15,14 @@ namespace Touchstone
 abbrev PlaceId := Nat
 abbrev FnId := Nat
 abbrev ClassId := Nat
+abbrev ShapeId := Nat
+abbrev TypeId := Nat
 /-- A property's name. -/
 abbrev Key := String
 
-/-- The kinds of primitive values the rules tell apart; `other` is a bigint or a symbol. -/
+/-- The kinds of primitive values the rules tell apart. -/
 inductive PKind where
-  | num | str | bool | other
+  | num | str | bool | big | sym
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- A primitive value: its kind and its text (`1`, `kind`, `true`; 0 and -0 are both `0`). -/
@@ -32,6 +34,28 @@ structure Prim where
 /-- The whole number that the text of a number says, as far as whole numbers are told apart there. -/
 def Prim.int (q : Prim) : Option Int :=
   if q.kind = .num then q.text.toInt?.filter (·.natAbs ≤ 9007199254740992) else none
+
+/-- What a declared TypeScript type asks of a value.
+Types live in `Program.types`, referenced by `TypeId` so recursive interfaces are finite graphs. -/
+inductive Ty where
+  | any
+  | never
+  | undef
+  | null
+  | object
+  | prim (k : PKind)
+  | lit (q : Prim)
+  /-- Nominal class instances (optional `shape` describes declared members for external `typed` values). -/
+  | cls (cs : List ClassId) (shape : Option TypeId := none)
+  | arr (elem : TypeId)
+  | tuple (elems : List TypeId) (rest : Option TypeId)
+  /-- Structural object/interface type: `(name, optional, propType)` and optional index signature value type. -/
+  | obj (props : List (Key × Bool × TypeId)) (index : Option TypeId)
+  /-- Function type `(this: thisTy, ...params, ...rest) => ret`. -/
+  | fn (thisTy : TypeId) (params : List TypeId) (rest : Option TypeId) (ret : TypeId)
+  | union (ts : List TypeId)
+  | inter (ts : List TypeId)
+  deriving BEq, DecidableEq, Repr
 
 /-- What a value may be that no test of a program's tells, and that the library has to know. -/
 inductive Made where
@@ -78,6 +102,14 @@ def Bitwise.of : Bitwise → Nat → Nat → Nat
   | .and, m, n => m &&& n
   | .xor, m, n => m ^^^ n
 
+/-- A test of a property's value, used to narrow the object that holds it. -/
+inductive PropTest where
+  | truthy
+  | typeof (t : String)
+  | arr
+  | inst (q : PlaceId)
+  deriving DecidableEq, Repr
+
 /-- A test the program makes at run time. -/
 inductive Test where
   /-- `x instanceof E`, the value of `E` at `q` -/
@@ -94,10 +126,14 @@ inductive Test where
   | there (q : PlaceId)
   /-- `(x.k & mask) === is`, `x.k >= n` -/
   | number (k : Key) (t : Numeric)
+  /-- a test on `x.k` (`if (x.k)`, `typeof x.k === t`, `Array.isArray(x.k)`, `x.k instanceof E`) -/
+  | prop (k : Key) (t : PropTest)
   /-- the value is an array (`Array.isArray`, and the split the lowering makes before an array's method) -/
   | arr
   /-- `typeof x === t` -/
   | typeof (t : String)
+  /-- `Boolean(x)` (`if (x)`): false for undefined, null, false, 0, NaN, 0n and `""` -/
+  | truthy
   /-- the value is made so (the lowering sends it another way by it) -/
   | made (m : Made)
   deriving DecidableEq, Repr
@@ -113,8 +149,8 @@ structure Args where
 inductive Instr where
   | prim (d : PlaceId) (k : PKind)
   | const (d : PlaceId) (p : Prim)
-  /-- undefined or null: the rules do not tell them apart -/
   | undef (d : PlaceId)
+  | null (d : PlaceId)
   /-- the result of an arithmetic operator on the operands; `plus`: of `+`, which may join strings -/
   | op (d : PlaceId) (args : List PlaceId) (plus : Bool)
   /-- `x | y`, `x & y`, `x ^ y`: each bit comes of the two that stand there -/
@@ -125,11 +161,13 @@ inductive Instr where
   | fn (d : PlaceId) (f : FnId)
   /-- the class statement: `sup` holds the value of the expression after `extends` -/
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)
-  | obj (d : PlaceId)
+  | obj (d : PlaceId) (sh : ShapeId := 0)
   | arr (d : PlaceId)
   /-- something of the library's or of other code outside the program (JSON, an object that the library makes): a value of its
   own, or what has gone out before -/
   | outside (d : PlaceId)
+  /-- an external value constrained only by the TypeScript contract `tid` (hostile JS within that contract) -/
+  | typed (d : PlaceId) (tid : TypeId)
   /-- an array of numbers of the library's (`new Int32Array(8)`): whatever is stored there becomes a number -/
   | nums (d : PlaceId)
   /-- a function or a constructor of the library, which the lowering names, is given `args`. It may look into them, so
@@ -273,9 +311,19 @@ structure Program where
   /-- the place of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from
   outside too, but nobody has got hold of it there who would do anything with it -/
   kept : PlaceId := 0
+  /-- shapes of object literals: the own properties each literal has from the start (index 0 is empty) -/
+  shapes : Array (List Key) := #[]
+  /-- declared types referenced by goals and `typed` instructions -/
+  types : Array Ty := #[]
   deriving Repr, Inhabited
 
 namespace Program
+
+/-- What an object literal of this shape has from the start. -/
+def shapeNames (p : Program) (sh : ShapeId) : List Key := p.shapes.getD sh []
+
+/-- The type at `tid` (defaulting to `any` if out of bounds). -/
+def tyOf (p : Program) (tid : TypeId) : Ty := p.types.getD tid .any
 
 /-- What a method that makes a primitive of the object is called with, by its name. -/
 def hinted (p : Program) (k : Key) : Args := ⟨if k = "\uE001toPrimitive" then p.hint.toList else [], none⟩

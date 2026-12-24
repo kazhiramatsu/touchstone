@@ -1,4 +1,4 @@
-// open: 12:7, 12:59, 12:88, 12:115
+// open: 7:3, 12:7, 12:59, 12:88, 12:115, 13:46
 // A private method that is read and not called where it is read. (Nobody else can name one, and the recorder did not either: what
 // Node showed there was "something from outside", which the answer lacked.)
 class A { a = 1; }

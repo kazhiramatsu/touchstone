@@ -2,35 +2,72 @@ array_alias_to_parameter.ts
   5:15 parameter a: B (a consequence)
   6:10 receiver .items: B (a consequence)
   6:40 receiver .name: B (a consequence)
+  8:7 variable as: the array made at 8:17
   12:12 variable a: B
+  12:17 receiver [Symbol.iterator](): the array made at 8:17 (a consequence)
   12:44 receiver .items: B (a consequence)
 
 generic_load_as_T.ts
-  6:15 parameter a: a string, a number, a boolean, the array made at 15:44, the object made at 15:44, the object made at 19:22
-  8:36 receiver .items: a string, a number, a boolean, the array made at 15:44, the object made at 15:44, the object made at 19:22 (a consequence)
-  16:7 variable loaded: a string, a number, a boolean, the array made at 15:44, the object made at 15:44
-  22:73 receiver .items: a string, a number, a boolean, the array made at 15:44, the object made at 15:44 (a consequence)
-  22:136 receiver .items: the object made at 19:22
+  6:1 result result: a string (a consequence)
+  6:15 parameter a: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44, undefined, the object made at 19:22
+  7:7 variable n: a string
+  8:36 receiver .items: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44, undefined, the object made at 19:22 (a consequence)
+  8:36 receiver .length: undefined, a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
+  11:1 result result: one of the library's own things, something from outside the program, undefined, null
+  12:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  12:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
+  12:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  16:7 variable loaded: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
+  20:7 variable t: the array made at 20:23
+  21:1 receiver .reverse(): the array made at 20:23 (a consequence)
+  22:73 receiver .items: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44 (a consequence)
+  22:73 receiver .length: undefined, a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
+  22:114 receiver [...]: the array made at 20:23 (a consequence)
+  22:136 receiver [...]: the array made at 20:23 (a consequence)
+  22:136 receiver .items: undefined, the object made at 19:22
 
 generic_load_push.ts
-  10:16 parameter c: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
-  12:33 receiver .names: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
-  12:54 receiver .names: a string, a number, a boolean, the array made at 9:44, the object made at 9:44 (a consequence)
-  18:7 variable c: a string, a number, a boolean, the array made at 9:44, the object made at 9:44
+  10:1 result result: undefined, a string, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
+  10:16 parameter c: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
+  11:7 variable r: undefined, a string, a boolean, null, the array made at 9:44, the object made at 9:44
+  12:33 receiver .names: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
+  12:33 receiver .push(): undefined, a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
+  12:54 receiver .names: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
+  12:54 receiver .length: undefined, a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
+  15:1 result result: one of the library's own things, something from outside the program, undefined, null
+  16:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  16:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
+  16:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  18:7 variable c: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
 
 in_narrowing_and_guard.ts
   13:55 receiver .items: the object made at 9:16
+  13:55 receiver .length: "a string of more than a few units"
   19:54 receiver .items: the object made at 9:16
+  19:54 receiver .length: "a string of more than a few units"
+  22:1 result result: one of the library's own things, something from outside the program, undefined, null
+  23:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  23:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  23:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 method_on_sibling.ts
+  9:7 variable as: the array made at 9:17
   13:12 variable a: B
+  13:17 receiver [Symbol.iterator](): the array made at 9:17 (a consequence)
   14:16 receiver .show(): B (a consequence)
+  14:53 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  14:53 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  14:54 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 overload_answers_class.ts
   16:15 parameter a: the object made at 9:22 (a consequence)
   18:36 receiver .items: the object made at 9:22 (a consequence)
+  21:1 result result: one of the library's own things, something from outside the program, undefined, null
   22:9 variable x: the object made at 9:22
   23:47 receiver .items: the object made at 9:22 (a consequence)
+  23:85 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  23:85 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  23:86 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 override_narrower_parameter.ts
   6:28 parameter x: B
@@ -40,29 +77,53 @@ override_narrower_parameter.ts
 same_layout_v2_method_bivariance.ts
   6:41 parameter a: B
   6:71 receiver .items: B (a consequence)
+  6:71 receiver [...]: "hello"
 
 same_layout_v3_covariant_array_param.ts
   5:15 parameter a: B (a consequence)
   7:43 receiver .items: B (a consequence)
+  7:43 receiver [...]: "hello"
+  10:7 variable as: the array made at 10:17
   14:12 variable a: B
+  14:17 receiver [Symbol.iterator](): the array made at 10:17 (a consequence)
 
 same_layout_v4_wrong_downcast_param.ts
   5:15 parameter a: B (a consequence)
   7:43 receiver .items: B (a consequence)
+  7:43 receiver [...]: "hello"
   12:33 claim p as A: B
 
 sibling_store_past_the_end.ts
-  13:16 parameter a: B (a consequence)
-  14:31 receiver .g5 =: B (a consequence)
-  24:9 claim keep[keep.length - 2] as A: B
+  7:3 result result: undefined
+  13:16 parameter a: undefined, B (a consequence)
+  14:31 receiver .g5 =: undefined, B (a consequence)
+  24:9 claim keep[keep.length - 2] as A: undefined, B
+  25:9 variable victim: undefined
+  26:23 receiver .count(): undefined (a consequence)
+  26:61 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  26:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  26:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  28:23 receiver .first(): undefined (a consequence)
+  28:61 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  28:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  28:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 sibling_store_past_the_end_no_cast.ts
   12:17 parameter a: B (a consequence)
   13:31 receiver .label =: B (a consequence)
+  15:7 variable as: the array made at 15:17
   23:14 variable a: B
+  23:19 receiver [Symbol.iterator](): the array made at 15:17 (a consequence)
+  24:57 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  24:57 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  24:58 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 this_parameter_thisArg.ts
   7:21 this this: the object made at 15:15
+  12:1 result result: one of the library's own things, something from outside the program, undefined, null
+  13:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
+  13:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
+  13:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
 
 wrong_downcast_to_parameter.ts
   5:15 parameter a: B (a consequence)

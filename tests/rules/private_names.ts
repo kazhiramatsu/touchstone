@@ -1,4 +1,4 @@
-// open: 9:3, 9:10, 9:13, 9:75, 12:70, 12:132, 16:25, 17:45, 18:45, 18:158, 18:179, 19:151, 20:105
+// open: 9:3, 9:10, 9:13, 9:75, 12:70, 12:132, 14:26, 14:55, 16:25, 17:45, 17:63, 18:45, 18:74, 18:158, 18:175, 18:176, 18:179, 19:47, 19:151, 20:105
 // A private name is one class's: another class has another property under the same text, and so has the class below.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

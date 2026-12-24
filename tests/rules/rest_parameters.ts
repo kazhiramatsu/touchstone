@@ -1,4 +1,4 @@
-// open: 9:66, 10:63, 11:51, 13:7, 13:25, 15:45, 15:59, 16:74, 16:91, 17:88, 18:96, 20:158, 20:190
+// open: 9:52, 9:66, 10:53, 10:63, 11:51, 13:7, 13:25, 13:48, 13:66, 14:80, 14:98, 15:45, 15:59, 16:74, 16:91, 17:88, 17:105, 18:96, 20:158, 20:190
 // What a call hands over beyond the parameters comes to an array, a new one in each call, each argument at its index there.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

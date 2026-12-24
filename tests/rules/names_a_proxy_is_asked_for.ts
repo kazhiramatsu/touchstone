@@ -1,4 +1,4 @@
-// open: 10:78, 12:64, 12:145, 14:104, 16:80
+// open: 4:11, 10:78, 12:64, 12:145, 14:104, 16:80
 // A proxy hands over the name that it is asked for: `constructor` where the program writes `p.constructor`, though no text that the
 // program makes spells that. `instanceof` and `new` ask for `prototype`.
 class A { a = 1; }

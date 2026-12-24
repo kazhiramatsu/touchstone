@@ -1,4 +1,4 @@
-// open: 8:14, 8:30, 24:14, 24:30, 30:62, 39:62, 44:14, 44:30, 51:18, 61:14, 61:30, 67:29, 76:29, 86:14, 86:30
+// open: 8:14, 8:30, 12:12, 24:14, 24:30, 30:62, 39:62, 44:14, 44:30, 49:11, 51:18, 61:14, 61:30, 66:11, 67:29, 75:11, 76:29, 86:14, 86:30
 // What changes a property between a test of it and a read, out of sight: an error's stack that a key
 // of its own asks for, a variable that a later case or the right side of a pattern assigns first, an array's `pop`, what
 // a `Map` and a `Set` are given or lose, and the variable that a `for` goes on with.

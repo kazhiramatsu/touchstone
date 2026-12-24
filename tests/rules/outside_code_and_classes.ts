@@ -1,4 +1,4 @@
-// open: 8:11, 8:32, 8:57, 8:57, 8:63, 9:27, 9:56, 9:64, 11:43, 11:89, 13:29, 13:81, 13:91, 14:27, 14:43
+// open: 6:11, 7:11, 8:11, 8:32, 8:57, 8:57, 8:63, 9:27, 9:56, 9:64, 11:43, 11:89, 13:29, 13:81, 13:91, 14:27, 14:43
 // Code that nobody here has read has a class of the program's from an instance too. It makes instances of it with whatever it has,
 // and of classes below it, which are then given what it likes.
 // @ts-ignore

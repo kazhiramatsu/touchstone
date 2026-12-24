@@ -1,4 +1,4 @@
-// open: 16:85, 16:103, 17:67, 18:64, 19:80, 20:146, 25:71, 25:101, 26:71, 26:116, 27:76, 28:62
+// open: 16:85, 16:103, 17:67, 18:64, 19:80, 20:146, 22:80, 22:98, 25:71, 25:83, 25:101, 26:71, 26:116, 27:41, 27:76, 28:62
 // `new.target` is the class that is made an instance of, in the constructors of those above it too and in the arrow functions
 // there, and undefined in any other function; `Reflect.construct(C, args)` makes what `new C(...args)` does.
 class A { a: string = "a"; }

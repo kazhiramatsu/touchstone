@@ -1,4 +1,4 @@
-// open: 9:65, 11:50
+// open: 9:65, 11:50, 13:130
 // A listener that nobody but the library has got runs where the event comes about, and that may be where the program asks the
 // library for something else: `console.log` puts a listener of its own on the stream, and takes it away again.
 class A { a = 1; }

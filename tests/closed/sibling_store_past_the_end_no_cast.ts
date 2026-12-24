@@ -20,7 +20,7 @@ for (let k = 0; k < 2; k++) {
   const b2 = new B();
   ps.push(b1); victims.push(b2);
   for (const p of ps) if (p instanceof A) rename(p, "renamed");
-  try { out += String(b2.count()); } catch (e) { out += (e as Error).constructor.name; }
+  try { out += String(b2.count()); } catch (e) { out += String(e).split(":")[0] ?? ""; }
   out += ";";
 }
 console.log(out);

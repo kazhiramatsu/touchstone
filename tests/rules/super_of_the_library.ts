@@ -1,4 +1,4 @@
-// open: 9:23, 16:25, 16:51, 23:36, 23:79, 32:3, 35:42
+// open: 7:3, 9:23, 16:25, 16:51, 23:36, 23:79, 32:3, 35:24, 35:42, 137:5
 // What `super` names where the class above is one of the library's: its own methods, and what an error has beside them.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

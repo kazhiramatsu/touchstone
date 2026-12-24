@@ -1,4 +1,4 @@
-// open: 9:31
+// open: 7:20, 9:31
 // The descriptor that an object gives of its accessor makes another object one, under whatever name.
 class A { a = 1; }
 class B { b = 2; }

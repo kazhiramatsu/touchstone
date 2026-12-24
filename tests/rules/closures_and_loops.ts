@@ -1,4 +1,4 @@
-// open: 7:51, 7:52
+// open: 7:51, 7:52, 25:46
 // Blocks run again, variables written by the functions inside, a tested `this`.
 class P { id = 0; }
 class A extends P { a = "a"; }

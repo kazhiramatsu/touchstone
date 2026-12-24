@@ -1,3 +1,4 @@
+// open: 5:18, 6:22, 7:26, 8:27, 9:22, 10:22, 11:25, 12:27, 13:25, 14:24, 15:25, 16:28, 17:28, 18:32, 19:24, 19:75, 20:26, 20:77, 21:24, 21:75
 // The text and each position can be made by the program. The same goes for a text behind a spread.
 class A { a = 0; }
 const s = "abc";

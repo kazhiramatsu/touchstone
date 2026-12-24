@@ -1,4 +1,4 @@
-// open: 5:14, 5:34, 19:7
+// open: 5:14, 5:34, 15:8, 19:7
 // `Object.getOwnPropertySymbols` by another name lists the iterator's symbol too.
 class A { a = 1; }
 class B { b = 2; }

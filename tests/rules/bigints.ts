@@ -1,4 +1,3 @@
-// open: 
 // An operator gives a bigint where an operand is one.
 const two: any = 2n, see = (x: any): void => { console.log(typeof x, String(x)); };
 see(-two); see(~two); see(two * 3n); see(3n - two); see(two ** 2n); see(two << 1n);

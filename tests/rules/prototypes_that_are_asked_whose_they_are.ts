@@ -1,4 +1,4 @@
-// open: 8:11, 12:39
+// open: 5:11, 6:11, 8:11, 12:39
 // (and whoever is asked whose instance a prototype is has got hold of it)
 // @ts-ignore
 import { says } from "data:text/javascript,export const says = (x) => false;";

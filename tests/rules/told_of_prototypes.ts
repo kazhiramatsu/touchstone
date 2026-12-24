@@ -14,7 +14,7 @@ const made: any = Object.create(A.prototype);
 const w: A = made, found: A = Object.create({ k: new B() }).k;
 console.log(x.a, y.b, z.up, w.a, found.a);
 /* told:
-the program: 14 goals, 3 proved, 11 open
+the program: 25 goals, 14 proved, 11 open
 
   8:7  the variable `x` has to be A
       it can be Low, which inherits from something else since 7:1
@@ -32,6 +32,8 @@ the program: 14 goals, 3 proved, 11 open
       and so is open: the object of `.a` 15:29
 
   14:20  the variable `found` has to be A
+      it can be undefined
+        made 14:31
       it can be B
         made 14:50, kept in .k 14:31
       and so is open: the object of `.a` 15:34

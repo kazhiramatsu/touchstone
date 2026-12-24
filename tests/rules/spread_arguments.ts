@@ -1,4 +1,4 @@
-// open: 8:62, 9:73, 10:53, 10:164, 10:174, 11:36, 11:122, 12:153, 13:76, 14:56, 16:169, 16:181, 18:58, 18:172
+// open: 8:52, 8:62, 8:72, 9:59, 9:73, 10:53, 10:164, 10:174, 11:36, 11:62, 11:63, 11:122, 11:148, 11:149, 11:216, 11:242, 11:243, 12:153, 12:176, 13:76, 13:97, 13:121, 14:56, 14:156, 16:15, 16:103, 16:169, 16:181, 17:149, 17:149, 18:58, 18:172
 // `f(a, ...xs, b)`: what is in front of a spread goes to its parameter, the elements of an array behind it to theirs, and
 // where what follows goes nobody knows. What is no array is iterated.
 class A { a: string = "a"; }

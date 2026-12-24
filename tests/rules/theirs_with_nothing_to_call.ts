@@ -1,4 +1,4 @@
-// open: 
+// open: 11:77
 // Code from outside that has been handed nothing of the program's but plain values, and its own things, calls nothing of the
 // program's when it runs: what a test has said still holds.
 class A { a = 1; }

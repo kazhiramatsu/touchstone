@@ -1,4 +1,4 @@
-// open: 6:1, 7:75, 10:7, 15:1, 16:67, 19:7, 24:1, 25:67, 28:7, 33:1, 35:25, 38:7, 43:14, 43:30, 48:40
+// open: 6:1, 7:9, 7:75, 10:7, 15:1, 16:8, 16:67, 19:7, 24:1, 25:8, 25:67, 28:7, 33:1, 35:25, 38:7, 43:14, 43:30, 48:40
 // What a test of a number says of `x?.k`, where x may be undefined, in a function that chooses what it makes; of a
 // constant on the left; and of a property that the false sides of two tests make NaN.
 {

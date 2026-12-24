@@ -7,9 +7,11 @@ const x: A = wrong[0], y: A = new A().next().next();
 void x.a; void y;
 
 /* told:
-the program: 9 goals, 7 proved, 2 open
+the program: 11 goals, 9 proved, 2 open
 
   6:7  the variable `x` has to be A
+      it can be undefined
+        made 6:14
       it can be B
         made 5:21, an element 6:14
       and so is open: the object of `.a` 7:6
@@ -27,6 +29,15 @@ the program: 9 goals, 7 proved, 2 open
    "kind": "this",
    "name": "this",
    "asks": "A",
+   "verdict": "proved",
+   "strays": []
+  },
+  {
+   "at": "3:11",
+   "to": "3:27",
+   "kind": "field",
+   "name": "A.a",
+   "asks": "string",
    "verdict": "proved",
    "strays": []
   },
@@ -58,6 +69,15 @@ the program: 9 goals, 7 proved, 2 open
    "strays": []
   },
   {
+   "at": "4:11",
+   "to": "4:27",
+   "kind": "field",
+   "name": "B.b",
+   "asks": "string",
+   "verdict": "proved",
+   "strays": []
+  },
+  {
    "at": "6:7",
    "to": "6:22",
    "kind": "variable",
@@ -65,6 +85,12 @@ the program: 9 goals, 7 proved, 2 open
    "asks": "A",
    "verdict": "open",
    "strays": [
+    {
+     "value": "undefined",
+     "route": [
+      "made 6:14"
+     ]
+    },
     {
      "value": "B",
      "route": [
@@ -109,6 +135,13 @@ the program: 9 goals, 7 proved, 2 open
    "asks": "A",
    "verdict": "open",
    "strays": [
+    {
+     "value": "undefined",
+     "route": [
+      "made 6:14",
+      "`x` 6:7"
+     ]
+    },
     {
      "value": "B",
      "route": [

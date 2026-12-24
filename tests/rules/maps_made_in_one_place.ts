@@ -1,4 +1,4 @@
-// open: 8:47, 8:66, 9:23, 9:28
+// open: 8:7, 8:26, 8:47, 8:66, 9:13, 9:18, 9:23, 9:28
 // Each `new Map` makes a map of its own, also where one expression makes them all.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

@@ -1,4 +1,4 @@
-// open: 11:81, 13:93, 20:7, 26:1, 27:58, 27:76, 28:1, 29:7, 32:31, 33:1, 36:79, 42:46, 45:7
+// open: 7:28, 11:81, 13:93, 14:9, 14:15, 19:100, 20:7, 20:57, 20:57, 22:45, 22:46, 26:1, 27:58, 27:76, 28:1, 29:7, 32:31, 33:1, 36:79, 42:46, 45:7, 137:5
 // The prototypes of the library's classes are values as any class's is, and so are those of the program's classes below them:
 // what stands there is read, a method is taken from one and called for another, and an object inherits from one. What the
 // program puts on the prototype of a class of its own the library finds there.

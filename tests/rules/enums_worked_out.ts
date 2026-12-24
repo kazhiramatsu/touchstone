@@ -1,4 +1,4 @@
-// open: 8:78, 8:144, 10:9, 12:117, 16:70, 16:136, 18:35, 22:98
+// open: 6:65, 8:18, 8:35, 8:78, 8:144, 9:21, 9:26, 9:45, 10:9, 10:19, 12:117, 16:70, 16:136, 18:35, 22:57, 22:98
 // Members that are worked out as the enum's statement runs, and enums that a function makes anew with each call.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; } class D { d = "d"; }
 let out = "";

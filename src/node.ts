@@ -11,9 +11,10 @@ import type { PKind } from "./ir.ts";
 import { cloned, data, forgets, later, libraryCalls, libraryNews, listener, listOf, numbers, others, ownly, theirOwn, timed, unknown, type Constant, type LibraryCall, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
-type Gives = PKind | "undef" | "outside" | "numbers" | "texts" | "things";
+type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
 function give(o: Out, d: number, what: Gives): void {
   if (what === "undef") o.emit(["undef", d]);
+  else if (what === "null") o.emit(["null", d]);
   else if (what === "outside") o.emit(["outside", d]);
   else if (what === "numbers") o.emit(["nums", d]);
   else if (what === "texts" || what === "things") {
@@ -68,10 +69,10 @@ export const nodeCalls = new Map<string, LibraryCall>([
   }),
   ...of("node:url", { fileURLToPath: asks("str"), pathToFileURL: asks("outside") }),
   // (there is no output where it goes somewhere else)
-  ...of("node:child_process", { ...all(asks("outside"), "spawnSync", "spawn"), ...all(unless("numbers", "str", "undef"), "execSync", "execFileSync") }),
+  ...of("node:child_process", { ...all(asks("outside"), "spawnSync", "spawn"), ...all(unless("numbers", "str", "undef", "null"), "execSync", "execFileSync") }),
   ...of("process", {
     ...all(asks("undef"), "exit", "abort", "chdir", "emitWarning"), cwd: asks("str"), ...all(asks("num"), "uptime", "umask", "constrainedMemory", "availableMemory", "memoryUsage.rss"),
-    ...all(asks("outside"), "hrtime", "memoryUsage", "cpuUsage", "threadCpuUsage", "resourceUsage"), "hrtime.bigint": asks("other"), kill: asks("bool"), ...all(listens, "on", "once", "addListener"),
+    ...all(asks("outside"), "hrtime", "memoryUsage", "cpuUsage", "threadCpuUsage", "resourceUsage"), "hrtime.bigint": asks("big"), kill: asks("bool"), ...all(listens, "on", "once", "addListener"),
     nextTick: (o, [f, ...args], d, _said, more) => { if (f !== undefined) later(o, f, args, others(o, more)); o.emit(["undef", d]); return true; },
   }),
   ...of("Buffer", {

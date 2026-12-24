@@ -1,4 +1,4 @@
-// open: 5:42, 11:1, 12:1, 13:1, 14:1, 15:3, 16:1, 17:1
+// open: 5:9, 5:42, 5:42, 9:27, 11:1, 11:1, 12:1, 12:1, 13:1, 13:1, 14:1, 14:1, 15:3, 15:3, 16:1, 16:1, 17:1, 17:1
 // The object of a member access is asked for its class also inside the class itself, and once where it is read and stored.
 class A {
   a: string = "a"; n: number = 1; next: any; [other: string]: any;

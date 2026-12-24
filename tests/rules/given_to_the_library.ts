@@ -1,4 +1,4 @@
-// open: 8:67, 9:13, 15:50, 15:85, 19:7, 20:13, 23:50, 23:85, 28:67, 29:82, 32:17, 32:47, 32:82, 32:100
+// open: 4:11, 5:11, 8:67, 9:13, 15:50, 15:85, 17:14, 18:15, 19:7, 20:13, 23:50, 23:85, 28:67, 29:82, 32:17, 32:47, 32:82, 32:100
 // Things of the program's go to functions of the library and Node that keep them, or ask them for more than is known here.
 import { Worker } from "node:worker_threads";
 class A { a: string = "a"; }

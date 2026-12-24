@@ -1,4 +1,4 @@
-// open: 9:12, 10:34, 11:12, 12:61, 13:12, 14:38, 15:12, 16:53, 17:12, 18:48, 19:12, 20:43, 21:12, 23:53, 24:12, 25:25, 25:54, 26:12, 27:52
+// open: 6:11, 7:11, 9:12, 10:34, 11:12, 12:61, 13:12, 14:38, 15:12, 16:53, 17:12, 18:18, 18:48, 19:12, 20:43, 21:12, 23:53, 24:12, 25:1, 25:25, 25:54, 26:12, 27:22, 27:52
 // A class's prototype that the program hands to code nobody here has read may get anything there, by whatever way it is handed.
 // (The last class stays as it is.)
 // @ts-ignore

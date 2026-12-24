@@ -10,6 +10,7 @@ import { sharedNames } from "./tables.ts";
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
   temp(): number;
+  shape(keys: readonly string[]): number;
   emit(i: Instr): void;
   /** The place of one of `libraryClasses`. */
   classOf(name: string): number;
@@ -78,6 +79,13 @@ export interface Out {
 /** The names of what the library has for functions, be it in its modules, in its classes or for what it makes. */
 export const isTheirName = (k: string): boolean => THEIR_NAMES.has(k);
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
+const slot = (o: Out, of: number, k: string): number => {
+  const d = o.temp(), out = o.temp();
+  o.emit(["own", d, of, k]);
+  o.emit(["assume", out, of, ["made", "outside"], true]);
+  o.emit(["assume", d, foreign(o), ["there", out], true]);
+  return d;
+};
 export const foreign = (o: Out): number => { const d = o.temp(); o.emit(["outside", d]); return d; };
 /** What of it has come from outside, and is not one of the library's own things. */
 function fromOutside(o: Out, v: number): number {
@@ -108,7 +116,10 @@ function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through, w
   }
   const s = asked(r, "result");
   read(o, s, "done");                                     // (which a getter may give)
-  return read(o, s, "value");
+  if (through !== undefined) return read(o, s, "value");
+  const active = o.temp();
+  o.emit(["assume", active, s, ["prop", "done", ["truthy"]], false]);
+  return read(o, active, "value");
 }
 /** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
 export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?: Through, waited?: true): number {
@@ -278,13 +289,14 @@ export function shownByItself(o: Out, vs: readonly number[], symbols: number, ar
   const all = copied(o, ...vs), list = o.temp(), other = o.temp(), f = o.temp(), shown = o.temp(), depth = prim(o, "num"), given = [depth, foreign(o), foreign(o)];
   o.emit(["values", all, all]);
   o.emit(["undef", depth]);
+  o.emit(["null", depth]);
   // (what comes from outside is asked by code from there)
   const asked = where(o, programs(o, all), symbols);
   o.emit(["assume", other, asked, ["arr"], false]);
   o.emit(["callm", shown, other, CUSTOM, given]);
   o.emit(["assume", list, asked, ["arr"], true]);
   const mine = where(o, list, arrays);
-  o.emit(["index", f, mine, prim(o, "other")]);
+  o.emit(["index", f, mine, prim(o, "sym")]);
   o.emit(["call", shown, f, mine, given]);
   o.emit(["copy", all, shown]);
 }
@@ -313,7 +325,7 @@ function unnamed(o: Out, up: number): number {
   o.emit(["assume", rest, up, ["made", "literal"], false]);
   o.emit(["assume", others, rest, ["made", "outside"], false]);
   o.emit(["protoOf", last, others]);
-  o.emit(["assume", nothing, last, ["typeof", "undefined"], true]);
+  o.emit(["assume", nothing, last, ["same", nullVal(o)], true]);
   o.emit(["copy", all, where(o, others, nothing)]);
   return all;
 }
@@ -442,6 +454,7 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   for (const t of ["object", "function"]) o.emit(["assume", object, mine, ["typeof", t], true]);
   o.emit(["assume", notObject, mine, ["typeof", "object"], false]);
   o.emit(["assume", prim, notObject, ["typeof", "function"], false]);
+  o.emit(["assume", prim, mine, ["same", nullVal(o)], true]);
   o.emit(["set", p, VALUES, prim]);
   o.emit(["assume", plain, object, ["has", "then"], false]);
   o.emit(["set", p, VALUES, plain]);
@@ -481,13 +494,13 @@ function ownConstructor(o: Out, p: number): void {
 export function awaited(o: Out, v: number): number {
   const w = promised(o);
   settle(o, w, v);
-  return read(o, w.p, VALUES);
+  return slot(o, w.p, VALUES);
 }
 /** What a promise gives on to what `then` makes of it: what the functions return, and where `onFulfilled` is no function
  *  the value. What is thrown is what `onRejected` gets. */
 function chained(o: Out, self: number, f: number, g: number, d: number): void {
   ownConstructor(o, self);
-  const r = promised(o), v = read(o, self, VALUES), caught = o.temp(), notFn = o.temp(), on = o.temp();
+  const r = promised(o), v = slot(o, self, VALUES), caught = o.temp(), notFn = o.temp(), on = o.temp();
   o.emit(["catch", caught]);
   settle(o, r, calledLater(o, f, [v]));
   settle(o, r, calledLater(o, g, [caught]));
@@ -585,7 +598,7 @@ const all = (o: Out, args: number[], d: number, ...kinds: PKind[]): boolean => {
 /** Its arguments become primitives, its result is a number. */
 const toNumber: LibraryCall = (o, args, d) => all(o, args, d, "num");
 const toString: LibraryCall = (o, args, d) => all(o, args, d, "str");
-const toBigInt: LibraryCall = (o, args, d) => all(o, args, d, "other");
+const toBigInt: LibraryCall = (o, args, d) => all(o, args, d, "big");
 const toBoolean: LibraryCall = (o, args, d) => all(o, args, d, "bool");
 
 const math = Object.fromEntries(
@@ -624,7 +637,7 @@ export const listOf = (o: Out, x: number): number => { const r = made(o); o.emit
 /** What a text of JSON says that is written out in the program. */
 function written(o: Out, x: unknown): number {
   const d = o.temp();
-  if (x === null) o.emit(["undef", d]);
+  if (x === null) o.emit(["null", d]);
   else if (typeof x !== "object") o.emit(["const", d, typeof x === "string" ? "str" : typeof x === "number" ? "num" : "bool", String(x)]);
   else {
     o.emit([Array.isArray(x) ? "arr" : "obj", d]);
@@ -638,7 +651,7 @@ function parsed(o: Out): { v: number; holder: number } {
   const v = o.temp(), object = o.temp(), holder = made(o);
   o.emit(["obj", object]);
   for (const k of ["str", "num", "bool"] as const) o.emit(["prim", v, k]);
-  o.emit(["undef", v]);
+  o.emit(["null", v]);
   o.emit(["putElem", holder, v]);
   o.emit(["copy", holder, object]);
   o.emit(["copy", v, holder]);
@@ -734,9 +747,13 @@ const arrayOf: LibraryCall = (o, args, d, _said, more) => {
 };
 const array: LibraryCall = (o, args, d, said, more) => {
   if (args.length !== 1) return arrayOf(o, args, d, said, more);
-  const one = o.temp();
+  const one = o.temp(), num = o.temp(), hole = o.temp();
   o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);
-  return arrayOf(o, [one], d, said);
+  o.emit(["assume", num, args[0]!, ["typeof", "number"], true]);
+  o.emit(["assume", hole, undef(o), ["there", num], true]);
+  arrayOf(o, [one], d, said);
+  o.emit(["putElem", d, hole]);
+  return true;
 };
 
 export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView"];
@@ -779,14 +796,16 @@ const clone: LibraryCall = (o, [from, options], d) => {
   // (the outside part of a copy still holds nothing the program made. Numbers in a view stay numbers)
   for (const [v, to] of [[all, copies], [from, d]] as const) {
     for (const t of ["undefined", "boolean", "number", "bigint", "string"]) o.emit(["assume", to, v, ["typeof", t], true]);
+    o.emit(["assume", to, v, ["same", nullVal(o)], true]);
     for (const k of ["outside", "numbers"] as const) o.emit(["assume", to, v, ["made", k], true]);
-    const items = o.temp(), literal = o.temp(), thing = o.temp(), other = o.temp();
+    const items = o.temp(), literal = o.temp(), thing = o.temp(), nonNull = o.temp(), other = o.temp();
     o.emit(["assume", items, v, ["arr"], true]);
     o.emit(["copy", to, where(o, array, items)]);
     o.emit(["assume", literal, v, ["made", "literal"], true]);
     o.emit(["copy", to, where(o, object, literal)]);
     o.emit(["assume", thing, v, ["made", "literal"], false]);
-    o.emit(["assume", other, thing, ["typeof", "object"], true]);
+    o.emit(["assume", nonNull, thing, ["same", nullVal(o)], false]);
+    o.emit(["assume", other, nonNull, ["typeof", "object"], true]);
     let rest = other;
     for (const { is, q } of kept) {
       const one = o.temp(), no = o.temp();
@@ -861,7 +880,7 @@ const proxied: LibraryCall = (o, [to, by], d) => {
     // (what is found there may be the library's: that everything from outside has under these names in any case)
     const others = o.temp(), mine = o.temp();
     for (const k of new Set(more)) o.emit(["const", others, "str", k]);
-    if (ASKING.includes(m)) for (const k of SYMBOLS.values()) o.emit(["const", others, "other", k]);
+    if (ASKING.includes(m)) for (const k of SYMBOLS.values()) o.emit(["const", others, "sym", k]);
     o.emit(["assume", mine, asked(others), ["made", "shared"], false]);
     o.emit(["lib", o.temp(), [mine]]);
   }
@@ -979,7 +998,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     for (const t of ["object", "function"]) o.emit(["assume", from, proto, ["typeof", t], true]);
     o.emit(["assume", other, proto, ["typeof", "object"], false]);
     o.emit(["assume", none, other, ["typeof", "function"], false]);
-    o.emit(["copy", from, where(o, undef(o), none)]);
+    o.emit(["assume", none, proto, ["same", nullVal(o)], true]);
+    o.emit(["copy", from, where(o, nullVal(o), none)]);
     o.emit(["assume", mine, f, ["made", "outside"], false]);
     o.emit(["new", made, mine, [], applied(o, list)]);
     below(o, made, from);
@@ -1061,7 +1081,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   },
   "Array.of": arrayOf,
   BigInt: toBigInt, "BigInt.asIntN": toBigInt, "BigInt.asUintN": toBigInt,
-  Symbol: (o, args, d) => all(o, args, d, "other"), "Symbol.for": (o, args, d) => all(o, args, d, "other"),
+  Symbol: (o, args, d) => all(o, args, d, "sym"), "Symbol.for": (o, args, d) => all(o, args, d, "sym"),
   "Symbol.keyFor": (o, _args, d) => { o.emit(["prim", d, "str"]); o.emit(["undef", d]); return true; },
   "Date.UTC": toNumber, "Date.parse": toNumber, Date: (o, _args, d) => { o.emit(["prim", d, "str"]); return true; },
   encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString, atob: toString, btoa: toString,
@@ -1126,7 +1146,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
 export type Constant = PKind | "outside" | ((o: Out, d: number) => void);
 export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
-  ...Object.fromEntries([...SYMBOLS.keys()].map((k): [string, Constant] => [`Symbol.${k}`, "other"])),
+  ...Object.fromEntries([...SYMBOLS.keys()].map((k): [string, Constant] => [`Symbol.${k}`, "sym"])),
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",
@@ -1149,12 +1169,10 @@ const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)])
 const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
 const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
-/** What of the value is neither undefined, null nor false. (0 and an empty text are there, which is more than is true.) */
+/** What of the value is truthy (`Boolean(v)`). */
 function holds(o: Out, v: number): number {
-  const d = objectsOf(o, v), some = o.temp(), no = o.temp();
-  for (const t of ["boolean", "number", "string", "bigint"]) o.emit(["assume", some, v, ["typeof", t], true]);
-  o.emit(["const", no, "bool", "false"]);
-  o.emit(["assume", d, some, ["same", no], false]);
+  const d = o.temp();
+  o.emit(["assume", d, v, ["truthy"], true]);
   return d;
 }
 /** No rule where something stands at x: the library makes a function that says so, and calls it only then. */
@@ -1216,11 +1234,11 @@ const librarySymbols = (o: Out, v: number): void => {
  *  lower.ts), and of those that a proxy's trap was told this says which they are. (What gives it an accessor under a name that is worked
  *  out gives it a value there, too: `defined`.) */
 function ownSymbolsOf(o: Out, v: number | undefined): number {
-  const all = prim(o, "other");
+  const all = prim(o, "sym");
   if (v !== undefined && o.proxies) for (const k of SYMBOLS.values()) {
     const own = o.temp(), symbol = o.temp();
     o.emit(["own", own, v, k]);
-    o.emit(["const", symbol, "other", k]);
+    o.emit(["const", symbol, "sym", k]);
     o.emit(["copy", all, where(o, symbol, own)]);
   }
   return all;
@@ -1402,6 +1420,7 @@ function descriptor(o: Out, v: number, key: number | undefined, k: string | unde
 /** By this one tells the function that asks one from outside for what an accessor gives. */
 const ASKS = "\ue001asks";
 const undef = (o: Out): number => { const x = o.temp(); o.emit(["undef", x]); return x; };
+const nullVal = (o: Out): number => { const x = o.temp(); o.emit(["null", x]); return x; };
 const coerce = (o: Out, args: (number | undefined)[]): void => { for (const a of args) if (a !== undefined) o.emit(["coerce", a]); };
 /** A new array, made by this call. */
 const made = (o: Out): number => { const r = o.temp(); o.emit(["arr", r]); return r; };
@@ -1421,7 +1440,7 @@ const finds: ArrayCall = (o, a, args, d) => {
   o.emit(["copy", d, x]);
 };
 const puts: ArrayCall = (o, a, args, d) => { for (const v of args) o.emit(["putElem", a, v]); o.emit(["prim", d, "num"]); };
-const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["elem", d, a]); };
+const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["undef", d]); o.emit(["elem", d, a]); };
 /** The same, and the others move. */
 const moving = (f: ArrayCall): ArrayCall => (o, a, args, d) => { moves(o, a); f(o, a, args, d); };
 /** Compared with ===; only the start index becomes a number. (The elements are read all the same, and one may have a getter.) */
@@ -1444,7 +1463,7 @@ const asks = (o: Out, a: number, args: number[]): void => {
 };
 
 /** `[a, b]` */
-const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.emit(["set", e, "0", a]); o.emit(["set", e, "1", b]); return e; };
+const pair = (o: Out, a: number, b: number): number => { const e = made(o); o.emit(["define", e, "0", a]); o.emit(["define", e, "1", b]); return e; };
 /** What goes through the values one by one goes to `d`. */
 const through = (o: Out, values: number, d: number, by = EACH): void => { o.emit(["new", d, o.classOf(by), []]); o.emit(["set", d, VALUES, values]); };
 
@@ -1639,7 +1658,7 @@ function byItsSymbol(o: Out, s: number, what: number, other: number | undefined,
   //  reads, also one that nobody has)
   o.emit(["get", m, mine, BY_A_SYMBOL]);
   // (and one that a test has said is a symbol is stored as any symbol is, under a number)
-  o.emit(["index", m, mine, prim(o, "other")]);
+  o.emit(["index", m, mine, prim(o, "sym")]);
   o.emit(["call", r, m, mine, [s, other ?? undef(o)]]);
   o.emit(["copy", d, r]);
 }
@@ -1685,7 +1704,7 @@ export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   indexOf: converted("num", 2), lastIndexOf: converted("num", 2),
   includes: converted("bool", 2), startsWith: converted("bool", 2), endsWith: converted("bool", 2),
   // (a group that is not there is undefined among the parts)
-  split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); o.emit(["putElem", r, undef(o)]); o.emit(["copy", d, r]); },
+  split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); if (args[0] !== undefined) { const obj = o.temp(), u = o.temp(); o.emit(["assume", obj, args[0], ["typeof", "object"], true]); o.emit(["assume", u, undef(o), ["there", obj], true]); o.emit(["putElem", r, u]); } o.emit(["copy", d, r]); },
   match: matches(false), matchAll: matches(true), search: matches(false), replace: replaces,
   replaceAll: (o, s, args, d) => {
     if (args[0] !== undefined) o.emit(["coerce", read(o, args[0], "flags")]);
@@ -1761,15 +1780,22 @@ const asking = (params: number, then: (o: Out, x: number, r: number, d: number) 
   o.emit(["call", r, args[0]!, undef(o), [x, prim(o, "num")]]);
   then(o, x, r, d);
 }];
+const boolVal = (o: Out, v: boolean): number => { const x = o.temp(); o.emit(["const", x, "bool", String(v)]); return x; };
 /** What `next()` gives: an object, a new one each time. */
-const step = (value: (o: Out, self: number) => number): LibraryFunction => [0, (o, self, _args, d) => { o.emit(["obj", d]); o.emit(["set", d, "value", value(o, self)]); o.emit(["set", d, "done", prim(o, "bool")]); }];
-const next = step((o, self) => read(o, self, VALUES));
+const step = (value: (o: Out, self: number) => number, doneValue: (o: Out, self: number) => number = undef): LibraryFunction => [0, (o, self, _args, d) => {
+  const sh = o.shape(["done", "value"]), a = o.temp(), b = o.temp();
+  o.emit(["obj", a, sh]); o.emit(["set", a, "value", value(o, self)]); o.emit(["set", a, "done", boolVal(o, false)]);
+  o.emit(["obj", b, sh]); o.emit(["set", b, "value", doneValue(o, self)]); o.emit(["set", b, "done", boolVal(o, true)]);
+  o.emit(["copy", d, a]); o.emit(["copy", d, b]);
+}];
+const next = step((o, self) => slot(o, self, VALUES));
+const genNext = step((o, self) => slot(o, self, VALUES), (o, self) => copied(o, slot(o, self, VALUES), undef(o)));
 /** What a generator gives when it goes on: what it yields or returns, or what an iterator gives that its `yield*` goes through,
  *  which is an object (or `yield*` has thrown). */
 const resumed = (o: Out, self: number, d: number): void => {
   // (what it makes is filled in apart from what it passes on)
   const made = o.temp();
-  next[1](o, self, [], made);
+  genNext[1](o, self, [], made);
   o.emit(["copy", d, made]);
   const passed = read(o, self, PASSED);
   for (const t of ["object", "function"]) o.emit(["assume", d, passed, ["typeof", t], true]);
@@ -1779,7 +1805,7 @@ const resumed = (o: Out, self: number, d: number): void => {
 const ended = (o: Out, self: number): number => { const some = o.temp(), r = o.temp(); o.emit(["assume", some, self, ["has", "return"], true]); o.emit(["callm", r, some, "return", []]); return r; };
 const promisedStep = (o: Out, self: number, d: number): void => {
   const r = promised(o), made = o.temp();
-  next[1](o, self, [], made);
+  genNext[1](o, self, [], made);
   settle(o, r, made);
   o.emit(["copy", d, r.p]);
 };
@@ -1800,7 +1826,7 @@ const held: LibraryClass["methods"] = [
 /** `a.union(b)` and the like. What stands at b may be anything with a size, a `has` and a `keys`: it is asked for each value that
  *  a has, or for its keys, which are gone through. What comes is one of the library's own sets, whatever a is, or a truth. */
 const together = (gives: "ours" | "both" | "truth"): LibraryFunction => [1, (o, self, [b], d) => {
-  const other = o.temp(), it = o.temp(), ours = read(o, self, VALUES);
+  const other = o.temp(), it = o.temp(), ours = slot(o, self, VALUES);
   o.emit(["assume", other, b!, ["has", "size"], true]);
   o.emit(["coerce", read(o, other, "size")]);
   o.emit(["callm", o.temp(), other, "has", [ours]]);
@@ -1813,7 +1839,7 @@ const together = (gives: "ours" | "both" | "truth"): LibraryFunction => [1, (o, 
   o.emit(["copy", d, made]);
 }];
 /** `m.forEach(f, t)` */
-const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [read(o, self, VALUES), read(o, self, key), self]]); o.emit(["undef", d]); }];
+const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o.emit(["call", o.temp(), f!, t!, [slot(o, self, VALUES), slot(o, self, key), self]]); o.emit(["undef", d]); }];
 
 /** An error's own property, which no accessor of a class below sees being made. */
 const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define", e, k, v]);
@@ -1851,10 +1877,10 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [],
     ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }) }]),
   ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
-    [["keys"], each((o, self) => read(o, self, KEYS))], [["values"], each((o, self) => read(o, self, VALUES))],
-    [["entries", ITERATOR], each((o, self) => pair(o, read(o, self, KEYS), read(o, self, VALUES)))]] }],
+    [["keys"], each((o, self) => slot(o, self, KEYS))], [["values"], each((o, self) => slot(o, self, VALUES))],
+    [["entries", ITERATOR], each((o, self) => pair(o, slot(o, self, KEYS), slot(o, self, VALUES)))]] }],
   ["Set", { tagged: true, outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],
-    [["values", "keys", ITERATOR], each((o, self) => read(o, self, VALUES))], [["entries"], each((o, self) => pair(o, read(o, self, VALUES), read(o, self, VALUES)))],
+    [["values", "keys", ITERATOR], each((o, self) => slot(o, self, VALUES))], [["entries"], each((o, self) => pair(o, slot(o, self, VALUES), slot(o, self, VALUES)))],
     [["union", "symmetricDifference"], together("both")], [["intersection", "difference"], together("ours")], [["isSubsetOf", "isSupersetOf", "isDisjointFrom"], together("truth")]] }],
   // (asked for its text of JSON it asks itself for its `toISOString`)
   ["Date", { outside: true, statics: ["now", "parse", "UTC"], ctor: [7, (o, _self, args) => coerce(o, args)], methods: [
@@ -1868,13 +1894,14 @@ export const libraryClasses = new Map<string, LibraryClass>([
       const r = o.temp();
       for (const k of ["toString", "valueOf"]) o.emit(["callm", r, self, k, []]);
       for (const t of ["undefined", "string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", d, r, ["typeof", t], true]);
+      o.emit(["assume", d, r, ["same", nullVal(o)], true]);
     }]],
     [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["undef", d]); }]],
   ] }],
   // (only a buffer can stand behind a view: it comes from outside, and the offset and length become numbers)
   ["DataView", { tagged: true, outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],
     getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
-    methods: [...viewMethods(numbersOfView, "num"), ...viewMethods(bigintsOfView, "other")] }],
+    methods: [...viewMethods(numbersOfView, "num"), ...viewMethods(bigintsOfView, "big")] }],
   ["TextEncoder", { tagged: true, getters: [["encoding", gives("str")]], methods: [
     [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
     [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
@@ -2004,7 +2031,7 @@ borrow("Object", "valueOf", (o, a, _args, d) => o.emit(["copy", d, boxed(o, a)])
 borrow("Object", "hasOwnProperty", asksKey);
 borrow("Object", "propertyIsEnumerable", asksKey);
 borrow("Object", "isPrototypeOf", saysYesOrNo);
-borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "str"]); o.emit(["undef", d]); });
+borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "str"]); o.emit(["null", d]); });
 // (every numeric view has the same fill. Both bounds and the value can run code)
 for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
   coerce(o, args.slice(0, 3));
@@ -2038,7 +2065,7 @@ for (const k of ["toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd", "
   borrow("String", k, (o, a, _args, d) => { o.emit(["coerce", a]); o.emit(["prim", d, k === "isWellFormed" ? "bool" : "str"]); });
 }
 for (const [k, method] of numericCalls) if (!Object.hasOwn(keyMethods, k)) borrow("Number", k, method);
-for (const [name, kind] of [["String", "str"], ["Boolean", "bool"], ["Number", "num"], ["BigInt", "other"], ["Symbol", "other"]] as const) {
+for (const [name, kind] of [["String", "str"], ["Boolean", "bool"], ["Number", "num"], ["BigInt", "big"], ["Symbol", "sym"]] as const) {
   borrow(name, "valueOf", (o, _a, _args, d) => o.emit(["prim", d, kind]));
   if (name !== "Number") borrow(name, "toString", converted("str", name === "BigInt" ? 1 : 0));
 }

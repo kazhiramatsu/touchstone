@@ -1,4 +1,4 @@
-// open: 6:17, 7:17, 9:31, 11:31
+// open: 4:11, 6:17, 7:17, 9:31, 11:31
 // `Object.create` and `Object.defineProperties` put what they are given under any name that stands there, those too that no text
 // spells which is made as the program runs.
 class A { a = 1; }

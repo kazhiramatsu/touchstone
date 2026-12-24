@@ -1,4 +1,4 @@
-// open: 8:134, 9:127, 10:141, 11:143, 12:139, 13:120, 14:125, 15:105, 16:166
+// open: 8:87, 8:134, 9:78, 9:127, 10:44, 10:93, 10:141, 11:96, 11:143, 12:91, 12:139, 13:29, 13:29, 13:72, 13:120, 14:77, 14:125, 15:65, 15:105, 16:70, 16:122, 16:166
 // Whoever has the object of an enum may store there: by another name, by a pattern, a loop, or as it is given away.
 // Node's own translation does otherwise: it writes a member's value where the member is read.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; } class D { d = "d"; } class F { f = "f"; } class G { g = "g"; } class H { h = "h"; }

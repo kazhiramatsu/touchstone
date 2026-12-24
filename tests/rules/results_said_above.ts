@@ -1,4 +1,4 @@
-// open: 13:28, 14:41, 16:23, 17:126, 19:57, 20:121, 21:43
+// open: 13:28, 13:94, 14:41, 16:23, 17:126, 19:57, 20:121, 21:43
 // What a method gives is asked for what the class and the interfaces above it say of it, where it says nothing itself. (What
 // it does say is what is asked, be it `any`: TypeScript has held it against them.)
 class A { v: number = 1; }
@@ -23,17 +23,21 @@ class D9 implements I9 { m(x: any) { return x; } } interface I9 extends D9 { n?(
 console.log("", out);
 
 /* told:
-the program: 60 goals, 43 proved, 10 never reached, 7 open
+the program: 72 goals, 53 proved, 11 never reached, 8 open
 
   13:28  the result of `D1.m` has to be A
       it can be B
         made 13:50
 
+  13:94  the result of `D1.o` has to be string | A
+      it can be B
+        made 13:116
+
   14:41  the result of `D2.m` has to be A
       it can be B
         made 14:54
 
-  16:23  the result of `D4.m` has to be `B & A`, which nothing in the program is
+  16:23  the result of `D4.m` has to be B & A
       it can be B
         made 16:45
 
@@ -45,11 +49,11 @@ the program: 60 goals, 43 proved, 10 never reached, 7 open
       it can be B
         made 19:79
 
-  20:121  the result of `D8.m` has to be A or B
+  20:121  the result of `D8.m` has to be A | B
       it can be the object made at 20:134
         made 20:134
 
-  21:43  the result of `D7.m` has to be `A & B`, which nothing in the program is
+  21:43  the result of `D7.m` has to be B & A
       it can be A
         made 21:56
 */

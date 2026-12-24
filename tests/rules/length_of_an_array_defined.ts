@@ -1,4 +1,4 @@
-// open: 13:7, 15:7, 18:7, 21:7
+// open: 9:7, 13:7, 14:101, 14:102, 15:7, 18:7, 21:7
 // An array has its length from the beginning: `Object.defineProperty` makes it another number, which it asks the value for, and gives it no
 // accessor. Whatever else is behind the same expression gets a property like any other.
 class A { a = 1; }

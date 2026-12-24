@@ -21,6 +21,6 @@ function size(a: A): number {
 function run(): string {
   const x: A | Plain = pick("a");
   if (!(x instanceof A)) return "no A";
-  try { return String(size(x)) + " " + String(x.items.length); } catch (e) { return (e as Error).constructor.name; }
+  try { return String(size(x)) + " " + String(x.items.length); } catch (e) { return String(e).split(":")[0] ?? ""; }
 }
 console.log(new A().count(), run());

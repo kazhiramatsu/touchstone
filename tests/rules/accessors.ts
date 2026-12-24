@@ -1,4 +1,4 @@
-// open: 21:23, 21:55, 21:101, 22:50, 26:47, 32:79, 33:30, 35:9, 35:85, 37:184, 38:78, 38:124, 38:169, 41:70
+// open: 21:9, 21:23, 21:37, 21:55, 21:99, 21:101, 21:126, 22:50, 22:145, 22:171, 24:74, 24:137, 26:47, 26:83, 31:77, 32:79, 33:30, 33:47, 35:9, 35:85, 37:171, 37:184, 37:197, 38:78, 38:124, 38:169, 41:70
 // What an accessor gives is what its function gives at that time, and what is stored there is given to the other one. Each
 // `ok` is an A and each `no` a B.
 class A { a: string = "a"; kind: string = "a"; }

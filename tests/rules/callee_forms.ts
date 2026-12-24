@@ -1,4 +1,4 @@
-// open: 5:3
+// open: 5:3, 5:3, 5:31, 8:7, 8:15, 8:15, 10:7, 11:13
 // `(a.m)()` and `a.m!()` call m with a for `this`; a method read first and called later has none.
 class A {
   n = 1;

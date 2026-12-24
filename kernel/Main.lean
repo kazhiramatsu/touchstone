@@ -33,11 +33,12 @@ def checked (p : Program) (c : Cert) : Bool := checkBy (if c.ctxs.size < 2000 th
 theorem checked_eq (p : Program) (c : Cert) : checked p c = check p c := by
   unfold checked; split <;> exact checkBy_eq (by decide) p c
 
-def answer (p : Program) (c : Cert) (goals : List (PlaceId × List ClassId)) : Json :=
+def answer (p : Program) (c : Cert) (goals : List (PlaceId × TypeId)) : Json :=
   if checked p c then
     -- (`proved p c`, gone through once for all of the goals)
     let proved := provedIn p c (everywhere c)
-    .mkObj [("accepted", .bool true), ("proved", .arr (goals.map fun (q, cs) => .bool (proved q cs)).toArray)]
+    .mkObj [("accepted", .bool true), ("proved", .arr (goals.map fun (q, tid) => .bool (proved q tid)).toArray),
+      ("wellFormed", .bool (wellFormed p c))]
   else
     .mkObj [("accepted", .bool false),
       ("refused", .arr ((refusals p c).map fun (f, n) => .arr #[Json.ofNat f, Json.ofNat n]).toArray)]
@@ -46,14 +47,15 @@ def run (command file : String) : IO UInt32 := do
   try
     let h ← IO.FS.Handle.mk file .read
     let p ← Json.program h
-    let answer ← if command == "echo" then pure (Json.ofProgram p) else do
+    let (res, echoed) ← if command == "echo" then pure (Json.ofProgram p, none) else do
       let goals ← Json.all h "goals" Json.goal
       let c ← Json.cert h
       let p ← keep p
       let c ← keep c
-      pure (answer p c goals.toList)
+      pure (answer p c goals.toList, if command == "check-echo" then some (Json.ofProgram p) else none)
     unless (← h.getLine).isEmpty do throw (.userError "there is more than that")
-    IO.println answer.compress
+    IO.println res.compress
+    if let some e := echoed then IO.println e.compress
     return 0
   catch e =>
     IO.eprintln s!"touchstone-kernel: {file}: {e}"
@@ -62,7 +64,8 @@ def run (command file : String) : IO UInt32 := do
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["check", file] => run "check" file
+  | ["check-echo", file] => run "check-echo" file
   | ["echo", file] => run "echo" file
   | _ =>
-    IO.eprintln "usage: touchstone-kernel check|echo FILE"
+    IO.eprintln "usage: touchstone-kernel check|check-echo|echo FILE"
     return 2

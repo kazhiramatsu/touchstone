@@ -1,4 +1,4 @@
-// open: 10:106, 11:112
+// open: 10:106, 11:112, 12:118
 // What stands between brackets is made a text, and where that is a proxy its trap runs, whoever is asked for something by the name.
 class A { a = 1; }
 class B { b = 2; }

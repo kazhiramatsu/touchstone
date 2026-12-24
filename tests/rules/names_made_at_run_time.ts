@@ -1,4 +1,4 @@
-// open: 8:34, 9:47, 9:59, 9:171, 11:70, 11:122, 12:27, 12:102, 13:47, 13:83, 13:193, 15:27, 17:44, 17:106, 17:118, 18:66, 18:141, 20:102, 20:294
+// open: 8:34, 8:99, 8:143, 9:47, 9:59, 9:171, 11:70, 11:122, 12:27, 12:102, 13:47, 13:83, 13:193, 13:216, 15:27, 15:215, 17:44, 17:106, 17:118, 18:66, 18:141, 20:102, 20:294
 // A name that is made as the program runs may be any that the object has, and what is stored under one may be read by any.
 // (Each `o` is an object of its own.) A number is the name of no method.
 class A { a: string = "a"; }

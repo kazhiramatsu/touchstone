@@ -1,4 +1,4 @@
-// open: 11:32, 12:32, 13:32, 15:32, 17:33, 17:47, 17:54, 20:32, 21:7, 23:49
+// open: 6:11, 7:11, 11:32, 12:32, 13:32, 15:32, 17:33, 17:47, 17:54, 20:32, 21:7, 23:49
 // `instanceof` with a class from outside and of what comes from there: what outside code has made with its own class, or with
 // one that it has been given, and what an object says for itself by `[Symbol.hasInstance]`.
 // @ts-ignore

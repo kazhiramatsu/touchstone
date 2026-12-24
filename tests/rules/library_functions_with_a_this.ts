@@ -1,4 +1,4 @@
-// open: 8:7, 12:68, 12:104, 17:7, 17:22, 17:37, 17:63, 21:7, 21:44, 25:7, 25:71, 26:52, 27:37, 28:36
+// open: 8:7, 12:7, 12:15, 12:68, 12:76, 12:104, 17:7, 17:22, 17:37, 17:63, 17:105, 21:7, 21:44, 25:7, 25:71, 26:52, 27:37, 28:36, 29:13, 29:33, 29:56
 // `call`, `apply` and `bind` of what the library has: of a name, of a method read from a literal, an array or a text, and of what
 // one of the library's classes gives.
 class A { a = 1; }

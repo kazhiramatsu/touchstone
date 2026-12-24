@@ -1,4 +1,4 @@
-// open: 8:29, 20:76
+// open: 8:9, 8:19, 8:29, 8:39, 8:49, 8:77, 8:99, 8:128, 14:10, 16:45, 20:58, 20:67, 20:76, 20:85, 20:102, 20:121, 20:162
 // An enum is an object: a number's member stands under the number too, and whoever has the object may store there.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; }
 let out = "";

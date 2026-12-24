@@ -1,4 +1,4 @@
-// open: 14:26
+// open: 11:11, 13:26, 14:26
 // A proxy's trap is told by which symbol the library asks. The program may put something under it that says of anything that it is an
 // instance: it need not be one after `instanceof` then (here an object becomes the
 // symbol, where it is the name of a property).

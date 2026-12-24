@@ -1,4 +1,4 @@
-// open: 8:7
+// open: 6:11, 7:34, 8:7
 // The class whose instance it is to be goes to a constructor that nobody has read: as `new.target`.
 // @ts-ignore
 import { F } from "data:text/javascript,export function F() { this.made = new.target; }";

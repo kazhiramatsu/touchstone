@@ -1,4 +1,4 @@
-// open: 15:9, 15:47, 17:161
+// open: 10:10, 10:13, 15:9, 15:21, 15:47, 17:161, 137:5
 // What a class has beside what is asked of it: each line is one thing that the translation could say otherwise unseen.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

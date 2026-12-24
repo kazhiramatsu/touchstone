@@ -1,27 +1,29 @@
 // The type IR as text, for people.
-import type { Instr, Test } from "./ir.ts";
+import { formatTy, type Instr, type Test } from "./ir.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 
 export function show(l: Lowered): string {
   const { fns, classes } = l.program;
-  const goal = (q: number): string => { const g = l.places[q]!.goal; return g ? ` : ${g.map((c) => classes[c]!.name).join("|")}` : ""; };
+  const goal = (q: number): string => { const g = l.places[q]!.goal; return g !== undefined ? ` : ${formatTy(l.program, g, l.typeNames, l.copies)}` : ""; };
   const p = (q: number): string => (l.places[q]!.kind === "value" ? `%${q}` : `${l.places[q]!.name.replace(/\s+/g, "_")}%${q}`);
   const ps = (qs: number[], more?: number): string => [...qs.map(p), ...(more === undefined ? [] : [`...${p(more)}`])].join(", ");
-  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "same" ? `=== ${p(t[1])}` : t[0] === "there" ? `there is ${p(t[1])}` : t[0] === "value" ? (t[1] === "bits" ? `& ${t[2]} === ${t[3]}` : `>= ${t[2]}`) : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "number" ? (t[2] === "bits" ? `(.${t[1]} & ${t[3]}) === ${t[4]}` : `.${t[1]} >= ${t[3]}`) : t[0] === "typeof" ? `a typeof ${t[1]}` : t[0] === "made" ? `made as ${t[1]}` : "an array");
+  const test = (t: Test): string => (t[0] === "inst" ? `instanceof ${p(t[1])}` : t[0] === "has" ? `has .${t[1]}` : t[0] === "same" ? `=== ${p(t[1])}` : t[0] === "there" ? `there is ${p(t[1])}` : t[0] === "value" ? (t[1] === "bits" ? `& ${t[2]} === ${t[3]}` : `>= ${t[2]}`) : t[0] === "tag" ? `.${t[1]} === ${p(t[2])}` : t[0] === "number" ? (t[2] === "bits" ? `(.${t[1]} & ${t[3]}) === ${t[4]}` : `.${t[1]} >= ${t[3]}`) : t[0] === "prop" ? `.${t[1]} is ${t[2][0] === "truthy" ? "truthy" : t[2][0] === "typeof" ? `typeof ${t[2][1]}` : t[2][0] === "arr" ? "an array" : `instanceof ${p(t[2][1])}`}` : t[0] === "typeof" ? `a typeof ${t[1]}` : t[0] === "truthy" ? "truthy" : t[0] === "made" ? `made as ${t[1]}` : "an array");
   const text = (i: Instr): string => {
     switch (i[0]) {
       case "prim": return `${p(i[1])} = ${i[2]}`;
-      case "const": return `${p(i[1])} = ${i[2] === "str" ? JSON.stringify(i[3]) : i[3]}`;
+      case "const": return `${p(i[1])} = ${i[2] === "str" ? JSON.stringify(i[3]) : i[2] === "big" ? `${i[3]}n` : i[3]}`;
       case "undef": return `${p(i[1])} = undefined`;
+      case "null": return `${p(i[1])} = null`;
       case "op": return `${p(i[1])} = ${i[3] ? "plus" : "op"} ${ps(i[2])}`;
       case "bitwise": return `${p(i[1])} = ${p(i[2])} ${i[4]} ${p(i[3])}`;
       case "update": return `${p(i[1])} = ${p(i[2])}.${i[3]} ${i[5]}= ${p(i[4])}`;
       case "fn": return `${p(i[1])} = function ${fns[i[2]]!.name}`;
       case "cls": return `${p(i[1])} = class ${classes[i[2]]!.name}${i[3] === null ? "" : ` extends ${p(i[3])}`}`;
-      case "obj": return `${p(i[1])} = {}`;
+      case "obj": return `${p(i[1])} = {}${i[2] ? ` (${l.program.shapes[i[2]]!.join(", ")})` : ""}`;
       case "arr": return `${p(i[1])} = []`;
       case "outside": return `${p(i[1])} = outside`;
+      case "typed": return `${p(i[1])} = typed ${formatTy(l.program, i[2], l.typeNames, l.copies)}`;
       case "nums": return `${p(i[1])} = numbers`;
       case "lib": return `${p(i[1])} = library(${ps(i[2])})`;
       case "copy": return `${p(i[1])} = ${p(i[2])}${goal(i[1]) && `      goal${goal(i[1])}`}`;

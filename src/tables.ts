@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { HAS_INSTANCE, ITERATOR, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program } from "./ir.ts";
+import { HAS_INSTANCE, ITERATOR, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program, type Ty } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -13,7 +13,7 @@ export const stringMembers = new Set(["length", "anchor", "at", "big", "blink", 
   "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase",
   ITERATOR]);
 /** The members of each kind of primitive besides the objects'. */
-export const primMembers: Record<PKind, ReadonlySet<string>> = { str: stringMembers, num: new Set(["toExponential", "toFixed", "toPrecision"]), bool: new Set(), other: new Set(["description", TO_PRIMITIVE, TO_STRING_TAG]) };
+export const primMembers: Record<PKind, ReadonlySet<string>> = { str: stringMembers, num: new Set(["toExponential", "toFixed", "toPrecision"]), bool: new Set(), big: new Set([TO_STRING_TAG]), sym: new Set(["description", TO_PRIMITIVE, TO_STRING_TAG]) };
 
 export const arrayMembers = new Set(["length", "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
   "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes",
@@ -60,7 +60,7 @@ export const sharedNames: ReadonlySet<string> = new Set(["constructor", "__defin
 export const unmadeNames: ReadonlySet<string> = new Set(["prototype", ...sharedNames]);
 /** May a primitive of the kind, made as the program runs, have this text? (That none is one of those is assumed: see
  *  Tables.lean.) */
-export const maySpell = (w: PKind, k: string): boolean => (w === "num" || w === "other" ? namesElement(k) : w === "bool" || !(leadsToPrototype(k) || sharedNames.has(k)));
+export const maySpell = (w: PKind, k: string): boolean => (w === "num" || w === "big" || w === "sym" ? namesElement(k) : w === "bool" || !(leadsToPrototype(k) || sharedNames.has(k)));
 /** No text spells the name that is made as the program runs, and what is stored under such a text is not kept there. (An object
  *  that a literal has made can have it all the same, with what is copied from something from outside.) */
 export const unspelled = (a: AVal, k: string): boolean => a[0] !== "obj" && (leadsToPrototype(k) || sharedNames.has(k));
@@ -87,6 +87,7 @@ export class Tables {
   /** For each class what its instances find under each name, and what they have from the beginning on. */
   private readonly found: Map<string, [c: number, m: Member]>[];
   private readonly born: ReadonlySet<string>[];
+  private readonly shapes: ReadonlySet<string>[];
 
   constructor(p: Program) {
     this.p = p;
@@ -96,6 +97,7 @@ export class Tables {
       return out;
     });
     this.born = p.classes.map((c) => new Set(c.born));
+    this.shapes = p.shapes.map((ks) => new Set(ks));
     // (every class has a `constructor` of its own: one that a class above writes as a method is not found)
     this.found = p.classes.map((_, c) => new Map(this.chain(c).toReversed().flatMap((q) => p.classes[q]!.members.toReversed().filter(([k]) => k !== "constructor" || q === c).map((m): [string, [number, Member]] => [m[0], [q, m]]))));
   }
@@ -121,35 +123,36 @@ export class Tables {
     return undefined;
   }
 
-  read(a: AVal, k: string): "own" | "born" | "library" | "static" | "made" | "proto" | "size" | "absent" | "plain" | "throws" | "unknown" {
+  read(a: AVal, k: string): "own" | "born" | "library" | "static" | "made" | "proto" | "num" | "size" | "absent" | "plain" | "typedRead" | "throws" | "unknown" {
     switch (a[0]) {
-      case "undef": return "throws";
-      case "const": case "prim": return k === "__proto__" ? "unknown" : a[1] === "str" && k === "length" ? "size" : primMembers[a[1]].has(k) || objectMembers.has(k) || (a[1] === "str" && namesElement(k)) ? "plain" : "absent";
+      case "undef": case "null": return "throws";
+      case "const": case "prim": return k === "__proto__" ? "unknown" : a[1] === "str" && k === "length" ? "num" : primMembers[a[1]].has(k) || objectMembers.has(k) || (a[1] === "str" && namesElement(k)) ? "plain" : "absent";
       case "inst": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k) ? "born" : "own";
       // (a prototype has what its class has for the instances, and has no field of theirs)
       case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
-      case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
-      case "arr": return k === "length" ? "size" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : "own";
+      case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
+      case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
-      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : (isIndex(k) && k.length <= 15) || k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "size" : "plain";
+      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
       case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]
         : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
       case "outside": return k === "__proto__" ? "unknown" : "plain";
+      case "typed": return k === "__proto__" ? "unknown" : "typedRead";
       // (nothing can be stored there, so its `prototype` may be told)
       case "shared": return k === "__proto__" ? "unknown" : "plain";
     }
   }
   /** May the read give one of the library's own things? */
-  shared(a: AVal, k: string): boolean { const what = this.read(a, k); return (what === "library" || what === "static" || what === "plain") && (a[0] === "shared" || sharedNames.has(k)); }
+  shared(a: AVal, k: string): boolean { const what = this.read(a, k); return (what === "library" || what === "static" || what === "plain" || what === "typedRead") && (a[0] === "shared" || sharedNames.has(k)); }
   /** Does it look there for what it has not itself? */
   inherits(a: AVal, k: string): boolean { const what = this.read(a, k); return what === "own" || what === "made" || what === "library"; }
-  store(a: AVal, k: string): "field" | "accessor" | "length" | "flat" | "out" | "throws" | "unknown" {
+  store(a: AVal, k: string): "field" | "accessor" | "length" | "flat" | "out" | "typedStore" | "throws" | "unknown" {
     switch (a[0]) {
       case "inst": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";
       case "obj": return k === "__proto__" ? "unknown" : "field";
       case "arr": return arrayTakes(k) ? "field" : k === "length" ? "length" : "unknown";
-      case "undef": case "const": case "prim": return "throws";
+      case "undef": case "null": case "const": case "prim": return "throws";
       case "cls": return leadsToPrototype(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
       case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
       // (the name and the length of a function and of a class cannot be stored, but what is said to be there then is more than
@@ -157,6 +160,7 @@ export class Tables {
       case "fn": return this.makes(a[1]) === "library" || k === "__proto__" || (k === "prototype" && this.makes(a[1]) !== "objects") ? "unknown" : "field";
       // (what others look into, a prototype of the library's, is one of its own things)
       case "outside": return k === "__proto__" ? "unknown" : "out";
+      case "typed": return k === "__proto__" ? "unknown" : "typedStore";
       // (it would show in every object, or in what the library does)
       case "shared": return "unknown";
       // (what is stored there every instance of the class finds, and every one of a class below it. In what the library has put
@@ -168,14 +172,14 @@ export class Tables {
    *  the call throws, or does nothing). */
   relink(o: AVal, s: AVal): "links" | "nothing" | "unknown" {
     const none = (a: AVal): boolean => a[0] === "const" || a[0] === "prim";
-    if (o[0] === "undef" || none(o) || none(s) || (o[0] === "obj" && s[0] === "undef")) return "nothing";
+    if (o[0] === "undef" || o[0] === "null" || none(o) || s[0] === "undef" || none(s) || (o[0] === "obj" && s[0] === "null")) return "nothing";
     if (o[0] !== "obj" && o[0] !== "inst" && o[0] !== "proto") return "unknown";
     if (s[0] === "proto" && s[1] === (o[0] === "inst" ? o[1] : o[0] === "proto" ? this.p.classes[o[1]]!.parent : null)) return "nothing";
     if (o[0] === "proto" && this.p.classes[o[1]]!.library) return "unknown";
     // (what one of the library's has is not told)
     if (s[0] === "cls") return this.p.classes[s[1]]!.library ? "unknown" : "links";
     if (s[0] === "fn") return this.makes(s[1]) === "library" ? "unknown" : "links";
-    return s[0] === "undef" || s[0] === "obj" || s[0] === "inst" || s[0] === "proto" ? "links" : "unknown";
+    return s[0] === "null" || s[0] === "obj" || s[0] === "inst" || s[0] === "proto" ? "links" : "unknown";
   }
   /** What comes of deleting the property (of whatever name, where there is none): nothing more than that there may be none, or
    *  a prototype loses what its class has declared, and who looks for it there finds what is here from then on. */
@@ -185,7 +189,7 @@ export class Tables {
     const { library, parent, members } = this.p.classes[a[1]]!;
     if (library) return "unknown";
     if (k !== null && k !== "constructor" && !members.some(([m]) => m === k)) return "nothing";
-    return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["undef"];
+    return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["null"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
   defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayTakes(k) : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
@@ -205,34 +209,35 @@ export class Tables {
   /** And an accessor? A function may not, which has `call`, `apply` and `bind`. */
   accessorsAny(a: AVal): boolean { return a[0] !== "fn" && this.definesAny(a); }
   index(o: AVal, i: AVal): "elem" | "key" | "char" | "number" | "flat" | "plain" | "throws" {
-    const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" ? "undef" : "object";
-    if (o[0] === "undef") return "throws";
+    const k = i[0] === "const" || i[0] === "prim" ? i[1] : i[0] === "undef" || i[0] === "null" ? i[0] : "object";
+    if (o[0] === "undef" || o[0] === "null") return "throws";
     if (k === "str" || k === "object") return "key";          // (an object is asked for a text)
     switch (o[0]) {
       case "arr": return k === "bool" ? "key" : "elem";
-      case "inst": case "proto": case "obj": case "cls": case "fn": case "shared": return "key";
+      case "inst": case "proto": case "obj": case "cls": case "fn": case "shared": case "typed": return "key";
       case "nums": return k === "num" ? "number" : k === "bool" ? "key" : "flat";
       case "const": case "prim": return k === "num" && o[1] === "str" ? "char" : "plain";
       case "outside": return "plain";
     }
   }
-  iterate(a: AVal): "elems" | "chars" | "numbers" | "plain" | "library" | "throws" {
+  iterate(a: AVal): "elems" | "chars" | "numbers" | "plain" | "typedIter" | "library" | "throws" {
     switch (a[0]) {
       case "arr": return "elems";
       case "const": case "prim": return a[1] === "str" ? "chars" : "throws";
       case "nums": return "numbers";
       case "outside": return "plain";
+      case "typed": return "typedIter";
       case "shared": return "library";
-      case "undef": case "fn": case "cls": case "inst": case "proto": case "obj": return "throws";
+      case "undef": case "null": case "fn": case "cls": case "inst": case "proto": case "obj": return "throws";
     }
   }
   /** (What each that gives primitives gives `givenKinds` has. What puts an accessor on something, or gives one, has no rule.) */
-  invoke(a: AVal, k: string): "throws" | "prim" | "self" | "nums" | "plain" | "out" | "unknown" {
-    if (a[0] !== "undef" && sharedNames.has(k) && (k !== "constructor" || a[0] === "fn" || a[0] === "cls" || a[0] === "outside")) return "unknown";
+  invoke(a: AVal, k: string): "throws" | "prim" | "self" | "nums" | "plain" | "out" | "typedCall" | "unknown" {
+    if (a[0] !== "undef" && a[0] !== "null" && sharedNames.has(k) && (k !== "constructor" || a[0] === "fn" || a[0] === "cls" || a[0] === "outside" || a[0] === "typed")) return "unknown";
     const object = k === "toString" || k === "hasOwnProperty" || k === "isPrototypeOf" || k === "propertyIsEnumerable" ? "prim"
       : k === "valueOf" ? "self" : objectMembers.has(k) ? "out" : "throws";
     switch (a[0]) {
-      case "undef": return "throws";
+      case "undef": case "null": return "throws";
       case "const": case "prim": return !(primMembers[a[1]].has(k) || objectMembers.has(k)) ? "throws" : primToPrim.has(k) ? "prim" : k === "valueOf" ? "plain" : "out";
       case "inst": case "proto": return this.member(a[1], k) !== undefined ? "throws" : object;
       case "obj": return object;
@@ -240,28 +245,315 @@ export class Tables {
       case "arr": return arrayMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "out" : "throws";
       case "nums": return k === "valueOf" ? "self" : numsToNums.has(k) ? "nums" : numsToPrim.has(k) ? "prim" : k === "keys" || k === "values" || k === "entries" || k === ITERATOR || k === "toJSON" ? "plain" : "out";
       case "outside": return "out";
+      case "typed": return "typedCall";
       case "shared": return object === "prim" ? "prim" : k === "toJSON" || k === ITERATOR || k === "next" || k === "return" || k === "throw" ? "plain" : "unknown";
     }
   }
-  callsLibrary(a: AVal): boolean { return a[0] === "outside" || a[0] === "shared" || (a[0] === "cls" && this.p.classes[a[1]]!.outside); }
+  callsLibrary(a: AVal): boolean { return a[0] === "outside" || a[0] === "shared" || a[0] === "typed" || (a[0] === "cls" && this.p.classes[a[1]]!.outside); }
+
+  tyOf(tid: number): Ty { return this.p.types[tid] ?? ["any"]; }
+
+  inhabitOf(tid: number): { hasAny: boolean; vals: AVal[] } {
+    const go = (fuel: number, id: number): { hasAny: boolean; vals: AVal[] } => {
+      if (fuel === 0) return { hasAny: true, vals: [] };
+      const t = this.tyOf(id);
+      switch (t[0]) {
+        case "any": return { hasAny: true, vals: [] };
+        case "never": return { hasAny: false, vals: [] };
+        case "undef": return { hasAny: false, vals: [["undef"]] };
+        case "null": return { hasAny: false, vals: [["null"]] };
+        case "prim": return { hasAny: false, vals: [["prim", t[1]]] };
+        case "lit": return { hasAny: false, vals: [t[1] === "sym" ? ["prim", "sym"] : ["const", t[1], t[2]]] };
+        case "union": {
+          let hasAny = false;
+          const vals: AVal[] = [];
+          for (const u of t[1]) {
+            const r = go(fuel - 1, u);
+            hasAny ||= r.hasAny;
+            vals.push(...r.vals);
+          }
+          return { hasAny, vals };
+        }
+        default: return { hasAny: false, vals: [["typed", id]] };
+      }
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  propRead(tid: number, k: string): { kind: "known"; opt: boolean; ty: number } | { kind: "num" | "size" | "absent" | "any" } {
+    const go = (fuel: number, id: number): { kind: "known"; opt: boolean; ty: number } | { kind: "num" | "size" | "absent" | "any" } => {
+      if (fuel === 0) return { kind: "any" };
+      const t = this.tyOf(id);
+      switch (t[0]) {
+        case "arr": return k === "length" ? { kind: "num" } : namesElement(k) ? { kind: "known", opt: true, ty: t[1] } : { kind: "any" };
+        case "tuple": {
+          if (k === "length") return { kind: "num" };
+          if (isIndex(k)) {
+            const i = Number(k);
+            if (i < t[1].length) return { kind: "known", opt: false, ty: t[1][i]! };
+            return t[2] !== null ? { kind: "known", opt: true, ty: t[2] } : { kind: "absent" };
+          }
+          return namesElement(k) ? { kind: "absent" } : { kind: "any" };
+        }
+        case "obj": {
+          const found = t[1].find(([name]) => name === k);
+          if (found) return { kind: "known", opt: found[1], ty: found[2] };
+          return t[2] !== null ? { kind: "known", opt: true, ty: t[2] } : { kind: "any" };
+        }
+        case "cls": return t[2] !== undefined ? go(fuel - 1, t[2]) : { kind: "any" };
+        case "inter": {
+          for (const u of t[1]) {
+            const r = go(fuel - 1, u);
+            if (r.kind !== "any") return r;
+          }
+          return { kind: "any" };
+        }
+        default: return { kind: "any" };
+      }
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  callRet(tid: number): number | undefined {
+    const go = (fuel: number, id: number): number | undefined => {
+      if (fuel === 0) return undefined;
+      const t = this.tyOf(id);
+      if (t[0] === "fn") return t[4];
+      if (t[0] === "inter") { for (const u of t[1]) { const r = go(fuel - 1, u); if (r !== undefined) return r; } }
+      return undefined;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  methodRet(tid: number, k: string): number | undefined {
+    const r = this.propRead(tid, k);
+    return r.kind === "known" && !r.opt ? this.callRet(r.ty) : undefined;
+  }
+
+  iterElem(tid: number): number[] | undefined {
+    const go = (fuel: number, id: number): number[] | undefined => {
+      if (fuel === 0) return undefined;
+      const t = this.tyOf(id);
+      if (t[0] === "arr") return [t[1]];
+      if (t[0] === "tuple") return t[2] !== null ? [...t[1], t[2]] : [...t[1]];
+      if (t[0] === "inter") { for (const u of t[1]) { const r = go(fuel - 1, u); if (r !== undefined) return r; } }
+      return undefined;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  anyRead(tid: number, w: PKind): number[] | undefined {
+    const go = (fuel: number, id: number): number[] | undefined => {
+      if (fuel === 0) return undefined;
+      const t = this.tyOf(id);
+      if (t[0] === "arr") return w === "num" || w === "big" || w === "sym" ? [t[1]] : undefined;
+      if (t[0] === "tuple") return w === "num" || w === "big" || w === "sym" ? (t[2] !== null ? [...t[1], t[2]] : [...t[1]]) : undefined;
+      if (t[0] === "obj" && t[2] !== null) return [t[2], ...t[1].map((e) => e[2])];
+      if (t[0] === "cls" && t[2] !== undefined) return go(fuel - 1, t[2]);
+      return undefined;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  allPropTys(tid: number): number[] {
+    const go = (fuel: number, id: number): number[] => {
+      if (fuel === 0) return [];
+      const t = this.tyOf(id);
+      switch (t[0]) {
+        case "arr": return [t[1]];
+        case "tuple": return t[2] !== null ? [...t[1], t[2]] : [...t[1]];
+        case "obj": return [...t[1].map((e) => e[2]), ...(t[2] !== null ? [t[2]] : [])];
+        case "cls": return t[2] !== undefined ? go(fuel - 1, t[2]) : [];
+        case "inter": return t[1].flatMap((u) => go(fuel - 1, u));
+        default: return [];
+      }
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  acceptsUndef(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "any" || t[0] === "undef") return true;
+      if (t[0] === "union") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "inter") return t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  subTy(a: number, b: number): boolean {
+    const go = (seen: Set<string>, fuel: number, x: number, y: number): boolean => {
+      const key = `${x}:${y}`;
+      if (x === y || seen.has(key)) return true;
+      if (fuel === 0) return false;
+      const next = new Set(seen);
+      next.add(key);
+      const sub = (u: number, v: number): boolean => go(next, fuel - 1, u, v);
+      const tx = this.tyOf(x), ty = this.tyOf(y);
+      if (ty[0] === "any" || tx[0] === "never") return true;
+      if (tx[0] === "union") return tx[1].every((u) => sub(u, y));
+      if (ty[0] === "inter") return ty[1].every((v) => sub(x, v));
+      if (ty[0] === "union") return ty[1].some((v) => sub(x, v));
+      if (tx[0] === "inter") return tx[1].some((u) => sub(u, y));
+      if (tx[0] === "undef" && ty[0] === "undef") return true;
+      if (tx[0] === "null" && ty[0] === "null") return true;
+      if (tx[0] === "prim" && ty[0] === "prim") return tx[1] === ty[1];
+      if (tx[0] === "lit" && ty[0] === "prim") return tx[1] === ty[1];
+      if (tx[0] === "lit" && ty[0] === "lit") return tx[1] === ty[1] && tx[2] === ty[2] && tx[1] !== "sym";
+      if (ty[0] === "object") return tx[0] === "object" || tx[0] === "cls" || tx[0] === "arr" || tx[0] === "tuple" || tx[0] === "obj" || tx[0] === "fn";
+      if (tx[0] === "cls" && ty[0] === "cls") return tx[1].every((c) => ty[1].some((d) => this.isSub(c, d)));
+      if (tx[0] === "cls" && tx[2] !== undefined && ty[0] === "obj") return sub(tx[2], y);
+      if (tx[0] === "arr" && ty[0] === "arr") return sub(tx[1], ty[1]);
+      if (tx[0] === "tuple" && ty[0] === "arr") return tx[1].every((e) => sub(e, ty[1])) && (tx[2] === null || sub(tx[2], ty[1]));
+      if (tx[0] === "tuple" && ty[0] === "tuple") {
+        if (tx[1].length < ty[1].length) return false;
+        if (!ty[1].every((t2, i) => sub(tx[1][i]!, t2))) return false;
+        if (ty[2] !== null) return tx[1].slice(ty[1].length).every((t1) => sub(t1, ty[2]!)) && (tx[2] === null || sub(tx[2], ty[2]));
+        return tx[1].length === ty[1].length && tx[2] === null;
+      }
+      if (tx[0] === "obj" && ty[0] === "obj") {
+        const ps1 = tx[1], idx1 = tx[2], ps2 = ty[1], idx2 = ty[2];
+        const propsOk = ps2.every(([k, opt2, t2]) => {
+          const found = ps1.find(([k1]) => k1 === k);
+          if (found) return (!found[1] || opt2) && sub(found[2], t2);
+          return idx1 !== null && opt2 && sub(idx1, t2);
+        });
+        if (!propsOk) return false;
+        if (idx2 === null) return true;
+        return idx1 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
+      }
+      if (tx[0] === "fn" && ty[0] === "fn") {
+        const [th1, ps1, r1, ret1] = [tx[1], tx[2], tx[3], tx[4]], [th2, ps2, r2, ret2] = [ty[1], ty[2], ty[3], ty[4]];
+        if (!sub(th2, th1) || !sub(ret1, ret2)) return false;
+        const paramsOk = ps1.every((t1, i) => {
+          if (i < ps2.length) return sub(ps2[i]!, t1);
+          return r2 !== null ? sub(r2, t1) : this.acceptsUndef(t1);
+        });
+        if (!paramsOk) return false;
+        if (r1 === null) return true;
+        return ps2.slice(ps1.length).every((t2) => sub(t2, r1)) && (r2 === null || sub(r2, r1));
+      }
+      return false;
+    };
+    return go(new Set(), this.p.types.length * this.p.types.length + 4, a, b);
+  }
+
+  private typedIsSub(tid: number, c: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "cls") return t[1].length > 0 && t[1].every((d) => this.isSub(d, c));
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  private typedDisjoint(tid: number, c: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "cls") return t[1].length > 0 && t[1].every((d) => !this.isSub(d, c) && !this.isSub(c, d));
+      if (t[0] === "arr" || t[0] === "tuple" || t[0] === "fn") return true;
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  private isArrTy(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "arr" || t[0] === "tuple") return true;
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  private isNotArrTy(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "fn" || t[0] === "cls") return true;
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  private isFnTy(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "fn") return true;
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
+  private isNonFnObjTy(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      if (t[0] === "arr" || t[0] === "tuple" || t[0] === "cls") return true;
+      if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
+      if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
+      return false;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
   mayInst(v: AVal, e: AVal, truth: boolean): boolean {
     switch (e[0]) {
       // (a prototype is one of those above it: `Sub.prototype instanceof Base`, not `Base.prototype instanceof Base`)
-      case "cls": return (v[0] === "inst" && this.isSub(v[1], e[1])) || (v[0] === "proto" && v[1] !== e[1] && this.isSub(v[1], e[1])) ? truth || !this.p.classes[e[1]]!.once : !truth || ((v[0] === "outside" || v[0] === "shared") && this.p.classes[e[1]]!.outside);
+      case "cls":
+        if (v[0] === "typed") {
+          if (this.typedIsSub(v[1], e[1])) return truth || !this.p.classes[e[1]]!.once;
+          if (this.typedDisjoint(v[1], e[1])) return !truth || this.p.classes[e[1]]!.outside;
+          return true;
+        }
+        return (v[0] === "inst" && this.isSub(v[1], e[1])) || (v[0] === "proto" && v[1] !== e[1] && this.isSub(v[1], e[1])) ? truth || !this.p.classes[e[1]]!.once : !truth || ((v[0] === "outside" || v[0] === "shared") && this.p.classes[e[1]]!.outside);
       // (what stands under a function's `prototype` when it is asked nobody follows, and where there can be nothing the question
       //  throws)
-      case "fn": return !truth || v[0] === "outside" || v[0] === "shared" || (!noThing(v) && this.makes(e[1]) !== "nothing" && this.makes(e[1]) !== "library");
-      case "outside": case "shared": return true;
+      case "fn": return !truth || v[0] === "outside" || v[0] === "shared" || v[0] === "typed" || (!noThing(v) && this.makes(e[1]) !== "nothing" && this.makes(e[1]) !== "library");
+      case "outside": case "shared": case "typed": return true;
       default: return false;
     }
   }
   mayHave(v: AVal, k: string, truth: boolean): boolean {
     switch (v[0]) {
-      case "undef": case "const": case "prim": return false;
+      case "undef": case "null": case "const": case "prim": return false;
       case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth;
       case "obj": return objectMembers.has(k) || !truth;
       default: return true;
     }
+  }
+  mayArr(v: AVal, truth: boolean): boolean {
+    if (v[0] === "arr") return truth;
+    if (v[0] === "typed") {
+      if (this.isArrTy(v[1])) return truth;
+      if (this.isNotArrTy(v[1])) return !truth;
+      return true;
+    }
+    return v[0] === "outside" || v[0] === "shared" || !truth;
+  }
+  mayTypeof(v: AVal, t: string, truth: boolean): boolean {
+    if (v[0] === "typed") {
+      if (this.isFnTy(v[1])) return (t === "function") === truth;
+      if (this.isNonFnObjTy(v[1])) return (t === "object") === truth;
+      return !truth || t === "object" || t === "function";
+    }
+    return mayTypeof(v, t, truth);
   }
 }
 
@@ -309,7 +601,7 @@ export function withAnswer(a: AVal, t: Answer): AVal {
 }
 /** The bits that are known of what a bitwise operator makes of the value. */
 function wordOf(a: AVal): [mask: number, is: number] {
-  if (a[0] === "undef") return [0xffffffff, 0];
+  if (a[0] === "undef" || a[0] === "null") return [0xffffffff, 0];
   const n = int(a), t = answers(a)?.find((t) => t[0] && t[1] === "bits") as [true, "bits", number, number] | undefined;
   return n !== undefined ? [0xffffffff, n >>> 0] : t ? [t[2], t[3]] : [0, 0];
 }
@@ -330,7 +622,8 @@ export function either(a: AVal, b: AVal): AVal {
 /** May the number come out of the test as `truth`? Undefined and null are 0 to `&`, and to `>=` undefined is no number and null
  *  is 0. */
 export function mayNumber(a: AVal, t: Numeric, truth: boolean): boolean {
-  if (a[0] === "undef") return t[0] === "bits" ? (t[2] === 0) === truth : !truth || t[1] <= 0;
+  if (a[0] === "undef") return t[0] === "bits" ? (t[2] === 0) === truth : !truth;
+  if (a[0] === "null") return t[0] === "bits" ? (t[2] === 0) === truth : (t[1] <= 0) === truth;
   const n = int(a);
   return n !== undefined ? says(n, t) === truth : answers(a)?.every((u) => agree(u, [truth, ...t])) ?? true;
 }
@@ -340,51 +633,66 @@ const KINDS: [kinds: PKind[], undef: boolean, names: string][] = [
 ];
 const given = new Map(KINDS.flatMap(([kinds, undef, names]) => names.split(" ").map((k): [string, { kinds: PKind[]; undef: boolean }] => [k, { kinds, undef }])));
 /** The kinds of what a method gives that gives primitives, and whether that may be undefined. */
-export const givenKinds = (k: string): { kinds: PKind[]; undef: boolean } => given.get(k) ?? { kinds: ["num", "str", "bool", "other"], undef: true };
+export const givenKinds = (k: string): { kinds: PKind[]; undef: boolean } => given.get(k) ?? { kinds: ["num", "str", "bool", "big", "sym"], undef: true };
 /** May code from outside have it of itself? (Not a text that no program makes.) */
-export const foreign = (a: AVal): boolean => a[0] === "undef" || a[0] === "prim" || a[0] === "outside" || (a[0] === "const" && maySpell(a[1], a[2]));
-export const plain = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim" || a[0] === "outside" || a[0] === "nums" || a[0] === "shared";
+export const foreign = (a: AVal): boolean => a[0] === "undef" || a[0] === "null" || a[0] === "prim" || a[0] === "outside" || (a[0] === "const" && maySpell(a[1], a[2]));
+export const plain = (a: AVal): boolean => a[0] === "undef" || a[0] === "null" || a[0] === "const" || a[0] === "prim" || a[0] === "outside" || a[0] === "nums" || a[0] === "shared";
 /** The names that the value may spell as an index; undefined where that may be any. */
 export function keysOf(i: AVal): string[] | undefined {
-  if (i[0] === "undef") return ["undefined", "null"];
+  if (i[0] === "undef") return ["undefined"];
+  if (i[0] === "null") return ["null"];
   if ((i[0] === "const" || i[0] === "prim") && i[1] === "bool") return ["true", "false"];
   return i[0] === "const" ? [i[2]] : undefined;
 }
 export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "proto" || a[0] === "obj" || a[0] === "cls" || a[0] === "fn";
 /** No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) */
-export const noThing = (a: AVal): boolean => a[0] === "undef" || a[0] === "const" || a[0] === "prim";
+export const noThing = (a: AVal): boolean => a[0] === "undef" || a[0] === "null" || a[0] === "const" || a[0] === "prim";
 /** May `super` be read there, and called, for another thing? */
-export const upper = (a: AVal): boolean => bag(a) || a[0] === "undef";
+export const upper = (a: AVal): boolean => bag(a) || a[0] === "null";
 /** Are they of one sort, functions of one text and instances of one class? */
 export function alike(a: AVal, b: AVal): boolean {
-  const sort = (v: AVal): unknown[] => { switch (v[0]) { case "const": case "prim": return ["prim", v[1]]; case "fn": case "cls": case "inst": case "proto": return [v[0], v[1]]; default: return [v[0]]; } };
+  const sort = (v: AVal): unknown[] => { switch (v[0]) { case "const": case "prim": return ["prim", v[1]]; case "fn": case "cls": case "inst": case "proto": case "typed": return [v[0], v[1]]; case "obj": return ["obj", v[2] ?? 0]; default: return [v[0]]; } };
   return sort(a).join() === sort(b).join();
 }
-export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" || v[0] === "shared" || !truth);
+export const isOutside = (a: AVal): boolean => a[0] === "outside" || a[0] === "typed";
+export const mayArr = (v: AVal, truth: boolean): boolean => (v[0] === "arr" ? truth : v[0] === "outside" || v[0] === "shared" || v[0] === "typed" || !truth);
 export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
   const sure = (is: string): boolean => (t === is) === truth, either = (...may: string[]): boolean => !truth || may.includes(t);
   switch (v[0]) {
-    case "undef": return either("undefined", "object");
-    case "const": case "prim": return v[1] === "num" ? sure("number") : v[1] === "str" ? sure("string") : v[1] === "bool" ? sure("boolean") : either("bigint", "symbol");
+    case "undef": return sure("undefined");
+    case "null": return sure("object");
+    case "const": case "prim": return v[1] === "num" ? sure("number") : v[1] === "str" ? sure("string") : v[1] === "bool" ? sure("boolean") : v[1] === "big" ? sure("bigint") : sure("symbol");
     case "fn": case "cls": return sure("function");
     case "inst": case "proto": case "obj": case "arr": case "nums": return sure("object");
     // (a primitive that came in is one like any other)
-    case "outside": case "shared": return either("object", "function");
+    case "outside": case "shared": case "typed": return either("object", "function");
   }
 }
-export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "nums" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "other"));
-export const mayStr = (a: AVal): boolean => !(a[0] === "undef" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "str"));
+export function mayTruthy(v: AVal, truth: boolean): boolean {
+  switch (v[0]) {
+    case "undef": case "null": return !truth;
+    case "const": {
+      const ok = v[1] === "bool" ? v[2] === "true" : v[1] === "str" ? v[2] !== "" : v[1] === "num" ? v[2] !== "0" && v[2] !== "-0" && v[2] !== "NaN" : v[1] === "big" ? v[2] !== "0" && v[2] !== "-0" : true;
+      return ok === truth;
+    }
+    case "prim": return v[1] === "sym" ? truth : true;
+    case "outside": return true;
+    default: return truth;
+  }
+}
+export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "null" || a[0] === "nums" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "big"));
+export const mayStr = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "null" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "str"));
 /** May `a === b` come out as `truth`? */
 export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
   const pa = a[0] === "const" || a[0] === "prim", pb = b[0] === "const" || b[0] === "prim";
   if (pa && pb) {
-    if (a[0] === "const" && b[0] === "const") return a[1] === "other" && b[1] === "other" ? true : (a[1] === b[1] && a[2] === b[2] && !(a[1] === "num" && a[2] === "NaN")) === truth;
+    if (a[0] === "const" && b[0] === "const") return a[1] === "sym" && b[1] === "sym" ? true : (a[1] === b[1] && a[2] === b[2] && !(a[1] === "num" && a[2] === "NaN")) === truth;
     // (what a test has said of the one number it says of the other, where they are to be equal)
     const said = answers(a) ?? answers(b), other = answers(a) ? b : a;
     if (said && other[0] === "const") return !truth || (other[1] === "num" && said.every(([b, ...t]) => mayNumber(other, t, b)));
     return a[1] === b[1] || !truth;
   }
-  if (a[0] === "undef" && b[0] === "undef") return true;
-  if (pa || pb || a[0] === "undef" || b[0] === "undef") return !truth;
+  if ((a[0] === "undef" && b[0] === "undef") || (a[0] === "null" && b[0] === "null")) return truth;
+  if (pa || pb || a[0] === "undef" || b[0] === "undef" || a[0] === "null" || b[0] === "null") return !truth;
   return true;
 }

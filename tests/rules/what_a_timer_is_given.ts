@@ -1,4 +1,4 @@
-// open: 7:7
+// open: 4:11, 7:7
 // A timer keeps what its function is to be called with, and whoever has the timer finds it there.
 class A { a = 1; }
 class B { b = 2; }

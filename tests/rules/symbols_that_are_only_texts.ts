@@ -1,3 +1,4 @@
+// open: 8:7, 8:41, 10:13, 10:18, 10:23
 // The names of the library's symbols are texts like others, where nobody asks the library by them.
 class A { a: string = "a"; }
 const names = ["hasInstance", "toPrimitive", "asyncIterator"], known = new Map<string, A>(names.map((k) => [k, new A()]));

@@ -1,4 +1,4 @@
-// open: 9:7, 9:21
+// open: 6:12, 6:32, 9:7, 9:21
 // What a function gives, or throws, to code that nobody knows it has.
 // @ts-ignore
 import { gives, thrown } from "data:text/javascript,export const gives = (o, f) => { o.k = f(); }, thrown = (o, f) => { try { f(); } catch (e) { o.k = e; } };";

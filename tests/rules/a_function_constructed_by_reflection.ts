@@ -1,4 +1,4 @@
-// open: 7:9
+// open: 6:9, 7:9
 // (nothing here but `Reflect.construct` says that functions make objects)
 class A { a = 1; }
 class B { b = 2; }

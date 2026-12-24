@@ -1,4 +1,4 @@
-// open: 6:7, 7:7, 8:7, 10:7, 11:7, 14:7, 17:7, 21:7, 22:7, 23:7, 24:7
+// open: 5:7, 5:34, 6:7, 7:7, 8:7, 10:7, 11:7, 14:7, 16:7, 17:7, 21:7, 22:7, 23:7, 24:7
 // A number alone is a length. The same number with a neighbour, or given to of, is an element.
 class A { a = 0; }
 class B { b = 1; }

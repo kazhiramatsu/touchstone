@@ -1,8 +1,11 @@
 // What no program brings out of the checker: what it says when the kernel and the prover do not agree or the lowering has
 // forgotten something, which goal stands for a ring of them, and how two texts are held against each other.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import ts from "typescript";
-import { answer, checkSource, load, position, type Result } from "../src/check.ts";
+import { answer, check, checkSource, load, position, type Result } from "../src/check.ts";
 import { clearly, kept, readIn } from "../src/bundle.ts";
 import { SYMBOLS, sources, target, type Args, type AVal, type Class, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
@@ -45,7 +48,7 @@ function reads(i: Instr): Read[] {
     case "lib": return i[2].map((_, j): Read => (q) => ["lib", i[1], i[2].with(j, q)]);
     case "cls": return i[3] === null ? [] : [(q) => ["cls", i[1], i[2], q]];
     case "copy": return [(q) => ["copy", i[1], q]];
-    case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" || t[0] === "same" || t[0] === "there" ? [(q: number): Instr => ["assume", i[1], i[2], [t[0], q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : [])]; }
+    case "assume": { const t = i[3]; return [(q) => ["assume", i[1], q, t, i[4]], ...(t[0] === "inst" || t[0] === "same" || t[0] === "there" ? [(q: number): Instr => ["assume", i[1], i[2], [t[0], q], i[4]]] : t[0] === "tag" ? [(q: number): Instr => ["assume", i[1], i[2], ["tag", t[1], q], i[4]]] : t[0] === "prop" && t[2][0] === "inst" ? [(q: number): Instr => ["assume", i[1], i[2], ["prop", t[1], ["inst", q]], i[4]]] : [])]; }
     case "get": case "own": return [(q) => [i[0], i[1], q, i[3]]];
     case "accessor": return [(q) => [i[0], i[1], q, i[3], i[4]]];
     case "protoOf": case "target": return [(q) => [i[0], i[1], q]];
@@ -67,7 +70,7 @@ function reads(i: Instr): Read[] {
     case "callSuper": { const [op, d, o, u, k, ...as] = i; return [(q) => [op, d, q, u, k, ...as], (q) => [op, d, o, q, k, ...as], ...given(as, (as) => [op, d, o, u, k, ...as])]; }
     case "new": { const [op, d, f, ...as] = i; return [(q) => [op, d, q, ...as], ...given(as, (as) => [op, d, f, ...as])]; }
     case "super": { const [op, o, c, ...as] = i; return [(q) => [op, q, c, ...as], ...given(as, (as) => [op, o, c, ...as])]; }
-    case "prim": case "const": case "undef": case "fn": case "obj": case "arr": case "outside": case "nums": case "catch": case "norule": case "home": return [];
+    case "prim": case "const": case "undef": case "null": case "fn": case "obj": case "arr": case "outside": case "nums": case "typed": case "catch": case "norule": case "home": return [];
   }
 }
 
@@ -78,7 +81,7 @@ export const parts: Record<string, () => string[]> = {
     const refusing = (...refused: Verdict["refused"]) => (): Verdict => ({ accepted: false, proved: [], refused });
     const at = (kind: string): [number, number] => { const { made } = lowered(OPEN); return [0, made.program.fns[0]!.code.findIndex((i) => i[0] === kind)]; };
     return [
-      ...same("as it is", by(OPEN, ask), ["open", null, 0, 5]),
+      ...same("as it is", by(OPEN, ask), ["open", null, 0, 6]),
       ...same("it proves what is open", by(OPEN, (_p, goals) => ({ accepted: true, proved: goals.map(() => true), refused: [] })), ["cannot tell", "the kernel's answer for the place at 4:7 is not what its certificate says", 0, 0]),
       ...same("it does not prove what is closed", by(OPEN, (_p, goals) => ({ accepted: true, proved: goals.map(() => false), refused: [] })), ["cannot tell", "the kernel's answer for the place at 1:1 is not what its certificate says", 0, 0]),
       ...same("it refuses what the prover has finished", by(OPEN, refusing(at("cls"))), ["cannot tell", "the kernel refuses the certificate at 1:1 (cls)", 0, 0]),
@@ -95,8 +98,8 @@ export const parts: Record<string, () => string[]> = {
       if (runs !== told) bad.push(`operand ${j} of ${JSON.stringify(i)} in ${fn.name}, which ${runs ? "runs" : "never runs"}: ${r.fault ?? "nothing is said"}`);
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
-    const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: [0], home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
+    const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: 0, home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["assign 0", "assign 1", "assume arr 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume prop 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "new 0", "new 1", "op 0", "op 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "spread 0", "spread 1", "super 0", "super 1", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {
@@ -153,7 +156,7 @@ const f = function () { }, g = function named() { }, h = { m() { } }; void [f, g
       "Reflect.apply(on, xs.push, ['x', on]);", "on.bind(xs.push)('x', on);", "[1].forEach(on, xs.push);",
       ...["call(Array.prototype.push, 'x', on)", "apply(Array.prototype.push, ['x', on])", "bind(Array.prototype.push)('x', on)"].map((k) => `EventEmitter.prototype.on.${k};`)];
     return ["void k;", ...ways].flatMap((way, i) => {
-      const { program, source } = load("parts.ts", `import { EventEmitter } from "node:events";\nclass A { a: any = 1; }\nconst xs: any = [1], k: any = ["he", "ld"].join(""), on: any = EventEmitter.prototype.on;\n${way}\nconst x: A = (Array.prototype.push as any).held;\nvoid x;\n`);
+      const { program, source } = load("parts.ts", `import { EventEmitter } from "node:events";\nclass A { a: any = 1; }\nconst xs: any = [1], k: any = ["he", "ld"].join(""), on: any = EventEmitter.prototype.on;\n${way}\nconst x: A | undefined = (Array.prototype.push as any).held;\nvoid x;\n`);
       return same(way, checkSource(program, source).goals.at(-1)?.verdict, i ? "open" : "proved");
     });
   },
@@ -242,7 +245,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     const gaps = (makes: Makes, first: Instr[], library = false): number => {
       const c = { name: "C", parent: null, members: [], init: null, ctor: null, once: true, outside: false, born: [], ...(library && { library }) } as Class;
       const code: Instr[] = [["fn", 1, 1], ...first, ["getter", 2, "k", 1]], fn = (name: string, self: number, ret: number, code: Instr[], makes: Makes): Fn => ({ name, self, params: [], rest: null, ret, code, makes });
-      return prove({ fns: [fn("module", 0, 7, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [c], home: [0, 0, 0, 0, 0, 1, 1, 0, 0], hint: [], out: 3, kept: 4 }).gaps.length;
+      return prove({ fns: [fn("module", 0, 7, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [c], home: [0, 0, 0, 0, 0, 1, 1, 0, 0], hint: [], out: 3, kept: 4, shapes: [[]], types: [["any"]] }).gaps.length;
     };
     const itself: Instr[] = [["copy", 2, 1]], ofClass: Instr[] = [["cls", 8, 0, null], ["get", 2, 8, "prototype"]];
     return [...same("the program's function", gaps("nothing", itself), 0), ...same("the library's", gaps("library", itself), 1), ...same("the prototype of the program's class", gaps("nothing", ofClass), 0), ...same("of the library's", gaps("nothing", ofClass, true), 1)];
@@ -273,5 +276,43 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     // (of two that name one module TypeScript leaves out the one of which nothing is used)
     const two = ts.createSourceFile("two.ts", 'import { f } from "./x";\nimport { g } from "./x";\nimport { h } from "./x";\ng();\n', ts.ScriptTarget.ESNext, true), stays = kept(two);
     return [...wrong, ...same("many are clear", clear > 900 && stay > 300, true), ...same("of one module", two.statements.slice(0, 3).map((s) => stays.has(s)), [false, true, false])];
+  },
+  "tsconfig.json and library mode"() {
+    const dir = mkdtempSync(join(tmpdir(), "touchstone-tsconfig-"));
+    try {
+      mkdirSync(join(dir, "src/util"), { recursive: true });
+      writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
+        compilerOptions: { strict: true, baseUrl: ".", paths: { "@util/*": ["src/util/*"] } },
+        include: ["src/**/*.ts"],
+      }));
+      writeFileSync(join(dir, "src/util/math.ts"), "export function add(a: number, b: number): number { return a + b; }\nexport function bad(): string { return 42 as any; }\n");
+      writeFileSync(join(dir, "src/index.ts"), 'import { add, bad } from "@util/math";\nexport { add, bad };\nexport class Box {\n  v: number;\n  constructor(v: number) { this.v = v; }\n  get value(): number { return this.v; }\n  oops(): string { return this.v as any; }\n}\nexport default (x: number): number => x + 1;\n');
+      const entry = join(dir, "src/index.ts");
+      const normal = check(entry), lib = check(entry, Infinity, { library: true });
+      const explicit = check(entry, Infinity, { library: true }, { tsconfig: join(dir, "tsconfig.json") });
+      const single = load("lib.ts", "export function ok(x: number): number { return x + 1; }\nexport function broken(x: number): string { return x as any; }\n");
+      const sLib = checkSource(single.program, single.source, Infinity, { library: true });
+      return [
+        ...same("normal unreached", [normal.status, normal.goals.filter((g) => g.verdict === "unreached").length > 10], ["proved", true]),
+        ...same("library catches exported bugs", [lib.status, lib.goals.filter((g) => g.verdict === "unreached").length, lib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 2]),
+        ...same("explicit tsconfig matches", [explicit.status, explicit.goals.filter((g) => g.verdict === "open").length], ["open", 2]),
+        ...same("single-file library mode", [sLib.status, sLib.goals.filter((g) => g.verdict === "unreached").length, sLib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 1]),
+      ];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  "kernel wellFormed check"() {
+    const { made } = lowered(`function f(x: number): number { return x + 1; }\nfunction g(): number { return 0; }\nconsole.log(f(1));\n`);
+    const proof = prove(made.program, { library: made.library, apart: made.apart });
+    const good = ask(made.program, [], proof.cert);
+    const gFn = made.program.fns.findIndex((fn) => fn.name === "g");
+    const badProg = { ...made.program, home: made.program.home.with(made.program.fns[0]!.self, gFn) };
+    const badProof = prove(badProg, { library: made.library, apart: made.apart });
+    const bad = ask(badProg, [], badProof.cert);
+    return [
+      ...same("valid program is wellFormed", [good.accepted, good.wellFormed], [true, true]),
+      ...same("mis-homed place fails wellFormed", [bad.accepted, bad.wellFormed], [true, false]),
+    ];
   },
 };

@@ -1,4 +1,4 @@
-// open: 9:6, 10:6, 15:26
+// open: 4:11, 9:6, 10:6, 15:26
 // What the program stores on a proxy without a trap its array has, in place of a method too.
 class A { a = 1; }
 class B { b = 1; }

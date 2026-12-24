@@ -1,4 +1,3 @@
-// open: 
 // Whoever asks whose instance something is, in a program that names the symbol for that, asks the library's classes too, and hands none
 // of them out: nobody gives them anything.
 // @ts-ignore

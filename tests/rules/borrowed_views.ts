@@ -1,4 +1,4 @@
-// open: 8:7, 10:7, 11:7
+// open: 8:7, 10:7, 11:7, 11:82
 // The method has its receiver as the first argument of call. A typed array gives itself back.
 class A { a = 1; }
 const nums = new Int32Array(4);

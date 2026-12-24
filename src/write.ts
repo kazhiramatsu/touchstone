@@ -12,6 +12,7 @@
 // of every program, and so holds the option to what it says.)
 import ts from "typescript";
 import { isTest, type Result } from "./check.ts";
+import { classGoals, tyAcceptsNullish } from "./ir.ts";
 import type { Lowered, Place } from "./lower.ts";
 import { refers, runsAsMade } from "./bundle.ts";
 
@@ -142,7 +143,9 @@ export function withTests(r: Result): Written {
   const one = (place: Place): void => {
     // (the classes are asked for in the order of their numbers, which is that of the statements that make them: where an
     //  instance of one is asked for, those before it have been made)
-    const of = tested(place.node as ts.Expression, l), goal = [...new Set(place.goal!.filter((c) => !below(c, place.goal!)).map((c) => l.copies.get(c) ?? c))], all = goal.map((c) => named(decls.get(c)));
+    const of = tested(place.node as ts.Expression, l), cls = place.goal !== undefined ? classGoals(l.program, place.goal) : undefined;
+    if (!cls) throw new NoPlace("its type is not a class");
+    const goal = [...new Set(cls.filter((c) => !below(c, cls)).map((c) => l.copies.get(c) ?? c))], all = goal.map((c) => named(decls.get(c)));
     // (the function stands where all of them can be named, and has to be seen from here)
     const inner = all.filter((c) => c.block !== file).sort((a, b) => (a.block.end - a.block.pos) - (b.block.end - b.block.pos))[0], block = inner?.block ?? file;
     if (inner && all.some((c) => declared.get(c.name) !== 1)) throw new NoPlace("something else has the name of its class");
@@ -157,7 +160,8 @@ export function withTests(r: Result): Written {
     if (all.some((c) => assigned.has(c.name))) throw new NoPlace("the name of its class is assigned");
     // (where a class has not been made yet, its name throws a ReferenceError: nothing is an instance of it yet, and the test
     //  throws its TypeError there as well)
-    const early = all.some((c) => !after(place.node, c, calls)), key = goal.join(" ") + (early ? " early" : "");
+    const u = tyAcceptsNullish(l.program, place.goal!, "undef"), nu = tyAcceptsNullish(l.program, place.goal!, "null");
+    const early = all.some((c) => !after(place.node, c, calls)), key = goal.join(" ") + (early ? " early" : "") + (u ? " u" : "") + (nu ? " n" : "");
     // (the test throws the library's TypeError, by its name)
     if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError");
     let f = tests.get(key);
@@ -167,14 +171,17 @@ export function withTests(r: Result): Written {
       while ([...tests.values()].includes(f)) f += "_";
       tests.set(key, f);
       const of = names.map((c) => `x instanceof ${c}`).join(" || "), no = `throw new TypeError("no ${names.join(" or ") || "such thing"}");`;
-      const text = early ? `function ${f}<T>(x: T | {} | null | undefined): T { if (x === undefined || x === null) return x as any; try { if (${of}) return x as any; } catch { } ${no} }`
-        : `function ${f}<T>(x: T | {} | null | undefined): T { if (${["x === undefined", "x === null", of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
+      const nullish = [...(u ? ["x === undefined"] : []), ...(nu ? ["x === null"] : [])];
+      const extra = [...(u ? [] : ["undefined"]), ...(nu ? [] : ["null"])];
+      const param = `T | {}${extra.length ? ` | ${extra.join(" | ")}` : ""}`;
+      const text = early ? `function ${f}<T>(x: ${param}): T { ${nullish.length ? `if (${nullish.join(" || ")}) return x as any; ` : ""}try { if (${of}) return x as any; } catch { } ${no} }`
+        : `function ${f}<T>(x: ${param}): T { if (${[...nullish, of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
       put.push({ at: inner ? inner.by.end : file.end, end: 0, text: `\n${text}\n` });
     }
     put.push({ at: of.getStart(file), end: of.end, text: `${f}(` }, { at: of.end, end: 0, text: ")" });
     many++;
   };
-  for (const { verdict, place } of r.goals) if (verdict === "tested" || (verdict === "open" && isTest(place))) try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
+  for (const { verdict, place } of r.goals) if (verdict === "tested" || (verdict === "open" && isTest(place, l.program))) try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
   // what ends comes before what begins at the same place, and of what begins there the longest first
   put.sort((a, b) => a.at - b.at || (a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end));
   let text = "", from = 0;

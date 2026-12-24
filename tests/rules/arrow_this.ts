@@ -1,3 +1,4 @@
+// open: 19:7, 19:20, 19:37, 20:30
 // An arrow function has the `this` of the function around it, whoever calls it; a function expression its caller's.
 class P { id = 0; }
 class A extends P {

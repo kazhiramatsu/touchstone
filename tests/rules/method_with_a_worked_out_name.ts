@@ -1,4 +1,4 @@
-// open: 6:49, 11:3, 12:3, 14:35, 14:71
+// open: 6:49, 11:3, 12:3, 12:3, 12:36, 14:35, 14:71, 14:107
 // Whether a method belongs to the class or to its instances does not depend on how its name is written, nor does what `this` and
 // `super` are in it.
 class A { a = 1; }

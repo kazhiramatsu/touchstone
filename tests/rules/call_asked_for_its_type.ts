@@ -1,4 +1,3 @@
-// open: 
 // Who asks only whether there is a `call` has not got it, and who reads other names of a function neither.
 import { EventEmitter } from "node:events";
 class A { a = 1; }

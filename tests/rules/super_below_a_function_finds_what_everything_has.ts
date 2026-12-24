@@ -1,4 +1,4 @@
-// open: 8:1, 8:21, 8:48, 9:9, 10:9, 12:9, 13:9, 15:1
+// open: 5:11, 8:1, 8:21, 8:48, 9:9, 9:23, 10:9, 10:23, 12:9, 12:23, 13:9, 13:23, 15:1
 // `super[k]` below a function finds what everything has.
 const F: any = function (this: any) {}; 
 class A { a = 1; }

@@ -1,4 +1,4 @@
-// open: entry.ts:12:7, entry.ts:12:30, entry.ts:13:13, entry.ts:13:51, entry.ts:20:27, entry.ts:20:49, entry.ts:23:7, entry.ts:24:13, entry.ts:25:7, entry.ts:26:13
+// open: lib.ts:5:10, entry.ts:12:7, entry.ts:12:30, entry.ts:13:13, entry.ts:13:51, entry.ts:20:27, entry.ts:20:49, entry.ts:23:7, entry.ts:24:13, entry.ts:25:7, entry.ts:26:13
 // The name that a thing has in its own module is no free name everywhere: an inner variable, an enum's member, a global and
 // a `var` that a statement hides can have it too.
 import { A, B, one as two, N, last } from "./lib.ts";

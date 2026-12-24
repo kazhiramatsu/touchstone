@@ -1,4 +1,4 @@
-// open: 5:7
+// open: 5:7, 5:27, 6:33, 7:29, 8:24, 9:30, 10:36, 11:34, 12:40, 15:31
 // Each radix, precision and key asks for the primitive that the program gives.
 class A { a = 1; }
 const n = 12.5;

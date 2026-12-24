@@ -1,4 +1,4 @@
-// open: 5:14, 5:30
+// open: 5:14, 5:30, 8:12
 // Code that runs where an error's stack is read, by a key that a variable of the module holds and that nothing else is
 // given: the error's name is made a text there. (Alone in its file: a getter anywhere would run where a variable is the key.)
 class A1 { a = 1; } class B1 { b = 2; }

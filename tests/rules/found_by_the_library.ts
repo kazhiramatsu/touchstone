@@ -1,4 +1,4 @@
-// open: 14:78, 15:153, 16:124, 17:70, 17:84, 17:102, 17:134, 18:59, 18:93, 18:127, 19:49, 19:84, 19:148, 20:46, 20:86, 21:149, 21:161, 22:55, 23:114, 24:109, 25:66, 26:35, 27:120, 28:167, 29:33, 30:131, 31:142
+// open: 14:78, 15:122, 15:153, 16:124, 17:69, 17:70, 17:83, 17:84, 17:102, 17:134, 18:59, 18:92, 18:93, 18:127, 19:49, 19:84, 19:148, 19:195, 20:46, 20:86, 21:149, 21:161, 22:55, 23:114, 24:109, 25:66, 26:35, 26:63, 27:120, 28:167, 29:33, 30:131, 31:142
 // The library too finds in an object's prototype what the object has not itself: how it is turned into a text or a number, what
 // it gives one by one, its `then`, its `toJSON`, the options that it is taken for, a descriptor's parts.
 import { Worker } from "node:worker_threads";

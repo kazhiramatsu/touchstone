@@ -1,4 +1,4 @@
-// open: 9:9
+// open: 8:9, 9:9
 // (nothing else here says that a function's `prototype` is asked for: src/lower.ts, `makers`)
 class A { a = 1; }
 class B { b = 2; }

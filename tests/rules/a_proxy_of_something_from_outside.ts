@@ -1,4 +1,4 @@
-// open: 8:142, 9:136, 10:163, 11:166
+// open: 8:41, 8:142, 9:136, 10:163, 11:166, 14:53
 // The traps of a proxy are the program's functions, and run though the program has handed nothing of its own to anybody.
 class A { a = 1; }
 class B { b = 2; }

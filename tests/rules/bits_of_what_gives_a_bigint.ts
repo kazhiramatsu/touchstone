@@ -1,4 +1,4 @@
-// open: 4:14, 4:29, 7:44
+// open: 4:14, 4:29, 5:7, 6:30, 7:44, 8:7, 9:30
 // `~x` of an object whose `valueOf` gives a bigint is a bigint; of one that gives a number a number.
 class A { a = 1; }
 function use(x: A) { return x.a; }

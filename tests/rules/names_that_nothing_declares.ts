@@ -1,4 +1,4 @@
-// open: 10:7, 10:36, 10:69, 10:110, 17:7, 20:14, 20:16, 23:70
+// open: 5:11, 10:7, 10:36, 10:56, 10:69, 10:110, 17:7, 20:14, 20:16, 23:70
 // A name that a declaration alone says there is comes from outside: another script may have put anything there, and where none
 // has, reading it is an error. What Node has under such a name is the library's.
 class A { a = 1; }

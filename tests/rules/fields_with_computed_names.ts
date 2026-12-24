@@ -1,4 +1,4 @@
-// open: 7:15, 7:47, 10:14, 10:39, 10:64, 10:91, 10:130, 15:17, 15:35, 21:18, 26:44, 26:88, 34:7, 35:13, 39:65, 39:108
+// open: 7:15, 7:47, 10:14, 10:39, 10:64, 10:91, 10:130, 15:17, 15:35, 21:18, 23:55, 26:44, 26:88, 34:7, 35:13, 39:65, 39:108
 // A field's name may be worked out when the class is made: what the field holds is asked all the same, whatever name it has.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

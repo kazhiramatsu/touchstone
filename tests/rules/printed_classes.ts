@@ -1,4 +1,4 @@
-// open: 15:7, 16:7, 17:7, 18:7, 19:7, 20:7
+// open: 15:7, 16:7, 17:7, 18:7, 19:7, 20:7, 137:5, 145:5
 // What Node prints it shows with the name of each object's class and of each class in it: a static `name` is the program's
 // own, and so is the size that a class gives a `Set` by an accessor, and what an accessor gives of an element.
 class A { a: string = "a"; }

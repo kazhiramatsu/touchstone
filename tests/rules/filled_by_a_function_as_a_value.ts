@@ -1,4 +1,4 @@
-// open: 7:7
+// open: 4:11, 7:7
 // So does `Array.of`, whoever calls it.
 class A { a = 1; }
 class B { b = 2; }

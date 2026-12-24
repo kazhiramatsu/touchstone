@@ -1,4 +1,4 @@
-// open: 4:18, 10:7, 12:7, 12:20, 12:36
+// open: 4:11, 4:18, 5:11, 7:7, 7:27, 8:1, 8:1, 9:13, 9:28, 10:7, 12:7, 12:20, 12:36
 // A later exec could call valueOf on the lastIndex, or a result could hold a value of the program: what is stored there has gone
 // out.
 class A { a = 1; valueOf(): number { asked = this; return 1; } }

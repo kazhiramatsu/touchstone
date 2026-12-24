@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load, mistaken, named } from "../src/check.ts";
-import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test } from "../src/ir.ts";
+import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test, type Ty } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower, type Meant } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
@@ -66,7 +66,7 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
-  return { seen, nodes, way: proof.way, as: { meets: l.meets, strangers: l.strangers, puts: l.puts }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
+  return { seen, nodes, way: proof.way, as: { meets: l.meets, strangers: l.strangers, puts: l.puts, ...(as.probe === undefined ? {} : { probe: as.probe }) }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
  *  round. (Any text has each in it, and it depends on which came first whether both are told.) */
@@ -121,21 +121,21 @@ const tally = { programs: 0, answered: 0, expressions: 0 };
 function ofPrograms(seed: number): void {
   const r = new Random(seed * 7 + 3), text = new Maker(new Random(seed)).program();
   tally.programs++;
-  const plain = printed(parse(text), () => (root) => root), all = values(plain);
+  const plain = printed(parse(text), () => (root) => root), all = values(plain, Infinity, { probe: false });
   // (a program with a gap says nothing of the first and the last; its beginning may still be answered for)
   if (all) {
     tally.answered++;
     tally.expressions += all.seen.length;
     // (one of the two may just have had room to tell its calls apart, and the other not: then none are told apart in either)
     const alike = (it: string, of: "seen" | "nodes"): string | undefined => {
-      const b = values(it), [x, y] = !b || b.way === all.way ? [all, b] : [values(plain, 0), values(it, 0)];
+      const b = values(it, Infinity, { probe: false }), [x, y] = !b || b.way === all.way ? [all, b] : [values(plain, 0, { probe: false }), values(it, 0, { probe: false })];
       return x && y ? lacks(x, y, of, true) : "something has no rule";
     };
     const e = alike(erased(text), "nodes");
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);
     const other = rewritten(text, r), w = alike(other, "seen");
     if (w) fail(`seed ${seed}: written in another way ${w}`, `${plain}\n// ----- and the other way:\n${other}`);
-    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), more = values(plain, 0, { meets: true }), less = values(first, 0, more?.as ?? { meets: true }), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
+    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), more = values(plain, 0, { meets: true, probe: false }), less = values(first, 0, more?.as ?? { meets: true, probe: false }), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
     if (m) fail(`seed ${seed}: with more statements after it ${m}`, `${first}\n// ----- and then:\n${lines.slice(first.split("\n").length - 1).join("\n")}`);
   }
 }
@@ -143,7 +143,7 @@ function ofPrograms(seed: number): void {
 // ----- the IR -----
 
 const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none", TO_PRIMITIVE, TO_STRING_TAG, HAS_INSTANCE].map(spell);
-const KINDS: PKind[] = ["num", "str", "bool", "other"], MAKES: Makes[] = ["objects", "objects", "objects", "nothing", "generators", "library", "unknown"];
+const KINDS: PKind[] = ["num", "str", "bool", "big", "sym"], MAKES: Makes[] = ["objects", "objects", "objects", "nothing", "generators", "library", "unknown"];
 function ir(r: Random): { program: Program; places: number } {
   const classes = r.below(4), fns = 1 + r.below(6), per = 5, places = fns * per + 4;
   // (functions and classes stand inside of each other as in a text: what a function makes is never around it)
@@ -151,7 +151,15 @@ function ir(r: Random): { program: Program; places: number } {
   const inside = (f: number): number[] => around.flatMap((a, g) => (a === f ? [g] : []));
   const home = Array.from({ length: places }, (_, q) => (q < fns * per && r.chance(0.9) ? Math.floor(q / per) : r.below(fns))), modules = home.flatMap((f, q) => (f === 0 ? [q] : []));
   if (!modules.length) { home[0] = 0; modules.push(0); }
-  const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), home };
+  const types: Ty[] = [
+    ["any"], ["undef"], ["null"], ["never"], ["object"],
+    ["prim", "num"], ["prim", "str"], ["prim", "bool"], ["lit", "num", "1"], ["lit", "str", "k"],
+    ["arr", 5], ["tuple", [5, 6], null], ["tuple", [5], 6],
+    ["obj", [["k", false, 5], ["m", true, 6]], null], ["obj", [], 5],
+    ["union", [5, 1]], ["fn", 0, [5], null, 6], ["inter", [13, 14]],
+    ...(classes ? Array.from({ length: classes }, (_, c): Ty => ["cls", [c]]) : []),
+  ];
+  const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), home, shapes: [[], [r.pick(KEYS)], [r.pick(KEYS), r.pick(KEYS)]], types };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
     program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.2) ? { library: true as const } : {}),
@@ -164,11 +172,11 @@ function ir(r: Random): { program: Program; places: number } {
     // (what a call hands over as an array, and where the rest of it goes, has to be one that the program makes)
     const list = f * per + r.below(per), given = (): Args => (r.chance(0.2) ? [qs(), list] : [qs()]), bag = f * per + r.below(per), small = (): number => r.below(3);
     const numeric = (): Numeric => { const mask = 1 + r.below(7); return r.chance(0.5) ? ["least", r.below(4) - 1] : ["bits", mask, mask & r.below(8)]; };
-    const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "function"])]])();
-    const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "5", "2.5", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : "1n");
+    const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["truthy"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], () => ["prop", k(), r.pick([["truthy"], ["arr"], ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], ["inst", q()]])]])();
+    const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "5", "2.5", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : kind === "big" ? r.pick(["0", "1", "-1"]) : "s");
     const make = (): Instr => r.pick<() => Instr>([
-      () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["op", q(), qs(), r.chance(0.5)],
-      ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q()], () => ["arr", q()], () => ["outside", q()], () => ["lib", q(), qs()],
+      () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["null", q()], () => ["op", q(), qs(), r.chance(0.5)],
+      ...made.flatMap((g) => [(): Instr => ["fn", q(), g], (): Instr => ["fn", q(), g]]), () => ["obj", q()], () => ["obj", q(), 1 + r.below(2)], () => ["arr", q()], () => ["outside", q()], () => ["typed", q(), r.below(types.length)], () => ["lib", q(), qs()],
       ...evaluated.flatMap((c) => [(): Instr => ["cls", q(), c, program.classes[c]!.parent === null ? null : q()], (): Instr => ["cls", q(), c, null]]),
       ...(classes ? [(): Instr => ["new", q(), q(), ...given()], (): Instr => ["new", q(), q(), ...given()], (): Instr => ["super", q(), r.below(classes), ...given()], (): Instr => ["home", q(), r.below(classes)], (): Instr => ["home", q(), r.below(classes)]] : []),
       () => ["getSuper", q(), q(), q(), k()], () => ["callSuper", q(), q(), q(), k(), ...given()], () => ["relink", q(), q()], () => ["relink", q(), q()], () => ["protoOf", q(), q()], () => ["target", q(), q()],
@@ -218,7 +226,7 @@ function ofTheIr(seed: number): void {
   kernel.programs++;
   const sorted = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   if (sorted(echo(program)) !== sorted(program)) fail(`seed ${seed}: the kernel reads another program`, text());
-  const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, program.classes.map((_, c) => c).filter(() => r.chance(0.5))]), v = ask(program, goals, proof.cert);
+  const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, r.below(program.types.length)]), v = ask(program, goals, proof.cert);
   const gaps = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`)), unknown = v.refused.find(([f, n]) => !gaps.has(`${f}:${n}`));
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
   // (with no room for more, the search tells nothing apart)
@@ -229,8 +237,8 @@ function ofTheIr(seed: number): void {
   if (answers) kernel.coarse++;
   if (!v.accepted) return;
   kernel.accepted++;
-  for (const [j, [q, cs]] of goals.entries()) {
-    const right = proof.at(q).every(({ value: x }) => { return x[0] === "undef" || proof.isOne(x, cs) === true; });
+  for (const [j, [q, tid]] of goals.entries()) {
+    const right = proof.at(q).every(({ id }) => proof.satisfies(id, tid));
     if (v.proved[j] !== right) fail(`seed ${seed}: the goal ${JSON.stringify(goals[j])} is ${v.proved[j] ? "proved" : "open"} with ${proof.at(q).map((h) => h.value.join(" ")).join(", ")}`, text());
   }
   const all = [...without(proof.cert)], tries = Math.min(all.length, 12);

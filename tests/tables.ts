@@ -5,7 +5,7 @@
 // takes to throw and that does not, and a function of the program that runs where the table says none does.
 import { fileURLToPath } from "node:url";
 import { SYMBOLS, type AVal, type Fn, type Makes, type Program } from "../src/ir.ts";
-import { Tables, mayArr, mayBig, mayEq, mayStr, mayTypeof, namesElement, plain } from "../src/tables.ts";
+import { Tables, mayArr, mayBig, mayEq, mayStr, mayTruthy, mayTypeof, namesElement, plain } from "../src/tables.ts";
 
 /** Runs of the program's own functions. */
 let ran = 0;
@@ -28,6 +28,8 @@ const PROGRAM: Program = {
   home: [],
   hint: [],
   out: 0, kept: 0,
+  shapes: [[], ["q"]],
+  types: [["any"]],
   classes: [
     { name: "A", parent: null, members: [["m", "method", 1]], init: null, ctor: null, once: true, outside: false, born: [] },
     { name: "B", parent: 0, members: [["m", "method", 2], ["n", "method", 3]], init: null, ctor: null, once: true, outside: false, born: [] },
@@ -42,17 +44,17 @@ const MADE = new Set<unknown>([...CLASSES, D.prototype, E.prototype, A.prototype
 const up = (o: object): object => Object.getPrototypeOf(o) as object;
 /** Values of every sort, made anew for each question: what is asked may change them. */
 const VALUES: [AVal, () => unknown][] = [
-  [["undef"], () => undefined], [["undef"], () => null],
+  [["undef"], () => undefined], [["null"], () => null],
   [["const", "num", "5"], () => 5], [["const", "num", "0"], () => -0], [["const", "num", "NaN"], () => NaN], [["prim", "num"], () => 1.5], [["prim", "num"], () => -Infinity],
   [["const", "str", "abc"], () => "abc"], [["const", "str", ""], () => ""], [["prim", "str"], () => "12"],
   [["const", "bool", "true"], () => true], [["prim", "bool"], () => false],
-  [["prim", "other"], () => 7n], [["prim", "other"], () => Symbol("s")], [["prim", "other"], () => Symbol.iterator],
+  [["const", "big", "0"], () => 0n], [["prim", "big"], () => 7n], [["prim", "sym"], () => Symbol("s")], [["prim", "sym"], () => Symbol.iterator],
   ...[0, 1, 7, 8, 9, 10, 11, 12, 13, 14].map((f): [AVal, () => unknown] => [["fn", f, 0], () => FNS[f]![0]]),
   [["cls", 0], () => A], [["cls", 1], () => B],
   [["inst", 0, 0], () => new A()], [["inst", 1, 0], () => new B()], [["inst", 2, 0], () => new C()], [["inst", 3, 0], () => new D()], [["inst", 4, 0], () => new E()],
   // (one and the same for every question, as a class is)
   [["proto", 0], () => A.prototype], [["proto", 1], () => B.prototype], [["proto", 2], () => C.prototype], [["proto", 3], () => D.prototype], [["proto", 4], () => E.prototype],
-  [["obj", 0], () => ({})], [["obj", 0], () => ({ q: 1 })],
+  [["obj", 0], () => ({})], [["obj", 0, 1], () => ({ q: 1 })],
   [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0], () => [, 1]],
   [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
   ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
@@ -72,7 +74,7 @@ const THREW = Symbol("threw"), { getOwnPropertyDescriptor: ownOf, defineProperty
 const tried = (f: () => unknown): unknown => { try { return f(); } catch { return THREW; } };
 /** What the library has once for all of the program: its prototypes, constructors and namespaces. */
 const SHARED = new Set<unknown>(Object.values(Object.getOwnPropertyDescriptors(globalThis)).map((d) => d.value as unknown).filter((v) => typeof v === "object" ? v !== null : typeof v === "function" && "prototype" in v));
-for (const [a, make] of VALUES) if (a[0] !== "undef") for (let o = Object(make()) as object | null; (o = Object.getPrototypeOf(o) as object | null) !== null;) SHARED.add(o);
+for (const [a, make] of VALUES) if (a[0] !== "undef" && a[0] !== "null") for (let o = Object(make()) as object | null; (o = Object.getPrototypeOf(o) as object | null) !== null;) SHARED.add(o);
 for (const v of SHARED) for (const w of [Object.getPrototypeOf(v), tried(() => (v as Function).prototype), tried(() => (v as object).constructor)]) if ((typeof w === "object" && w !== null) || typeof w === "function") SHARED.add(w);
 for (const v of [...CLASSES, ...FNS.map(([f]) => f)]) { SHARED.delete((v as { prototype?: unknown }).prototype); SHARED.delete(v); }
 /** Something of the library's or a primitive, with nothing of the program's in it, nor any of the library's own things. */
@@ -85,9 +87,9 @@ const theirs = (a: AVal, k: string, v: unknown): boolean => SHARED.has(v) && t.s
 /** Does the table say that reading the name gives that? (`own`: what the thing itself gives.) */
 function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   const read = t.read(a, k), m = method(a, k);
-  return read === "unknown" || (read === "absent" ? v === undefined : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
+  return read === "unknown" || (read === "absent" ? v === undefined : read === "num" ? typeof v === "number" : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
     read === "library" ? v === undefined || (foreign(v) && typeof v === "function") || theirs(a, k, v) : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
-    read === "born" ? v === itsPrototype :
+    read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : v === itsPrototype) :
     read === "own" ? v === undefined || (m !== undefined && v === FNS[m]![0]) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }
 
@@ -189,6 +191,7 @@ for (const [a, make] of VALUES) {
     if (!mayTypeof(a, type, is)) say(`typeof ${of} === "${type}"`, "the other answer", is);
   }
   if (!mayArr(a, Array.isArray(make()))) say(`Array.isArray(${of})`, "the other answer", Array.isArray(make()));
+  if (!mayTruthy(a, Boolean(make()))) say(`Boolean(${of})`, "the other answer", Boolean(make()));
   if (plain(a) && !foreign(make()) && !(a[0] === "shared" && SHARED.has(make()))) say(of, "plain", make());
 }
 /** How many questions, and where the table leaves something out. */

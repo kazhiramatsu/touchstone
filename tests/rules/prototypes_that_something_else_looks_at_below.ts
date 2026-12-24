@@ -1,4 +1,4 @@
-// open: 8:11, 9:21, 12:6
+// open: 5:11, 6:11, 8:11, 9:21, 12:6
 // (or where it stands on what the class extends)
 // @ts-ignore
 import { stub } from "data:text/javascript,export const stub = (o, k, f) => { o[k] = f; }; stub.own = function (k, f) { this[k] = f; }";

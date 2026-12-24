@@ -1,4 +1,4 @@
-// open: 8:11, 10:7, 10:39, 10:74, 10:121, 12:7, 12:51, 13:7, 13:55, 14:33, 14:57, 14:73, 15:77, 16:7, 16:39, 17:65, 18:110
+// open: 7:12, 7:32, 7:52, 7:72, 7:92, 7:112, 7:132, 7:152, 7:172, 8:11, 9:7, 9:80, 9:90, 10:7, 10:39, 10:74, 10:121, 12:7, 12:51, 13:7, 13:55, 14:33, 14:57, 14:73, 15:77, 16:7, 16:39, 17:65, 18:110, 19:13
 // The ways by which code from outside gets from what it is given to more: each has a class, an object or a function of its own here,
 // and what is found by one way alone is found by that.
 // @ts-ignore

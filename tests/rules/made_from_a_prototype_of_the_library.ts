@@ -1,4 +1,4 @@
-// open: 8:7, 10:7, 11:7, 12:63, 13:133
+// open: 3:11, 5:11, 6:11, 7:29, 8:7, 10:7, 11:7, 12:63, 13:133
 // What a program makes from one of the library's prototypes has what the program puts there, and else what the library has.
 class A { a = 1; }
 class B { b = 1; }

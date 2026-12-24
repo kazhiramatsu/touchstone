@@ -1,4 +1,4 @@
-// open: 9:7, 10:7, 12:7, 13:7, 14:39, 15:7, 16:33, 18:7
+// open: 6:11, 7:12, 7:32, 7:52, 7:72, 7:92, 7:112, 7:132, 7:152, 9:7, 10:7, 12:7, 13:7, 14:39, 15:7, 16:33, 18:7
 // A function from outside may be called with a `this` that the program gives it, by `call`, `apply` and what `bind` makes: it gets
 // hold of that as of what it is given, and gives back whatever it has. So does `new` of one. Each has a class of its own here.
 // @ts-ignore

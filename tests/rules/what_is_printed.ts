@@ -1,4 +1,3 @@
-// open: 
 // What is printed first decides what becomes of the rest: only a text can have a `%s` or a `%d` in it, and what comes after
 // it may then run an object's `toString`. After anything else an object runs nothing of its own. (What may be a text that
 // nobody knows is in refused/printed_as_json.ts.)

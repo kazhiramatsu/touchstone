@@ -35,8 +35,8 @@ inductive Act where
   | call (a : Act) (n : Option Nat) (f : FnId) (env : Act) (self : Value)
 
 inductive Value where
-  /-- undefined or null -/
   | undef
+  | null
   | prim (p : Prim)
   /-- the function's value that activation `env` has made -/
   | fn (f : FnId) (env : Act)
@@ -46,12 +46,14 @@ inductive Value where
   | inst (c : ClassId) (i : Nat) (a : Act) (n j : Nat)
   /-- the prototype of the instances of that evaluation's class value -/
   | proto (c : ClassId) (i : Nat)
-  | obj (a : Act) (n j : Nat)
+  | obj (sh : ShapeId) (a : Act) (n j : Nat)
   | arr (a : Act) (n j : Nat)
   /-- an array of numbers of the library's -/
   | nums (i : Nat)
   /-- an object or a function of the library or of data that came in: it refers to nothing the program made -/
   | outside (i : Nat)
+  /-- an external object constrained only by contract `tid` -/
+  | typed (tid : TypeId) (i : Nat)
   /-- one of the library's own things, into which others look: `Object.prototype`, `Array`, `Math` -/
   | shared (i : Nat)
 
@@ -71,15 +73,17 @@ namespace Value
 
 def sort : Value → VSort
   | undef => .undef
+  | null => .null
   | prim q => .prim q.kind
   | fn f _ => .fn f
   | cls c _ => .cls c
   | inst c _ _ _ _ => .inst c
   | proto c _ => .proto c
-  | obj _ _ _ => .obj
+  | obj sh _ _ _ => .obj sh
   | arr _ _ _ => .arr
   | nums _ => .nums
   | outside _ => .outside
+  | typed tid _ => .typed tid
   | shared _ => .shared
 
 def plain (v : Value) : Bool := v.sort.plain
@@ -98,10 +102,10 @@ def fine (v : Value) : Bool :=
 
 def foreign (v : Value) : Bool := v.sort.foreign && v.fine
 
-/-- Is it undefined, or a primitive that can be made as the program runs? -/
+/-- Is it undefined, null, or a primitive that can be made as the program runs? -/
 def flat (v : Value) : Bool :=
   match v with
-  | undef => true
+  | undef | null => true
   | prim _ => v.fine
   | _ => false
 
@@ -112,24 +116,42 @@ def givenBy (v : Value) (k : Key) : Bool :=
   | prim q => (givenKinds k).1.contains q.kind && q.made q.kind
   | _ => false
 
-/-- Is this the name that the value spells as an index? (Undefined and null are one value here, and have two names; of a
-boolean it is not asked which it is. An object spells what its `toString` gives.) -/
+/-- Is this the name that the value spells as an index? (Of a boolean it is not asked which it is. An object spells what
+its `toString` gives.) -/
 def spells : Value → Key → Bool
   | prim q, k => if q.kind = .bool then k = "true" || k = "false" else q.text = k
-  | undef, k => k = "undefined" || k = "null"
+  | undef, k => k = "undefined"
+  | null, k => k = "null"
   -- (the text that an object gives when it is asked is made then)
   | _, k => maySpell .str k
 
-/-- May `a === b` come out as `truth`? Where the rules cannot tell (two objects, two symbols, undefined and null) it
+/-- May `a === b` come out as `truth`? Where the rules cannot tell (two objects, two symbols) it
 may be either. `NaN` is equal to nothing. -/
 def mayEq (a b : Value) (truth : Bool) : Bool :=
   match a, b with
   | prim x, prim y =>
-    if x.kind = .other && y.kind = .other then true
+    if x.kind = .sym && y.kind = .sym then true
     else (decide (x = y) && !(x.kind = .num && x.text = "NaN")) == truth
-  | undef, undef => true
-  | undef, _ | _, undef | prim _, _ | _, prim _ => !truth
+  | undef, undef | null, null => truth
+  | undef, _ | _, undef | null, _ | _, null | prim _, _ | _, prim _ => !truth
   | _, _ => true
+
+/-- Is the primitive value truthy (`Boolean(q)`)? -/
+def _root_.Touchstone.Prim.truthy (q : Prim) : Bool :=
+  match q.kind with
+  | .bool => q.text == "true"
+  | .str => !q.text.isEmpty
+  | .num => q.text != "0" && q.text != "-0" && q.text != "NaN"
+  | .big => q.text != "0" && q.text != "-0"
+  | .sym => true
+
+/-- May `Boolean(v)` come out as `truth`? -/
+def mayTruthy (v : Value) (truth : Bool) : Bool :=
+  match v with
+  | undef | null => !truth
+  | prim q => q.truthy == truth
+  | outside _ => true
+  | _ => truth
 
 /-- What 32 bits make of the number. -/
 def _root_.Touchstone.Prim.word (q : Prim) : Nat := (q.int.map bits32).getD (Numbers.word q.text)
@@ -139,11 +161,12 @@ def _root_.Touchstone.Prim.says (q : Prim) : Numeric → Bool
   | .bits mask is => decide (q.word &&& mask = is)
   | .least n => (q.int.map fun m => decide (n ≤ m)).getD (Numbers.least q.text n)
 
-/-- May the value come out of the test as `truth`? Undefined and null are 0 to `&`, and to `>=` undefined is no number and
-null is 0. (What is no number is made one first, and nobody says which.) -/
+/-- May the value come out of the test as `truth`? Undefined and null are 0 to `&`; to `>=` undefined is NaN (always false)
+and null is 0. (What is no number is made one first, and nobody says which.) -/
 def mayNumber (v : Value) (t : Numeric) (truth : Bool) : Bool :=
   match v with
-  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least n => !truth || decide (n ≤ 0)
+  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ => !truth
+  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth
   | prim q => if q.kind = .num then q.says t == truth else true
   | _ => true
 
@@ -151,14 +174,22 @@ def mayNumber (v : Value) (t : Numeric) (truth : Bool) : Bool :=
 first, and nobody says which. -/
 def hasWord (v : Value) (m : Nat) : Prop :=
   match v with
-  | undef => m = 0
+  | undef | null => m = 0
   | prim q => q.kind = .num → m = q.word
   | _ => True
 
 /-- May `q` come of the two? A number that has the bits which they make; a bigint of two bigints. -/
 def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Prop :=
   (q.made .num = true ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ q.word = op.of m n) ∨
-  (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .other = true)
+  (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .big = true)
+
+/-- Does a concrete value match one non-`any` inhabitant of a type contract? -/
+def matchesInhabit (v : Value) : Inhabit → Prop
+  | .undef => v = .undef
+  | .null => v = .null
+  | .prim k => v.anyOf k = true
+  | .const q => v = .prim q
+  | .typed t => ∃ i, v = .typed t i
 
 end Value
 
@@ -177,9 +208,9 @@ def Program.protoGives (p : Program) : Value → Value → Prop
   | .inst c _ _ _ _, w => ∃ i, w = .proto c i
   | .proto c _, w => (∃ q j, p.parent c = some q ∧ w = .proto q j) ∨ (p.parent c = none ∧ w.sort = .shared)
   | .cls c _, w => (∃ q j, p.parent c = some q ∧ w = .cls q j) ∨ (p.parent c = none ∧ w.sort = .shared)
-  | .undef, _ => False
-  | .obj _ _ _, w => w.sort = .shared ∨ w = .undef
-  | .outside _, w | .shared _, w => w.foreign = true ∨ w.sort = .shared
+  | .undef, _ | .null, _ => False
+  | .obj _ _ _ _, w => w.sort = .shared ∨ w = .null
+  | .outside _, w | .typed _ _, w | .shared _, w => w.foreign = true ∨ w.sort = .shared
   | _, w => w.sort = .shared
 
 /-- What can come to be in a run. -/
@@ -218,6 +249,8 @@ inductive Fact where
   | gone (v : Value)
   /-- code from outside may give the value: from a call, or as what something of its own has -/
   | comes (v : Value)
+  /-- the object may have lost property `k` (or any property where `k = none`) by deletion, setter replacement or escape -/
+  | deleted (o : Value) (k : Option Key)
   /-- something the rules do not cover happens: nothing can be said of the program -/
   | unknown
 
@@ -233,6 +266,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d (.prim q))
   | const {a n d q} : May p (runs a) → p.instr a.fn n = some (.const d q) → May p (p.holds a d (.prim q))
   | undef {a n d} : May p (runs a) → p.instr a.fn n = some (.undef d) → May p (p.holds a d .undef)
+  | null {a n d} : May p (runs a) → p.instr a.fn n = some (.null d) → May p (p.holds a d .null)
   | opNum {a n d args plus q} : May p (runs a) → p.instr a.fn n = some (.op d args plus) →
       (plus = true → ∀ x y, args ≠ [x, y]) → q.made .num = true → May p (p.holds a d (.prim q))
   /-- a text and anything are a text -/
@@ -241,7 +275,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d (.prim q))
   /-- (a bigint comes of bigints alone) -/
   | opBig {a n d args plus q} {v : PlaceId → Value} : May p (runs a) → p.instr a.fn n = some (.op d args plus) →
-      (∀ x ∈ args, May p (p.holds a x (v x))) → (∀ x ∈ args, (v x).sort.mayBig = true) → q.made .other = true →
+      (∀ x ∈ args, May p (p.holds a x (v x))) → (∀ x ∈ args, (v x).sort.mayBig = true) → q.made .big = true →
       May p (p.holds a d (.prim q))
   | opStr {a n d args x v q} : May p (runs a) → p.instr a.fn n = some (.op d args true) → x ∈ args →
       May p (p.holds a x v) → v.sort.mayStr = true → q.made .str = true → May p (p.holds a d (.prim q))
@@ -250,21 +284,26 @@ inductive May (p : Program) : Fact → Prop where
   | fn {a n d g} : May p (runs a) → p.instr a.fn n = some (.fn d g) → May p (p.holds a d (.fn g a))
   /-- a function that makes objects has one for them to inherit from, and that has the function for its `constructor` -/
   | fnProto {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
-      May p (field (.fn g a) "prototype" (.obj a n j))
+      May p (field (.fn g a) "prototype" (.obj 0 a n j))
   | fnMade {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
-      May p (field (.obj a n j) "constructor" (.fn g a))
+      May p (field (.obj 0 a n j) "constructor" (.fn g a))
   | cls {a n d c sup i} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → (p.once c = true → i = 0) →
       May p (p.holds a d (.cls c i))
   | clsMade {a n d c sup} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → May p (evaluated c a)
   /-- `extends` is followed by something that is not the class the program text names -/
   | clsUnknown {a n d c s v} : May p (runs a) → p.instr a.fn n = some (.cls d c (some s)) → May p (p.holds a s v) →
       (∀ q i, p.parent c = some q → v ≠ .cls q i) → May p unknown
-  | obj {a n d j} : May p (runs a) → p.instr a.fn n = some (.obj d) → May p (p.holds a d (.obj a n j))
+  | obj {a n d sh j} : May p (runs a) → p.instr a.fn n = some (.obj d sh) → May p (p.holds a d (.obj sh a n j))
   | arr {a n d j} : May p (runs a) → p.instr a.fn n = some (.arr d) → May p (p.holds a d (.arr a n j))
   /-- something that the library makes, or has: its own, or what has gone out before -/
   | outside {a n d v} : May p (runs a) → p.instr a.fn n = some (.outside d) → v.foreign = true → May p (p.holds a d v)
   | outsideBack {a n d v} : May p (runs a) → p.instr a.fn n = some (.outside d) → May p (.stands .main p.out v) →
       May p (p.holds a d v)
+  /-- an external value satisfying contract `tid` -/
+  | typedVal {a n d tid h v} : May p (runs a) → p.instr a.fn n = some (.typed d tid) →
+      h ∈ (inhabitOf p tid).2 → v.matchesInhabit h → May p (p.holds a d v)
+  | typedAny {a n d tid v} : May p (runs a) → p.instr a.fn n = some (.typed d tid) →
+      (inhabitOf p tid).1 = true → May p (comes v) → May p (p.holds a d v)
   | nums {a n d i} : May p (runs a) → p.instr a.fn n = some (.nums d) → May p (p.holds a d (.nums i))
   | lib {a n d args v} : May p (runs a) → p.instr a.fn n = some (.lib d args) → May p (comes v) → May p (p.holds a d v)
   /-- what the library is handed that the program made is code from outside's from then on -/
@@ -287,7 +326,12 @@ inductive May (p : Program) : Fact → Prop where
       May p (gone w)
   | handedMore {g a self args d m u k w} : May p (handed g a self args d) → args.more = some m → May p (p.holds a m u) →
       May p (field u k w) → May p (gone w)
-  | handedGives {g a self args d v} : May p (handed g a self args (some d)) → May p (comes v) → May p (p.holds a d v)
+  | handedGives {g a self args d v} : May p (handed g a self args (some d)) →
+      (∀ tid i, g = .typed tid i → callRet p tid = none) → May p (comes v) → May p (p.holds a d v)
+  | handedTypedVal {tid i a self args d retTid h v} : May p (handed (.typed tid i) a self args (some d)) →
+      callRet p tid = some retTid → h ∈ (inhabitOf p retTid).2 → v.matchesInhabit h → May p (p.holds a d v)
+  | handedTypedAny {tid i a self args d retTid v} : May p (handed (.typed tid i) a self args (some d)) →
+      callRet p tid = some retTid → (inhabitOf p retTid).1 = true → May p (comes v) → May p (p.holds a d v)
   /-- one of the library's own, but which? `Object.defineProperty` is among them, and `Function` -/
   | handedShared {g a self args d} : May p (handed g a self args d) → g.sort = .shared → May p unknown
   -- and go from place to place
@@ -298,7 +342,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → w.mayEq e b = true → May p (p.holds a d v)
   /-- code from outside that has the class may have made something of its own an instance of it: a proxy of one is -/
   | assumeInstOut {a n d s q b v e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.inst q) b) →
-      May p (p.holds a s v) → May p (p.holds a q e) → v.sort = .outside → May p (.stands .main p.out e) →
+      May p (p.holds a s v) → May p (p.holds a q e) → v.sort.isOutside = true → May p (.stands .main p.out e) →
       May p (p.holds a d v)
   /-- what the tag is cannot be said, so neither who passes the test -/
   | assumeTagUnknown {a n d s k q b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.tag k q) b) →
@@ -335,9 +379,29 @@ inductive May (p : Program) : Fact → Prop where
   | assumeHasFound {a n d s k b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
       May p (p.holds a s v) → May p (finds v w) → May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
-      mayArr v.sort b = true → May p (p.holds a d v)
+      mayArr p v.sort b = true → May p (p.holds a d v)
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
-      May p (p.holds a s v) → mayTypeof v.sort t b = true → May p (p.holds a d v)
+      May p (p.holds a s v) → mayTypeof p v.sort t b = true → May p (p.holds a d v)
+  | assumeTruthy {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .truthy b) →
+      May p (p.holds a s v) → v.mayTruthy b = true → May p (p.holds a d v)
+  | assumePropTruthy {a n d s k b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k .truthy) b) →
+      May p (p.holds a s v) → May p (read v k w) → w.mayTruthy b = true → May p (p.holds a d v)
+  | assumePropTypeof {a n d s k t b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k (.typeof t)) b) →
+      May p (p.holds a s v) → May p (read v k w) → mayTypeof p w.sort t b = true → May p (p.holds a d v)
+  | assumePropArr {a n d s k b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k .arr) b) →
+      May p (p.holds a s v) → May p (read v k w) → mayArr p w.sort b = true → May p (p.holds a d v)
+  | assumePropInst {a n d s k q b v w e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k (.inst q)) b) →
+      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → mayInst p w.sort e.sort b = true →
+      May p (p.holds a d v)
+  | assumePropInstOut {a n d s k q b v w e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k (.inst q)) b) →
+      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → w.sort.isOutside = true →
+      May p (.stands .main p.out e) → May p (p.holds a d v)
+  | assumePropInstFound {a n d s k q b v w e u} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k (.inst q)) b) →
+      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → May p (finds w u) → May p (p.holds a d v)
+  | assumePropUnknown {a n d s k pt b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k pt) b) →
+      May p (p.holds a s v) → readOf p v.sort k = .unknown → May p unknown
+  | assumePropGetter {a n d s k pt b v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k pt) b) →
+      May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeMade {a n d s m b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.made m) b) →
       May p (p.holds a s v) → isMade p v.sort m = b → May p (p.holds a d v)
   -- prototypes that the program changes
@@ -367,6 +431,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (read (.proto c i) k (.fn g e))
   | readMadeProto {c i k} : readOf p (.proto c) k = .made → May p (read (.proto c i) k (.cls c i))
   | readProto {c i k} : readOf p (.cls c) k = .proto → May p (read (.cls c i) k (.proto c i))
+  | readNum {o k v} : readOf p o.sort k = .num → v.anyOf .num = true → May p (read o k v)
   | readSize {o k v} : readOf p o.sort k = .size → v.anyOf .num = true ∨ v = .undef → May p (read o k v)
   | readNone {o k} : readOf p o.sort k = .absent → May p (read o k .undef)
   | readPlain {o k v} : readOf p o.sort k = .plain → v.foreign = true → May p (read o k v)
@@ -374,6 +439,20 @@ inductive May (p : Program) : Fact → Prop where
   /-- (such code may put any of it on an array of numbers, under a name) -/
   | readOut {o k v} : readOf p o.sort k = .plain → o.sort = .outside ∨ o.sort = .nums ∧ numsGiven k = true → May p (comes v) →
       May p (read o k v)
+  | readTypedOpt {tid i k opt pt} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .known opt pt →
+      opt = true → May p (read (.typed tid i) k .undef)
+  | readTypedVal {tid i k opt pt h v} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .known opt pt →
+      h ∈ (inhabitOf p pt).2 → v.matchesInhabit h → May p (read (.typed tid i) k v)
+  | readTypedKnownAny {tid i k opt pt v} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .known opt pt →
+      (inhabitOf p pt).1 = true → May p (comes v) → May p (read (.typed tid i) k v)
+  | readTypedNum {tid i k v} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .num →
+      v.anyOf .num = true → May p (read (.typed tid i) k v)
+  | readTypedSize {tid i k v} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .size →
+      v.anyOf .num = true ∨ v = .undef → May p (read (.typed tid i) k v)
+  | readTypedAbsent {tid i k} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .absent →
+      May p (read (.typed tid i) k .undef)
+  | readTypedAny {tid i k v} : readOf p (.typed tid) k = .typedRead → propRead p tid k = .any →
+      May p (comes v) → May p (read (.typed tid i) k v)
   | readStatic {o k v} : readOf p o.sort k = .static → v.foreign = true → May p (read o k v)
   /-- a class has what the classes above it have -/
   | readAbove {c i c' j k v} : readOf p (.cls c) k ≠ .proto → c' ∈ p.chain c → May p (field (.cls c' j) k v) →
@@ -381,6 +460,32 @@ inductive May (p : Program) : Fact → Prop where
   /-- an instance and a prototype find what the prototypes of their class and of those above it have been given -/
   | readInherited {o c c' j k v} : o.chainOf = some c → c' ∈ p.chain c → inheritsAt p o.sort k = true →
       May p (field (.proto c' j) k v) → May p (read o k v)
+  -- a born property that may have been deleted (or escaped) may read undefined or fall back to its prototypes;
+  -- an array that may have been made sparse (deleted, escaped, or assigned by index/length) may iterate undefined holes
+  | deleteOwn {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
+      v.sort.bag = true ∨ v.sort = .arr → May p (deleted v k)
+  | deleteSetter {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+      v.sort.bag = true → May p (deleted v (some k))
+  | deleteAccessorIndex {a n o i s v} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s false) →
+      May p (p.holds a o v) → v.sort.bag = true → May p (deleted v none)
+  | deleteGone {v} : May p (.stands .main p.out v) → v.sort.bag = true ∨ v.sort = .arr → May p (deleted v none)
+  | deleteArrSet {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
+      v.sort = .arr → (namesElement k = true ∨ k = "length") → May p (deleted v none)
+  | deleteArrSetIndexElem {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → v.sort = .arr → indexOf .arr x.sort = .elem →
+      May p (deleted v none)
+  | deleteArrSetIndexKey {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → v.sort = .arr → indexOf .arr x.sort = .key →
+      x.spells k = true → (namesElement k = true ∨ k = "length") → May p (deleted v none)
+  | deleteArrDefineIndex {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → v.sort = .arr → May p (deleted v none)
+  | readDeleted {o d k} : May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .born →
+      May p (read o k .undef)
+  | readDeletedInherited {o d c c' j k v} : May p (deleted o d) → (d = some k ∨ d = none) →
+      o.chainOf = some c → c' ∈ p.chain c → readOf p o.sort k = .born →
+      May p (field (.proto c' j) k v) → May p (read o k v)
+  | readDeletedFound {o d q k v} : May p (deleted o d) → (d = some k ∨ d = none) →
+      May p (finds o q) → readOf p o.sort k = .born → May p (read q k v) → May p (read o k v)
   -- accessors
   | getterOf {c i b m j k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) →
       May p (getter (.inst c i b m j) k g e)
@@ -392,15 +497,15 @@ inductive May (p : Program) : Fact → Prop where
   | getterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
       accessorOn p v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasGetter v k g e)
   | getterOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → v.sort = .outside → May p (gone w)
+      May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
   | getterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
-      accessorOn p v.sort k = false → v.sort ≠ .outside → May p unknown
+      accessorOn p v.sort k = false → v.sort.isOutside = false → May p unknown
   | setterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
       accessorOn p v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
   | setterOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → v.sort = .outside → May p (gone w)
+      May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
   | setterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
-      accessorOn p v.sort k = false → v.sort ≠ .outside → May p unknown
+      accessorOn p v.sort k = false → v.sort.isOutside = false → May p unknown
   | getterOwn {o k g e} : May p (hasGetter o k g e) → May p (getter o k g e)
   | setterOwn {o k g e} : May p (hasSetter o k g e) → May p (setter o k g e)
   | getterAbove {c i c' j k g e} : c' ∈ p.chain c → May p (hasGetter (.cls c' j) k g e) →
@@ -437,7 +542,9 @@ inductive May (p : Program) : Fact → Prop where
   | setFlat {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → storeOf p v.sort k = .flat → w.flat = false → May p unknown
   | setOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → storeOf p v.sort k = .out → May p (gone w)
+      May p (p.holds a s w) → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (gone w)
+  | setTypedField {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → storeOf p v.sort k = .typedStore → May p (field v k w)
   | setUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       storeOf p v.sort k = .unknown → May p unknown
   -- `o.k |= y`: one object is read and stored into
@@ -445,11 +552,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (read v k u) → May p (p.holds a y w) → op.Gives u w q → May p (p.holds a d (.prim q))
   | updateField {a n d o k y op v u w q} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
       May p (p.holds a o v) → May p (read v k u) → May p (p.holds a y w) → op.Gives u w q →
-      storeOf p v.sort k = .field → May p (field v k (.prim q))
+      storeOf p v.sort k = .field ∨ storeOf p v.sort k = .typedStore → May p (field v k (.prim q))
   /-- (an accessor, an index of an array and the like have no rule here: the lowering writes them as a read and a store) -/
   | updateUnknown {a n d o k y op v} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
       May p (p.holds a o v) → storeOf p v.sort k ≠ .field → storeOf p v.sort k ≠ .throws →
-      storeOf p v.sort k ≠ .out → May p unknown
+      storeOf p v.sort k ≠ .out → storeOf p v.sort k ≠ .typedStore → May p unknown
   | updateUnread {a n d o k y op v} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
       May p (p.holds a o v) → readOf p v.sort k = .unknown → May p unknown
   | updateGetter {a n d o k y op v g e} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
@@ -474,7 +581,7 @@ inductive May (p : Program) : Fact → Prop where
   | valuesShared {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
       v.sort = .shared → w.foreign = true ∨ w.sort = .shared → May p (p.holds a d w)
   | protoOfOut {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
-      v.sort = .outside → May p (comes w) → May p (p.holds a d w)
+      v.sort.isOutside = true → May p (comes w) → May p (p.holds a d w)
   /-- what the instances of these inherit from is another object of the library's than the class's prototype -/
   | protoOfHidden {a n d o c i b m j w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) →
       May p (p.holds a o (.inst c i b m j)) → p.isHidden c = true → w.sort = .shared → May p (p.holds a d w)
@@ -483,7 +590,7 @@ inductive May (p : Program) : Fact → Prop where
   | deleteProto {a n o k v q j} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
       lossOf p v.sort k = .above (some q) → May p (relinked v (.proto q j))
   | deleteTop {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
-      lossOf p v.sort k = .above none → May p (relinked v .undef)
+      lossOf p v.sort k = .above none → May p (relinked v .null)
   | deleteUnknown {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
       lossOf p v.sort k = .unknown → May p unknown
   /-- what a prototype has itself: its class's methods, and their accessors -/
@@ -500,9 +607,11 @@ inductive May (p : Program) : Fact → Prop where
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → definesOn p v.sort k = true → May p (field v k w)
   | defineOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → v.sort = .outside → May p (gone w)
+      May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
+  | defineTypedField {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → v.sort.isTyped = true → May p (field v k w)
   | defineUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →
-      definesOn p v.sort k = false → v.sort ≠ .outside → May p unknown
+      definesOn p v.sort k = false → v.sort.isOutside = false → May p unknown
   -- what the library has given one of its classes, which the program's definitions may not
   | preset {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.preset o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → v.sort.bag = true → May p (field v k w)
@@ -578,7 +687,10 @@ inductive May (p : Program) : Fact → Prop where
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setIndexOut {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .out → May p (gone w)
+      x.spells k = true → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (gone w)
+  | setIndexTypedField {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
+      x.spells k = true → storeOf p v.sort k = .typedStore → May p (field v k w)
   | setIndexLength {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .length → May p (coerced w)
@@ -605,10 +717,13 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → x.spells k = true →
       definesOn p v.sort k = true → May p (field v k w)
   | defineIndexOut {a n o i s v w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
-      May p (p.holds a o v) → May p (p.holds a s w) → v.sort = .outside → May p (gone w)
+      May p (p.holds a o v) → May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
+  | defineIndexTypedField {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
+      May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → x.spells k = true →
+      v.sort.isTyped = true → May p (field v k w)
   | defineIndexUnknown {a n o i s v x k} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → definesOn p v.sort k = false →
-      v.sort ≠ .outside → (v.sort = .arr → k ≠ "length") → May p unknown
+      v.sort.isOutside = false → (v.sort = .arr → k ≠ "length") → May p unknown
   /-- an array's length becomes a number however it is given -/
   | defineIndexLength {a n o i s v x w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → v.sort = .arr → x.spells "length" = true →
@@ -622,29 +737,42 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → accessorOn p v.sort k = true →
       May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
   | accessorIndexOut {a n o i s b v w} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
-      May p (p.holds a o v) → May p (p.holds a s w) → v.sort = .outside → May p (gone w)
+      May p (p.holds a o v) → May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
   | accessorIndexUnknown {a n o i s b v x k} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
       May p (p.holds a o v) → May p (p.holds a i x) → x.spells k = true → accessorOn p v.sort k = false →
-      v.sort ≠ .outside → May p unknown
+      v.sort.isOutside = false → May p unknown
   | accessorIndexAsks {a n o i s b v x} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s b) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (coerced x)
   | elem {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .elems → isIndex k = true → May p (field v k w) → May p (p.holds a d w)
-  /-- a hole is iterated as undefined -/
-  | elemHole {a n d o v} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
-      iterOf v.sort = .elems → May p (p.holds a d .undef)
+  /-- a hole in a sparse array is iterated as undefined -/
+  | elemHole {a n d o v dk} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
+      iterOf v.sort = .elems → May p (deleted v dk) → May p (p.holds a d .undef)
   | elemChar {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .chars → w.anyOf .str = true → May p (p.holds a d w)
   | elemNumber {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .numbers → w.anyOf .num = true → May p (p.holds a d w)
   | elemPlain {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .plain → May p (comes w) → May p (p.holds a d w)
+  | elemTypedVal {a n d o tid i ts t h w} : May p (runs a) → p.instr a.fn n = some (.elem d o) →
+      May p (p.holds a o (.typed tid i)) → iterElem p tid = some ts → t ∈ ts → h ∈ (inhabitOf p t).2 →
+      w.matchesInhabit h → May p (p.holds a d w)
+  | elemTypedKnownAny {a n d o tid i ts t w} : May p (runs a) → p.instr a.fn n = some (.elem d o) →
+      May p (p.holds a o (.typed tid i)) → iterElem p tid = some ts → t ∈ ts → (inhabitOf p t).1 = true →
+      May p (comes w) → May p (p.holds a d w)
+  | elemTypedAny {a n d o tid i w} : May p (runs a) → p.instr a.fn n = some (.elem d o) →
+      May p (p.holds a o (.typed tid i)) → iterElem p tid = none → May p (comes w) → May p (p.holds a d w)
+  | elemTypedField {a n d o tid i k w} : May p (runs a) → p.instr a.fn n = some (.elem d o) →
+      May p (p.holds a o (.typed tid i)) → isIndex k = true → May p (field (.typed tid i) k w) →
+      May p (p.holds a d w)
   | elemShared {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.elem d o) → May p (p.holds a o v) →
       iterOf v.sort = .library → w.foreign = true ∨ w.sort = .shared → May p (p.holds a d w)
   | putElem {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → iterOf v.sort = .elems → isIndex k = true → May p (field v k w)
   | putElemPlain {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → iterOf v.sort = .plain → May p (gone w)
+      May p (p.holds a s w) → iterOf v.sort = .plain ∨ iterOf v.sort = .typedIter → May p (gone w)
+  | putElemTypedField {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
+      May p (p.holds a s w) → iterOf v.sort = .typedIter → isIndex k = true → May p (field v k w)
   | putNamed {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putNamed o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → v.sort = .arr → arrayKeeps k = true → namesElement k = false → maySpell .str k = true →
       May p (field v k w)
@@ -654,9 +782,9 @@ inductive May (p : Program) : Fact → Prop where
   | spread {a n o s drop to v u i w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems →
       May p (field u (toString (drop + i)) w) → v.sort = .arr → May p (field v (toString (to + i)) w)
-  | spreadHole {a n o s drop to v u i} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
-      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → v.sort = .arr →
-      May p (field v (toString (to + i)) .undef)
+  | spreadHole {a n o s drop to v u dk i} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → May p (deleted u dk) →
+      v.sort = .arr → May p (field v (toString (to + i)) .undef)
   | spreadChar {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .chars → v.sort = .arr → isIndex k = true →
       w.anyOf .str = true → May p (field v k w)
@@ -666,6 +794,18 @@ inductive May (p : Program) : Fact → Prop where
   | spreadPlain {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .plain → v.sort = .arr → isIndex k = true →
       May p (comes w) → May p (field v k w)
+  | spreadTypedVal {a n o s drop to v tid i ts t h k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s (.typed tid i)) → iterElem p tid = some ts → t ∈ ts →
+      h ∈ (inhabitOf p t).2 → w.matchesInhabit h → v.sort = .arr → isIndex k = true → May p (field v k w)
+  | spreadTypedKnownAny {a n o s drop to v tid i ts t k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s (.typed tid i)) → iterElem p tid = some ts → t ∈ ts →
+      (inhabitOf p t).1 = true → May p (comes w) → v.sort = .arr → isIndex k = true → May p (field v k w)
+  | spreadTypedAny {a n o s drop to v tid i k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s (.typed tid i)) → iterElem p tid = none → May p (comes w) →
+      v.sort = .arr → isIndex k = true → May p (field v k w)
+  | spreadTypedField {a n o s drop to v tid i k k' w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s (.typed tid i)) → isIndex k' = true →
+      May p (field (.typed tid i) k' w) → v.sort = .arr → isIndex k = true → May p (field v k w)
   | spreadShared {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .library → v.sort = .arr → isIndex k = true →
       w.foreign = true ∨ w.sort = .shared → May p (field v k w)
@@ -674,33 +814,33 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → v.sort ≠ .arr → May p unknown
   -- `{ ...s }`: what the value has itself, whatever its class has, and what its own accessors give
   | assign {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) → May p (p.holds a o v) →
-      May p (p.holds a s u) → May p (field u k w) → k ∉ but → v.sort = .obj → May p (field v k w)
+      May p (p.holds a s u) → May p (field u k w) → k ∉ but → v.sort.isObj = true → May p (field v k w)
   | assignCalls {a n o s but v u k g e} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → May p (hasGetter u k g e) → k ∉ but →
       May p (call a (some n) g e u ⟨[], none⟩ none)
   | assignGets {a n o s but v u k g e fn w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → May p (hasGetter u k g e) → k ∉ but → p.fns[g]? = some fn →
-      May p (p.holds (.call a (some n) g e u) fn.ret w) → v.sort = .obj → May p (field v k w)
+      May p (p.holds (.call a (some n) g e u) fn.ret w) → v.sort.isObj = true → May p (field v k w)
   /-- a property that can only be stored is there as well, and undefined -/
   | assignSetter {a n o s but v u k g e} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasSetter u k g e) → k ∉ but → v.sort = .obj →
+      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasSetter u k g e) → k ∉ but → v.sort.isObj = true →
       May p (field v k .undef)
   | assignChar {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .prim .str → isIndex k = true → w.anyOf .str = true →
-      v.sort = .obj → May p (field v k w)
+      v.sort.isObj = true → May p (field v k w)
   /-- its numbers, and what code from outside has put there under another name -/
   | assignNumber {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .nums → May p (comes w) → v.sort = .obj →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .nums → May p (comes w) → v.sort.isObj = true →
       May p (field v k w)
   | assignPlain {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .outside → May p (comes w) → v.sort = .obj →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort.isOutside = true → May p (comes w) → v.sort.isObj = true →
       May p (field v k w)
   | assignShared {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .shared → w.foreign = true ∨ w.sort = .shared →
-      v.sort = .obj → May p (field v k w)
+      v.sort.isObj = true → May p (field v k w)
   /-- only an object that a literal has made gets properties in this way -/
   | assignInto {a n o s but v} : May p (runs a) → p.instr a.fn n = some (.assign o s but) → May p (p.holds a o v) →
-      v.sort ≠ .obj → May p unknown
+      v.sort.isObj = false → May p unknown
   | values {a n d o v k w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
   -- a value becomes a primitive: an array asks its elements, an object its `toString` and `valueOf`, or the method that it has
@@ -769,6 +909,12 @@ inductive May (p : Program) : Fact → Prop where
       May p (field u k' w) → w.plain = false → May p (gone w)
   | invokeOut {a n o s k args d} : May p (invoke a n o s k args d) → invokeOf p o.sort k = .out →
       May p (handed (.outside 0) a s args d)
+  | invokeTypedKnown {a n tid i s k args d mt retTid} : May p (invoke a n (.typed tid i) s k args d) →
+      invokeOf p (.typed tid) k = .typedCall → propRead p tid k = .known false mt → callRet p mt = some retTid →
+      May p (handed (.typed mt 0) a s args d)
+  | invokeTypedAny {a n tid i s k args d} : May p (invoke a n (.typed tid i) s k args d) →
+      invokeOf p (.typed tid) k = .typedCall → methodRet p tid k = none →
+      May p (handed (.outside 0) a s args d)
   | invokeUnknown {a n o s k args d} : May p (invoke a n o s k args d) → invokeOf p o.sort k = .unknown → May p unknown
   | call {a n d g self args h e v} : May p (runs a) → p.instr a.fn n = some (.call d g self args) →
       May p (p.holds a g (.fn h e)) → May p (p.holds a self v) → May p (call a (some n) h e v args (some d))
@@ -784,25 +930,27 @@ inductive May (p : Program) : Fact → Prop where
       May p (call a (some n) h e (.inst c i a n j) args none)
   /-- a function makes an object, whatever its class's name may be, and is called with it for `this` -/
   | newObj {a n d g args h e j} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
-      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (p.holds a d (.obj a n j))
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (p.holds a d (.obj 0 a n j))
   | newCalls {a n d g args h e j} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
-      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (call a (some n) h e (.obj a n j) args none)
+      May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (call a (some n) h e (.obj 0 a n j) args none)
   /-- what the object has not itself it finds in what stands under the function's `prototype` -/
   | newLinks {a n d g args h e j w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (field (.fn h e) "prototype" w) →
-      relinkOf p .obj w.sort = .links → May p (relinked (.obj a n j) w)
+      relinkOf p (.obj 0) w.sort = .links → May p (relinked (.obj 0 a n j) w)
   | newLinksUnknown {a n d g args h e w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.fn h e)) → p.makes h = .objects → May p (field (.fn h e) "prototype" w) →
-      relinkOf p .obj w.sort = .unknown → May p unknown
+      relinkOf p (.obj 0) w.sort = .unknown → May p unknown
   /-- where the function returns an object, that is what `new` gives -/
   | newGives {a n d g args h e j fn w} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.fn h e)) → p.makes h = .objects → p.fns[h]? = some fn →
-      May p (p.holds (.call a (some n) h e (.obj a n j)) fn.ret w) → w.sort.noThing = false → May p (p.holds a d w)
+      May p (p.holds (.call a (some n) h e (.obj 0 a n j)) fn.ret w) → w.sort.noThing = false → May p (p.holds a d w)
   /-- (an arrow function, a method and a generator make nothing: the call throws) -/
   | newUnknown {a n d g args h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.fn h e)) → p.makes h = .library ∨ p.makes h = .unknown → May p unknown
   | newOutside {a n d g args i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.outside i)) → May p (handed (.outside i) a .undef args (some d))
+  | newTyped {a n d g args tid i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
+      May p (p.holds a g (.typed tid i)) → May p (handed (.outside 0) a .undef args (some d))
   | newShared {a n d g args i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.shared i)) → May p unknown
   /-- the constructor above goes on with the same object -/
@@ -848,9 +996,48 @@ something else its prototype. What inherits from a class on the way up to that o
 above leaves it (`Object.setPrototypeOf(this, Base.prototype)`); with anything else, and with a prototype on the way that
 inherits from something else, it is none. (And what another way than the class's constructor has made is none, whatever its
 prototype is. What the prototypes themselves have been given or have lost is not asked here.) -/
-def Program.isInstance (p : Program) (cs : List ClassId) (v : Value) : Prop :=
-  v = .undef ∨ ∃ c i a n j, v = .inst c i a n j ∧ ∃ q ∈ cs, q ∈ p.chain c ∧
+def Program.isClass (p : Program) (cs : List ClassId) (v : Value) : Prop :=
+  ∃ c i a n j, v = .inst c i a n j ∧ ∃ q ∈ cs, q ∈ p.chain c ∧
     (∀ w, May p (relinked v w) → ∃ r ∈ q :: p.upTo c q, ∃ j, w = .proto r j) ∧
     ∀ r ∈ p.upTo c q, ∀ i w, May p (relinked (.proto r i) w) → ∃ q', p.parent r = some q' ∧ ∃ j, w = .proto q' j
+
+def Program.isInstance (p : Program) (cs : List ClassId) (v : Value) : Prop :=
+  v = .undef ∨ v = .null ∨ p.isClass cs v
+
+/-- Step-indexed semantic satisfaction of declared TypeScript type `tid` by concrete value `v` up to depth `d`. -/
+def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
+  | 0, _, _ => True
+  | d + 1, tid, v =>
+    match p.tyOf tid with
+    | .any => True
+    | .never => False
+    | .undef => v = .undef
+    | .null => v = .null
+    | .object => v.sort.noThing = false
+    | .prim k => ∃ q, v = .prim q ∧ q.kind = k
+    | .lit q => v = .prim q ∧ q.kind ≠ .sym
+    | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
+    | .arr elem =>
+        ((∃ a n j, v = .arr a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        ∀ k w, isIndex k = true → May p (Fact.field v k w) → p.HasTyN d elem w
+    | .tuple elems rest =>
+        ((∃ a n j, v = .arr a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        (∀ (i : Nat) t w, elems[i]? = some t → May p (Fact.field v (toString i) w) → p.HasTyN d t w) ∧
+        (∀ k w, isIndex k = true → (∀ i < elems.length, k ≠ toString i) → May p (Fact.field v k w) →
+          match rest with | some r => p.HasTyN d r w | none => False)
+    | .obj props idx =>
+        v ≠ .undef ∧ v ≠ .null ∧
+        (∀ tid' i, v = .typed tid' i → subTy p tid' tid = true) ∧
+        (∀ k opt pt, (k, opt, pt) ∈ props →
+          (∀ w, May p (Fact.read v k w) → (opt = true ∧ w = .undef) ∨ p.HasTyN d pt w) ∧
+          (∀ (g : FnId) e, May p (Fact.getter v k g e) → ∀ fn a' w, p.fns[g]? = some fn → May p (Fact.stands a' fn.ret w) →
+            (opt = true ∧ w = .undef) ∨ p.HasTyN d pt w)) ∧
+        (match idx with | none => True | some it => ∀ k w, May p (Fact.field v k w) → p.HasTyN d it w)
+    | .fn _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)
+    | .union ts => ∃ t ∈ ts, p.HasTyN d t v
+    | .inter ts => ∀ t ∈ ts, p.HasTyN d t v
+
+/-- Coinductive semantic satisfaction: `v` satisfies declared type `tid` at every unfolding depth. -/
+def Program.HasTy (p : Program) (tid : TypeId) (v : Value) : Prop := ∀ d, p.HasTyN d tid v
 
 end Touchstone

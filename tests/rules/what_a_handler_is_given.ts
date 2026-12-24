@@ -1,4 +1,4 @@
-// open: 10:76, 12:78, 14:87, 24:7, 24:50, 26:52, 26:67, 27:60, 29:7, 29:41
+// open: 5:11, 10:76, 12:78, 14:87, 24:7, 24:50, 26:27, 26:52, 26:59, 26:67, 26:121, 27:23, 27:60, 27:67, 29:7, 29:41
 // The handler of a proxy is nobody's but the program's: whoever does something with the proxy, `this` is the handler and the first
 // that a trap is given is the target. The rest may be whatever has gone out, and a store through the proxy may be any.
 class A { a: any = 1; }

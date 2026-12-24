@@ -1,4 +1,4 @@
-// open: 7:7
+// open: 4:11, 7:7
 // `Array.from` puts its elements on what the function makes that is its `this`: here on a class's prototype.
 class A { a = 1; }
 class B { b = 2; }

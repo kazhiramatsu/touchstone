@@ -1,4 +1,4 @@
-// open: 13:7, 14:7, 17:7, 18:7, 23:7, 24:7, 27:7, 29:7
+// open: 4:11, 13:7, 14:7, 17:7, 18:7, 21:7, 23:7, 24:7, 24:18, 27:7, 28:7, 29:7, 33:7
 // A borrowed store can call both setters, create a property, move a value or coerce it in a view.
 class A { a = 1; }
 class B { b = 2; }

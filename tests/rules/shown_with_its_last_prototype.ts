@@ -1,4 +1,4 @@
-// open: 7:14, 7:29, 10:3, 11:3, 13:33, 19:3, 27:33, 44:33
+// open: 7:14, 7:29, 10:3, 10:23, 11:3, 13:33, 19:3, 23:7, 27:33, 44:33
 // An object of which no `constructor` says whose instance it is Node shows with the last of its prototypes, and what it asks
 // everything that it shows it asks that as well: `this` is the prototype there, and its own methods answer. A class whose
 // name is "" says nothing of its instances.

@@ -1,4 +1,4 @@
-// open: 6:7, 8:7, 9:7, 10:7, 11:7, 12:7, 13:7, 14:7, 15:7, 16:7, 17:7, 18:7
+// open: 6:7, 8:7, 9:7, 10:7, 11:7, 12:7, 13:7, 14:7, 15:7, 16:7, 17:7, 18:7, 25:41
 // The text comes from the receiver, the radix and positions from the arguments.
 class A { a = 0; }
 class Word { toString() { return "abc"; } }

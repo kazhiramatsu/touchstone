@@ -1,4 +1,4 @@
-// open: 5:1, 11:9, 14:9, 17:9, 18:151, 22:9, 23:9, 29:9, 33:9, 34:30, 36:9, 38:9, 39:9
+// open: 4:11, 5:1, 5:11, 10:9, 11:9, 14:9, 17:9, 18:151, 21:9, 22:9, 23:9, 29:9, 33:9, 34:30, 36:9, 38:9, 39:9
 // A function and a class of the program's are what an object, an instance or a class's prototype inherits from, as any object is.
 class A { a = 1; }
 class B { b = 2; }

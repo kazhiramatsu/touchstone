@@ -1,4 +1,4 @@
-// open: 6:18, 6:18, 11:55, 11:55, 14:20, 16:17, 16:35, 16:68, 20:28, 21:26, 21:86, 23:17, 23:41, 23:73
+// open: 6:18, 6:18, 11:55, 11:55, 14:20, 16:17, 16:35, 16:35, 16:68, 20:28, 21:26, 21:86, 23:17, 23:41, 23:73
 // Fields that a class has without writing them, by every way its type can have them.
 class A { a: string = "a"; }
 class B { b: string = "b"; }

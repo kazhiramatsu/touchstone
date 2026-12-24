@@ -1,4 +1,4 @@
-// open: 7:7
+// open: 5:11, 7:7
 // What a function of the program's does when only code from outside calls it counts as well: this one puts something on what it is
 // given there.
 class A { a = 1; }

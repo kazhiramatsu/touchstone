@@ -1,4 +1,4 @@
-// open: 11:56, 12:66, 13:29, 14:14, 14:16, 15:83, 15:90
+// open: 6:11, 7:11, 11:56, 12:66, 13:29, 14:14, 14:16, 15:83, 15:90
 // `Object`, `Reflect` and `Proxy` stand for themselves where they are only compared or handed on; any other function of the library's
 // that nobody has written out does what any code may do with what it is given.
 import { readFile } from "node:fs/promises";

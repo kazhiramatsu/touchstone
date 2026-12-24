@@ -1,4 +1,4 @@
-// open: 12:17, 12:18
+// open: 9:7, 9:11, 11:18, 12:17, 12:18
 // The type says that `F` is the enum; what it holds is something else, so `F.Call` is no constant.
 enum Kind { Name, Call }
 class Node_ { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }

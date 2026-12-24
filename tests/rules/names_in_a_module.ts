@@ -1,4 +1,4 @@
-// open: 19:42
+// open: 12:98, 13:117, 19:42
 // An enum makes Node use a translation of its own, which takes some names for others (refused/names_in_node.ts). These are
 // close to them, and it keeps them apart.
 export enum Kind { a, b }
