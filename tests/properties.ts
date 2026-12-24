@@ -126,9 +126,10 @@ function ofPrograms(seed: number): void {
   if (all) {
     tally.answered++;
     tally.expressions += all.seen.length;
-    // (one of the two may just have had room to tell its calls apart, and the other not: then none are told apart in either)
+    // (one of the two may just have had room to tell its calls apart, and the other not: then none are told apart in either. Nor
+    //  where the types say which are, as they do when there was no room for the first way)
     const alike = (it: string, of: "seen" | "nodes"): string | undefined => {
-      const b = values(it), [x, y] = !b || b.way === all.way ? [all, b] : [values(plain, 0), values(it, 0)];
+      const b = values(it), [x, y] = !b || (b.way === all.way && b.way !== 1) ? [all, b] : [values(plain, 0), values(it, 0)];
       return x && y ? lacks(x, y, of, true) : "something has no rule";
     };
     const e = alike(erased(text), "nodes");

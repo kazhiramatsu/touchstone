@@ -1312,8 +1312,21 @@ def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .inter ts => ts.map (a, ·)
   | _ => []
 
+/-- Does the value alone speak against the type, whatever is kept in it? (Where the types go deeper than that, it is not said.) -/
+def cannotBe (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal))) : Nat → AVal → TypeId → Bool
+  | 0, _, _ => false
+  | n + 1, a, tid =>
+    match p.tyOf tid with
+    | .union ts => ts.all (cannotBe p c all n a ·)
+    | .inter ts => ts.any (cannotBe p c all n a ·)
+    | .obj _ _ => a == .undef || a == .null
+    | .arr _ | .tuple _ _ => match a with | .arr _ | .typed _ => false | _ => true
+    | _ => !allowedStep p c all (fun _ _ => true) tid a
+
 /-- What the goals come to: all pairs of a value and a type that one leads to from another, without those that something speaks
-against, one after another. Nothing rests on how it is found: `closedAllowed` looks at the result. -/
+against, one after another. Nothing rests on how it is found: `closedAllowed` looks at the result. (A pair that is wrong at the
+first sight leads nowhere: where a thousand values come from outside each of them has each of them under any name, for every type
+there is.) -/
 partial def justified (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
     (seeds : List (AVal × TypeId)) : List (AVal × TypeId) :=
   let rec collect (work : List (AVal × TypeId)) (seen : Std.HashSet (AVal × TypeId))
@@ -1322,7 +1335,8 @@ partial def justified (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List 
     match work with
     | [] => (seen, by_)
     | e :: rest =>
-      let next := collectStep p c all e.2 e.1
+      let next := if allowedStep p c all (fun b t => !cannotBe p c all 8 b t) e.2 e.1 then
+        (collectStep p c all e.2 e.1).filter fun n => !cannotBe p c all 8 n.1 n.2 else []
       let (work, seen, by_) := next.foldl (fun (work, seen, by_) n =>
         let by_ := by_.alter n fun l => some (e :: l.getD [])
         if seen.contains n then (work, seen, by_) else (n :: work, seen.insert n, by_)) (rest, seen, by_)
@@ -1334,7 +1348,7 @@ partial def justified (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List 
     | e :: rest =>
       if !live.contains e || allowedStep p c all (fun b t => live.contains (b, t)) e.2 e.1 then drop rest live by_
       else drop (by_.getD e [] ++ rest) (live.erase e) by_
-  let first := seeds.foldl (·.insert ·) (∅ : Std.HashSet (AVal × TypeId))
+  let first := seeds.foldl (fun s e => if cannotBe p c all 8 e.1 e.2 then s else s.insert e) (∅ : Std.HashSet (AVal × TypeId))
   let (seen, by_) := collect first.toList first ∅
   (drop seen.toList seen by_).toList
 

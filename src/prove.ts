@@ -435,10 +435,12 @@ class Prover {
       for (const [up, c] of chain.entries()) if (is !== true && classes.includes(c)) is = other(v, chain.slice(0, up + 1)) ?? chain.slice(0, up).map((r) => other(["proto", r], [this.p.classes[r]!.parent])).find((o) => o !== undefined) ?? true;
       return is;
     };
+    // (the classes that code from outside may have got hold of. The search is over: nothing waits for more of them)
+    const handed = new Set(this.values.all(this.gone).flatMap((g) => { const u = this.vals[g]!; return u[0] === "cls" ? [u[1]] : []; }));
     const seems = (v: AVal, classes: readonly number[]): boolean =>
       [v, ...(v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]).map((c): AVal => ["proto", c]) : [])].some((a) => linked.has(a.join(" "))) || classes.some((c) => this.t.mayInst(v, ["cls", c], true)
         // (a proxy of the program's own instance, or what code from outside has made with a class that it got hold of)
-        || (isOutside(v) && this.look(this.gone).some((g) => { const u = this.vals[g]!; return u[0] === "cls" && u[1] === c; })));
+        || (isOutside(v) && handed.has(c)));
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
@@ -701,6 +703,18 @@ class Prover {
           default: return [];
         }
       };
+      /** Does the value alone speak against the type, whatever is kept in it? (Where the types go deeper than that, it is not said.) */
+      const cannotBe = (a: AVal, tid: number, deep = 8): boolean => {
+        const t = this.t.tyOf(tid);
+        if (deep === 0) return false;
+        switch (t[0]) {
+          case "union": return t[1].every((u) => cannotBe(a, u, deep - 1));
+          case "inter": return t[1].some((u) => cannotBe(a, u, deep - 1));
+          case "obj": return a[0] === "undef" || a[0] === "null";
+          case "arr": case "tuple": return a[0] !== "arr" && a[0] !== "typed";
+          default: return !allowedStep(() => true, tid, a);
+        }
+      };
       // What is asked of a value leads to what is asked of others, in circles: all of it holds that nothing in it speaks against. What has
       // been decided once stays so, for everything that it leads to has been looked at with it.
       const ids = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i])), known = new Map<number, boolean>(), T = this.p.types.length;
@@ -709,14 +723,19 @@ class Prover {
         const root = id * T + tid, before = known.get(root);
         if (before !== undefined) return before;
         const pairs = new Map<number, [AVal, number]>([[root, [cert.vals[id]!, tid]]]), of = new Map<number, number[]>();
-        for (const [k, [a, t]] of pairs) for (const [b, u] of collectStep(t, a)) {
-          const next = pairOf(b, u);
-          if (known.has(next)) continue;
-          if (!pairs.has(next)) pairs.set(next, [b, u]);
-          const by = of.get(next);
-          if (by) by.push(k); else of.set(next, [k]);
+        const wrong = new Set<number>(), ok = (b: AVal, u: number): boolean => { const k = pairOf(b, u); return known.get(k) ?? (pairs.has(k) && !wrong.has(k)); };
+        // (a pair that is wrong at the first sight leads nowhere: where a thousand values come from outside each of them has each of
+        //  them under any name, for every type there is)
+        for (const [k, [a, t]] of pairs) {
+          if (!allowedStep((b, u) => !cannotBe(b, u), t, a)) { wrong.add(k); continue; }
+          for (const [b, u] of collectStep(t, a)) {
+            const next = pairOf(b, u);
+            if (known.has(next) || cannotBe(b, u)) continue;
+            if (!pairs.has(next)) pairs.set(next, [b, u]);
+            const by = of.get(next);
+            if (by) by.push(k); else of.set(next, [k]);
+          }
         }
-        const wrong = new Set<number>(), ok = (b: AVal, u: number): boolean => { const k = pairOf(b, u); return known.get(k) ?? !wrong.has(k); };
         const work = [...pairs.keys()];
         while (work.length) {
           const k = work.pop()!, [a, t] = pairs.get(k)!;

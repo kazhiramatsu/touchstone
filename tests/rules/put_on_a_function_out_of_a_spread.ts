@@ -5,4 +5,4 @@ import { EventEmitter } from "node:events";
 class A { a = 1; }
 const most: any = EventEmitter.prototype.setMaxListeners, all: any = [EventEmitter.once, 5];
 most.call(...all);
-const x: A = (Array.prototype.push as any)._maxListeners; console.log(x);
+const x: A | undefined = (Array.prototype.push as any)._maxListeners; console.log(x);

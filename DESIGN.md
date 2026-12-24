@@ -1456,7 +1456,7 @@ Where it stands (2026-12-24): tsc-ts with `--classes --tested-casts` has 125,534
 open ones some 33,000 are open for undefined alone. All that is open follows from about 13,300 places, and arrays that are read
 by an index are a tenth of it: a field that the constructor sets counts as unset where any class has an accessor of its name (2,900 goals are open for that
 alone), and `let x: T;` keeps the undefined that it begins with, for no place knows an order. Of 470 programs of garnet's
-fixtures 88 have every goal proved, 12 some in part, 337 one or more open, and 32 cannot be told; no answer was wrong. The kernel is 1,425 lines, its rules, tables and the
+fixtures 88 have every goal proved, 12 some in part, 337 one or more open, and 32 cannot be told; no answer was wrong. The kernel is 1,439 lines, its rules, tables and the
 form of programs 2,371, the proof 5,875.
 
 ## Others

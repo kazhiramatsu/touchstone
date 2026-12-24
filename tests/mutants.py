@@ -1646,7 +1646,7 @@ MUTANTS = [
     ('a class for a type is any class', 'src/lower.ts', 'const cs: number[] = [], id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);', 'const cs: number[] = [], id = this.looseTy(t, ["any"]);'),
     ('`typeof` says nothing of functions', 'src/lower.ts', '"undefined", "object", "function"]) this.emit(["const", d, "str", k], e);', '"undefined", "object"]) this.emit(["const", d, "str", k], e);'),
     ("the program's `target` is taken from its tsconfig", 'src/check.ts', 'const TAKEN = ["baseUrl",', 'const TAKEN = ["target", "lib", "baseUrl",'),
-    ('a proxy of an instance does not pass for one', 'src/prove.ts', 'return u[0] === "cls" && u[1] === c; })', 'return false; })'),
+    ('a proxy of an instance does not pass for one', 'src/prove.ts', '(isOutside(v) && handed.has(c))', 'false'),
     ('a call that a written test stands around is asked by itself', 'src/lower.ts', '    if (this.givenAsAnything(e)) return d;\n', ''),
     ('whatever is given to a parameter of two types is asked nothing', 'src/lower.ts', 'return has((t) => ts.isTypeLiteralNode(t) && !t.members.length) && has(', 'return true || has('),
     ('what a generator returns is given while it goes on', 'src/lower.ts', 'this.emit(["set", this.generator, RETURNED, this.asyncGenerator', 'this.emit(["set", this.generator, VALUES, this.asyncGenerator'),
