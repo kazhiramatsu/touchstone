@@ -4758,6 +4758,22 @@ class Lowering {
    *  property nothing is known there: it has another place in each function.) */
   private constants(): Refined[] { return this.refined.filter((r) => !this.assignments(r.place).length); }
 
+  /** May an instance of `n` (or of a class below it running its constructor) find an accessor under the name `k`? */
+  private hasAccessor(n: ts.ClassLikeDeclaration, k: string): boolean {
+    if (this.looseAccessors.has(k)) return true;
+    const id = this.classOf.get(n)!;
+    if (this.relinks || this.returnsAbove(id)) return this.accessors.has(k);
+    const cs = this.classAccessors.get(k);
+    if (!cs) return false;
+    const mine = this.copiesOf(id);
+    const unresolved = (c: number): boolean => {
+      const top = this.upFrom(c).at(-1)!, d = this.decls[top], up = d && extendedBy(d);
+      return up !== undefined && !this.extended.has(top) && this.libraryName(up) === undefined && !this.belowUnread.has(top);
+    };
+    if (mine.some(unresolved)) return true;
+    return cs.some((c) => this.copiesOf(this.classOf.get(c)!).some((b) => unresolved(b) || mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))));
+  }
+
   /** The properties that each instance of the class has got before any code can look at it: its fields and constructors, with
    *  those above, store them one after the other as long as `this` goes nowhere. `whole`: has it gone nowhere when the last of
    *  them ends? (What a constructor calls meanwhile knows nothing of the object, unless it is handed over.) */
@@ -4778,14 +4794,15 @@ class Lowering {
         let of: ts.Node = p;
         while (isAround(of.parent)) of = of.parent;
         const g = of.parent;
-        if (k === undefined || this.accessors.has(k) || isFunctionInside(e, n)) return false;
+        if (k === undefined || this.hasAccessor(n, k) || isFunctionInside(e, n)) return false;
         return ts.isBinaryExpression(g) && g.left === p && g.operatorToken.kind === K.EqualsToken || (names.has(k) && !((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)));
       }
       return !ts.forEachChild(e, (c) => !harmless(c));
     };
     const store = (k: string | undefined, e: ts.Node | undefined, defined = false): void => {
       whole &&= e === undefined || harmless(e);
-      if (whole && k !== undefined && (defined || !this.accessors.has(k))) names.add(k);
+      if (!defined && k !== undefined && this.hasAccessor(n, k)) whole = false;
+      if (whole && k !== undefined) names.add(k);
     };
     const ctor = n.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined), ss = [...ctor?.body!.statements ?? []];
     const first = over && ctor ? ss.findIndex((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : -1;
@@ -4805,7 +4822,7 @@ class Lowering {
     for (const s of ss.slice(first + 1)) {
       const e = ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;
       const k = e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword ? this.nameOf(e.left.name) : undefined;
-      if (e && k !== undefined && !this.accessors.has(k)) store(k, e.right); else whole &&= harmless(s) && !leavesInside(s);
+      if (e && k !== undefined) store(k, e.right); else whole &&= harmless(s) && !leavesInside(s);
     }
     const is = { names, whole };
     this.bornOf.set(n, is);
@@ -5040,9 +5057,9 @@ class Lowering {
 
   /** Asks for what the object's own property holds, be it nothing. (What an accessor of the name gives is asked of that.)
    *  Without a name: for what it holds under any symbol. */
-  private askField(name: string, by: ts.Declaration, goal: number, o: number, k: string | undefined, definite = false): void {
+  private askField(name: string, by: ts.Declaration, goal: number, o: number, k: string | undefined, definite = false, hasAcc = k !== undefined && (this.accessors.has(k) || this.looseAccessors.has(k))): void {
     const q = this.place(name, "field", by, goal);
-    if (k !== undefined && !definite && !this.accessors.has(k) && !this.looseAccessors.has(k)) {
+    if (k !== undefined && !definite && !hasAcc) {
       this.emit(["get", q, o, k], by);
     } else {
       if (!definite) this.emit(["undef", q], by);
@@ -5073,8 +5090,8 @@ class Lowering {
       const k = name && (symbol || ts.isPrivateIdentifier(name)) ? this.nameOf(name) : symbol ? undefined : p.name;
       if (own && name && ts.isComputedPropertyName(name) && ts.isPropertyDeclaration(d) && this.nameOf(name) === undefined) continue;      // (it asks where it is written)
       const shown = !name || !(symbol || ts.isPrivateIdentifier(name)) ? p.name : name.getText(d.getSourceFile());
-      const hasAcc = k !== undefined && (this.accessors.has(k) || this.looseAccessors.has(k));
-      const ask = (by: ts.Declaration, goal: number): void => this.askField(`${cls.name}.${shown}`, by, goal, self, k, hasAcc && cls.born.includes(spell(k)));
+      const hasAcc = k !== undefined && this.hasAccessor(n, k);
+      const ask = (by: ts.Declaration, goal: number): void => this.askField(`${cls.name}.${shown}`, by, goal, self, k, hasAcc && cls.born.includes(spell(k)) && !this.deleted.has(k) && !namesElement(k), hasAcc);
       if (goal !== undefined && (own || goal !== (same && asks(same)))) ask(d, goal);
       for (const by of same ? [] : p.declarations ?? []) {
         const said = by !== d && this.isField(by) ? (by as ts.PropertyDeclaration).type : undefined, also = said && this.goalOf(this.checker.getTypeFromTypeNode(said));

@@ -1,4 +1,4 @@
-// open: 5:11, 12:1, 14:1, 17:1, 19:93, 22:14, 22:40, 24:1, 25:40
+// open: 12:1, 14:1, 17:1, 19:93, 22:14, 22:40, 24:1, 25:40
 // A property that a class somewhere has a getter for may give another thing each time, and so may something from outside.
 class A { kind: number = 1; text: string = "a"; }
 class B { kind: number = 2; b: string = "b"; }

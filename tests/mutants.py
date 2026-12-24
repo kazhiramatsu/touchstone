@@ -1654,6 +1654,15 @@ MUTANTS = [
     ("what an iterator's `find` does not find is there", 'src/library.ts', 'o.emit(["copy", d, x]); o.emit(["undef", d]); })]', 'o.emit(["copy", d, x]); })]'),
     ('a spread gives a timer as much as its function takes', 'src/library.ts', '=> args.filter((v) => v !== more);', '=> args;'),
     ('a mistake in a tsconfig ends it', 'src/check.ts', '![18003, 5023, 5024, 5025, 6046, 6114].includes(e.code)', 'true'),
+    # constructor born fields with per-class accessors
+    ('born ignores loose accessors', L, '    if (this.looseAccessors.has(k)) return true;\n', ''),
+    ('born ignores prototype relinking for accessors', L, 'if (this.relinks || this.returnsAbove(id)) return this.accessors.has(k);', 'if (this.returnsAbove(id)) return this.accessors.has(k);'),
+    ('born ignores descendant accessors', L, 'mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))', 'mine.some((a) => this.isBelow(a, b))'),
+    ('born ignores ancestor accessors', L, 'mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))', 'mine.some((a) => this.isBelow(b, a))'),
+    ('born ignores multi-base copies of accessor classes', L, 'this.copiesOf(this.classOf.get(c)!).some((b) => unresolved(b)', '[this.classOf.get(c)!].some((b) => unresolved(b)'),
+    ('born ignores parameter property hitting a setter', L, '      if (!defined && k !== undefined && this.hasAccessor(n, k)) whole = false;\n', ''),
+    ('born ignores accessors inside constructor sub-expressions', L, 'if (k === undefined || this.hasAccessor(n, k) || isFunctionInside(e, n)) return false;', 'if (k === undefined || isFunctionInside(e, n)) return false;'),
+    ('askField treats a deleted born field beside an accessor as definite', L, 'cls.born.includes(spell(k)) && !this.deleted.has(k) && !namesElement(k)', 'cls.born.includes(spell(k)) && !namesElement(k)'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
