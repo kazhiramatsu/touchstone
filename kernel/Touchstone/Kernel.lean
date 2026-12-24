@@ -561,10 +561,16 @@ def givenTo (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal := if a.so
 def mayInherit (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=
   inheritsAt p a.sort k || (readOf p a.sort k == .born && c.isDeleted a k)
 
+/-- Has the object or any prototype on its class chain been marked deleted under `k` (e.g. shadowed by a setter)? -/
+def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=
+  c.isDeleted a k || (protosAbove p a).any (c.isDeleted · k)
+
 /-- What reading a property can give, where the program has changed no prototype; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
-  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k))
+  | .own => some (.undef :: (heldOf p c a k ++ inherited p c a k))
+  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
+      else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
   | .born => some (if c.isDeleted a k then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
   | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k ++ sharedOf p a k))
   | .static => some (foreignVals ++ (heldOf p c a k ++ sharedOf p a k))
@@ -596,7 +602,8 @@ def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId)
 /-- What `readSet` puts together, by itself, as the certificate has it: many things have one list. -/
 def readParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
   match readOf p a.sort k with
-  | .own => some ([.undef] :: methodVals p c a k :: heldParts p c a k)
+  | .own => some ([.undef] :: heldParts p c a k)
+  | .member => some ((if memberDeleted p c a k then [.undef] else []) :: methodVals p c a k :: heldParts p c a k)
   | .library => some ([.undef, .outside] :: sharedOf p a k :: heldParts p c a k)
   | .static => some (foreignVals :: sharedOf p a k :: heldParts p c a k)
   | _ => (readSet p c a k).map ([·])

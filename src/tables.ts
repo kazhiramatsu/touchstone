@@ -123,13 +123,21 @@ export class Tables {
     return undefined;
   }
 
-  read(a: AVal, k: string): "own" | "born" | "library" | "static" | "made" | "proto" | "num" | "size" | "absent" | "plain" | "typedRead" | "throws" | "unknown" {
+  read(a: AVal, k: string): "own" | "member" | "born" | "library" | "static" | "made" | "proto" | "num" | "size" | "absent" | "plain" | "typedRead" | "throws" | "unknown" {
     switch (a[0]) {
       case "undef": case "null": return "throws";
       case "const": case "prim": return k === "__proto__" ? "unknown" : a[1] === "str" && k === "length" ? "num" : primMembers[a[1]].has(k) || objectMembers.has(k) || (a[1] === "str" && namesElement(k)) ? "plain" : "absent";
-      case "inst": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k) ? "born" : "own";
+      case "inst": {
+        const m = this.member(a[1], k);
+        if (m !== undefined) return m[1][1] === "method" || m[1][2] !== null ? "member" : "own";
+        return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k) ? "born" : "own";
+      }
       // (a prototype has what its class has for the instances, and has no field of theirs)
-      case "proto": return this.member(a[1], k) !== undefined ? "own" : k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
+      case "proto": {
+        const m = this.member(a[1], k);
+        if (m !== undefined) return m[1][1] === "method" || m[1][2] !== null ? "member" : "own";
+        return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
+      }
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
       case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : "own";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
@@ -146,7 +154,7 @@ export class Tables {
   /** May the read give one of the library's own things? */
   shared(a: AVal, k: string): boolean { const what = this.read(a, k); return (what === "library" || what === "static" || what === "plain" || what === "typedRead") && (a[0] === "shared" || sharedNames.has(k)); }
   /** Does it look there for what it has not itself? */
-  inherits(a: AVal, k: string): boolean { const what = this.read(a, k); return what === "own" || what === "made" || what === "library"; }
+  inherits(a: AVal, k: string): boolean { const what = this.read(a, k); return what === "own" || what === "member" || what === "made" || what === "library"; }
   store(a: AVal, k: string): "field" | "accessor" | "length" | "flat" | "out" | "typedStore" | "throws" | "unknown" {
     switch (a[0]) {
       case "inst": return k === "__proto__" ? "unknown" : this.member(a[1], k)?.[1][1] === "accessor" ? "accessor" : "field";

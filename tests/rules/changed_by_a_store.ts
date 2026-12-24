@@ -1,4 +1,4 @@
-// open: 7:11, 7:37, 9:99, 11:107, 15:13, 15:39, 15:63, 15:92, 17:204, 18:198, 20:282, 20:361, 22:168, 24:150, 25:146, 26:170, 27:200, 30:268, 38:1, 38:43, 38:110, 38:149, 39:13, 39:30, 39:47
+// open: 7:11, 7:37, 9:99, 11:107, 15:13, 15:92, 17:204, 18:198, 20:282, 20:361, 22:168, 24:150, 25:146, 26:170, 27:200, 30:268, 38:1, 38:43, 38:110, 38:149, 39:13, 39:30, 39:47
 // What a property was when it was tested it is until something is stored there: under its name, at an index, by a function that is
 // called. (No object here has a getter or a setter but the classes that are about them: one anywhere is one that may be meant.)
 class A { a: string = "a"; }

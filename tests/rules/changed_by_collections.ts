@@ -1,4 +1,4 @@
-// open: 10:46, 18:42, 24:12, 26:26, 26:42, 33:42
+// open: 10:46, 18:42, 26:42, 33:42
 // What a call of a method of the library's collections may change: an iterator whose `next` the program replaced, a class
 // below `Map` with a `get` of its own, the `next` of a class of the program's, and that of an iterator helper, which calls
 // its function.

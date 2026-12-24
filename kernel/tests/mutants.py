@@ -191,7 +191,7 @@ MUTANTS = [
     ("what the library gives its classes is not kept", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag\n"),
     ("the library gives what keeps nothing", "  | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)\n", "  | .preset o k s => (c.seen p x o).all fun a => sub (c.seen p x s) (c.fieldOf a k)\n"),
     ("a store under a name nobody knows reaches one of the library's classes", "      | .cls q => !p.fromOutside q && !p.isLibrary q\n", "      | .cls q => !p.fromOutside q\n"),
-    ("an instance finds nothing that its prototypes were given", "  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k))", "  | .own => some (.undef :: (methodVals p c a k ++ heldOf p c a k))"),
+    ("an instance finds nothing that its prototypes were given", "  | .own => some (.undef :: (heldOf p c a k ++ inherited p c a k))", "  | .own => some (.undef :: heldOf p c a k)"),
     ("a constructor that a prototype was given is not found", "  | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)", "  | .made => some (classVals a ++ heldOf p c a k)"),
     ("what a name of the library's finds on a prototype above is lost", '  | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k ++ sharedOf p a k))', '  | .library => some (.undef :: .outside :: (heldOf p c a k ++ sharedOf p a k))'),
     ("what a prototype above has under a getter runs nowhere", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k ++ (protosAbove p a).flatMap (c.getterAt · k)", "  | .inst q _ | .proto q => madeBy c (p.getter q k) ++ c.getterAt a k"),
@@ -296,8 +296,8 @@ MUTANTS = [
     ("what many have without a rule is passed over", '    all.all (·.isSome) && (distinct (all.flatMap', '    (distinct (all.flatMap'),
     ("what many have is nowhere", '    all.all (·.isSome) && (distinct (all.flatMap (·.getD []))).all (sub · (c.seen p x d)) &&\n', '    all.all (·.isSome) &&\n'),
     ("the getters of many are not called", 'all (sub · (c.seen p x d)) &&\n    S.all fun a => callsOk p c x (some n) (gettersAll p c a k) a ⟨[], none⟩ (some d)\n', 'all (sub · (c.seen p x d))\n'),
-    ("the methods of a class are none of what it gives by parts", 'some ([.undef] :: methodVals p c a k :: heldParts p c a k)', 'some ([.undef] :: heldParts p c a k)'),
-    ("what nobody has is there by parts", 'some ([.undef] :: methodVals p c a k :: heldParts p c a k)', 'some (methodVals p c a k :: heldParts p c a k)'),
+    ("the methods of a class are none of what it gives by parts", 'some ((if memberDeleted p c a k then [.undef] else []) :: methodVals p c a k :: heldParts p c a k)', 'some ((if memberDeleted p c a k then [.undef] else []) :: heldParts p c a k)'),
+    ("what nobody has is there by parts", 'some ([.undef] :: heldParts p c a k)', 'some (heldParts p c a k)'),
     ("the library's own things are none of what a thing gives by parts", 'some ([.undef, .outside] :: sharedOf p a k :: heldParts p c a k)', 'some ([.undef, .outside] :: heldParts p c a k)'),
     ("what the library has under a name is nothing by parts", 'some ([.undef, .outside] :: sharedOf p a k :: heldParts p c a k)', 'some ([.undef] :: sharedOf p a k :: heldParts p c a k)'),
     ("what a class of the library's has itself is nothing by parts", 'some (foreignVals :: sharedOf p a k :: heldParts p c a k)', 'some (sharedOf p a k :: heldParts p c a k)'),
@@ -361,6 +361,13 @@ MUTANTS = [
     ('anything is a function', "      | .fn _ _ => true\n      | .typed tid' => subTy p tid' tid\n      | _ => false\n  | .union", "      | .fn _ _ => true\n      | .typed tid' => subTy p tid' tid\n      | _ => true\n  | .union"),
     ('of two types at once one is enough', '  | .inter ts => ts.all (ok a ·)\n\n', '  | .inter ts => ts.any (ok a ·)\n\n'),
     ('nobody asks whether the pairs hold together', '  let closed := closedAllowed p c all pairs\n', '  let closed := true\n'),
+    # class members (getters and methods)
+    ('a deleted member on the object itself is not undefined', 'def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=\n  c.isDeleted a k || (protosAbove p a).any (c.isDeleted · k)', 'def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=\n  (protosAbove p a).any (c.isDeleted · k)'),
+    ('a deleted member on a prototype above is not undefined', 'def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=\n  c.isDeleted a k || (protosAbove p a).any (c.isDeleted · k)', 'def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=\n  c.isDeleted a k'),
+    ('a deleted member is not undefined by parts', 'some ((if memberDeleted p c a k then [.undef] else []) :: methodVals p c a k :: heldParts p c a k)', 'some ([] :: methodVals p c a k :: heldParts p c a k)'),
+    ('a member omits its own stored fields', '  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)\n      else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)', '  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ inherited p c a k)\n      else methodVals p c a k ++ inherited p c a k)'),
+    ('a member omits inherited fields on prototypes', '  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)\n      else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)', '  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k)\n      else methodVals p c a k ++ heldOf p c a k)'),
+    ('a member omits its class method', '  | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)\n      else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)', '  | .member => some (if memberDeleted p c a k then .undef :: (heldOf p c a k ++ inherited p c a k)\n      else heldOf p c a k ++ inherited p c a k)'),
 ]
 args = sys.argv[1:]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

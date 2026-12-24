@@ -196,14 +196,135 @@ const HARMLESS = new Set([K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword,
 
 /** Has the function a `return` of its own there? */
 const returns = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunctionLike(n) && !ts.isClassLike(n) && ts.forEachChild(n, returns) === true);
-/** Does control never go on past the statement? */
-function leaves(s: ts.Statement): boolean {
-  if (ts.isReturnStatement(s) || ts.isThrowStatement(s) || ts.isBreakStatement(s) || ts.isContinueStatement(s)) return true;
-  if (ts.isBlock(s)) return s.statements.some(leaves);
-  if (ts.isIfStatement(s)) return s.elseStatement !== undefined && leaves(s.thenStatement) && leaves(s.elseStatement);
-  if (ts.isTryStatement(s)) return (s.finallyBlock !== undefined && leaves(s.finallyBlock)) || (leaves(s.tryBlock) && (!s.catchClause || leaves(s.catchClause.block)));
+type Outcome = { fall: boolean; brk: boolean; cont: boolean; brkLabels: ReadonlySet<string>; contLabels: ReadonlySet<string> };
+const NONE_EXIT: Outcome = { fall: false, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set() };
+const NORMAL_EXIT: Outcome = { fall: true, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set() };
+const unionSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> => (a.size === 0 ? b : b.size === 0 ? a : new Set([...a, ...b]));
+const dropLabel = (s: ReadonlySet<string>, k: string): ReadonlySet<string> => { if (!s.has(k)) return s; const r = new Set(s); r.delete(k); return r; };
+const joinExit = (a: Outcome, b: Outcome): Outcome => ({
+  fall: a.fall || b.fall, brk: a.brk || b.brk, cont: a.cont || b.cont,
+  brkLabels: unionSet(a.brkLabels, b.brkLabels), contLabels: unionSet(a.contLabels, b.contLabels),
+});
+const isAlwaysTrue = (e: ts.Expression): boolean => bare(e).kind === K.TrueKeyword;
+const isEndlessLoop = (s: ts.Statement): boolean => {
+  while (ts.isLabeledStatement(s)) s = s.statement;
+  if (ts.isForStatement(s)) return s.condition === undefined || isAlwaysTrue(s.condition);
+  if (ts.isWhileStatement(s) || ts.isDoStatement(s)) return isAlwaysTrue(s.expression);
   return false;
+};
+/** Conservative fallback for an unhandled compound statement: may fall through, break, continue, or jump to any label inside. */
+function unknownExit(n: ts.Node): Outcome {
+  const brkLabels = new Set<string>(), contLabels = new Set<string>();
+  const walk = (x: ts.Node): void => {
+    if (isFunction(x) || ts.isClassLike(x)) return;
+    if (ts.isBreakStatement(x) && x.label) brkLabels.add(x.label.text);
+    if (ts.isContinueStatement(x) && x.label) contLabels.add(x.label.text);
+    ts.forEachChild(x, walk);
+  };
+  walk(n);
+  return { fall: true, brk: true, cont: true, brkLabels, contLabels };
 }
+function exitsAll(ss: readonly ts.Statement[]): Outcome {
+  let acc: Outcome = NORMAL_EXIT;
+  for (const s of ss) {
+    if (!acc.fall) break;
+    const e = exits(s);
+    acc = { fall: e.fall, brk: acc.brk || e.brk, cont: acc.cont || e.cont, brkLabels: unionSet(acc.brkLabels, e.brkLabels), contLabels: unionSet(acc.contLabels, e.contLabels) };
+  }
+  return acc;
+}
+/** All ways control can leave a statement without throwing or returning (ECMAScript completion tracking). */
+function exits(s: ts.Statement): Outcome {
+  switch (s.kind) {
+    case K.ReturnStatement:
+    case K.ThrowStatement:
+      return NONE_EXIT;
+    case K.BreakStatement: {
+      const l = (s as ts.BreakStatement).label;
+      return l ? { fall: false, brk: false, cont: false, brkLabels: new Set([l.text]), contLabels: new Set() } : { fall: false, brk: true, cont: false, brkLabels: new Set(), contLabels: new Set() };
+    }
+    case K.ContinueStatement: {
+      const l = (s as ts.ContinueStatement).label;
+      return l ? { fall: false, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set([l.text]) } : { fall: false, brk: false, cont: true, brkLabels: new Set(), contLabels: new Set() };
+    }
+    case K.Block:
+      return exitsAll((s as ts.Block).statements);
+    case K.IfStatement: {
+      const c = s as ts.IfStatement;
+      return joinExit(exits(c.thenStatement), c.elseStatement ? exits(c.elseStatement) : NORMAL_EXIT);
+    }
+    case K.SwitchStatement: {
+      const clauses = (s as ts.SwitchStatement).caseBlock.clauses;
+      const hasDefault = clauses.some(ts.isDefaultClause);
+      const all = clauses.map((c) => exitsAll(c.statements));
+      const lastFalls = clauses.length === 0 || all[all.length - 1]!.fall;
+      let brkLabels: ReadonlySet<string> = new Set(), contLabels: ReadonlySet<string> = new Set(), anyBrk = false, anyCont = false;
+      for (const e of all) {
+        anyBrk ||= e.brk;
+        anyCont ||= e.cont;
+        brkLabels = unionSet(brkLabels, e.brkLabels);
+        contLabels = unionSet(contLabels, e.contLabels);
+      }
+      return { fall: !hasDefault || anyBrk || lastFalls, brk: false, cont: anyCont, brkLabels, contLabels };
+    }
+    case K.ForStatement: {
+      const f = s as ts.ForStatement, b = exits(f.statement);
+      return { fall: (f.condition !== undefined && !isAlwaysTrue(f.condition)) || b.brk, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+    }
+    case K.WhileStatement: {
+      const w = s as ts.WhileStatement, b = exits(w.statement);
+      return { fall: !isAlwaysTrue(w.expression) || b.brk, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+    }
+    case K.DoStatement: {
+      const d = s as ts.DoStatement, b = exits(d.statement);
+      return { fall: b.brk || (!isAlwaysTrue(d.expression) && (b.fall || b.cont)), brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+    }
+    case K.ForInStatement:
+    case K.ForOfStatement: {
+      const b = exits((s as ts.ForInStatement | ts.ForOfStatement).statement);
+      return { fall: true, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+    }
+    case K.LabeledStatement: {
+      const l = s as ts.LabeledStatement, name = l.label.text, e = exits(l.statement);
+      return {
+        fall: e.fall || e.brkLabels.has(name) || (e.contLabels.has(name) && !isEndlessLoop(l.statement)),
+        brk: e.brk,
+        cont: e.cont,
+        brkLabels: dropLabel(e.brkLabels, name),
+        contLabels: dropLabel(e.contLabels, name),
+      };
+    }
+    case K.TryStatement: {
+      const t = s as ts.TryStatement;
+      const tc = t.catchClause ? joinExit(exits(t.tryBlock), exits(t.catchClause.block)) : exits(t.tryBlock);
+      if (!t.finallyBlock) return tc;
+      const f = exits(t.finallyBlock);
+      return f.fall
+        ? { fall: tc.fall, brk: tc.brk || f.brk, cont: tc.cont || f.cont, brkLabels: unionSet(tc.brkLabels, f.brkLabels), contLabels: unionSet(tc.contLabels, f.contLabels) }
+        : f;
+    }
+    // Statements with no sub-statements in this function (declarations and expressions cannot break or continue).
+    case K.EmptyStatement:
+    case K.DebuggerStatement:
+    case K.VariableStatement:
+    case K.ExpressionStatement:
+    case K.FunctionDeclaration:
+    case K.ClassDeclaration:
+    case K.InterfaceDeclaration:
+    case K.TypeAliasDeclaration:
+    case K.EnumDeclaration:
+    case K.ImportDeclaration:
+    case K.ExportDeclaration:
+    case K.ModuleDeclaration:
+    case K.ImportEqualsDeclaration:
+    case K.NamespaceExportDeclaration:
+      return NORMAL_EXIT;
+    default:
+      return unknownExit(s);
+  }
+}
+/** Does control never go on past the statement? */
+const leaves = (s: ts.Statement): boolean => !exits(s).fall;
 
 /** The instruction with its texts as the kernel reads them. */
 function spelled(i: Instr): Instr {
@@ -5102,6 +5223,77 @@ class Lowering {
 
   // ----- statements -----
 
+  /** RHS expressions of plain `x = rhs` assignments that definitely hold the final value of local `q` on every path
+   *  that completes `s` normally, or `undefined` if `s` may fall through without definitely assigning `q`.
+   *  Returns `[]` if `s` never completes normally. (Caller must ensure no closure assigns `q`.) */
+  private finalValues(s: ts.Statement, q: number, sets: readonly ts.Node[]): ts.Expression[] | undefined {
+    if (!exits(s).fall) return [];
+    const writes = (n: ts.Node): boolean => sets.some((a) => inside(a, n));
+    if (ts.isBlock(s)) {
+      let vals: ts.Expression[] | undefined;
+      for (const st of s.statements) {
+        if (!exits(st).fall) return [];
+        const v = this.finalValues(st, q, sets);
+        if (v !== undefined) vals = v;
+        else if (vals !== undefined && writes(st)) vals = undefined;
+      }
+      return vals;
+    }
+    if (ts.isExpressionStatement(s)) {
+      const e = bare(s.expression);
+      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken) {
+        const l = bare(e.left);
+        if (ts.isIdentifier(l)) {
+          const sym = this.symbol(l);
+          if (sym && this.variables.get(key(sym)) === q) return [e.right];
+        }
+      }
+      return undefined;
+    }
+    if (ts.isIfStatement(s)) {
+      if (writes(s.expression)) return undefined;
+      const tFalls = exits(s.thenStatement).fall, eFalls = !s.elseStatement || exits(s.elseStatement).fall;
+      if (!tFalls && !eFalls) return [];
+      if (!tFalls) return s.elseStatement ? this.finalValues(s.elseStatement, q, sets) : undefined;
+      if (!eFalls) return this.finalValues(s.thenStatement, q, sets);
+      if (!s.elseStatement) return undefined;
+      const tv = this.finalValues(s.thenStatement, q, sets), ev = this.finalValues(s.elseStatement, q, sets);
+      return tv && ev ? [...tv, ...ev] : undefined;
+    }
+    return undefined;
+  }
+
+  /** After `if (test) { x = rhs; }` (or the symmetric `else`), where the other branch leaves `x` alone so `facts` holds
+   *  there, `x` in `rest` holds either what `facts` lets through or one of the assigned RHS values. */
+  private refineAssigned(c: ts.IfStatement, rest: readonly ts.Statement[]): void {
+    const tFalls = exits(c.thenStatement).fall, eFalls = !c.elseStatement || exits(c.elseStatement).fall;
+    if (!tFalls || !eFalls) return;
+    for (const dir of [false, true]) {
+      const assignBranch = dir ? c.elseStatement : c.thenStatement;
+      const keepBranch = dir ? c.thenStatement : c.elseStatement;
+      if (!assignBranch) continue;
+      for (const [q, paths] of this.facts(c.expression, dir)) {
+        if (this.pathOf.has(q) || !this.isRead(q, rest)) continue;
+        const until = this.holds(q, [c.expression], rest);
+        if (until === undefined) continue;
+        const sets = this.assignments(q);
+        if (keepBranch && sets.some((a) => inside(a, keepBranch))) continue;
+        const vals = this.finalValues(assignBranch, q, sets);
+        if (!vals || !vals.length || !vals.every((e) => this.valueOf.has(e))) continue;
+        const copy = this.temp(c.expression), from = this.standsNow(q, c.expression);
+        for (const path of paths) {
+          let src = from;
+          for (const { test, truth } of path) { const d = this.temp(c.expression); this.emit(["assume", d, src, test, truth], c.expression); src = d; }
+          this.emit(["copy", copy, src], c.expression);
+        }
+        const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
+        if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], c.expression);
+        for (const e of vals) this.emit(["copy", copy, this.valueOf.get(e)!], e);
+        this.refined.push({ place: q, copy, until, from: Math.min(...paths.flat().map((t) => t.from ?? 0)), tests: [c.expression], region: rest, chosen: false, tells: false });
+      }
+    }
+  }
+
   /** `known`: how much of `refined` holds where the block begins. A function declared in it can be called from there on,
    *  before any test that stands above its text. */
   private block(ss: readonly ts.Statement[], known = this.refined.length): void {
@@ -5111,6 +5303,7 @@ class Lowering {
       this.statement(s);
       // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
       const rest = ss.slice(i + 1);
+      if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
         const then = leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
         if (then === otherwise) return;
@@ -5327,8 +5520,7 @@ class Lowering {
       if (!before) begin = i;
       const own: Facts = ts.isCaseClause(c) ? this.tag(s.expression, c.expression, true) : cases.reduce<Facts>((l, x) => both(l, this.tag(s.expression, x.expression, false)), new Map()), facts = before ? either(before, own) : own;
       this.under(facts, [s.expression, ...cases.map((x) => x.expression)], clauses.slice(begin).flatMap((x) => [...x.statements]), () => this.block(c.statements, known), [...c.statements]);
-      const last = c.statements[c.statements.length - 1];
-      before = last && leaves(last) ? undefined : facts;
+      before = exitsAll(c.statements).fall ? facts : undefined;
     }
   }
 }

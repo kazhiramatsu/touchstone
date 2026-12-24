@@ -1,4 +1,4 @@
-// open: 4:11, 10:21, 12:1, 12:1, 12:1, 13:6, 14:6, 15:6
+// open: 4:11, 10:21, 12:1, 13:6, 14:6, 15:6
 // `super.k = v` with a proxy for `this` asks its handler, and what is told it there is no more than what is stored.
 class A { a = 1; }
 class B { b = 1; }

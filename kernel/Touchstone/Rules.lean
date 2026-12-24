@@ -481,6 +481,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort = .arr → May p (deleted v none)
   | readDeleted {o d k} : May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .born →
       May p (read o k .undef)
+  | readDeletedMember {o d k} : May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
+      May p (read o k .undef)
+  | readDeletedProtoMember {o d c c' j k} : o.chainOf = some c → c' ∈ p.chain c →
+      May p (deleted (.proto c' j) d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
+      May p (read o k .undef)
   | readDeletedInherited {o d c c' j k v} : May p (deleted o d) → (d = some k ∨ d = none) →
       o.chainOf = some c → c' ∈ p.chain c → readOf p o.sort k = .born →
       May p (field (.proto c' j) k v) → May p (read o k v)

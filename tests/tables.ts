@@ -90,7 +90,8 @@ function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   return read === "unknown" || (read === "absent" ? v === undefined : read === "num" ? typeof v === "number" : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
     read === "library" ? v === undefined || (foreign(v) && typeof v === "function") || theirs(a, k, v) : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
     read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : v === itsPrototype) :
-    read === "own" ? v === undefined || (m !== undefined && v === FNS[m]![0]) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
+    read === "member" ? (m !== undefined && v === FNS[m]![0]) :
+    read === "own" ? v === undefined || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }
 
 process.noDeprecation = true;                               // (`Buffer.from("a").constructor("b")`)

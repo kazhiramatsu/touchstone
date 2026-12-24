@@ -560,9 +560,11 @@ class Prover {
         const toV = (ids: number[]): AVal[] => ids.map((i) => cert.vals[i]!);
         const shared: AVal[] = this.t.shared(a, k) ? [["shared"]] : [];
         switch (what) {
-          case "own": {
+          case "own": return [["undef"], ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
+          case "member": {
             const m = a[0] === "inst" || a[0] === "proto" ? madeBy(this.t.method(a[1], k)) : [];
-            return [["undef"], ...toV(m), ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
+            const del = (v >= 0 && isDel(v, k)) || ((a[0] === "inst" || a[0] === "proto") && this.t.chain(a[1]).some((c) => { const p = idOf(["proto", c]); return p >= 0 && isDel(p, k); }));
+            return [...(del ? [["undef"] as AVal] : []), ...toV(m), ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
           }
           case "born": {
             const h = v >= 0 ? toV(heldOf(v, k)) : [];
@@ -1321,6 +1323,14 @@ class Prover {
       if (k === null) this.bornWaiters.delete(v);
     }
   }
+  private isMemberDeleted(v: number, k: string): boolean {
+    if (this.isDeleted(v, k)) return true;
+    const a = this.vals[v]!;
+    if (a[0] === "inst" || a[0] === "proto") {
+      for (const c of this.t.chain(a[1])) if (this.isDeleted(this.val(["proto", c]), k)) return true;
+    }
+    return false;
+  }
   private mayInherit(v: number, k: string): boolean {
     const a = this.vals[v]!;
     return this.t.inherits(a, k) || (this.t.read(a, k) === "born" && this.isDeleted(v, k));
@@ -1347,11 +1357,17 @@ class Prover {
           for (const h of this.inherited(v, k)) all(h);
         }
         return true;
+      case "member": {
+        const m = a[0] === "inst" || a[0] === "proto" ? this.t.method(a[1], k) : undefined;
+        if (this.isMemberDeleted(v, k)) one(this.flat[0]!);
+        if (m) method(m[0], m[1]);
+        for (const h of this.held(v, k)) all(h);
+        for (const h of this.inherited(v, k)) all(h);
+        return true;
+      }
       case "own": case "library": case "static": case "made": {
-        const m = what === "own" && (a[0] === "inst" || a[0] === "proto") ? this.t.method(a[1], k) : undefined;
         if (what === "library") one(this.flat[0]!);
         if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && (a[0] === "inst" || a[0] === "proto") ? this.val(["cls", a[1]]) : this.outside[0]!);
-        if (m) method(m[0], m[1]);
         for (const h of this.held(v, k)) all(h);
         if (what !== "static") for (const h of this.inherited(v, k)) all(h);
         return true;

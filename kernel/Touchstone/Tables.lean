@@ -205,8 +205,10 @@ def arrayCoercers : List Key := "join" :: coercers
 
 /-- Reading a property by its name. (Where there is a getter it gives what that gives as well.) -/
 inductive Read where
-  /-- the object's own property, or its class's method, or undefined -/
+  /-- the object's own property, or undefined -/
   | own
+  /-- a class's method or getter on its prototype: never undefined unless deleted, shadowed, or relinked -/
+  | member
   /-- the object's own property, which it has from its beginning on: never undefined, unless that has been stored. (A
   function's `prototype` is one) -/
   | born
@@ -250,20 +252,26 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if (primMembers q).contains k || objectMembers.contains k || q = .str && namesElement k then .plain
     else .absent
   | .inst c =>
-    if (p.member c k).isSome then .own
-    else if k = "constructor" then .made
-    else if k = "__proto__" then .unknown
-    else if objectMembers.contains k then .library
-    else if (p.bornNames c).contains k then .born
-    else .own
+    match p.member c k with
+    | some (_, .method _) | some (_, .accessor (some _) _) => .member
+    | some (_, .accessor none _) => .own
+    | none =>
+      if k = "constructor" then .made
+      else if k = "__proto__" then .unknown
+      else if objectMembers.contains k then .library
+      else if (p.bornNames c).contains k then .born
+      else .own
   -- (a prototype has what its class has for the instances, and has no field of theirs. What can be made another's prototype,
   -- this and an instance and an object, gives an answer under every name but `__proto__`, which nobody asks another for)
   | .proto c =>
-    if (p.member c k).isSome then .own
-    else if k = "constructor" then .made
-    else if k = "__proto__" then .unknown
-    else if objectMembers.contains k then .library
-    else .own
+    match p.member c k with
+    | some (_, .method _) | some (_, .accessor (some _) _) => .member
+    | some (_, .accessor none _) => .own
+    | none =>
+      if k = "constructor" then .made
+      else if k = "__proto__" then .unknown
+      else if objectMembers.contains k then .library
+      else .own
   | .obj sh =>
     if k = "__proto__" then .unknown
     else if objectMembers.contains k then .library
@@ -306,7 +314,7 @@ def sharedAt (p : Program) (s : VSort) (k : Key) : Bool :=
 (An instance's field that it is born with is its own.) -/
 def inheritsAt (p : Program) (s : VSort) (k : Key) : Bool :=
   match readOf p s k with
-  | .own | .made | .library => true
+  | .own | .member | .made | .library => true
   | _ => false
 
 /-- Storing a property by its name. -/

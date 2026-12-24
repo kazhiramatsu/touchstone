@@ -1,4 +1,4 @@
-// open: 12:7, 12:34, 12:61, 12:82, 12:100, 12:130, 15:88, 16:13
+// open: 12:7, 12:34, 12:61, 12:100, 12:130, 15:88, 16:13
 // A field is made whatever accessor has its name, in its class or above, and nothing is stored through that: with a name
 // that is worked out as well, be it known, any text, a number or a symbol.
 class A { a: string = "a"; }

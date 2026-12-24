@@ -734,10 +734,10 @@ theorem made_mem {r : ClassId} {g : FnId} {x : Ctx} (hx : x ∈ c.evalsOf r) : A
   exact ⟨x, hx, rfl⟩
 
 theorem method_member {q r : ClassId} {k : Key} {g : FnId} (h : p.method q k = some (r, g)) :
-    (p.member q k).isSome = true := by
+    p.member q k = some (r, .method g) := by
   unfold Program.method at h
   split at h
-  · rename_i hm; simp [hm]
+  · rename_i hm; cases h; exact hm
   · cases h
 
 theorem method_mem {q r : ClassId} {s : Nat} {k : Key} {g : FnId} {x : Ctx} (h : p.method q k = some (r, g))
@@ -1689,13 +1689,13 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hp : rea
     (hv : In c (c.fieldOf (c.name o) k) v) {S : List AVal} (hS : readSet p c a k = some S) : In c S v := by
   rw [← hn.name (keeps_ne_prim hb)] at hv
   obtain ⟨b, hb', hbn⟩ := held_own (p := p) hv
-  have hr : readOf p a.sort k = .own ∨ readOf p a.sort k = .born ∨ readOf p a.sort k = .library ∨
-      readOf p a.sort k = .made ∨ readOf p a.sort k = .static ∨ readOf p a.sort k = .typedRead ∨
-      readOf p a.sort k = .unknown := by
+  have hr : readOf p a.sort k = .own ∨ readOf p a.sort k = .member ∨ readOf p a.sort k = .born ∨
+      readOf p a.sort k = .library ∨ readOf p a.sort k = .made ∨ readOf p a.sort k = .static ∨
+      readOf p a.sort k = .typedRead ∨ readOf p a.sort k = .unknown := by
     rw [hn.sort]
-    have hr : readOf p o.sort k = .own ∨ readOf p o.sort k = .born ∨ readOf p o.sort k = .library ∨
-        readOf p o.sort k = .made ∨ readOf p o.sort k = .static ∨ readOf p o.sort k = .typedRead ∨
-        readOf p o.sort k = .unknown ∨ readOf p o.sort k = .proto := by
+    have hr : readOf p o.sort k = .own ∨ readOf p o.sort k = .member ∨ readOf p o.sort k = .born ∨
+        readOf p o.sort k = .library ∨ readOf p o.sort k = .made ∨ readOf p o.sort k = .static ∨
+        readOf p o.sort k = .typedRead ∨ readOf p o.sort k = .unknown ∨ readOf p o.sort k = .proto := by
       rcases hb with hb | ⟨hb, hk⟩ | hb
       · cases o <;> simp only [Value.sort, VSort.bag, readOf] at hb ⊢ <;> (first | contradiction | skip) <;>
           (repeat' split) <;> simp
@@ -1707,11 +1707,11 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hp : rea
           (repeat' split) <;> simp
     simpa [hp] using hr
   unfold readSet at hS
-  rcases hr with hr | hr | hr | hr | hr | hr | hr <;> rw [hr] at hS <;>
+  rcases hr with hr | hr | hr | hr | hr | hr | hr | hr <;> rw [hr] at hS <;>
     simp only [Option.some.injEq, reduceCtorEq] at hS <;>
     first
-    | (subst hS; exact ⟨b, by simp [hb'], hbn⟩)
     | (subst hS; split <;> exact ⟨b, by simp [hb'], hbn⟩)
+    | (subst hS; exact ⟨b, by simp [hb'], hbn⟩)
     | (cases a <;> simp only [Option.some.injEq, reduceCtorEq] at hS; subst hS;
        obtain ⟨x, hx, hxn⟩ := hv; exact ⟨x, by simp [hx], hxn⟩)
 
@@ -1817,11 +1817,28 @@ theorem readParts_mem {a : AVal} {k : Key} {P : List (List AVal)} (h : readParts
     cases h
     refine ⟨_, by simp only [readSet, hr]; rfl, fun b hb => ?_⟩
     simp only [List.mem_cons, List.mem_append] at hb
-    rcases hb with hb | (hb | hb) | hb
+    rcases hb with hb | hb | hb
     · exact ⟨_, List.mem_cons_self, List.mem_singleton.mpr hb⟩
-    · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, hb⟩
-    · exact hold (Or.inl hb)
-    · exact hold (Or.inr hb)
+    · obtain ⟨T, hT, hbT⟩ := held (Or.inl hb)
+      exact ⟨T, List.mem_cons_of_mem _ hT, hbT⟩
+    · obtain ⟨T, hT, hbT⟩ := held (Or.inr hb)
+      exact ⟨T, List.mem_cons_of_mem _ hT, hbT⟩
+  · rename_i hr
+    cases h
+    refine ⟨_, by simp only [readSet, hr]; rfl, fun b hb => ?_⟩
+    cases hd : memberDeleted p c a k
+    · simp only [hd, Bool.false_eq_true, ite_false, List.mem_append] at hb ⊢
+      rcases hb with (hb | hb) | hb
+      · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, hb⟩
+      · exact hold (Or.inl hb)
+      · exact hold (Or.inr hb)
+    · simp only [hd, ite_true, List.mem_cons, List.mem_append] at hb
+      simp only [ite_true]
+      rcases hb with hb | (hb | hb) | hb
+      · exact ⟨_, List.mem_cons_self, List.mem_singleton.mpr hb⟩
+      · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, hb⟩
+      · exact hold (Or.inl hb)
+      · exact hold (Or.inr hb)
   · rename_i hr
     cases h
     refine ⟨_, by simp only [readSet, hr]; rfl, fun b hb => ?_⟩
@@ -2196,7 +2213,7 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
     have hr : readOf p (.fn f) k = .own := by simp [readOf, hpr, hp.1, hf, ho, hs]
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
-    simp [readSet, AVal.sort, hr, methodVals, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu]
+    simp [readSet, AVal.sort, hr, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu]
   · rename_i q
     have hr : readOf p (.cls q) k = .own := by simp [readOf, hpr, hq, hf, ho]
     refine ⟨hr, ?_⟩
@@ -2206,7 +2223,7 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
         simp only [classesUp, List.mem_cons, List.mem_map] at hb
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort]
       simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu]
-    simp only [readSet, AVal.sort, hr, methodVals, List.nil_append, heldOf, lookedUp, List.flatMap_def,
+    simp only [readSet, AVal.sort, hr, heldOf, lookedUp, List.flatMap_def,
       List.map_congr_left hs, inherited, protosAbove, List.map_nil, List.flatten_nil, List.append_nil]
   · rename_i q s
     have hm := no_member h
@@ -2219,8 +2236,7 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort]
       simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu]
     simp only [lookedUp, List.flatMap_cons] at hs
-    simp only [readSet, AVal.sort, hr, methodVals, Program.method, hm, madeBy, List.nil_append, heldOf, inherited,
-      protosAbove, lookedUp, List.flatMap_cons, hs]
+    simp only [readSet, AVal.sort, hr, heldOf, inherited, protosAbove, lookedUp, List.flatMap_cons, hs]
   · rename_i q
     have hm := no_member_proto h
     have hr : readOf p (.proto q) k = .own := by simp [readOf, hm, hp.1, hp.2, ho]
@@ -2232,13 +2248,12 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort]
       simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu]
     simp only [lookedUp, List.flatMap_cons] at hs
-    simp only [readSet, AVal.sort, hr, methodVals, Program.method, hm, madeBy, List.nil_append, heldOf, inherited,
-      protosAbove, lookedUp, List.flatMap_cons, hs]
+    simp only [readSet, AVal.sort, hr, heldOf, inherited, protosAbove, lookedUp, List.flatMap_cons, hs]
   · rename_i sh s
     have hr : readOf p (.obj sh) k = .own := by simp [readOf, hp.1, ho, not_shape h]
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
-    simp [readSet, AVal.sort, hr, methodVals, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu]
+    simp [readSet, AVal.sort, hr, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu]
 
 /-- Under a name at which it may not be said to have an accessor there is none but those that may be under any. -/
 theorem calls_other {a : AVal} {k : Key} (h : k ∉ callNames p c a) :
@@ -2500,8 +2515,7 @@ theorem read_arr {a : AVal} {k : Key} (ha : a.sort = .arr) (hk : Followed k) :
   refine ⟨by rcases hr with h | h | h <;> simp [h], fun S hS b hb => ?_⟩
   rcases hr with h | h | h <;> simp only [readSet, h, Option.some.injEq] at hS <;> subst hS
   · cases a <;> simp only [AVal.sort, reduceCtorEq] at ha
-    simp only [methodVals, heldOf, inherited, protosAbove, List.flatMap_nil, List.append_nil, List.nil_append,
-      List.mem_cons] at hb
+    simp only [heldOf, inherited, protosAbove, List.flatMap_nil, List.append_nil, List.mem_cons] at hb
     exact hb.imp (fun h => by subst h; exact answer_flat (by simp [foreignVals, flatVals])) id
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
     subst hb; exact Or.inl (answer_flat (by simp [foreignVals, flatVals]))
@@ -3566,24 +3580,24 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, _⟩ := finds_name hn ihf
     exact read_lost hb (by simp [mayInherit, hn.sort, hk])
   | readOwn hp _ ihf => exact fun a hn => read_lift fun S hS => read_own hn hp ihf.1 ihf.2 hS
-  | @readMethod k' _ _ _ _ _ _ _ _ hm _ ihe =>
+  | @readMethod k' _ _ _ _ _ _ g e hm _ ihe =>
     refine fun a hn => read_lift fun S hS => ?_
     have ha := hn.name (by simp)
     simp only [Cert.name] at ha
     subst ha
-    simp only [readSet, AVal.sort, readOf, method_member hm, ite_true, Option.some.injEq] at hS
+    simp only [readSet, AVal.sort, readOf, method_member hm, Option.some.injEq] at hS
     subst hS
-    exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (method_mem hm ihe.2))),
-      Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
-  | readMethodProto hm _ ihe =>
+    refine ⟨.fn g (c.ctx e), ?_, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
+    cases memberDeleted p c _ _ <;> simp [method_mem hm ihe.2]
+  | @readMethodProto _ _ _ _ g e hm _ ihe =>
     refine fun a hn => read_lift fun S hS => ?_
     have ha := hn.name (by simp)
     simp only [Cert.name] at ha
     subst ha
-    simp only [readSet, AVal.sort, readOf, method_member hm, ite_true, Option.some.injEq] at hS
+    simp only [readSet, AVal.sort, readOf, method_member hm, Option.some.injEq] at hS
     subst hS
-    exact ⟨_, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (method_mem_proto hm ihe.2))),
-      Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
+    refine ⟨.fn g (c.ctx e), ?_, Or.inl (by simp [Cert.name, Value.fine]), ihe.1⟩
+    cases memberDeleted p c _ _ <;> simp [method_mem_proto hm ihe.2]
   | readMadeProto hr =>
     refine fun a hn => read_lift fun S hS => ?_
     have ha := hn.name (by simp)
@@ -3748,13 +3762,14 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hb := held_inherited (p := p) ho hr ihf.2
     cases o <;> simp only [Value.chainOf, reduceCtorEq, Option.some.injEq] at ho <;> subst ho <;>
     · have ha := hn.name (by simp)
-      subst ha
       obtain ⟨b, hb, hbn⟩ := hb
+      rw [← ha] at hb
       simp only [inheritsAt, Value.sort] at hk
       unfold readSet at hS
-      simp only [Cert.name, AVal.sort] at hS hb ⊢
+      rw [hn.sort] at hS
+      simp only [Value.sort] at hS
       split at hk <;> rename_i hro <;> simp only [hro, Option.some.injEq, Bool.false_eq_true] at hS hk <;>
-        (subst hS; exact ⟨b, by simp [hb], hbn⟩)
+        (subst hS; refine ⟨b, ?_, hbn⟩; first | (simp [hb]; done) | (by_cases hmd : memberDeleted p c a k = true <;> simp [hmd, hb]))
   | deleteOwn _ hin _ hbag ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne] at this
@@ -3878,6 +3893,30 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
     rw [← hn.sort] at hr
     simp only [readSet, hr, hdel, ite_true, Option.some.injEq] at hS
+    subst hS
+    exact ⟨.undef, List.mem_cons_self, names_undef⟩
+  | @readDeletedMember _ _ k _ hk hr ihd =>
+    refine fun a hn => read_lift fun S hS => ?_
+    have hdel := deleted_isDeleted ihd hk
+    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    have hmd : memberDeleted p c a k = true := by simp [memberDeleted, hdel]
+    rw [← hn.sort] at hr
+    simp only [readSet, hr, hmd, ite_true, Option.some.injEq] at hS
+    subst hS
+    exact ⟨.undef, List.mem_cons_self, names_undef⟩
+  | @readDeletedProtoMember o d q r j k ho hr _ hk hro ihd =>
+    refine fun a hn => read_lift fun S hS => ?_
+    have hdel := deleted_isDeleted ihd hk
+    simp only [Cert.name] at hdel
+    have hmd : memberDeleted p c a k = true := by
+      cases o <;> simp only [Value.chainOf, reduceCtorEq, Option.some.injEq] at ho <;> subst ho <;>
+      · have ha := hn.name (by simp)
+        simp only [Cert.name] at ha
+        subst ha
+        simp only [memberDeleted, protosAbove, Bool.or_eq_true, List.any_eq_true, List.mem_map]
+        exact Or.inr ⟨.proto r, ⟨r, hr, rfl⟩, hdel⟩
+    rw [← hn.sort] at hro
+    simp only [readSet, hro, hmd, ite_true, Option.some.injEq] at hS
     subst hS
     exact ⟨.undef, List.mem_cons_self, names_undef⟩
   | @readDeletedInherited o d q r j k v _ hk ho hr hro _ ihd ihf =>

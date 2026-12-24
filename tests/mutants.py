@@ -236,7 +236,7 @@ MUTANTS = [
     ('`JSON.stringify` runs nothing', B, '    if (v !== undefined) serialized(o, v, by);\n', ''),
     ('`%j` runs nothing', B, 'if (rest.length && said("%j"))', 'if (rest.length && first === undefined)'),
     ("`+` runs no toString", L, "    this.coerce(l, e.left);\n    this.coerce(r, e.right);", ""),
-    ("a case is not reached from the one before", L, "      before = last && leaves(last) ? undefined : facts;", "      void last; before = undefined;"),
+    ("a case is not reached from the one before", L, "      before = exitsAll(c.statements).fall ? facts : undefined;", "      before = undefined;"),
     ('a thrown value stays where it is', L, '        this.emit(["throw", this.expr((s as ts.ThrowStatement).expression)], s);\n', '        this.expr((s as ts.ThrowStatement).expression);\n'),
     ('nobody asks a thrown value for its text', L, '      this.coerce(v, this.file);\n      uncaught(', '      uncaught('),
     ("a `not` in a test is not seen", L, "return this.facts(c.operand, !truth);", "return this.facts(c.operand, truth);"),
@@ -883,7 +883,7 @@ MUTANTS = [
     ("the prover does not look in what the program has made a prototype", P, "? this.look(this.findsOf(v)) : []; }", "? [] : []; }"),
     ("the prover does not see that a test finds something by another prototype", P, 'if (this.t.mayInst(a, b, truth) || this.found(v).length) this.put(d, v, s);', 'if (this.t.mayInst(a, b, truth)) this.put(d, v, s);'),
     ("the kernel is not told what has been made a prototype", P, "links: [...this.links].filter(([, h]) => full(h))", "links: [...this.links].filter(([, h]) => false && full(h))"),
-    ("nothing is found above for a name that all objects have", T, "return what === \"own\" || what === \"made\" || what === \"library\"; }", "return what === \"own\"; }"),
+    ("nothing is found above for a name that all objects have", T, "return what === \"own\" || what === \"member\" || what === \"made\" || what === \"library\"; }", "return what === \"own\"; }"),
     ("a class's prototype changes nothing for an object that is given it", T, '    if (s[0] === "proto" && s[1] === (', '    if (s[0] === "proto" && s[1] !== ('),
     # R2b: the prototypes of the library's classes, what is stored on one under any name, and what one loses
     ("what `delete o[k]` deletes has no name", L, "(ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression)) ?? null], e);", "(ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : undefined) ?? null], e);"),
@@ -1663,6 +1663,27 @@ MUTANTS = [
     ('born ignores parameter property hitting a setter', L, '      if (!defined && k !== undefined && this.hasAccessor(n, k)) whole = false;\n', ''),
     ('born ignores accessors inside constructor sub-expressions', L, 'if (k === undefined || this.hasAccessor(n, k) || isFunctionInside(e, n)) return false;', 'if (k === undefined || isFunctionInside(e, n)) return false;'),
     ('askField treats a deleted born field beside an accessor as definite', L, 'cls.born.includes(spell(k)) && !this.deleted.has(k) && !namesElement(k)', 'cls.born.includes(spell(k)) && !namesElement(k)'),
+    # non-falling control flow (exits)
+    ('exits ignores missing default in switch', L, 'return { fall: !hasDefault || anyBrk || lastFalls, brk: false,', 'return { fall: anyBrk || lastFalls, brk: false,'),
+    ('exits ignores break in switch', L, 'return { fall: !hasDefault || anyBrk || lastFalls, brk: false,', 'return { fall: !hasDefault || lastFalls, brk: false,'),
+    ('exits ignores fallthrough of last switch clause', L, 'return { fall: !hasDefault || anyBrk || lastFalls, brk: false,', 'return { fall: !hasDefault || anyBrk, brk: false,'),
+    ('exits ignores break in endless for loop', L, 'return { fall: (f.condition !== undefined && !isAlwaysTrue(f.condition)) || b.brk, brk: false,', 'return { fall: (f.condition !== undefined && !isAlwaysTrue(f.condition)), brk: false,'),
+    ('exits ignores condition in while loop', L, 'return { fall: !isAlwaysTrue(w.expression) || b.brk, brk: false,', 'return { fall: b.brk, brk: false,'),
+    ('exits ignores continue in do-while loop', L, 'return { fall: b.brk || (!isAlwaysTrue(d.expression) && (b.fall || b.cont)), brk: false,', 'return { fall: b.brk || (!isAlwaysTrue(d.expression) && b.fall), brk: false,'),
+    ('exits drops labeled breaks inside for-of', L, '      const b = exits((s as ts.ForInStatement | ts.ForOfStatement).statement);\n      return { fall: true, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };', '      return NORMAL_EXIT;'),
+    ('exits ignores labeled break on labeled statement', L, '        fall: e.fall || e.brkLabels.has(name) || (e.contLabels.has(name) && !isEndlessLoop(l.statement)),', '        fall: e.fall || (e.contLabels.has(name) && !isEndlessLoop(l.statement)),'),
+    ('exits ignores labeled continue on non-endless loop', L, '        fall: e.fall || e.brkLabels.has(name) || (e.contLabels.has(name) && !isEndlessLoop(l.statement)),', '        fall: e.fall || e.brkLabels.has(name),'),
+    ('exits ignores break in finally', L, '      return f.fall\n        ? { fall: tc.fall, brk: tc.brk || f.brk, cont: tc.cont || f.cont, brkLabels: unionSet(tc.brkLabels, f.brkLabels), contLabels: unionSet(tc.contLabels, f.contLabels) }\n        : f;', '      return f.fall\n        ? { fall: tc.fall, brk: tc.brk, cont: tc.cont, brkLabels: tc.brkLabels, contLabels: tc.contLabels }\n        : NONE_EXIT;'),
+    ('exits ignores catch block falling through', L, 'const tc = t.catchClause ? joinExit(exits(t.tryBlock), exits(t.catchClause.block)) : exits(t.tryBlock);', 'const tc = exits(t.tryBlock);'),
+    # class getters and methods (Read.member)
+    ('tables treats setter-only class accessor as member', 'src/tables.ts', '        if (m !== undefined) return m[1][1] === "method" || m[1][2] !== null ? "member" : "own";\n        return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k)', '        if (m !== undefined) return "member";\n        return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.born[a[1]]!.has(k)'),
+    ('tables says member does not inherit', 'src/tables.ts', 'return what === "own" || what === "member" || what === "made" || what === "library";', 'return what === "own" || what === "made" || what === "library";'),
+    ('prover ignores deleted prototype member', 'src/prove.ts', '      for (const c of this.t.chain(a[1])) if (this.isDeleted(this.val(["proto", c]), k)) return true;\n', ''),
+    # lazy-init refinement
+    ('refineAssigned ignores keepBranch writing the variable', L, '        if (keepBranch && sets.some((a) => inside(a, keepBranch))) continue;\n', ''),
+    ('finalValues ignores later writes in block', L, '        else if (vals !== undefined && writes(st)) vals = undefined;\n', ''),
+    ('finalValues treats partial if without else as definite assignment', L, '      if (!s.elseStatement) return undefined;\n      const tv = this.finalValues(s.thenStatement, q, sets), ev = this.finalValues(s.elseStatement, q, sets);', '      if (!s.elseStatement) return this.finalValues(s.thenStatement, q, sets);\n      const tv = this.finalValues(s.thenStatement, q, sets), ev = this.finalValues(s.elseStatement, q, sets);'),
+    ('refineAssigned ignores holds check', L, '        const until = this.holds(q, [c.expression], rest);\n        if (until === undefined) continue;', '        const until = Infinity;'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
