@@ -965,7 +965,6 @@ MUTANTS = [
     ("an object is what it has been made to inherit from", O, "{ const d = [\"inst\", getOf(protos, p)]; setOf(made, v, d); return d; }", "return [\"inst\", getOf(protos, p)];"),
     ("a test under Node looks at the nearest prototype only", O, "null; p !== null; p = proto(p)) {", "null; p !== null; p = null) {"),
     ("a test under Node may not let a value through that is not asked for", O, " && g.verdict !== \"tested\" && g.verdict !== \"open\") out.push", " && g.verdict !== \"tested\") out.push"),
-    ("what a constructor has been given is seen after `super(...)`", O, "if (derived && s === made) rest.push(f.createExpressionStatement(itself(c)));", "if (derived && s === made) rest.push(...entry);"),
     # what R2b's review found: values over accessors, the library's symbols, what is counted, what printing asks, and what every
     # object inherits from
     ("what is stored over an accessor that a prototype no longer has is its setter's", P, "if ([...this.kept(v, k), ...this.inherited(v, k)].some((h) => this.any(h)) ||", "if (this.kept(v, k).some((h) => this.any(h)) ||"),

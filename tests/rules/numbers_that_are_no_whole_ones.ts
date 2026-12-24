@@ -43,6 +43,6 @@ class Box3 {
   set p(v: any) { this.kept = v; }
 }
 const box = new Box3();
-(box.p as A3) |= 1;
+(box.p as A3 | undefined as any) |= 1;
 console.log(box.kept);
 }

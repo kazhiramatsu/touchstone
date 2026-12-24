@@ -168,7 +168,7 @@ piece("tables of whole numbers", () => {
     [["check", closed], 0, /goals, \d+ proved(, \d+ never reached)?$/m], [["check", open], 1, /the cast `p as A` has to be A/], [["check", refused], 3, /cannot tell/],
     [["check", closed, open, refused], 3, /proved[^]*has to be A[^]*cannot tell/], [["check", "--observe", closed], 0, /all of them expected/],
     // (undefined for a text is no class's matter, and what is no class's is)
-    [["check", "commands/undefined_for_a_text.ts"], 1, /has to be string/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
+    [["check", "commands/undefined_for_a_text.ts"], 1, /has to be string/], [["check", "--classes", "commands/one_of_two_classes.ts"], 1, /7 proved, 3 open/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
     [["check", "--library", "rules/as_a_library_and_its_fields.ts"], 1, /has to be 1[^]*as long as whoever calls it/], [["check", "commands/proved_in_part.ts"], 1, /in part[^]*says more than is asked here/],
     [["check", deep], 3, /nested too deeply/], [["ir", deep], 3, /no answer.*nested too deeply/], [["info", `${deep}:2:7`], 3, /no answer.*nested too deeply/], [["check", closed], 3, /the kernel does not run/, { TOUCHSTONE_KERNEL: "/nowhere" }],
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],

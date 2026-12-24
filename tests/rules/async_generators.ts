@@ -1,4 +1,4 @@
-// open: 5:58, 10:67, 12:20, 12:42, 15:20, 15:44, 15:66, 16:20, 16:39, 16:61, 17:20, 17:42, 17:64, 18:20, 18:41, 19:20, 19:43, 23:9, 23:16, 23:34, 23:41, 23:72, 23:77, 25:9, 25:20, 25:76, 26:57, 26:69, 28:90, 31:102, 34:95, 36:18, 37:18, 40:193, 40:220, 41:55, 42:46, 42:55, 42:123, 44:56, 45:128, 48:57, 48:80, 48:102, 48:152, 48:197, 52:58, 53:84, 53:216, 56:177, 57:131, 67:22, 67:67, 67:72, 67:72, 67:72, 67:137, 67:245
+// open: 5:58, 10:67, 12:20, 12:42, 15:20, 15:44, 15:66, 16:20, 16:39, 16:61, 17:20, 17:42, 17:64, 18:20, 18:41, 19:20, 19:43, 23:9, 23:16, 23:34, 23:41, 23:72, 23:77, 25:9, 25:20, 25:76, 26:57, 26:69, 28:90, 31:102, 34:95, 36:18, 37:18, 40:193, 40:220, 41:55, 42:46, 42:55, 42:123, 44:56, 45:128, 48:57, 48:114, 48:165, 48:210, 52:58, 53:84, 53:216, 56:177, 57:131, 67:22, 67:67, 67:72, 67:72, 67:72, 67:137, 67:245
 // What an async generator gives, what it is handed, what `for await` goes through, and what may happen while it waits.
 class A { a: string = "a"; } class B { b: string = "b"; }
 class S { e: A | B = new A(); }
@@ -45,7 +45,7 @@ async function* through2(): AsyncGenerator<A> { yield* inner2; }
 const t2 = through2(); await t2.next(); await t2.return(Promise.reject(new B())).catch(() => 0); for (const x of told) { const got: A = x; console.log(got); }
 // what is yielded and returned is waited for, and is no promise
 async function* waited(): AsyncGenerator<A, A> { yield Promise.resolve(new A()); return Promise.resolve(new A()); }
-async function ends(): Promise<void> { for await (const x of waited()) { const y: A = x; console.log(y.a); } const w = waited(); await w.next(); const end: A = (await w.next()).value; console.log(end.a); }
+async function ends(): Promise<void> { for await (const x of waited()) { const y: A | undefined = x; console.log(y?.a); } const w = waited(); await w.next(); const end: A = (await w.next()).value; console.log(end.a); }
 void ends();
 // what `yield*` gives of an async iterator is not waited for again, and what `throw` is handed reaches the iterator
 const thrown: any[] = [], inner3 = { [Symbol.asyncIterator]: () => ({ next: async (): Promise<IteratorResult<any>> => ({ value: Promise.resolve(new A()), done: thrown.length > 0 }), throw: async (x: any): Promise<IteratorResult<any>> => { thrown.push(x); return { value: undefined, done: true }; } }) };
@@ -66,4 +66,4 @@ class Source2 { static async *[Symbol.asyncIterator](): AsyncGenerator<any> { yi
 const asked: any[] = [], getting = { [Symbol.asyncIterator]: () => { let n = 0; return { next: async (): Promise<any> => ({ value: new A(), get done(): boolean { asked.push(this); return n++ > 0; } }) }; } };
 async function walks(b: Gives2): Promise<void> { for await (const x of b) console.log(x); for await (const x of Source2 as any) { const y: A = x; console.log(y); } for await (const x of getting) console.log(x.a); for (const t of asked) { const it: A = t; console.log(it); } }
 void walks(new Bag2() as any);
-// in part: 9:25, 10:81, 12:25, 15:25, 17:25, 18:25, 19:25, 22:23, 22:55, 23:16, 23:41, 24:9, 24:71, 25:20, 26:69, 37:23, 42:55, 48:62, 48:161
+// in part: 9:25, 10:81, 12:25, 15:25, 17:25, 18:25, 19:25, 22:23, 22:55, 23:16, 23:41, 24:9, 24:71, 25:20, 26:69, 37:23, 42:55, 48:62, 48:174

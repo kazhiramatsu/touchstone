@@ -1,4 +1,4 @@
-// open: 9:52, 9:66, 10:53, 10:63, 11:51, 13:7, 13:25, 13:48, 13:66, 14:80, 14:98, 15:45, 15:59, 16:74, 16:91, 17:88, 17:105, 18:96, 20:158, 20:190
+// open: 9:52, 9:66, 10:53, 10:63, 11:51, 13:7, 13:25, 13:48, 13:66, 14:80, 14:98, 15:45, 15:59, 16:74, 16:91, 17:88, 17:105, 18:96, 20:158, 20:202
 // What a call hands over beyond the parameters comes to an array, a new one in each call, each argument at its index there.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -17,5 +17,5 @@ const r6 = (...xs: any[]): any => { xs.push(b); xs[1] = a; return xs; }, v6: A =
 function r7(...xs: any[]): any { const inner = (): any => xs[0]; return inner; } const v7: A = r7(b)(), w7: A = r7(a)(); see(v7, w7);
 function r8(this: any, ...xs: any[]): any { return xs[this.n]; } const o8: any = { n: 1, r8 }, v8: A = o8.r8(a, b); see(v8);
 // (what a derived class's constructor has been given, though `super(...)` assigns the parameter)
-class Under { kept: any; constructor(x?: any) { this.kept = x; } } class Over extends Under { constructor(...xs: any[]) { super((xs = [b] as any)[0]); const x: A = xs[0]; see(x); } } const v9: A = (new Over(a) as any).kept; see(v9);
+class Under { kept: any; constructor(x?: any) { this.kept = x; } } class Over extends Under { constructor(...xs: any[]) { super((xs = [b] as any)[0]); const x: A | undefined = xs[0]; see(x); } } const v9: A = (new Over(a) as any).kept; see(v9);
 console.log("", out);

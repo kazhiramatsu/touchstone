@@ -20,6 +20,6 @@ read(); box.v = new A(); store(); box.v = new A(); calm();
 
 let n = 0;
 class T { get v(): A | B { return n++ % 2 === 0 ? new A() : new B(); } }
-function last(x: A): void { console.log(x instanceof A, x); }
+function last(x: A | undefined): void { console.log(x instanceof A, x); }
 const p = Object.getPrototypeOf(new T()) as T;
-if (p.v instanceof A) last(p.v as A);
+if (p.v instanceof A) last(p.v as A | undefined);

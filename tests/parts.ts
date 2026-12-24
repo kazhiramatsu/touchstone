@@ -282,7 +282,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     try {
       mkdirSync(join(dir, "src/util"), { recursive: true });
       writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
-        compilerOptions: { strict: false, target: "es2015", lib: ["es2015"], noUncheckedIndexedAccess: true, baseUrl: ".", paths: { "@util/*": ["src/util/*"] } },
+        compilerOptions: { strict: false, target: "es2015", lib: ["es2015"], noUncheckedIndexedAccess: true, ofAnotherTypeScript: true, baseUrl: ".", paths: { "@util/*": ["src/util/*"] } },
         include: ["src/**/*.ts"],
       }));
       writeFileSync(join(dir, "src/util/math.ts"), "export function add(a: number, b: number): number { return a + b; }\nexport function bad(): string { return 42 as any; }\n");
