@@ -675,6 +675,8 @@ MUTANTS = [
     ("who is told what was refused does not wait for more", P, "{ for (const h of known.on) this.reads(h); if (known.lacks) this.lacks(); return known; }", "return known;"),
     ("what came before is not asked again", P, "const still = !anew || this.stands(r) ? r :", "const still = true ? r :"),
     ("with another value to compare with only what is new is asked", P, "if (been && ask !== been.ask) { vs = this.values.all(s); before = []; }", "if (been && ask !== been.ask) before = [];"),
+    ("what Node reads of `process` is only what is there", Y, '"noDeprecation", "throwDeprecation", "traceDeprecation", "traceProcessWarnings"', '"noDeprecation"'),
+    ("who has nothing to ask has asked everything", P, "    if (!vs.length && !before.length) return;\n    const es = t[0] === \"tag\" ?", "    const es = t[0] === \"tag\" && (vs.length || before.length) ?"),
     ("what has come from elsewhere as well follows one", P, "(how !== 0 && (this.arrivals.of[how + HOW] !== -e || this.arrivals.of[how + BEFORE] !== 0)) || ", "(how !== 0 && this.arrivals.of[how + HOW]! > 0) || "),
     ("what follows another tells nobody", P, "    if (of[i + WAITS] === 0) { of[i + WAITS] = 1; this.grown.push(to); }\n    return true;", "    return true;"),
     ("what has as many values is the same", P, "this.values.whose(h) * 2 ** 27 + this.values.count(h)", "this.values.count(h)"),

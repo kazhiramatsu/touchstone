@@ -223,7 +223,7 @@ tests" below), with a TypeError where JavaScript goes on, and believes all else.
 | the tables, every sort of value and every name | 350,000 questions to Node, nothing left out |
 | the functions of the library and of Node and the methods of their classes, an object at every position | 695 programs, 344,000 values seen, none missing; with a function at every position 683 programs and 564,000 values |
 | the kernel | 1,114 lines, its rules, tables and the form of programs 1,834, the proof 4,734 |
-| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 30 seconds, of which the kernel has 5, and 1.7 GB |
+| tsc-ts, 180,000 lines in its modules, with sixty of them changed and its casts as tests | 91,055 goals: none open, 2,244 never reached, 422 casts to be tested (of 2,885 to classes; before the numbers of bits it was 583). 30 seconds, of which the kernel has 5, and 1.8 GB |
 | the same with those tests written into it (`--write`), asked without an option | 89,730 goals, all proved or never reached, in 48 seconds (32 of the tests in the form for a cast that may run before its class is made). Under Node it gives the same as before for 750 of TypeScript's test programs with three sets of options each, so none of the casts is a lie there; with 10 MB to check it takes 1% more instructions |
 | the same with casts that let everything through | no room for all that comes together: "cannot tell" after 60 seconds, with 2.2 GB |
 
@@ -566,7 +566,7 @@ known of each stands in rows of whole numbers (`src/numbers.ts`), 680 MB of them
 - **The kernel reads its input in parts**, a JSON value in each line. As one value it took 740 MB, and now 310. (With 1,000 entries in a line
   Node kept 120 MB of those lines while the kernel worked. It is 100.)
 
-So tsc-ts takes 1.7 GB at most, the kernel's part among it, where it had been 5.0, and no more time. The largest parts of
+So tsc-ts takes 1.8 GB at most, the kernel's part among it, where it had been 5.0, and no more time. The largest parts of
 what is left are the lists of values (142 MB, since half of them only say whose they are; 265 before), the syntax tree (240, from which the report takes its places) and the
 instructions (95).
 
@@ -1375,7 +1375,7 @@ What the global object has of the library's is that by a constant and by a cast 
 
 Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 
-**A large program in less time, as built** (2026-12-24): tsc-ts took 59 seconds with 2.2 GB, and takes 30 with 1.7 GB. The answer is the same.
+**A large program in less time, as built** (2026-12-24): tsc-ts took 59 seconds with 2.2 GB, and takes 30 with 1.8 GB. The answer is the same.
 
 - **The kernel goes through the contexts side by side** (`checkBy`): each context is asked by itself, so four hands take them. `checkBy_eq` proves
   that together they say what `check` says, and `proved_sound` is as it was. A small program has one hand.

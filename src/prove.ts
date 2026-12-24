@@ -1230,7 +1230,9 @@ class Prover {
     const { of } = this.steps, i = this.now * STEP + DONE, been = this.askedBy.get(this.now), anew = of[i] === 0;
     if (been) of[i] = been.done;
     let vs = this.fresh(s), before = been?.refused ?? [];
-    const es = t[0] === "tag" && (vs.length || before.length) ? this.look(this.to(t[2])) : [];
+    // (with nothing to ask, nothing is said of what has been: that may not be known)
+    if (!vs.length && !before.length) return;
+    const es = t[0] === "tag" ? this.look(this.to(t[2])) : [];
     // (0: with several values to compare with nothing is remembered)
     const ask = es.length > 1 ? 0 : this.asking(`${t[0]} ${truth} ${t[0] === "tag" ? es[0] : t.slice(2).join(" ")} ${t[1]}`), refused: Refusal[] = [];
     if (been && ask !== been.ask) { vs = this.values.all(s); before = []; }

@@ -1,4 +1,4 @@
-// open: 17:11
+// open: 17:7, 17:11, 18:24
 // An instance has not the tag that is asked for, and its class's prototype gets it afterwards, when the instance has been asked
 // already: then it is let through.
 class A { x = 1; }
