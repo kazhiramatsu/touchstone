@@ -48,7 +48,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 339 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 360 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -278,8 +278,8 @@ checker followed tests better and fifty lines said what they had only meant.
    a list of nodes, which all lists have together, 23 for a parent; the others for what another variable's test says
    (`t1.flags === t2.flags`), what a request from outside says, or what only the program's author knows.
 5. **garnet takes the facts.**
-6. **The next questions**: undefined and whole types. Done (2026-12-24), but for the lengths of arrays ("Whole types" below). To come:
-   those lengths, tuples, frozen objects.
+6. **The next questions**: undefined and whole types. Done (2026-12-24), including initial tuple/array lengths and
+   bounds-checked indexing ("Whole types" below). To come: relational array invariants, frozen objects.
 
 ## Calls told apart
 
@@ -1501,16 +1501,44 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         the fallback with `assume ... ["there", any] true`. `mayHave` on `.arr _` reports `arrayMembers ∪ objectMembers` (matching
         `.obj _`), so unescaped program arrays do not falsely trigger `runsTheirs` (`has GONE`) in programs with outside code.
 
+### Narrowing false opens for whole types
+
+Several lowering and kernel refinements remove common false `undefined` and mixed-array reports without trusting TypeScript types:
+
+- **Per-class `born` accessor checks.** Constructor-initialized fields (`born` in `src/lower.ts`) previously stopped whenever *any*
+  unrelated class in the program declared an accessor of the same name (`this.accessors`). Now `born` checks only accessors on the
+  class itself and its related subclasses/superclasses (`classAccessors`), plus `looseAccessors` for accessors that cannot be tied
+  to a class (literals, `Object.defineProperty`, computed accessor names, dynamic bases, prototype relinking).
+- **Syntactic non-falling control flow (`exits`) and exhaustive constant `switch` fallthrough (`emitFallthrough`).** Functions whose
+  body syntactically cannot fall off the end — `switch` with `default` where every clause exits, `for (;;)` / `while (true)` without
+  reachable `break`, `try`/`catch`/`finally` where all paths exit, or labeled blocks — omit the implicit `return undefined` at function
+  end without consulting TypeScript's `never` type. When a function can only fall off the end through `switch` statement(s) with no
+  `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the
+  implicit `undefined` with `assume ... ["same", k] false` across all case values so exhaustive constant switches emit `undefined` only
+  when an unmatched discriminant can reach them.
+- **Class members (`Read.member`) and post-branch assignment refinement (`refineAssigned`).** In `Tables.lean` and `Rules.lean`,
+  reading a method or getter defined on a class or its ancestor returns `Read.member` rather than `Read.own`, so reading a class getter
+  on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`). After
+  `if (test) { x = rhs; }` (or the symmetric `else`) where the other branch leaves `x` unchanged and `holds` confirms no intervening
+  write, `refineAssigned` narrows `x` to the union of the narrowed kept branch and the final assigned RHS expressions (`finalValues`).
+- **Definite assignment (`definitelyAssigned`) and straight-line write/init refinement (`refineWritten`, `refineInitialized`).** For an
+  uninitialized local `let x: T;` (never `var`, exported, generator, or `async`), `definitelyAssigned` checks syntactically that every
+  control-flow path assigns `x` before any read or closure capture (ignoring TypeScript's `!` and definite-assignment checks) and omits
+  the initial `undefined`. After a straight-line `x = rhs;` (`refineWritten`) or initialized `let x = rhs;` with later reassignments
+  (`refineInitialized`), `x` is narrowed to `rhs` until the next assignment (`holds`).
+- **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
+  on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
+  slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
+
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-24): tsc-ts with `--classes --tested-casts` has 125,534 goals, none open, 423 casts to be tested, in 40 seconds with
-2 GB. For all its types it has 194,828 goals: 129,884 proved, 873 in part, 8,236 never reached, 55,384 open, in 65 seconds with 2.5 GB. Of the
-open ones some 33,000 are open for undefined alone. All that is open follows from about 13,300 places, and arrays that are read
-by an index are a tenth of it: a field that the constructor sets counts as unset where any class has an accessor of its name (2,900 goals are open for that
-alone), and `let x: T;` keeps the undefined that it begins with, for no place knows an order. Of 470 programs of garnet's
-fixtures 88 have every goal proved, 12 some in part, 337 one or more open, and 32 cannot be told; no answer was wrong. The kernel is 1,439 lines, its rules, tables and the
-form of programs 2,371, the proof 5,875.
+Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 36 seconds with
+2.1 GB. For all its types (`--tested-casts`) it has 195,069 goals: 145,507 proved, 862 in part, 8,245 never reached, 40,020 open, and
+435 tested, in 42 seconds with 2.6 GB (down from 55,384 open). The remaining open goals are dominated by cross-array relational invariants
+(such as template literal builders where `texts.length === types.length + 1`, whose unchecked `+=` can produce `NaN` in `string`),
+unchecked dynamic indexing, optional fields and nullable lookups, bitflag enum combinations outside the declared enum members, and
+`Uint16Array` token tables. The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 

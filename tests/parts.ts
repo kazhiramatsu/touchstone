@@ -319,4 +319,13 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("mis-homed place fails wellFormed", [bad.accepted, bad.wellFormed], [true, false]),
     ];
   },
+  "array-returning helper split"() {
+    const { made } = lowered(`function cow(xs: number[]): number[] { for (const x of xs) void x; return xs; }\nfunction plain(x: number): number { return x + 1; }\nconsole.log(cow([1]), plain(1));\n`);
+    const cowFn = made.program.fns.findIndex((fn) => fn.name === "cow");
+    const plainFn = made.program.fns.findIndex((fn) => fn.name === "plain");
+    return [
+      ...same("cow splits calls", made.apart.fns.get(cowFn), "calls"),
+      ...same("plain does not split calls", made.apart.fns.get(plainFn), undefined),
+    ];
+  },
 };

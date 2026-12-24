@@ -51,11 +51,13 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 | never reached | the function never runs in this file; that is no proof, for another file may call it (`--library`) |
 | cannot tell | the program uses something without a rule; the report has the place, and never a guess |
 
-Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an index is within an array is a
-question that no program answers of every program. touchstone does not know how long an array is, so a plain `xs[i]` is open
-where a text or a number is asked for, unless a test stands before it, and so is what `[k, v]` takes out of a `Map`'s entries. The calls of a function are told apart (what one is given does not mix
+Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an arbitrary index is within an array is a
+question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and
+pairs from `Map` and `Object.entries`) and bounds-checked reads under `0 <= i < xs.length` (when `i` is a non-negative integer
+and nothing shrinks the array in between), while unchecked `xs[i]` stays open unless a test stands before it. The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. A variable holds
-everything that is ever assigned to it, the later values too. An array has the first of its elements under their
+everything that is ever assigned to it, except where straight-line initialization, assignment, or definite assignment proves
+otherwise before the next write. An array has the first of its elements under their
 indices until something moves them, and a `Map` is one bag of keys and one of values. Of a number it is known which one
 it is, what tests have asked of it, and which of its bits `|`, `&`, `^` and `~` have left as they were, but of other
 arithmetic only that a number comes out: behind `if (type.flags & Flags.Union)` a class whose flags come from `flags * 2`
@@ -209,11 +211,12 @@ what programs for its command line use most (`src/node.ts`). It may call what it
 and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 40 seconds with 2 GB:
-asked for its classes (`--classes`) nothing is open, and 423 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 36 seconds with 2.1 GB:
+asked for its classes (`--classes`) nothing is open (125,681 goals), and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types it has 194,828 goals, of which 55,384 are open:
-some 33,000 of them for undefined alone, mostly an `xs[i]` that nothing tests.
+everything through, more comes together in it than there is room for. Asked for all its types it has 195,069 goals in 42 seconds with 2.6 GB:
+145,507 proved, 862 in part, 8,245 never reached, 40,020 open, and 435 tested (down from 55,384 open after tracking per-class born fields,
+non-falling control flow, class getters, definite assignment, initial array lengths, bounds-checked indexing, and switch fallthrough).
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

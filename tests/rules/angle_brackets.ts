@@ -1,4 +1,4 @@
-// open: 8:7, 15:7
+// open: 15:7
 // `<T>x` is `x as T`: a cast is asked about, changes no value, and what is tested, assigned or called through it is what
 // stands in it.
 class A { a: string = "a"; m(): unknown { return this; } }

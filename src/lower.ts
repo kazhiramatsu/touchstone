@@ -1202,6 +1202,45 @@ class Lowering {
     for (const k of this.proxies ? unmadeNames : []) { const text = this.temp(n); say(["const", text, "str", k]); on = of(on, [["same", text], false]); }
     say(["copy", gone, on]);
   }
+  /** Does a function syntactically take an array-used parameter and directly return that parameter (copy-on-write / in-place append)? */
+  private returnsArrayParam(d: ts.FunctionLikeDeclaration): boolean {
+    if (!d.body || !ts.isBlock(d.body) || !d.parameters.length) return false;
+    const params = new Map<ts.Declaration, { returned: boolean; arrayUse: boolean }>();
+    for (const p of d.parameters) if (ts.isIdentifier(p.name)) params.set(p, { returned: false, arrayUse: false });
+    if (!params.size) return false;
+    const paramOf = (e: ts.Expression): { returned: boolean; arrayUse: boolean } | undefined => {
+      e = bare(e);
+      if (!ts.isIdentifier(e)) return undefined;
+      const s = this.symbol(e), decl = s && this.inProgram(s) ? key(s) : undefined;
+      return decl ? params.get(decl) : undefined;
+    };
+    const walk = (n: ts.Node): void => {
+      if (isFunction(n) || ts.isClassLike(n) || ts.isModuleDeclaration(n)) return;
+      if (ts.isReturnStatement(n) && n.expression) {
+        const checkRet = (e: ts.Expression): void => {
+          e = bare(e);
+          const p = paramOf(e);
+          if (p) { p.returned = true; return; }
+          if (ts.isConditionalExpression(e)) { checkRet(e.whenTrue); checkRet(e.whenFalse); }
+        };
+        checkRet(n.expression);
+      }
+      if (ts.isPropertyAccessExpression(n) && /^(push|pop|shift|unshift|slice|splice|concat|sort|reverse|map|filter|forEach)$/.test(n.name.text)) {
+        const p = paramOf(n.expression);
+        if (p) p.arrayUse = true;
+      } else if (ts.isElementAccessExpression(n)) {
+        const p = paramOf(n.expression);
+        if (p) p.arrayUse = true;
+      } else if (ts.isForOfStatement(n)) {
+        const p = paramOf(n.expression);
+        if (p) p.arrayUse = true;
+      }
+      ts.forEachChild(n, walk);
+    };
+    ts.forEachChild(d.body, walk);
+    for (const info of params.values()) if (info.returned && info.arrayUse) return true;
+    return false;
+  }
   /** Where the types leave open what is given and what comes back: a type parameter, `any`, or several signatures. */
   private leftOpen(): Apart {
     const fns = new Map<number, "calls" | "object">(), classes = new Set<number>(), open = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0;
@@ -1212,7 +1251,7 @@ class Lowering {
     }
     for (const [n, f] of this.fnOf) {
       const d = n as ts.FunctionLikeDeclaration, s = this.checker.getSignatureFromDeclaration(d), c = ts.isClassLike(d.parent) ? this.classOf.get(d.parent) : undefined;
-      if (d.typeParameters || (s && (open(this.checker.getReturnTypeOfSignature(s)) || d.parameters.some((p) => open(this.typeOf(p))))) || (d.name && (this.checker.getSymbolAtLocation(d.name)?.declarations?.length ?? 0) > 1)) fns.set(f, "calls");
+      if (d.typeParameters || (s && (open(this.checker.getReturnTypeOfSignature(s)) || d.parameters.some((p) => open(this.typeOf(p))))) || (d.name && (this.checker.getSymbolAtLocation(d.name)?.declarations?.length ?? 0) > 1) || this.returnsArrayParam(d)) fns.set(f, "calls");
       else if (c !== undefined && classes.has(c)) fns.set(f, "object");
     }
     // (who hands a number of its own on to one that chooses by it chooses too)
@@ -5215,13 +5254,62 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!leaves(body)) this.emit(["undef", ret], body); else if (!returns(body)) this.resultless.add(ret); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!leaves(body)) this.emitFallthrough(body, ret); else if (!returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;
     this.asyncGenerator = asyncGenerator;
     ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above } = outer);
     return id;
+  }
+
+  /** Emits the implicit `return undefined` at the end of a function body, guarded by unmatched discriminant values
+   *  when control can only fall off the end via exhaustive constant `switch` statement(s) without `default`. */
+  private emitFallthrough(body: ts.Block, ret: number): void {
+    interface SwitchExit { sw: ts.SwitchStatement; disc: number; consts: (number | string | boolean)[] }
+    const collect = (s: ts.Statement): SwitchExit[] | null => {
+      if (!exits(s).fall) return [];
+      if (ts.isBlock(s)) {
+        for (const st of s.statements) if (!exits(st).fall) return [];
+        const last = s.statements[s.statements.length - 1];
+        return last ? collect(last) : null;
+      }
+      if (ts.isIfStatement(s)) {
+        const a = collect(s.thenStatement);
+        if (a === null || !s.elseStatement) return null;
+        const b = collect(s.elseStatement);
+        return b === null ? null : [...a, ...b];
+      }
+      if (ts.isSwitchStatement(s)) {
+        const clauses = s.caseBlock.clauses;
+        if (!clauses.length || !clauses.every(ts.isCaseClause)) return null;
+        const all = clauses.map((c) => exitsAll(c.statements));
+        if (all.some((e) => e.brk || e.cont || e.brkLabels.size > 0 || e.contLabels.size > 0) || all[all.length - 1]!.fall) return null;
+        const disc = this.valueOf.get(s.expression);
+        if (disc === undefined) return null;
+        const consts: (number | string | boolean)[] = [];
+        for (const c of clauses) {
+          const ce = bare(c.expression);
+          const v = ce.kind === K.TrueKeyword ? true : ce.kind === K.FalseKeyword ? false : this.constantOf(ce);
+          if (v === undefined || (typeof v === "number" && !Number.isFinite(v))) return null;
+          consts.push(v);
+        }
+        return [{ sw: s, disc, consts }];
+      }
+      return null;
+    };
+    const guards = collect(body);
+    if (!guards || !guards.length) { this.emit(["undef", ret], body); return; }
+    for (const { sw, disc, consts } of guards) {
+      let rest = disc;
+      for (const val of consts) {
+        const k = this.temp(sw), next = this.temp(sw);
+        this.emit(["const", k, typeof val === "number" ? "num" : typeof val === "string" ? "str" : "bool", String(val)], sw);
+        this.emit(["assume", next, rest, ["same", k], false], sw);
+        rest = next;
+      }
+      this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);
+    }
   }
 
   /** What was tested and holds in a function written here, whenever that runs: of the variables that are never assigned. (Of a
@@ -5663,6 +5751,24 @@ class Lowering {
     this.refined.push({ place: q, copy, until, from: 0, tests: [s], region: rest, chosen: false, tells: false });
   }
 
+  /** After `let x = rhs;` (with later reassignments), `x` in `rest` holds `rhs` until the next assignment. */
+  private refineInitialized(s: ts.VariableStatement, rest: readonly ts.Statement[]): void {
+    const l = s.declarationList;
+    if ((l.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Let || modified(s, K.ExportKeyword)) return;
+    for (const d of l.declarations) {
+      if (!ts.isIdentifier(d.name) || !d.initializer) continue;
+      const sym = this.checker.getSymbolAtLocation(d.name), decl = sym && this.inProgram(sym) ? key(sym) : undefined, q = decl ? this.variables.get(decl) : undefined;
+      if (q === undefined || this.pathOf.has(q) || !this.assignments(q).length || !this.isRead(q, rest)) continue;
+      const rhs = this.valueOf.get(d.initializer);
+      if (rhs === undefined) continue;
+      const until = this.holds(q, [s], rest);
+      if (until === undefined) continue;
+      const copy = this.temp(d.initializer);
+      this.emit(["copy", copy, rhs], d.initializer);
+      this.refined.push({ place: q, copy, until, from: 0, tests: [s], region: rest, chosen: false, tells: false });
+    }
+  }
+
   /** `known`: how much of `refined` holds where the block begins. A function declared in it can be called from there on,
    *  before any test that stands above its text. */
   private block(ss: readonly ts.Statement[], known = this.refined.length): void {
@@ -5672,7 +5778,7 @@ class Lowering {
       this.statement(s);
       // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
       const rest = ss.slice(i + 1);
-      if (rest.length && ts.isVariableStatement(s)) this.declBounds(s.declarationList, [s], rest);
+      if (rest.length && ts.isVariableStatement(s)) { this.declBounds(s.declarationList, [s], rest); this.refineInitialized(s, rest); }
       if (rest.length && ts.isExpressionStatement(s)) this.refineWritten(s, rest);
       if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {

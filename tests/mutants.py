@@ -1588,8 +1588,8 @@ MUTANTS = [
     ("what nobody has read has no numbers and texts", L, '    for (const kind of ["str", "num", "bool", "big", "sym"] as const) this.emit(["prim", v, kind], n);\n', ""),
     ("`super` in what is static finds nothing in what nobody has read", L, "this.aboveIs.set(id, sup = theirs);", "this.aboveIs.set(id, theirs);"),
     ("an array is one of those that nobody has read", L, 'new Set(["String", "node:events.EventEmitter"])', 'new Set(["String", "node:events.EventEmitter", "Array", "RegExp"])'),
-    ("a function gives undefined though its end is never reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', 'else this.emit(["undef", ret], body);'),
-    ("a function gives nothing where its end is reached", L, 'else if (!leaves(body)) this.emit(["undef", ret], body);', ''),
+    ("a function gives undefined though its end is never reached", L, 'else if (!leaves(body)) this.emitFallthrough(body, ret);', 'else this.emit(["undef", ret], body);'),
+    ("a function gives nothing where its end is reached", L, 'else if (!leaves(body)) this.emitFallthrough(body, ret);', ''),
     ("`f.prototype = v` stores nothing on a function", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["typeof", "function"], false]]'),
     ("`o.prototype = v` stores nothing on an object", L, '[[["typeof", "function"], false], [["made", "function"], true]]', '[[["made", "function"], true]]'),
     # what a program puts on the library's own things (`withCommon`)
@@ -1727,6 +1727,15 @@ MUTANTS = [
     ('settle bounded ignores property mutations', L, '        changed = all.any || all.names.some((k) => k === "length" || props.includes(k));', '        changed = all.any || all.names.some((k) => k === "length");'),
     ('settle bounded ignores parent bound chain', L, '        for (let b: Bound | undefined = bound; b; b = b.parent) if (this.between(e.node, b, at)) { hit = true; break; }', '        if (this.between(e.node, bound, at)) hit = true;'),
     ('lowerFunction leaks outer bounds into closures', L, '    this.refined = this.constants();\n    this.bounds = [];', '    this.refined = this.constants();'),
+    # initialized let refinement, exhaustive switch fallthrough, and array-returning helper splitting
+    ('refineInitialized ignores assignments in same VariableStatement', L, '      const until = this.holds(q, [s], rest);\n      if (until === undefined) continue;\n      const copy = this.temp(d.initializer);', '      const until = this.holds(q, [], rest);\n      if (until === undefined) continue;\n      const copy = this.temp(d.initializer);'),
+    ('refineInitialized ignores holds check', L, '      const until = this.holds(q, [s], rest);\n      if (until === undefined) continue;\n      const copy = this.temp(d.initializer);\n      this.emit(["copy", copy, rhs], d.initializer);', '      const until = Infinity;\n      const copy = this.temp(d.initializer);\n      this.emit(["copy", copy, rhs], d.initializer);'),
+    ('emitFallthrough ignores missing else branch on if', L, '        if (a === null || !s.elseStatement) return null;', '        if (a === null) return null;\n        if (!s.elseStatement) return a;'),
+    ('emitFallthrough ignores else branch falling through', L, '        return b === null ? null : [...a, ...b];', '        return b === null ? a : [...a, ...b];'),
+    ('emitFallthrough ignores break in switch clause', L, '        if (all.some((e) => e.brk || e.cont || e.brkLabels.size > 0 || e.contLabels.size > 0) || all[all.length - 1]!.fall) return null;', '        if (all[all.length - 1]!.fall) return null;'),
+    ('emitFallthrough ignores falling last switch clause', L, '        if (all.some((e) => e.brk || e.cont || e.brkLabels.size > 0 || e.contLabels.size > 0) || all[all.length - 1]!.fall) return null;', '        if (all.some((e) => e.brk || e.cont || e.brkLabels.size > 0 || e.contLabels.size > 0)) return null;'),
+    ('emitFallthrough skips unmatched discriminant guard', L, '      this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', '      void rest;'),
+    ('returnsArrayParam does not split array-returning helper', L, ' || this.returnsArrayParam(d)) fns.set(f, "calls");', ') fns.set(f, "calls");'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

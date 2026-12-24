@@ -1,4 +1,4 @@
-// open: 18:1, 26:9, 27:9
+// open: 26:9, 27:9
 // A cast behind a test of the tag, in the forms the test can take.
 enum Kind { Name, Call, List }
 class Node_ { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }
