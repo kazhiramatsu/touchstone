@@ -39,3 +39,4 @@ const { spread: r4 }: { spread: A } = { ...all }; console.log(r4);
 class T6 { t = 6; }
 Object.defineProperty(all, "bits", { get(this: any) { const x: A = this; console.log(x); return 1; }, configurable: true });
 try { (new T6() as any).bits |= 2; } catch { }
+// in part: 35:7

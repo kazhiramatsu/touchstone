@@ -204,6 +204,17 @@ def propEntry (j : Json) : M (Key × Bool × TypeId) := do
   | [.str k, .bool opt, t] => pure (k, opt, ← nat t)
   | _ => throw s!"not an object type property: {j.compress}"
 
+def madeNames : List (String × Made) :=
+  [("outside", .outside), ("shared", .shared), ("literal", .literal), ("function", .function), ("numbers", .numbers), ("prototype", .prototype), ("theirs", .theirs), ("library", .library), ("maker", .maker)]
+
+def made (j : Json) : M Made := do
+  let s ← j.getStr?
+  match madeNames.lookup s with
+  | some m => pure m
+  | none => throw s!"not a way to be made: {s}"
+
+def ofMade (m : Made) : Json := .str ((madeNames.find? (·.2 = m)).map (·.1) |>.getD "?")
+
 def ty (j : Json) : M Ty := do
   match (← j.getArr?).toList with
   | [.str "any"] => pure .any
@@ -219,6 +230,8 @@ def ty (j : Json) : M Ty := do
   | [.str "tuple", elems, rest] => pure (.tuple (← list nat elems) (← opt rest))
   | [.str "obj", props, idx] => pure (.obj (← list propEntry props) (← opt idx))
   | [.str "fn", thisTy, params, rest, ret] => pure (.fn (← nat thisTy) (← list nat params) (← opt rest) (← nat ret))
+  | [.str "made", m] => pure (.made (← made m))
+  | [.str "ctor", cs] => pure (.ctor (← list nat cs))
   | [.str "union", ts] => pure (.union (← list nat ts))
   | [.str "inter", ts] => pure (.inter (← list nat ts))
   | _ => throw s!"not a type: {j.compress}"
@@ -419,6 +432,8 @@ def ofTy : Ty → Json
   | .tuple elems rest => row "tuple" [ofNats elems, ofOpt rest]
   | .obj props idx => row "obj" [.arr (props.map fun (k, opt, pt) => .arr #[.str k, .bool opt, ofNat pt]).toArray, ofOpt idx]
   | .fn thisTy params rest ret => row "fn" [ofNat thisTy, ofNats params, ofOpt rest, ofNat ret]
+  | .made m => row "made" [ofMade m]
+  | .ctor cs => row "ctor" [ofNats cs]
   | .union ts => row "union" [ofNats ts]
   | .inter ts => row "inter" [ofNats ts]
 

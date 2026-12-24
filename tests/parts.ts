@@ -294,9 +294,9 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       const sLib = checkSource(single.program, single.source, Infinity, { library: true });
       return [
         ...same("normal unreached", [normal.status, normal.goals.filter((g) => g.verdict === "unreached").length > 10], ["proved", true]),
-        ...same("library catches exported bugs", [lib.status, lib.goals.filter((g) => g.verdict === "unreached").length, lib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 2]),
-        ...same("explicit tsconfig matches", [explicit.status, explicit.goals.filter((g) => g.verdict === "open").length], ["open", 2]),
-        ...same("single-file library mode", [sLib.status, sLib.goals.filter((g) => g.verdict === "unreached").length, sLib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 1]),
+        ...same("library catches exported bugs", [lib.status, lib.goals.filter((g) => g.verdict === "unreached").length, lib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 4]),
+        ...same("explicit tsconfig matches", [explicit.status, explicit.goals.filter((g) => g.verdict === "open").length], ["open", 4]),
+        ...same("single-file library mode", [sLib.status, sLib.goals.filter((g) => g.verdict === "unreached").length, sLib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 2]),
       ];
     } finally {
       rmSync(dir, { recursive: true, force: true });

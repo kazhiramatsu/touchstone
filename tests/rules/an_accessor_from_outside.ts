@@ -9,3 +9,4 @@ const o1: any = { b: new B1() }; Object.defineProperty(o1, "k", { get }); const 
 const o2: any = { }; Object.defineProperty(o2, "k", { set }); o2.k = new B2(); const x2: A = back();
 const o3: any = { }; Object.defineProperty(o3, "k", { get: B3 as any }); const its: any = Object.getOwnPropertyDescriptor(o3, "k")!.get, x3: A = new its();
 console.log(x1, x2, x3);
+// in part: 10:91

@@ -30,3 +30,4 @@ see(`${Text}` + (Number_ as any)); for (const x of Each as any) { const no: A = 
 // what is no class has nothing of it, and what a function has from the library is not the class's
 { const name: A = Base.name as any, own: any = Base.hasOwnProperty, missing: A = (Base as any).missing; see(name); see(own); see(missing); if (typeof Base === "function") see(1); }
 console.log("", out, Base.length, Below.name);
+// in part: 29:103

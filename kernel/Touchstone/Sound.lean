@@ -5628,6 +5628,8 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs; rfl
     | object =>
       simp only [hty] at hs ⊢; rw [← hnv.sort]; simpa using hs
+    | made m => simp only [hty] at hs ⊢; rw [← hnv.sort]; exact hs
+    | ctor cs => simp only [hty] at hs ⊢; rw [← hnv.sort]; exact hs
     | prim k =>
       simp only [hty] at hs ⊢
       cases a <;> simp only [beq_iff_eq, Bool.false_eq_true] at hs
@@ -5815,17 +5817,15 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       exact fun t ht => ih a t v (mem_set (hs t ht)) hnv
 
 /-- What "proved" means: every value that may stand at the place, in any call of its function, satisfies declared type `tid`. -/
-theorem proved_sound {p : Program} {c : Cert} (hc : check p c = true) {q : PlaceId} {tid : TypeId}
-    (hg : proved p c q tid = true) : ∀ a v, May p (stands a q v) → p.HasTy tid v := by
+theorem proved_sound {p : Program} {c : Cert} (hc : check p c = true) {goals : List (PlaceId × TypeId)} {j : Nat} {q : PlaceId}
+    {tid : TypeId} (hj : goals[j]? = some (q, tid)) (hg : (proved p c goals)[j]? = some true) :
+    ∀ a v, May p (stands a q v) → p.HasTy tid v := by
   intro a v hv d
   obtain ⟨_, b, hb, hnb⟩ := covered hc hv
   obtain ⟨S, hS, hb⟩ := everywhere_mem hb
-  simp only [proved, provedIn, Bool.and_eq_true, List.all_eq_true] at hg
-  have hmem := hg.2 S hS b hb
-  have hmem' : (b, tid) ∈ pruneAllowed p c (everywhere c) (collectClosure p c (everywhere c)
-      (((everywhere c).getD q []).flatMap (·.map (·, tid)))) := by
-    simpa [Std.HashSet.mem_ofList] using Std.HashSet.contains_iff_mem.mp hmem
-  exact closedAllowed_sound hc hg.1 d b tid v hmem' hnb
+  simp only [proved, provedIn, List.getElem?_map, hj, Option.map_some, Option.some.injEq, Bool.and_eq_true, List.all_eq_true] at hg
+  exact closedAllowed_sound hc hg.1 d b tid v
+    (by simpa [Std.HashSet.mem_ofList] using Std.HashSet.contains_iff_mem.mp (hg.2 S hS b hb)) hnb
 
 omit [Numbers] in
 /-- Several that go through the contexts side by side say what one says. -/

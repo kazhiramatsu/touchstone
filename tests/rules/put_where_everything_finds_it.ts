@@ -27,3 +27,4 @@ class M { near(): A { return new A(); } } all.near = () => new B(); const r18: A
 // (an object may be the text that is a name, and what `super` is asked for may be worked out)
 all.keyed = new B(); const r19: A = ({} as any)[{ toString() { return "keyed"; } } as any]; console.log(r19);
 class P { p = 1; } all.above = new B(); class Q extends P { m(): void { const n = ["abo", "ve"].join(""), z: A = (super[n as "p"] as any); console.log(z); } } new Q().m();
+// in part: 14:40, 21:2

@@ -1,4 +1,4 @@
-// open: 12:15, 13:29, 14:28, 15:1, 16:37, 16:90, 19:14, 19:95, 19:158, 21:1, 23:15, 25:1, 25:13, 25:68, 26:26, 26:81, 26:81, 28:40, 29:32, 29:88, 29:88, 31:15, 32:69, 34:1, 39:1, 40:56, 42:14, 45:1, 47:13, 51:1, 52:13, 53:7, 53:47
+// open: 12:15, 13:29, 14:28, 15:1, 16:37, 16:90, 19:14, 19:95, 19:158, 21:1, 23:15, 25:1, 26:26, 26:81, 28:40, 29:32, 29:88, 31:15, 32:69, 34:1, 39:1, 40:56, 42:14, 45:1, 47:13, 51:1, 52:13, 53:7, 53:47
 // What the constructors store before anybody can look at the object is never undefined there.
 class N { kind: number; constructor(kind: number) { this.kind = kind; } }
 class One extends N { one: string = "one"; constructor() { super(1); } }

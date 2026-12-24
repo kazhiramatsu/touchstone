@@ -1,4 +1,4 @@
-// open: 7:18, 8:30, 8:40, 8:46, 12:16, 12:34, 13:50, 19:67, 19:88, 20:15, 20:28, 20:57, 20:65, 20:75, 20:75, 20:88, 20:88, 22:7, 22:24, 23:35, 25:7, 25:7, 26:7, 26:7, 27:7, 27:43, 30:20, 30:48, 30:52, 30:71, 31:23, 35:63
+// open: 7:18, 8:30, 8:40, 8:46, 12:16, 12:34, 13:50, 19:7, 19:67, 19:88, 20:1, 20:15, 20:15, 20:28, 20:28, 20:57, 20:57, 20:65, 20:75, 20:75, 20:88, 20:88, 22:24, 22:40, 23:35, 25:88, 26:80, 27:43, 27:86, 30:20, 30:48, 30:52, 30:71, 31:23, 35:63
 // Places whose type is written somewhere else than where they are.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -33,3 +33,4 @@ console.log(branch<A>({ v: bad } as any));
 const outer: any = { m(): any { return function (this: A): any { return this; }; }, n(): any { class K { me(): any { return this; } } return new K(); } };
 void outer.m(); void outer.n();
 const inner: { b: string; m(): any } & ThisType<A> = { b: "", m() { return (() => this)(); } }; void inner.m();
+// in part: 35:7, 35:102

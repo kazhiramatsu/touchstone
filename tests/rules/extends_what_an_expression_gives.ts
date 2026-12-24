@@ -36,3 +36,4 @@ type Making = new (...given: any[]) => any;
 { class Out { #y: any = A; static of(o: any): any { class In extends (o.#y) { #y: any = new B(); static of2(p: any): any { return p.#y; } } return [new In(), In]; } }
   const [i, I] = Out.of(new Out()) as [any, any], x: A = I.of2(i), y: A = i; see(x); see(y); }
 console.log(out);
+// in part: 10:16, 18:15, 18:16, 20:16, 20:88, 23:36

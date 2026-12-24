@@ -1,4 +1,4 @@
-// open: 4:11, 5:7, 6:7, 7:7, 10:55, 11:31, 12:27, 13:74, 21:7
+// open: 4:11, 5:7, 6:7, 7:7, 10:55, 11:31, 12:27, 13:23, 13:74, 21:7, 21:21, 23:38
 // Wrapping keeps an object. Even a Boolean object for false is an object, and the argument is only tested.
 class A { a = 1; }
 class B { b = 2; }
@@ -21,3 +21,4 @@ class Pattern extends B {
 const p: A = RegExp({ [match]: true, constructor: RegExp, b: new B() } as any) as any;
 const pattern: any = new Pattern(); pattern[match] = true;
 console.log((p as any).b, new RegExp(pattern).test("b"));
+// in part: 13:7, 14:13, 23:27

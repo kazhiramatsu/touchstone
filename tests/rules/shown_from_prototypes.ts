@@ -1,4 +1,4 @@
-// open: 19:9, 24:25, 26:9, 31:23, 31:23, 33:9, 38:23, 42:9, 47:23, 49:9, 54:9, 60:23, 145:5, 145:5, 145:5, 145:5, 145:5, 145:5
+// open: 19:9, 24:25, 26:9, 31:23, 31:23, 33:9, 38:23, 42:9, 47:23, 49:9, 54:9, 60:23
 // What printing asks of a prototype and of what inherits from one: an error's name is made a text even where it is the
 // prototype that is shown, what the library shows of its own is what stands there now, and `%o` shows what is on the
 // prototypes and a class's own.

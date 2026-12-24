@@ -1,4 +1,4 @@
-// open: 12:7, 12:25
+// open: 12:7, 12:25, 12:46
 // Node shows a coder of text as another object, which holds what the coder says of itself, and asks the coder's class whether
 // that is an instance of it.
 class A { a = 1; }

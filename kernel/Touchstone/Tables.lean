@@ -579,7 +579,7 @@ def inhabitFrom (p : Program) : Nat → TypeId → Bool × List Inhabit
     | .lit q => (false, if q.kind = .sym then [.prim .sym] else [.const q])
     | .union ts =>
         ts.foldl (fun (a, vs) t => let (a', vs') := inhabitFrom p fuel t; (a || a', vs ++ vs')) (false, [])
-    | .object | .cls _ _ | .arr _ | .tuple _ _ | .obj _ _ | .fn _ _ _ _ | .inter _ =>
+    | .object | .cls _ _ | .arr _ | .tuple _ _ | .obj _ _ | .fn _ _ _ _ | .made _ | .ctor _ | .inter _ =>
         (false, [.typed tid])
 
 def inhabitOf (p : Program) (tid : TypeId) : Bool × List Inhabit := inhabitFrom p (p.types.size + 1) tid
@@ -816,6 +816,11 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   | .cls _, _ => !truth
   | .outside, _ | .shared, _ | .typed _, _ => true
   | _, _ => false
+
+/-- Is it one of these classes itself? -/
+def VSort.isOneOf (cs : List ClassId) : VSort → Bool
+  | .cls c => cs.contains c
+  | _ => false
 
 def isMade (p : Program) (v : VSort) : Made → Bool
   | .outside => v = .outside || v = .shared || v.isTyped

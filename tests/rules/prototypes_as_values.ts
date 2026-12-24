@@ -1,4 +1,4 @@
-// open: 7:3, 7:3, 8:3, 8:3, 12:3, 12:3, 15:7, 16:7, 17:7, 18:7, 19:7, 19:27, 20:7, 23:7, 23:20, 23:39, 23:51, 23:69, 23:80, 24:84, 24:101, 26:14, 31:36, 36:68, 36:84, 36:84, 36:111, 36:123, 37:7, 37:76, 37:97, 37:110, 38:148
+// open: 7:3, 7:3, 8:3, 8:3, 12:3, 12:3, 15:7, 16:7, 17:7, 18:7, 19:7, 19:27, 20:7, 23:7, 23:20, 23:20, 23:39, 23:51, 23:69, 23:80, 23:80, 24:84, 24:101, 26:14, 31:36, 36:68, 36:84, 36:111, 36:123, 36:123, 37:7, 37:76, 37:97, 37:110, 38:148
 // A class's prototype is a value: it has the class's methods and accessors, which run with it for `this`, and the class for
 // its `constructor`; Object.getPrototypeOf and `__proto__` give it, and the prototype or the class above it. No class type
 // takes it, for it has none of an instance's fields.
@@ -36,3 +36,4 @@ console.log(Parent === Base, typeof Object.getPrototypeOf(Base), parent instance
 const desc = Object.getOwnPropertyDescriptor(Sub.prototype, "n")!, borrowed = { n: desc.value as () => Sub }, back: Sub = borrowed.n();
 const getter = Object.getOwnPropertyDescriptor(Base.prototype, "g")!.get!, holder = { getter }, gave: Base = holder.getter();
 console.log(back === borrowed as unknown, gave === holder as unknown, typeof Sub.prototype, Object.keys(Sub.prototype).length, JSON.stringify({ ...Sub.prototype }));
+// in part: 36:7, 36:84, 37:16

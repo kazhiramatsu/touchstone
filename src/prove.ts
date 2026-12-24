@@ -483,11 +483,20 @@ class Prover {
       idx = { everywhere, fields, elems, getters, links, finds, evals, deleted, comes, foreign: foreignIds, shared: sharedIds, undefId, nullId, numId, sharedId, outsideId };
       return idx;
     };
-    const satisfies = (rootId: number, rootTid: number): boolean => {
+    // (whether a value satisfies a type is decided once: many places ask it of the same ones)
+    let judge: ((id: number, tid: number) => boolean) | undefined;
+    const satisfies = (id: number, tid: number): boolean => (judge ??= judging())(id, tid);
+    const judging = (): ((id: number, tid: number) => boolean) => {
       const ix = index();
       const valIds = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i]));
       const idOf = (v: AVal): number => valIds.get(v.join("\u0000")) ?? -1;
-      const lookup = (l: [string, number[]][], k: string): number[] => { const e = l.find(([x]) => x === k); return e ? e[1] : []; };
+      const named = new Map<[string, number[]][], Map<string, number[]>>();
+      const lookup = (l: [string, number[]][], k: string): number[] => {
+        if (l.length < 8) { for (const [x, S] of l) if (x === k) return S; return []; }
+        let by = named.get(l);
+        if (!by) { by = new Map(); for (const [x, S] of l) if (!by.has(x)) by.set(x, S); named.set(l, by); }
+        return by.get(k) ?? [];
+      };
       const fieldsOf = (v: number): [string, number[]][] => ix.fields.get(v) ?? [];
       const elemsOf = (v: number): number[] => ix.elems.get(v) ?? [];
       const numberedOf = (v: number): number[] => lookup(fieldsOf(v), NUMBERED);
@@ -528,8 +537,6 @@ class Prover {
         return getterAt(v, k);
       };
       const gettersAll = (v: number, k: string): number[] => [v, ...foundOf(v)].flatMap((b) => gettersOf(b, k));
-      // Use AVal directly in pair keys so values not yet in cert.vals (e.g. from inhabitOf) are still accurately checked!
-      const keyOf = (a: AVal, tid: number): string => `${a.join("\u0000")}\u0001${tid}`;
       const inhabitAVals = (tid: number): AVal[] => {
         const { hasAny, vals } = this.t.inhabitOf(tid);
         return [...(hasAny ? ix.comes.map((i) => cert.vals[i]!) : []), ...vals];
@@ -590,6 +597,8 @@ class Prover {
           case "undef": return a[0] === "undef";
           case "null": return a[0] === "null";
           case "object": return !noThing(a);
+          case "made": return this.isMade(a, t[1]);
+          case "ctor": return a[0] === "cls" && t[1].includes(a[1]);
           case "prim": return (a[0] === "prim" || a[0] === "const") && a[1] === t[1];
           case "lit": return a[0] === "const" && a[1] === t[1] && a[2] === t[2] && t[1] !== "sym";
           case "cls":
@@ -690,26 +699,32 @@ class Prover {
           default: return [];
         }
       };
-      const seed = cert.vals[rootId]!;
-      const work: [AVal, number][] = [[seed, rootTid]];
-      const seen = new Set<string>();
-      let pairs: [AVal, number][] = [];
-      let fuel = this.p.types.length * 128 + 1024;
-      while (work.length > 0 && fuel-- > 0) {
-        const pair = work.pop()!, k = keyOf(pair[0], pair[1]);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        pairs.push(pair);
-        for (const nxt of collectStep(pair[1], pair[0])) if (!seen.has(keyOf(nxt[0], nxt[1]))) work.push(nxt);
-      }
-      for (let changed = true; changed;) {
-        const set = new Set(pairs.map(([a, tid]) => keyOf(a, tid)));
-        const next = pairs.filter(([a, tid]) => allowedStep((b, u) => set.has(keyOf(b, u)), tid, a));
-        changed = next.length !== pairs.length;
-        pairs = next;
-      }
-      const finalSet = new Set(pairs.map(([a, tid]) => keyOf(a, tid)));
-      return finalSet.has(keyOf(seed, rootTid));
+      // What is asked of a value leads to what is asked of others, in circles: all of it holds that nothing in it speaks against. What has
+      // been decided once stays so, for everything that it leads to has been looked at with it.
+      const ids = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i])), known = new Map<number, boolean>(), T = this.p.types.length;
+      const pairOf = (a: AVal, tid: number): number => { const k = a.join("\u0000"); let id = ids.get(k); if (id === undefined) ids.set(k, (id = ids.size)); return id * T + tid; };
+      return (id, tid) => {
+        const root = id * T + tid, before = known.get(root);
+        if (before !== undefined) return before;
+        const pairs = new Map<number, [AVal, number]>([[root, [cert.vals[id]!, tid]]]), of = new Map<number, number[]>();
+        for (const [k, [a, t]] of pairs) for (const [b, u] of collectStep(t, a)) {
+          const next = pairOf(b, u);
+          if (known.has(next)) continue;
+          if (!pairs.has(next)) pairs.set(next, [b, u]);
+          const by = of.get(next);
+          if (by) by.push(k); else of.set(next, [k]);
+        }
+        const wrong = new Set<number>(), ok = (b: AVal, u: number): boolean => { const k = pairOf(b, u); return known.get(k) ?? !wrong.has(k); };
+        const work = [...pairs.keys()];
+        while (work.length) {
+          const k = work.pop()!, [a, t] = pairs.get(k)!;
+          if (wrong.has(k) || allowedStep(ok, t, a)) continue;
+          wrong.add(k);
+          work.push(...(of.get(k) ?? []));
+        }
+        for (const k of pairs.keys()) known.set(k, !wrong.has(k));
+        return known.get(root)!;
+      };
     };
     return { cert, finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.indexOf(h, v); return i < 0 ? undefined : this.cameBy(this.arrivedAs(h, i)); },
       runs: (f) => called.has(f), isOne, satisfies, seems, madeAt: (s) => this.things[s]! };

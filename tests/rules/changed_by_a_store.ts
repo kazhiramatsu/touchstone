@@ -37,3 +37,4 @@ class Marks { marks: number = 0; }
 // (a function that is made behind a test of a number is another function's code, and may run when that is something else)
 function later(kind: number): A[] { const made: A[] = []; const make = (): void => { if (kind !== 1) return; made.push(new A()); }; if (kind === 2) made.push(...[1].map(() => new A())); make(); kind = 1; make(); return made; }
 console.log(later(1).length, later(2).length, later(3).length);
+// in part: 30:178, 30:249

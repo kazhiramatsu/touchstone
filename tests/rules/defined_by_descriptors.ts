@@ -1,4 +1,4 @@
-// open: 8:14, 8:29, 12:19, 18:19, 22:19, 28:19, 33:19, 38:19, 43:9, 45:72, 45:98, 47:9, 48:73, 48:100, 54:9, 55:7, 55:51, 55:92, 55:99, 55:118, 62:45, 62:71, 69:19, 78:19, 86:19, 91:19, 97:19, 98:19, 104:19, 107:19, 111:19, 113:19, 115:19, 120:40, 121:52, 122:19, 134:72
+// open: 8:14, 8:29, 12:19, 18:19, 22:19, 28:19, 33:19, 38:19, 43:9, 45:72, 45:98, 47:9, 48:73, 48:100, 54:9, 55:7, 55:51, 55:92, 55:99, 55:118, 62:45, 62:71, 69:19, 78:19, 86:19, 91:19, 97:19, 98:19, 98:19, 98:19, 104:19, 107:19, 111:19, 113:19, 115:19, 120:40, 121:52, 122:19, 134:72
 // What `Object.defineProperty` and its kin give an object, and what a read finds there: a value of its own on an object, an
 // instance, a class and an array's element; an accessor of a function of the program's on an object, an instance and a
 // class; what a descriptor runs as it is read; what changes a property that was tested before it is read again; what
@@ -133,3 +133,4 @@ function use(x: A) { return x.a; }
   Reflect.deleteProperty(q, "p");
   if (q.p === undefined) { const z: unknown = new B(); console.log(use(z as A)); }
 }
+// in part: 96:9, 97:19, 97:41, 97:48, 103:9, 104:19

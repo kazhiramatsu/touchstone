@@ -8,3 +8,4 @@ function use(x: A) {
 
 const d = Object.getOwnPropertyDescriptor(new Error("hi"), "stack");
 use(d?.get as unknown as A);
+// in part: 9:7, 10:5

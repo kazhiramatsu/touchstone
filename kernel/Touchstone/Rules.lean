@@ -1014,6 +1014,8 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
     | .undef => v = .undef
     | .null => v = .null
     | .object => v.sort.noThing = false
+    | .made m => isMade p v.sort m = true
+    | .ctor cs => v.sort.isOneOf cs = true
     | .prim k => ∃ q, v = .prim q ∧ q.kind = k
     | .lit q => v = .prim q ∧ q.kind ≠ .sym
     | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true

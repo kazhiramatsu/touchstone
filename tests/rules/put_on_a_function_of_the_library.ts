@@ -1,4 +1,4 @@
-// open: 7:11, 11:6, 12:6, 13:6, 14:6, 15:6, 16:6, 17:6, 18:6, 20:6, 22:6, 24:6, 25:6, 26:6, 27:6, 28:6, 30:6, 31:6, 137:5
+// open: 7:11, 11:6, 12:6, 13:6, 14:6, 15:6, 16:6, 17:6, 18:6, 20:6, 22:6, 24:6, 25:6, 26:6, 27:6, 28:6, 30:6, 31:6
 // A function of the library's is there once: what the program puts on the one that it has got from outside (`xs.push`) stands under
 // every name that leads to it.
 // @ts-ignore
@@ -31,3 +31,4 @@ used(soon.then.held);
 used(promises.all.held);
 used(new A());
 console.log((Map.prototype.get as any).held === there);
+// in part: 26:6, 26:38

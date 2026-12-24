@@ -1,4 +1,4 @@
-// open: 6:44, 6:84, 8:7, 8:43, 8:67, 8:96, 13:7, 13:26, 13:58, 13:103, 13:154, 13:204, 17:118, 18:7, 18:65, 19:86, 22:7, 22:26, 22:57, 22:77, 22:93, 22:108, 23:74, 25:7, 25:80
+// open: 6:44, 6:84, 8:7, 8:43, 8:67, 8:96, 13:7, 13:26, 13:58, 13:103, 13:154, 13:204, 17:118, 18:7, 18:65, 18:75, 19:86, 22:7, 22:26, 22:57, 22:77, 22:93, 22:108, 23:74, 25:7, 25:80
 // An array of numbers keeps what is stored there as a number, and under any other name as it is.
 class A { a: string = "a"; }
 const bytes = new Uint8Array(8), keys: any = JSON.parse('["undefined", 1, null, true, "01", 2.5, "1e21"]');
@@ -24,3 +24,4 @@ console.log(squares.join(), texts.join(), found, last, kept.join(), sum, first.a
 // and what is not there is not found
 const none: A = bytes.find((n) => n > 1000) === undefined ? "none" as any : a, never: A = bytes.findLast((n) => n > 1000) === undefined ? "none" as any : a; console.log(none, never);
 console.log(bytes.some((n) => n === 5), bytes.every((n) => n < 9), bytes.findIndex((n) => n === 5), bytes.findLastIndex((n) => n === 5));
+// in part: 4:7, 6:44, 6:84, 8:50, 9:25, 17:7, 17:17, 17:34, 17:79, 17:108, 18:30, 18:75, 19:7, 19:14, 19:48, 19:97, 20:7, 20:26, 20:59, 20:64, 20:104, 21:17, 22:38, 23:13, 23:56, 23:83, 25:17, 25:91, 26:13, 26:41, 26:68, 26:101

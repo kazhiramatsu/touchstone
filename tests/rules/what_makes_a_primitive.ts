@@ -1,4 +1,4 @@
-// open: 7:70, 7:82, 7:94, 8:38, 11:7, 12:7, 12:23, 13:7, 14:100, 15:7, 15:63, 15:242, 17:129, 21:104, 21:112, 21:143, 21:158, 21:169, 21:180, 21:220, 24:154, 25:147
+// open: 7:70, 7:82, 7:94, 8:38, 11:7, 12:7, 12:23, 13:7, 14:100, 15:7, 15:63, 15:242, 17:129, 21:79, 21:104, 21:112, 21:143, 21:158, 21:169, 21:180, 21:220, 24:154, 25:147
 // Who needs a primitive asks an object for `[Symbol.toPrimitive]` first, with what it would like to have, and calls it.
 class A { a = 1; }
 class B { b = 2; }
@@ -24,3 +24,4 @@ void [`${h}`, h + 1, -h, h == 1, h < 1, h * 2, String(h), Number(h), new Date(h)
 class Day extends Date { override toString(): string { got = this; return "day"; } } got = new A(); const day = new Day(0); console.log(`${day}`); const today: A = got; console.log(today === day as any);
 got = new A(); const borrowed: any = (Date.prototype as any)[Symbol.toPrimitive].call({ toString() { got = new B(); return "own"; } }, "string"), b: A = got; console.log(borrowed, b);
 const its: any = (new Date(0) as any)[Symbol.toPrimitive]("number"); console.log(its);
+// in part: 25:39

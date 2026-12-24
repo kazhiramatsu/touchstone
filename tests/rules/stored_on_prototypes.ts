@@ -1,4 +1,4 @@
-// open: 8:14, 11:1, 11:1, 11:17, 11:41, 15:23, 16:5, 19:5, 20:23, 23:23, 25:5, 28:5
+// open: 8:14, 11:1, 11:17, 11:41, 12:5, 13:5, 15:23, 16:5, 19:5, 20:23, 23:23, 25:5, 28:5
 // What a program stores on a class's prototype or defines there, every instance of the class finds, and every instance of a
 // class below it, where the instance has nothing of its own under the name: a method put in another's place, a getter, a
 // field, a setter, `in`, and the prototype's `constructor`.

@@ -1,4 +1,4 @@
-// open: 5:15, 6:11, 9:7, 11:29, 12:7, 14:21, 14:35, 14:38, 14:39, 14:56, 14:79, 16:28, 18:33, 18:112, 20:7, 20:24, 20:32, 20:46, 20:57, 22:7, 24:74, 24:102, 24:123
+// open: 5:15, 6:11, 9:7, 11:29, 12:7, 14:21, 14:21, 14:35, 14:38, 14:39, 14:56, 14:79, 16:28, 18:33, 18:112, 20:7, 20:24, 20:24, 20:32, 20:46, 20:57, 22:7, 24:61, 24:74, 24:102, 24:123
 // Calls of the library's functions that no rule says anything of but that they are functions of the library's: what they are given
 // has gone out, and what they give may be all that has.
 import http from "node:http";

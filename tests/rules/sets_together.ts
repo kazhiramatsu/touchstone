@@ -1,4 +1,4 @@
-// open: 4:11, 5:11, 13:39, 14:53, 18:45, 19:60, 22:7, 22:16, 22:39, 23:52, 24:41, 25:64, 27:157, 145:5
+// open: 4:11, 5:11, 13:39, 14:53, 18:45, 19:60, 22:7, 22:16, 22:39, 23:52, 24:41, 25:64, 27:157
 // What two sets make together is a set of the library's with the values of one of them or of both, whatever the first is; the
 // second is asked for its size, for each value and for its keys, and may be anything that answers.
 class A { a = 1; }
@@ -28,3 +28,4 @@ const stopped: any = { size: 0, has(): boolean { return false; }, keys: () => ({
 console.log(as.isSupersetOf(stopped));
 try { as.union([new B()] as any); } catch (e) { console.log(e instanceof TypeError); }
 try { as.union(new B() as any); } catch (e) { console.log(e instanceof TypeError); }
+// in part: 18:76

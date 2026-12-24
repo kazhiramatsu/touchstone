@@ -11,3 +11,4 @@ const h2 = new H(), abort = (): void => { c2.abort(); }, c2 = new AbortControlle
 const h3 = new H(); process.stdout.on("newListener", () => { h3.p = new B(); }); if (h3.p === undefined) { console.log("x"); used(h3.p); }
 // what is of the language calls nobody, nor does a thing that the program has made
 const h4 = new H(), xs = [1], m = new Map([[1, 2]]); process.stdout.on("newListener", () => { h4.p = new B(); }); if (h4.p === undefined) { Math.max(1, 2); isNaN(3); used(h4.p); } if (h4.p === undefined) { m.get(1); xs[0]; Object.keys(xs); used(h4.p); }
+// in part: 8:21, 8:49, 8:139, 9:21, 9:49, 9:122, 10:43, 10:58, 10:86

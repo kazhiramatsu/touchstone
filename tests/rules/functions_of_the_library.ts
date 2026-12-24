@@ -1,4 +1,4 @@
-// open: 4:11, 5:11, 5:28, 5:52, 8:9, 8:25, 8:34, 8:41, 8:97, 9:31, 9:41, 9:124, 9:144, 10:24, 10:40, 10:99, 11:76, 11:84, 13:63, 13:187, 15:51
+// open: 4:11, 5:11, 5:28, 5:52, 8:9, 8:17, 8:25, 8:34, 8:41, 8:97, 9:31, 9:41, 9:124, 9:144, 10:24, 10:40, 10:99, 11:76, 11:76, 11:84, 13:63, 13:187, 15:51, 15:142
 // The library's functions as values: they do what they do when they are called by their names, and a class has what it has. (As the
 // program puts something on the wrapper of a primitive, which is something from outside, any of them may have something there too.)
 class A { a: string = "a"; }
@@ -14,3 +14,4 @@ const see = (x: any): void => { out += x instanceof A ? "a" : x instanceof B ? "
 // a primitive that is given properties comes back in a wrapper, and what comes from outside is asked by the name alone
 { const w: any = Object.assign("ab" as any, { }), x: A = w; out += typeof x; const r: any = JSON.parse("[1, 2]").slice(1); out += new RegExp(r).source; setTimeout(() => { }, 0, r); }
 console.log("", out);
+// in part: 15:131

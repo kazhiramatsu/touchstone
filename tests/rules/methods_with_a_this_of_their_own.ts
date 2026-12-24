@@ -37,3 +37,4 @@ async function later(this: any): Promise<any> { return this; }
 void later.call(new B()).then((x: any) => { const b20: A = x; console.log(b20 instanceof B); });
 console.log([a1, a2, a3, a4, a6, a8].every((x) => x instanceof A), own === d, other instanceof Down, b6 instanceof B);
 console.log([b1, b2, b3, b4, b5, b7, b8, b9, b14, b15, b16, b17, b18].every((x: any) => x instanceof B));
+// in part: 17:14

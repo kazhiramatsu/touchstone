@@ -11,3 +11,4 @@ function pick(x: unknown): A | B {
 
 const u = new URLSearchParams("b=1&a=2");
 use(pick(u.sort()) as A);
+// in part: 12:7, 13:10

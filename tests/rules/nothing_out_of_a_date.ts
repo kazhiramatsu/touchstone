@@ -7,3 +7,4 @@ let got: any = new A();
 if (none === undefined) got = new B();
 const x: A = got;
 console.log(x, none);
+// in part: 5:20

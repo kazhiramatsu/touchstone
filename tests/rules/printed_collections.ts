@@ -1,4 +1,4 @@
-// open: 16:7, 17:7, 18:7, 19:7, 20:7, 21:7, 137:5, 145:5, 145:5, 145:5, 145:5, 145:5
+// open: 16:7, 17:7, 18:7, 19:7, 20:7, 21:7
 // What Node prints it shows with all that is in it, and it asks a `Map` or a `Set` in it for its size and its elements: that
 // runs what a class that extends them has there, or what has been stored on it. What is never printed runs nothing.
 class A { a: string = "a"; }

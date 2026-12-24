@@ -24,3 +24,4 @@ async function ended(): Promise<void> { { await using g = later(); await g.next(
 // Others run while it is waited for, be there nothing to let go.
 async function pause(k: Kept): Promise<void> { if (k.p instanceof C) { { await using _none = null; } const x: C = k.p; console.log(x); } }
 void waits().then(ended).then(() => { const k = new Kept(), p = pause(k); k.p = new D(); return p; });
+// in part: 12:17, 13:13, 21:21

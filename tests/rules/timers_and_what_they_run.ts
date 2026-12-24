@@ -1,4 +1,4 @@
-// open: 3:11, 4:11, 6:80, 6:90, 9:37, 12:14, 12:16, 14:64, 14:72, 15:49, 15:62, 15:74
+// open: 3:11, 4:11, 6:80, 6:90, 9:37, 12:14, 12:16, 13:18, 14:64, 14:72, 15:49, 15:62, 15:74
 // What a timer is given to run is a function, which may have been given properties, and the timer has it under a name of its own.
 class A { a = 1; }
 class B { b = 2; }

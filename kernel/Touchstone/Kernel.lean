@@ -1225,6 +1225,8 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .undef => a == .undef
   | .null => a == .null
   | .object => !a.sort.noThing
+  | .made m => isMade p a.sort m
+  | .ctor cs => a.sort.isOneOf cs
   | .prim k =>
       match a with
       | .prim k' => k' == k
@@ -1310,30 +1312,31 @@ def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .inter ts => ts.map (a, ·)
   | _ => []
 
-def collectClosure (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
+/-- What the goals come to: all pairs of a value and a type that one leads to from another, without those that something speaks
+against, one after another. Nothing rests on how it is found: `closedAllowed` looks at the result. -/
+partial def justified (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
     (seeds : List (AVal × TypeId)) : List (AVal × TypeId) :=
-  let rec go (fuel : Nat) (work : List (AVal × TypeId)) (seen : Std.HashSet (AVal × TypeId)) (acc : List (AVal × TypeId)) :
-      List (AVal × TypeId) :=
-    match fuel, work with
-    | 0, _ | _, [] => acc
-    | fuel + 1, (a, tid) :: rest =>
-      if seen.contains (a, tid) then go fuel rest seen acc
-      else
-        let next := (collectStep p c all tid a).filter (!seen.contains ·)
-        go fuel (next ++ rest) (seen.insert (a, tid)) ((a, tid) :: acc)
-  go (seeds.length + p.types.size * 128 + 1024) seeds ∅ []
-
-/-- Greatest-fixpoint pruning: repeatedly drop any pair whose `allowedStep` fails under the current set. -/
-def pruneAllowed (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
-    (pairs : List (AVal × TypeId)) : List (AVal × TypeId) :=
-  let rec go (fuel : Nat) (cur : List (AVal × TypeId)) : List (AVal × TypeId) :=
-    match fuel with
-    | 0 => cur
-    | fuel + 1 =>
-      let set := Std.HashSet.ofList cur
-      let next := cur.filter fun (a, tid) => allowedStep p c all (fun b t => set.contains (b, t)) tid a
-      if next.length == cur.length then cur else go fuel next
-  go pairs.length pairs
+  let rec collect (work : List (AVal × TypeId)) (seen : Std.HashSet (AVal × TypeId))
+      (by_ : Std.HashMap (AVal × TypeId) (List (AVal × TypeId))) :
+      Std.HashSet (AVal × TypeId) × Std.HashMap (AVal × TypeId) (List (AVal × TypeId)) :=
+    match work with
+    | [] => (seen, by_)
+    | e :: rest =>
+      let next := collectStep p c all e.2 e.1
+      let (work, seen, by_) := next.foldl (fun (work, seen, by_) n =>
+        let by_ := by_.alter n fun l => some (e :: l.getD [])
+        if seen.contains n then (work, seen, by_) else (n :: work, seen.insert n, by_)) (rest, seen, by_)
+      collect work seen by_
+  let rec drop (work : List (AVal × TypeId)) (live : Std.HashSet (AVal × TypeId))
+      (by_ : Std.HashMap (AVal × TypeId) (List (AVal × TypeId))) : Std.HashSet (AVal × TypeId) :=
+    match work with
+    | [] => live
+    | e :: rest =>
+      if !live.contains e || allowedStep p c all (fun b t => live.contains (b, t)) e.2 e.1 then drop rest live by_
+      else drop (by_.getD e [] ++ rest) (live.erase e) by_
+  let first := seeds.foldl (·.insert ·) (∅ : Std.HashSet (AVal × TypeId))
+  let (seen, by_) := collect first.toList first ∅
+  (drop seen.toList seen by_).toList
 
 /-- Trusted check: every pair in `pairs` is justified by `allowedStep` assuming only pairs in `pairs`. -/
 def closedAllowed (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
@@ -1341,14 +1344,15 @@ def closedAllowed (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (Lis
   let set := Std.HashSet.ofList pairs
   pairs.all fun (a, tid) => allowedStep p c all (fun b t => set.contains (b, t)) tid a
 
-/-- A goal: whatever stands at the place, in any run of its function, satisfies declared type `tid`. -/
-def provedIn (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal))) (q : PlaceId) (tid : TypeId) : Bool :=
-  let seeds := (all.getD q []).flatMap (·.map (·, tid))
-  let pairs := pruneAllowed p c all (collectClosure p c all seeds)
+/-- The goals, each a place and a type: does whatever stands at the place, in any run of its function, satisfy the type? They are
+gone through together, for many ask the same. -/
+def provedIn (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal))) (goals : List (PlaceId × TypeId)) : List Bool :=
+  let pairs := justified p c all (goals.flatMap fun (q, tid) => (all.getD q []).flatMap (·.map (·, tid)))
   let set := Std.HashSet.ofList pairs
-  closedAllowed p c all pairs && (all.getD q []).all (·.all fun a => set.contains (a, tid))
+  let closed := closedAllowed p c all pairs
+  goals.map fun (q, tid) => closed && (all.getD q []).all (·.all fun a => set.contains (a, tid))
 
-def proved (p : Program) (c : Cert) : PlaceId → TypeId → Bool := provedIn p c (everywhere c)
+def proved (p : Program) (c : Cert) (goals : List (PlaceId × TypeId)) : List Bool := provedIn p c (everywhere c) goals
 
 /-- Places read by a test. -/
 def Test.reads : Test → List PlaceId

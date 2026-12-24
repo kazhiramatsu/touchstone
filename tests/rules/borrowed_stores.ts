@@ -34,3 +34,4 @@ const order = { length: 2, 0: { toString() { return "x"; } }, 1: { toString() { 
 Array.prototype.sort.call(order);
 Array.prototype.sort.call(order, (x: any, y: any) => ({ valueOf() { console.log(x === y); return 1; } }) as any);
 console.log(Array.prototype.pop.call(more), Array.prototype.shift.call(more), Array.prototype.unshift.call(more, new B()));
+// in part: 30:7, 32:66

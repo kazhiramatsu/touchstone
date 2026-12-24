@@ -1,4 +1,4 @@
-// open: 12:14, 13:14, 28:65, 29:15, 31:23
+// open: 9:24, 12:14, 13:14, 28:65, 28:82, 29:15, 30:6, 31:23, 32:6
 // What every object has from the library, asked for through `super`: a program can put another on a prototype above, and
 // `super.toString()` finds that. Where nobody has, `super.valueOf()` is `this`. And what a getter up there gives is called
 // with the receiver for `this`.

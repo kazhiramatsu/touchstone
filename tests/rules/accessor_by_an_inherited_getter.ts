@@ -7,3 +7,4 @@ const turn = (): A | B => (n++ % 2 ? new B() : new A()), name = ["x"].join("");
 const o: any = {}, descriptor = { get: turn };
 Object.defineProperty(o, name, { __proto__: descriptor } as PropertyDescriptor);
 if (o.x instanceof A) { const x: A = o.x; console.log(x); }
+// in part: 8:32

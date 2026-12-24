@@ -8,3 +8,4 @@ const m: any = import.meta; m.url = new A(); m.own = new B();
 say(m === import.meta);
 console.log(out);
 export { };
+// in part: 5:12, 7:18

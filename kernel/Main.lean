@@ -35,9 +35,7 @@ theorem checked_eq (p : Program) (c : Cert) : checked p c = check p c := by
 
 def answer (p : Program) (c : Cert) (goals : List (PlaceId × TypeId)) : Json :=
   if checked p c then
-    -- (`proved p c`, gone through once for all of the goals)
-    let proved := provedIn p c (everywhere c)
-    .mkObj [("accepted", .bool true), ("proved", .arr (goals.map fun (q, tid) => .bool (proved q tid)).toArray),
+    .mkObj [("accepted", .bool true), ("proved", .arr ((proved p c goals).map .bool).toArray),
       ("wellFormed", .bool (wellFormed p c))]
   else
     .mkObj [("accepted", .bool false),

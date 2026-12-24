@@ -1,4 +1,4 @@
-// open: 11:59, 12:13, 12:17, 12:36, 12:54, 13:13, 13:17, 13:46, 13:57, 14:37, 15:46, 16:22, 16:72, 17:9, 18:9, 20:25, 23:30, 23:63, 23:67, 23:95, 23:106, 24:96, 25:34, 25:45, 28:12, 28:13, 28:17, 28:36, 28:54, 28:162, 29:34, 29:51, 29:94, 29:166, 31:69, 31:119, 31:132, 33:87, 34:9
+// open: 11:59, 12:13, 12:17, 12:36, 12:54, 13:13, 13:17, 13:46, 13:57, 14:37, 15:46, 16:22, 16:72, 17:9, 18:9, 20:25, 23:30, 23:63, 23:67, 23:95, 23:106, 24:96, 25:34, 25:45, 28:12, 28:13, 28:17, 28:36, 28:54, 28:162, 29:34, 29:51, 29:94, 29:166, 31:69, 31:119, 31:132, 33:87, 34:9, 34:29
 // What the library's collections do with what they are given, whatever way it goes in and comes out again. Each `ok` is an
 // A, each `no` a B, and every map has only one of the two where the other has to stay out.
 class A { a: string = "a"; }
@@ -34,3 +34,4 @@ const w1 = new WeakMap<object, A>([[a, a]]), w2 = new WeakSet<object>([b]); w1.s
 { const no: A | undefined = w1.get(b); see(no); if (w1.has(a) && w2.has(a) && w1.delete(a) && w2.delete(a)) see(1); }
 { const each: any = "forEach", r: any = (m1 as any)[each]((x: any) => x), q: any = (s1 as any)[each]((x: any) => x); see(r); see(q); }
 console.log("", out, m1 instanceof Map, m1 instanceof Set, m1.constructor === Map);
+// in part: 28:24

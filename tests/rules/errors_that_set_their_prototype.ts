@@ -1,4 +1,4 @@
-// open: 6:15, 9:1, 10:3, 11:3, 11:3, 13:1, 14:1, 17:7, 17:31, 17:60, 17:90, 18:13, 18:36, 29:1, 30:104, 30:104, 31:1, 32:1, 32:30, 33:61, 35:7, 35:37, 39:1, 39:13, 39:13, 39:43, 40:32, 40:55, 40:110
+// open: 6:15, 9:1, 10:3, 11:3, 11:3, 13:1, 14:1, 17:7, 17:31, 17:60, 17:90, 18:13, 18:13, 18:36, 18:36, 29:1, 30:104, 30:104, 31:1, 32:1, 32:30, 32:46, 33:61, 35:7, 35:37, 39:1, 39:13, 39:13, 39:43, 40:32, 40:55, 40:110, 40:110
 // An error that gives itself the prototype of its own class is as it was. The constructor of a class above that does so gives
 // its own to an instance of a class below as well, which then is one of the class above and none of its own, if only until its
 // own constructor goes on. With `new.target.prototype` it stays what it is.

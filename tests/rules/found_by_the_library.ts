@@ -30,3 +30,4 @@ const asked = (k: string, v: any = undefined): any => { const p: any = { }; Obje
 { let got: any = a; new Worker(new URL("data:text/javascript,1"), under({ get workerData(): any { got = b; return 1; } })); const x: A = got; see(x); }
 { let got: any = a; new Worker(new URL("data:text/javascript,1"), { __proto__: { get name(): any { got = b; return "n"; } } } as any); const x: A = got; see(x); }
 console.log(out);
+// in part: 17:69

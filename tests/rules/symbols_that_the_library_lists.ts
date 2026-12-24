@@ -17,3 +17,4 @@ const there: any = {};
 for (const s of Object.getOwnPropertySymbols(later)) Object.defineProperty(there, s, { value: (later as any)[s] });
 async function main(): Promise<void> { for await (const x of there as AsyncIterable<A>) { const w: A = x; console.log(w); } }
 void main();
+// in part: 9:17, 13:19, 18:62

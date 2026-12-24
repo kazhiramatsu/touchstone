@@ -23,3 +23,4 @@ console.log(String.prototype.replace.call(new Word(), "b", () => "d"));
 console.log(String.prototype.isWellFormed.call(new Word()), Boolean.prototype.toString.call(true));
 console.log(Symbol.prototype.toString.call(Symbol("s")), BigInt.prototype.valueOf.call(4n));
 console.log(String.prototype.slice.call({ toString() { return "abcd"; } }, 1));
+// in part: 18:17

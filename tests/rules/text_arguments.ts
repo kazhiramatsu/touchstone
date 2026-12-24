@@ -21,3 +21,4 @@ console.log(s.startsWith(new class { toString() { return "a"; } }() as any, new 
 console.log(s.endsWith(new class { toString() { return "c"; } }() as any, new class { valueOf() { return 3; } }() as any));
 const it = "🌿 "[Symbol.iterator]();
 console.log(it.next().value, it[Symbol.iterator]() === it, [...it], " x ".trimLeft(), " x ".trimRight(), new A().a);
+// in part: 22:7, 23:13, 23:30, 23:64

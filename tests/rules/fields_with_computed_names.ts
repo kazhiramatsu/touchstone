@@ -38,3 +38,4 @@ console.log(in_x.a, (in_x as any) instanceof B);
 const hidden: any = ["na", "me"].join("");
 class Hidden { static [hidden]: any = { toString(): any { const y: A = new B() as any; console.log("name", y.a); return "Shown"; } }; }
 console.log(new Hidden());
+// in part: 5:16

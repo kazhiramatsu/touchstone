@@ -41,3 +41,4 @@ const asked = (s: S): any => ({ toString(): string { s.e = new B(); return "k"; 
 // what stores nothing there leaves it: a text or a number that is put together, an array or a `Map`, another property, a getter
 { const s = new S(), m = new Map<string, number>(), xs: number[] = []; let log = ""; const note = (k: string): void => { log += k; m.set(k, log.length); }; class Q { n: number = 1; get quiet(): number { return this.n; } } const q = new Q();
   if (s.e instanceof A) { note(`${m.size}`); xs.push(q.quiet); for (const [k, v] of m) log += k + v; for (const n of xs) log += n.toFixed(0); q.n = log.length; const x: A = s.e; console.log(said(x), x.a); } }
+// in part: 19:66, 19:112, 25:22, 25:73, 28:115, 28:143, 28:166, 28:203, 28:221, 28:249

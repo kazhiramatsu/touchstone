@@ -12,3 +12,4 @@ class K { static x = 1; }
 const lists: any = new Proxy({}, { ownKeys() { return told; }, getOwnPropertyDescriptor() { return { value: yes, enumerable: true, configurable: true }; }, get() { return yes; } });
 const o: any = Object.assign({}, lists);
 if (b instanceof o) used(b);
+// in part: 12:36, 12:64

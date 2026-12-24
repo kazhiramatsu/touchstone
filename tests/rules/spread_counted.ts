@@ -20,3 +20,4 @@ g.two(1, ...([a] as [A])); g.two(1, ...([b] as any as [A])); g.two(...([1, b] as
 const some: (...xs: [A] | [C, A, B]) => void = (...xs: any[]) => { out += xs.length; };
 some(...([c, a, b] as any as [C, A, B])); some(...(as as any as [A] | [C, A, B])); some(...([c, b, b] as any as [A] | [C, A, B]));
 console.log("", out);
+// in part: 15:93, 15:94, 15:140, 15:141, 15:187, 15:188, 17:79, 17:114

@@ -1,4 +1,4 @@
-// open: 10:3, 11:7, 11:18, 14:25, 14:37, 15:43, 17:90, 18:15, 18:34, 20:90, 20:108, 21:137, 21:195, 22:41, 22:47, 25:32, 25:99, 26:66, 27:71, 28:71, 137:5, 137:5, 141:5, 145:5, 149:5, 149:5
+// open: 10:3, 11:7, 11:18, 14:25, 14:37, 15:43, 17:90, 18:15, 18:34, 20:90, 20:108, 21:137, 21:195, 22:41, 22:47, 25:32, 25:99, 26:66, 27:71, 27:91, 28:71
 // Maps and sets are classes like any other: they can be extended, read from, asked about and named in another way.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -31,3 +31,4 @@ const loose: any = made.get; try { loose("z"); } catch { see(1); } try { ({ get:
 // as texts they run nothing of the program's
 see(String(made) + made); if ("get" in made && "size" in made && !("none" in made)) see(1);
 console.log("", out, typeof made, typeof M, made.size + 1, M === Map);
+// in part: 20:96

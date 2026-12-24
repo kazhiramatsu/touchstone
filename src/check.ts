@@ -25,6 +25,11 @@ export interface LoadOptions {
 }
 
 const libraries = new Map<string, ts.SourceFile | undefined>();
+/** What is taken of a `tsconfig.json`: where modules are found, and what makes the types say more. The rest is not: with another
+ *  `target` or `lib` a name of the library's would be an `any`, and without `strict` null would be in every type, and nobody would
+ *  be asked. */
+const TAKEN = ["baseUrl", "paths", "pathsBasePath", "rootDirs", "moduleSuffixes", "customConditions", "moduleResolution", "module", "resolvePackageJsonExports", "resolvePackageJsonImports", "allowImportingTsExtensions",
+  "allowJs", "checkJs", "resolveJsonModule", "preserveSymlinks", "typeRoots", "types", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "configFilePath"];
 const configCache = new Map<string, { options: ts.CompilerOptions; files: ReadonlySet<string> }>();
 
 /** Parses a `tsconfig.json` file (cached by resolved path). */
@@ -34,17 +39,10 @@ function readTsConfig(configPath: string): { options: ts.CompilerOptions; files:
   const read = ts.readConfigFile(full, ts.sys.readFile);
   if (read.error) throw new Error(`${full}: ${ts.flattenDiagnosticMessageText(read.error.messageText, " ")}`);
   const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(full), undefined, full);
-  const bad = parsed.errors.filter((e) => e.code !== 18003); // ignore "no inputs were found"
+  // (an option that this TypeScript does not know is none of those that are taken, and that no files are named matters to nobody here)
+  const bad = parsed.errors.filter((e) => ![18003, 5023, 5024, 5025, 6046, 6114].includes(e.code));
   if (bad.length) throw new Error(`${full}: ${ts.flattenDiagnosticMessageText(bad[0]!.messageText, " ")}`);
-  const merged: ts.CompilerOptions = {
-    ...OPTIONS,
-    ...parsed.options,
-    target: parsed.options.target ?? ts.ScriptTarget.ESNext,
-    module: parsed.options.module ?? ts.ModuleKind.ESNext,
-    moduleResolution: parsed.options.moduleResolution ?? ts.ModuleResolutionKind.Bundler,
-    moduleDetection: parsed.options.moduleDetection ?? ts.ModuleDetectionKind.Force,
-    types: parsed.options.types ?? [],
-  };
+  const merged: ts.CompilerOptions = { ...OPTIONS, ...Object.fromEntries(TAKEN.flatMap((k) => (parsed.options[k] === undefined ? [] : [[k, parsed.options[k]]]))) };
   const entry = { options: merged, files: new Set(parsed.fileNames.map((f) => resolve(f))) };
   configCache.set(full, entry);
   return entry;
@@ -102,8 +100,10 @@ export interface GoalResult {
   place: Place;
   /** "unreached": the function never runs, so nothing stands there. "tested": something else can stand there, and throws (at a
    *  cast that is a test). */
-  verdict: "proved" | "open" | "unreached" | "tested";
+  verdict: "proved" | "in part" | "open" | "unreached" | "tested";
   strays: Stray[];
+  /** So many more can stand there. */
+  others: number;
   /** The open goal that the same value has to pass on its way here, if there is one. */
   after: number | undefined;
 }
@@ -112,7 +112,7 @@ export interface Result {
   file: ts.SourceFile;
   lowered: Lowered;
   proof: Proof;
-  status: "proved" | "open" | "cannot tell";
+  status: "proved" | "in part" | "open" | "cannot tell";
   goals: GoalResult[];
   /** What there is no rule for. */
   gaps: { why: string; node: ts.Node }[];
@@ -335,6 +335,8 @@ function takesReceiving(file: ts.Node): boolean {
   return walk(file);
 }
 
+/** Of so many values that can stand at a place it is told how they get there. */
+const TOLD = 50;
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
@@ -347,7 +349,10 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal !== undefined ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
   letGo();
-  const verdict = kernel(p, goals.map((g) => g.goal), proof.cert);
+  // (where a type says more than its goal asks, that is asked too)
+  const more_ = goals.flatMap(({ id, goal }): Goal[] => { const all = lowered.theirAsking.has(id) ? undefined : lowered.whole.get(goal[1]); return all === undefined ? [] : [[id, all]]; });
+  const verdict = kernel(p, [...goals.map((g) => g.goal), ...more_], proof.cert);
+  const wholly = new Set(more_.flatMap(([id], j) => (verdict.proved[goals.length + j] ? [id] : [])));
   // (all that it was sent was text first)
   letGo();
   const more = [...named(lowered, proof, file), ...strayBases(lowered, proof)];
@@ -372,27 +377,31 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     //  above, and the program may have made it the prototype of anything)
     const past = lowered.tested && isTest(places[id]!, p) && cls ? none.filter((s) => proof.seems(s.value, cls)) : none, all = past.length ? past : none;
     if (verdict.proved[j] !== (none.length === 0)) unlike ??= position(places[id]!.node);
-    if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : "proved", strays: [], after: undefined };
+    if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
-    const told: Stray[] = [];
+    const told: Stray[] = [], names = new Set<string>();
     for (const { value, id: v, origin } of all) {
       const else_ = cls ? proof.isOne(value, cls) : false, name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
-      if (!told.some((s) => s.name === name)) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
+      if (names.has(name)) continue;
+      names.add(name);
+      if (told.length < TOLD || (value[0] === "outside" && !told.some((s) => s.value[0] === "outside"))) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
     }
     // (a value from outside may be a primitive too, and all that has got there: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join(), theirs = [p.out, p.kept].map((q) => `\`${places[q]!.name}\``);
     const outside = told.find((s) => s.value[0] === "outside");
-    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", after: undefined, strays: told.filter((s) => !outside || s === outside || (s.value[0] !== "prim" || way(s) !== way(outside)) && !s.route.some((x) => theirs.includes(x.what))) };
+    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", others: names.size - told.length, after: undefined, strays: told.filter((s) => !outside || s === outside || (s.value[0] !== "prim" || way(s) !== way(outside)) && !s.route.some((x) => theirs.includes(x.what))) };
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };
   for (const r of results) {
     // every stray value came through one goal that is open because of it: that is the cause, this one its consequence
-    const through = wrong.get(r.place)?.all.map((s) => passed(lowered, proof, s, wrong)) ?? [];
-    if (through.every((t) => t === through[0])) r.after = through[0];
+    const all = wrong.get(r.place)?.all;
+    if (!all?.length) continue;
+    const through = passed(lowered, proof, all[0]!, wrong);
+    if (through !== undefined && all.every((s, i) => i === 0 || passed(lowered, proof, s, wrong) === through)) r.after = through;
   }
-  return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : "proved", goals: results, gaps: [], fault: undefined };
+  return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results, gaps: [], fault: undefined };
 }
 
 /** Is it the place of a cast, or of what a call gives for a T, where a program may test it? */

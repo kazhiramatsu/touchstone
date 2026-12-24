@@ -68,7 +68,9 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(r, g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
-  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !open.has(key(t, g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
+  // (a type that says something of an instance's fields says more than a test for its class sees)
+  const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };
+  const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined && !fields(g.place.goal!)) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !open.has(key(t, g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
   const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
@@ -79,9 +81,11 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   // left out of the name of what is cast)
   const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${g.place.kind} ${g.place.name.replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
   if (!w) return wrong;
+  // (what comes of a call is tested around it there, and the call itself says what it said before)
+  const around = new Set(t.goals.flatMap((g) => (g.place.kind === "given" ? [g.place.name.replace(/[()]/g, "")] : [])));
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)
-  const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
+  const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { if (n.startsWith("answer ") && around.has(n.slice(7))) return false; const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
   if (more.length) wrong.push(`with its tests written down ${more.join(", ")} is open, and was not`);
   // (what was kept of a run is of the text that was written then: where it is written otherwise now, that runs, or is taken from
   //  the runs that are kept by their texts)
@@ -96,10 +100,13 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
 
 /** The checker's answer for the program, and what is wrong with it. */
 export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { result: Result; wrong: string[] } {
-  const { program, source } = loaded(h), r = checkSource(program, source), wrong: string[] = [];
+  // (`// as a library`: whoever imports it calls what it exports)
+  const as = { library: /^\/\/ as a library/m.test(h.text) };
+  const { program, source } = loaded(h), r = checkSource(program, source, Infinity, as), wrong: string[] = [];
+  const part = r.goals.filter((g) => g.verdict === "in part"), said = /^\/\/ in part: (.*)$/m.exec(h.text)?.[1] ?? "";
   const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", ");
   const gaps = r.gaps.map((g) => `${position(g.node)} (${g.why})`).join(", ");
-  if (r.status !== "cannot tell" && r.status !== (open.length ? "open" : "proved")) wrong.push(`${r.status}, with ${open.length} open goals`);
+  if (r.status !== "cannot tell" && r.status !== (open.length ? "open" : part.length ? "in part" : "proved")) wrong.push(`${r.status}, with ${open.length} open goals`);
   // (that one does what the modules do tests/bundle.ts has seen)
   if (run && run.text !== (h.modules && source.text)) wrong.push("the modules make another text");
   if (r.fault) wrong.push(`a fault: ${r.fault}`);
@@ -113,8 +120,10 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   else if (h.kind === "open" && told(r) !== want) wrong.push(`reported otherwise than expected:\n        ${told(r).replace(/\n/g, "\n        ")}`);
   // (a test of the rules says on its first line what is open: `// open: 12:3, 14:1`; nothing said, nothing open)
   else if ((h.kind === "rules" || h.kind === "joined" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind !== "closed" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
+  // (and in another line what is proved in part)
+  if (r.status !== "cannot tell" && (h.kind === "rules" || h.kind === "joined" || h.kind === "closed") && at(part.map((g) => g.place.node)) !== said) wrong.push(`proved in part at ${at(part.map((g) => g.place.node)) || "nothing"}, expected ${said || "nothing"}`);
   // a round of the search less than it takes, and the kernel has to see it
-  if (r.status !== "cannot tell" && r.proof.size > 2 && checkSource(program, source, r.proof.size >> 1).fault === undefined) wrong.push("a certificate that is not finished is accepted");
+  if (r.status !== "cannot tell" && r.proof.size > 2 && checkSource(program, source, r.proof.size >> 1, as).fault === undefined) wrong.push("a certificate that is not finished is accepted");
   // every open goal is told, and the way of every value that stands wrong from where it was made
   const all = causes(r).flatMap((c) => [c.goal, ...c.rest]);
   if (all.length !== open.length || new Set(all).size !== open.length) wrong.push(`of ${open.length} open goals ${new Set(all).size} are told`);
@@ -133,7 +142,7 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   if (seen.failed) return { result: r, wrong: [...wrong, `it does not run: ${seen.failed}`] };
   for (const m of compare(r, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have`);
   // (what is written down where code from outside may have got hold of things is as true of a program that has none)
-  const strange = r.lowered.strangers ? r : checkSource(program, source, Infinity, { meets: true, strangers: true });
+  const strange = r.lowered.strangers ? r : checkSource(program, source, Infinity, { ...as, meets: true, strangers: true });
   if (strange.fault) wrong.push(`with code from outside in mind a fault: ${strange.fault}`);
   if (strange !== r && strange.status !== "cannot tell") for (const m of compare(strange, seen).slice(0, 5)) wrong.push(`under Node ${m.where} (${m.at}) was ${m.seen}, which the certificate does not have where code from outside is in mind`);
   if (seen.changed) wrong.push("with its values recorded it does something else");

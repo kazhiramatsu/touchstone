@@ -1,4 +1,4 @@
-// open: 6:9, 8:9, 13:60, 18:61, 20:7, 24:61, 27:44
+// open: 6:9, 6:20, 8:9, 8:19, 13:60, 18:61, 20:7, 24:61, 27:44
 // `function f` and `var f` in one function are one variable, which TypeScript calls an error: it is the function until the `var` has run.
 class A { a = 1; }
 class B { b = 2; }

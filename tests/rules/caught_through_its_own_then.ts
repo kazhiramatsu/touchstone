@@ -1,4 +1,4 @@
-// open: 7:14, 19:9, 23:9
+// open: 7:14, 17:39, 19:9, 21:39, 23:9
 // `catch` and `finally` call the promise's `then`, which may be one that the program has given it: what that gives is
 // what they give.
 class A { a = 1; }

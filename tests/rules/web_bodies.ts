@@ -1,4 +1,4 @@
-// open: 9:7, 14:7, 14:18, 17:7, 19:61, 21:13, 21:42, 23:59, 24:65
+// open: 9:7, 14:7, 14:18, 17:7, 19:61, 21:13, 21:42, 22:13, 22:20, 23:59, 24:65
 // A request copies its headers. A JSON body runs the program before any bytes are kept.
 class A { a = 1; }
 class B { toJSON() { return { text: "ok" }; } }
@@ -26,3 +26,4 @@ const send = Response.json;
 console.log(send(new B()).status, file instanceof Blob, form instanceof FormData);
 const HeaderClass = Headers;
 console.log(headers instanceof HeaderClass);
+// in part: 5:7, 6:7, 6:87, 7:7, 7:29, 8:1, 8:24, 8:50, 9:19, 10:21, 10:39, 10:63, 11:7, 12:1, 13:7, 13:20, 14:18, 15:26, 15:38, 16:7, 17:23, 18:19, 18:53, 19:13, 19:38, 20:7, 21:20, 21:49, 21:81, 21:88, 22:20, 26:13, 27:7

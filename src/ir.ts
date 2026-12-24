@@ -9,7 +9,8 @@ export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
 export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared"];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made];
+export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared";
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
@@ -29,6 +30,10 @@ export type Ty =
   | ["tuple", number[], number | null]
   | ["obj", [string, boolean, number][], number | null]
   | ["fn", number, number[], number | null, number]
+  // (what has been made so: what stands for a type of the library's where nothing says more of the value)
+  | ["made", Made]
+  // (one of these classes itself: `typeof C`)
+  | ["ctor", number[]]
   | ["union", number[]]
   | ["inter", number[]];
 
@@ -291,18 +296,21 @@ export function target(i: Instr): number | undefined {
 }
 
 /** Extract the class IDs when `tid` is a pure class or nullable class union (used by `--tested-casts`). */
-export function classGoals(p: Program, tid: number): number[] | undefined {
+export function classGoals(p: Pick<Program, "types">, tid: number): number[] | undefined {
   const t = p.types[tid];
   if (!t) return undefined;
   if (t[0] === "cls") return t[1];
+  // (an instance whose fields the type says more of)
+  if (t[0] === "inter") { const [c, ...more] = t[1].map((u) => p.types[u]!); return c?.[0] === "cls" && more.every((u) => u[0] === "obj") ? c[1] : undefined; }
   if (t[0] === "union") {
     const cs: number[] = [];
     for (const u of t[1]) {
       const ut = p.types[u];
       if (!ut) return undefined;
       if (ut[0] === "undef" || ut[0] === "null") continue;
-      if (ut[0] === "cls") cs.push(...ut[1]);
-      else return undefined;
+      const its = ut[0] === "cls" || ut[0] === "inter" ? classGoals(p, u) : undefined;
+      if (its === undefined) return undefined;
+      cs.push(...its);
     }
     return cs.length ? [...new Set(cs)].sort((a, b) => a - b) : undefined;
   }
@@ -355,6 +363,8 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
       if (t[3] !== null) ps.push(`...rest: ${formatTy(p, t[3], names, copies, new Set(seen))}[]`);
       return `(${ps.join(", ")}) => ${formatTy(p, t[4], names, copies, new Set(seen))}`;
     }
+    case "made": return t[1] === "outside" ? "something from outside" : `made as ${t[1]}`;
+    case "ctor": return t[1].length ? t[1].map((c) => `typeof ${p.classes[c]!.name}`).join(" | ") : "never";
     case "union": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" | ");
     case "inter": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" & ");
   }

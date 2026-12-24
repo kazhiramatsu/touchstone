@@ -1,4 +1,4 @@
-// open: 6:83, 9:66, 9:142, 10:36, 10:114, 10:186, 12:44, 14:112, 14:126, 14:165, 16:113, 19:56, 19:145, 19:227, 20:67, 22:42, 23:116, 24:98, 27:154
+// open: 6:83, 9:66, 9:142, 10:36, 10:114, 10:186, 12:44, 14:112, 14:126, 14:165, 16:113, 19:56, 19:145, 19:227, 20:67, 22:42, 23:28, 23:116, 24:98, 27:154
 // A tag is called with the texts, one array for each place in the program, and with what stands between them.
 class A { a = "a"; } class B { b = "b"; } class C { c = "c"; } class D { d = "d"; } class E { e = "e"; } class F { f = "f"; }
 const out: any[] = [], say = (v: any): void => { out.push(v); };

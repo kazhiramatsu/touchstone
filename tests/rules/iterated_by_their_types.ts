@@ -78,3 +78,4 @@ class It10 {
 async function main() { for await (const v of new It10()) console.log(v); }
 main();
 }
+// in part: 18:15, 24:17, 54:15, 59:56

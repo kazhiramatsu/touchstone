@@ -8,3 +8,4 @@ if (o.p instanceof A) {
   Reflect.ownKeys(p).length; { const x: A = o.p; console.log(x); }
 }
 { const of: any = { c: new C() }, n = Object.getOwnPropertySymbols(of).length, x: C = of.c; console.log(n, x); }
+// in part: 4:42

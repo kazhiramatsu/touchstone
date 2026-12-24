@@ -18,3 +18,4 @@ say([Object.keys, Object.values].map((f: any) => f(o).length)); say([[1], 2].map
 { const globalThis: any = { Math: { max: () => new D() } }; const y: A = globalThis.Math.max(1); say((y as any).d); }
 { const g = globalThis as unknown as { btoa(s: any): string }; made = undefined; say(g.btoa({ toString: () => { made = new C(); return "t"; } })); if (made instanceof C) { const y: A = made as any; say((y as any).c); } }
 console.log(out);
+// in part: 6:7, 9:7, 9:36, 11:9, 13:22, 14:7

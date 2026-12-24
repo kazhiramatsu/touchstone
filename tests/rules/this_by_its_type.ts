@@ -23,3 +23,4 @@ const loose = {
 } as { n: number; read(): void } & ThisType<Sub>;
 loose.read();
 console.log(out);
+// in part: 19:7, 19:15, 24:1

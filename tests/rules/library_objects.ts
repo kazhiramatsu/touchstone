@@ -21,3 +21,4 @@ const see = (x: any): void => { out += x instanceof A ? "a" : x instanceof B ? "
 { const d: any = new Date(0); if (d.constructor !== Date) { const x: A = d; see(x); } class Own extends Date { override getTime(): any { return b; } } const y: A = new Own(1).getTime() as any; see(y); out += Number(d) + JSON.stringify({ d }).length; }
 setTimeout((x: any) => { const y: A = x; see(y); console.log("", out.length > 0, y instanceof B); }, 1, 5);
 console.log("", out);
+// in part: 18:83

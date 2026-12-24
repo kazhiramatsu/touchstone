@@ -1,4 +1,4 @@
-// open: 7:11, 7:32, 7:53, 7:74, 9:70, 9:179, 10:12, 10:95, 12:90, 13:61
+// open: 7:11, 7:32, 7:53, 7:74, 9:70, 9:179, 10:12, 10:57, 10:95, 12:90, 13:61
 // What the environment is said to have by a bare name is on the global object, where the program may put another thing by the name; and
 // code that nobody has read finds there what the program has put, and may put something there itself.
 import { find, put } from "data:text/javascript,export const find = () => globalThis.kept, put = () => { globalThis.put = 7; };";

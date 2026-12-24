@@ -1,4 +1,4 @@
-// open: 30:7, 31:7, 33:12, 34:7, 35:25
+// open: 30:7, 30:14, 31:7, 31:14, 32:7, 33:1, 33:12, 34:7, 34:14, 34:14, 35:25
 // Per-call generic T goals: separate calls, generic arrow functions, and class instances stay distinct, while unsound generic instantiations are caught.
 class A { a = 1; }
 class B { b = "b"; }

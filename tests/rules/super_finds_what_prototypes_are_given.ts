@@ -1,4 +1,4 @@
-// open: 10:3, 11:3, 12:3, 14:14, 18:1, 18:1, 18:20, 18:47, 22:23, 26:28, 28:49, 30:15, 43:143, 46:7, 46:22
+// open: 10:3, 10:22, 11:3, 11:23, 12:3, 14:14, 17:5, 18:1, 18:20, 18:47, 19:5, 21:5, 22:23, 26:28, 28:49, 30:15, 43:143, 46:7, 46:22
 // What a program stores on a prototype, or defines there, `super` finds in the methods of the classes below: a method put in
 // another's place on the class above or on one above that, and a getter, which runs with the receiver for `this`; also where
 // the getter is defined only after `super` has looked at a prototype that has been given something else. (So it is for what

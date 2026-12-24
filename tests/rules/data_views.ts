@@ -19,3 +19,4 @@ console.log(new Own(buffer));
 // The same buffer through a typed array has elements and through a DataView has none.
 const bytes = new Uint8Array(buffer);
 console.log(bytes[0], (view as any)[0], ArrayBuffer.isView(bytes));
+// in part: 20:7, 21:13

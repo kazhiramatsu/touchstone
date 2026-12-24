@@ -1,4 +1,4 @@
-// open: 26:19, 26:35, 27:22, 28:24, 29:69, 30:108, 31:65, 37:25, 38:34, 38:34, 38:59, 50:7, 50:25, 52:24, 55:85, 59:100, 61:102, 137:5
+// open: 26:19, 26:35, 27:22, 28:24, 29:69, 30:108, 31:65, 37:25, 38:34, 38:34, 38:59, 50:7, 50:25, 52:24, 55:85, 59:7, 59:100, 59:109, 59:109, 61:102
 // What is deleted from a class's prototype its instances find in the class above from then on, or nowhere: a method, a getter,
 // a setter, what the library calls, `super`, the prototype's `constructor`. Where the class has declared nothing of the name
 // nothing changes. An instance is one of its class all the same.

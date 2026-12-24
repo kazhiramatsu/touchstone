@@ -6,3 +6,4 @@ let asked: any = new A();
 const parts: any = { async *[Symbol.asyncIterator](): any { asked = new B(); yield new Uint8Array([65]); } };
 console.log(await new Response(parts).text());
 const x: A = asked;
+// in part: 7:19

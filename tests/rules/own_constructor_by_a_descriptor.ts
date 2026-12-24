@@ -11,3 +11,4 @@ for (const k of ["k", "constructor"]) {
 { const none_: any = Object.getOwnPropertyDescriptor({ a: new D() } as any, "constructor"); if (none_ !== undefined) none_.value(); }
 // A class's prototype has one from the beginning on.
 for (const k of ["constructor"]) { const x: A = new (Object.getOwnPropertyDescriptor(D.prototype, k)!.value)(); console.log(x); }
+// in part: 6:17, 6:73, 10:16, 13:54

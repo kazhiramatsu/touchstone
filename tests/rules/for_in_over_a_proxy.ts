@@ -10,3 +10,4 @@ const h1 = new H(), x1: any = { __proto__: new Proxy({ a: 1 }, { getOwnPropertyD
 if (h1.p === undefined) { for (const k in x1) { } used(h1.p); }
 const h2 = new H(), x2: any = new Proxy({}, { getPrototypeOf() { h2.p = new B(); return null; } }), goes = (): void => { for (const k in x2) { } };
 if (h2.p === undefined) { goes(); used(h2.p); }
+// in part: 9:66

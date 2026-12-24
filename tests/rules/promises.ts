@@ -1,4 +1,4 @@
-// open: 11:9, 11:51, 11:89, 11:99, 12:9, 13:84, 13:115, 14:9, 14:34, 14:44, 14:104, 15:9, 15:86, 16:9, 16:95, 17:9, 17:79, 17:126, 18:9, 19:60, 19:72, 20:9, 22:9, 22:30, 22:61, 25:9, 25:101, 27:9, 28:11, 28:20, 28:84, 28:121, 36:84, 40:7, 40:41
+// open: 11:9, 11:51, 11:89, 11:99, 12:9, 14:44, 15:9, 15:86, 16:9, 16:95, 17:9, 17:79, 17:126, 18:9, 19:60, 19:72, 20:9, 22:9, 22:30, 22:61, 27:9, 28:9, 28:11, 28:20, 28:84, 28:121, 36:84, 40:7, 40:41
 // What an async function returns, what `await` comes out as, what `then`, `catch` and `finally` give on, and what may happen
 // while something waits.
 class A { a: string = "a"; } class B { b: string = "b"; }
@@ -38,3 +38,4 @@ async function swaps(t: S): Promise<void> { await 0; t.e = new B(); }
 async function keeps(t: S): Promise<void> { if (t.e instanceof A) { const x: A = t.e; console.log(x.a); await 0; } }
 main(); waits(s); swaps(s); keeps(new S());
 const top: A = await one(); console.log(top.a);
+// in part: 17:74, 17:92, 17:133

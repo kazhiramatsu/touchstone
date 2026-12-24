@@ -17,7 +17,7 @@ const above: A = Object.getPrototypeOf(Object.create(new B()));
 console.log(w.a, x.a, y.a, z.a, above.a);
 try { throw new B(); } catch (e) { const c: A = e as any; console.log(c.a); }
 /* told:
-the program: 23 goals, 9 proved, 2 never reached, 12 open
+the program: 27 goals, 11 proved, 2 in part, 2 never reached, 12 open
 
   8:7  the variable `w` has to be A
       it can be B
@@ -64,4 +64,9 @@ the program: 23 goals, 9 proved, 2 never reached, 12 open
       it can be null
         made 18:24, `e` 18:31
       and so is open: the object of `.a` 18:71
+
+  proved in part, for the type says more than is asked here:
+  13:14  PropertyDescriptor
+  14:44  IArguments
 */
+// in part: 13:14, 14:44

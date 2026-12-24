@@ -15,3 +15,4 @@ class Entries {
   [Symbol.iterator]() { return [["w", new class { toString() { return "fourth"; } }()]].values(); }
 }
 console.log(new Headers(new Entries() as any).get("w"));
+// in part: 5:7, 6:14, 7:7, 9:7, 12:14, 17:13

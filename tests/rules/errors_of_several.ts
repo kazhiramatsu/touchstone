@@ -33,3 +33,4 @@ const copy: any = structuredClone(one);
 if (copy instanceof AggregateError) { const a: A = copy as any; show(a); }
 const none: B1 = copy.errors;
 show(none, copy instanceof Error);
+// in part: 30:109

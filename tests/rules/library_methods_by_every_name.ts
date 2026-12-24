@@ -11,3 +11,4 @@ for (const f of seen) if (typeof f !== "function") { const x: A = new B() as any
 const web: any = TextEncoder.prototype, coder = new TextEncoder();
 console.log(web.encode.call(coder, "ab").length, Object.getPrototypeOf(coder) === web);
 const held: any = { one: new B() }, x: A = held.one; console.log(x);
+// in part: 6:18, 11:18

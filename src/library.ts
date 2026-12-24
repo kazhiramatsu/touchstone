@@ -79,9 +79,15 @@ export interface Out {
 /** The names of what the library has for functions, be it in its modules, in its classes or for what it makes. */
 export const isTheirName = (k: string): boolean => THEIR_NAMES.has(k);
 const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
-const slot = (o: Out, of: number, k: string): number => {
-  const d = o.temp(), out = o.temp();
-  o.emit(["own", d, of, k]);
+/** What the library keeps under one of its names. As a property it is undefined until something is stored there: here only what has been
+ *  stored counts, and of undefined a mark beside it says that (the lowering writes it, wherever something is stored). */
+export const slot = (o: Out, of: number, k: string): number => {
+  const d = o.temp(), out = o.temp(), any = o.temp(), mark = o.temp(), there = o.temp();
+  o.emit(["own", any, of, k]);
+  o.emit(["assume", d, any, ["typeof", "undefined"], false]);
+  o.emit(["own", mark, of, k + STORED]);
+  o.emit(["assume", there, mark, ["typeof", "undefined"], false]);
+  o.emit(["assume", d, undef(o), ["there", there], true]);
   o.emit(["assume", out, of, ["made", "outside"], true]);
   o.emit(["assume", d, foreign(o), ["there", out], true]);
   return d;
@@ -769,6 +775,10 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["lib", o.temp(), [flatten(o, read(o, options, "transfer"))]]);
   }
   const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
+  // (a hole stays a hole, and what goes through the copy finds undefined there)
+  const lists = o.temp();
+  o.emit(["assume", lists, all, ["arr"], true]);
+  o.emit(["assume", copies, element(o, lists), ["typeof", "undefined"], true]);
   o.emit(["obj", object]);
   o.emit(["defineIndex", object, prim(o, "str"), copies]);
   o.emit(["putNamed", array, copies]);
@@ -1756,6 +1766,8 @@ export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?:
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values";
+/** Behind such a name: that undefined has been stored there. */
+export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
  *  could use.) */
 export const EACH = "(iterator)", HELPER = "(iterator helper)";

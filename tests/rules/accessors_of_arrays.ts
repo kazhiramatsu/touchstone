@@ -29,3 +29,4 @@ used(method.map());
 const some: string = ["", "0"].join(""), worked: any = [];
 Object.defineProperty(worked, some, { get() { return there; } });
 used(worked[0]);
+// in part: 15:6

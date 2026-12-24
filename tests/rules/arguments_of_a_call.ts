@@ -50,3 +50,4 @@ function called(): void {
   let how: any = new A(); try { console.log((arguments as any).callee); } catch { how = new B(); } try { (arguments as any).callee = 1; } catch { how = new B(); } const x: A = how; console.log(x);
 }
 called();
+// in part: 6:51, 6:77, 6:101, 6:153, 8:54, 10:51, 13:58, 15:36, 18:54, 19:24, 21:63, 21:93, 28:38, 29:27, 29:79, 30:21, 30:62, 33:32, 33:94, 34:7, 35:31, 36:52, 36:77, 41:9, 42:28, 46:105

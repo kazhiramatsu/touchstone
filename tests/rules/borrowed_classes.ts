@@ -1,4 +1,4 @@
-// open: 9:7, 10:7, 11:7, 14:44, 14:53, 16:7, 18:7, 19:27, 21:7, 22:7, 22:48, 22:50, 24:7, 25:7, 27:7, 30:7, 137:5
+// open: 9:7, 10:7, 11:7, 14:44, 14:53, 16:7, 18:7, 19:27, 21:7, 22:7, 22:48, 22:50, 24:7, 25:7, 27:7, 30:7
 // The receiver's own method need not be the one that runs.
 class A { a = 1; }
 class B { b = 2; }
@@ -29,3 +29,4 @@ console.log(x, y, z, kept, day, byte, error, doubled, time, yn, map.get());
 try { Map.prototype.set.call(new A(), "k", b); } catch (e) { console.log(e instanceof TypeError); }
 const arbitrary = { valueOf() { return 1; }, toISOString() { return new B(); } };
 console.log(Date.prototype.toJSON.call(arbitrary), Date.prototype.toGMTString.call(date));
+// in part: 23:7, 24:20

@@ -27,3 +27,4 @@ class M { v: P = new A(); read(): P { return this.v; } }
 const taken = { v: new B() as P, read: new M().read };
 out += String((taken.read() as A).a);
 console.log(out);
+// in part: 17:1, 18:7, 18:21, 19:16, 20:8, 20:27

@@ -1,4 +1,4 @@
-// open: 10:10, 10:13, 15:9, 15:21, 15:47, 17:161, 137:5
+// open: 10:10, 10:13, 15:9, 15:21, 15:47, 17:161
 // What a class has beside what is asked of it: each line is one thing that the translation could say otherwise unseen.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -18,3 +18,4 @@ class R { static name: any = { toString(): any { o.q = b; return "R"; } }; } cla
 // a member of a class is not what the type of the class itself says of the name
 const V: { new (): any; x?: A } = class { get x(): any { return b; } get y() { return b; } }; void new V().x; void new V().y; const W: { new (): any; x?: A } = class { get x() { return b; } }; void new W().x;
 console.log("", out);
+// in part: 19:7, 19:133

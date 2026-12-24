@@ -1,4 +1,4 @@
-// open: 6:43, 6:46, 6:49, 14:38, 14:54, 14:68, 15:7, 15:23, 15:90, 15:141, 16:7, 16:23, 20:7, 20:22, 20:35, 20:70, 21:7, 21:31, 21:69, 21:149, 22:28, 22:75, 22:77, 22:103, 22:105, 24:81, 25:107, 25:137, 28:142, 28:163, 28:185, 28:201, 33:28, 33:46, 34:34, 34:70, 37:8, 37:14, 37:20, 37:27, 37:33, 38:7, 38:70, 40:35, 40:72, 40:73, 137:5, 41:104, 42:155
+// open: 6:43, 6:46, 6:49, 14:38, 14:54, 14:68, 15:7, 15:23, 15:90, 15:141, 16:7, 16:23, 20:7, 20:22, 20:35, 20:70, 21:7, 21:31, 21:69, 21:149, 22:28, 22:75, 22:77, 22:103, 22:105, 24:81, 25:107, 25:137, 28:142, 28:163, 28:185, 28:201, 33:28, 33:46, 34:34, 34:70, 37:8, 37:14, 37:20, 37:27, 37:33, 38:7, 38:70, 40:35, 40:72, 40:72, 40:73, 41:104, 42:155
 // A method or an accessor whose name is worked out may stand under every name: in a literal, on a class's prototype, on the class
 // itself. Its getter runs wherever a property is read, its setter where one is stored, and what was there before counts too.
 class A { a = 1; }
@@ -40,3 +40,4 @@ const steps: any = { [Symbol.iterator]() { let i = 0; return { [next]() { return
 for (const step of steps) { const x: A = step; console.log(x); } const [first]: A[] = steps; console.log(first);
 let told: any = new A(); console.log(JSON.stringify({ [toJSON]() { told = this; return 1; } })); const teller: A = told; console.log(typeof teller);
 class Kept extends Map<any, any> { [names.at(-1) + "et"](_k: any, x: any): any { got = x; return this; } } got = new A(); new Kept([[1, new B()]]); const put: A = got; console.log(put);
+// in part: 6:89, 6:106, 40:72

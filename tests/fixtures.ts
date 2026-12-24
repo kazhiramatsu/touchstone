@@ -12,7 +12,7 @@ import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 
 const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
-const count = { proved: 0, open: 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0, "otherwise in Node": 0 };
+const count = { proved: 0, open: 0, "in part": 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0, "otherwise in Node": 0 };
 const why = new Map<string, number>(), faults: string[] = [];
 let goals = 0, proved = 0, values = 0;
 interface Made { is?: keyof typeof count; also?: (keyof typeof count)[]; says: string[]; why?: string[]; fault?: string; goals?: number; proved?: number; values?: number }

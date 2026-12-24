@@ -6,7 +6,8 @@
 // tests/open     programs whose types say something else than what stands there (garnet's open cases, and what was found
 //                since): each is reported as tests/open/expected.txt has it. --write writes that file anew.
 // tests/closed   the same programs mended: every goal is proved.
-// tests/rules    one program for each thing the rules say, all goals proved or open as their first line says.
+// tests/rules    one program for each thing the rules say, all goals proved or open as their first line says
+//                (and proved in part as `// in part:` says at the end). `// as a library`: checked with --library.
 // tests/joined   the same for programs of several modules. (bundle.ts: each does what its modules do, with the same types.)
 // tests/refused  programs with something there is no rule for, at the places their first line says. Each refusal that is
 //                written in the lowering has to be met by one of them: one that is lost makes what it stood for invisible.
@@ -164,8 +165,11 @@ piece("tables of whole numbers", () => {
   // what the command answers, whatever goes wrong: [arguments, exit status, what it prints]
   const open = "open/wrong_downcast_to_parameter.ts", refused = "refused/forms.ts", closed = "closed/wrong_downcast_to_parameter.ts", deep = "commands/nested_too_deeply.ts";
   const commands: [string[], number, RegExp, Record<string, string>?][] = [
-    [["check", closed], 0, /goals, \d+ proved$/m], [["check", open], 1, /the cast `p as A` has to be A/], [["check", refused], 3, /cannot tell/],
+    [["check", closed], 0, /goals, \d+ proved(, \d+ never reached)?$/m], [["check", open], 1, /the cast `p as A` has to be A/], [["check", refused], 3, /cannot tell/],
     [["check", closed, open, refused], 3, /proved[^]*has to be A[^]*cannot tell/], [["check", "--observe", closed], 0, /all of them expected/],
+    // (undefined for a text is no class's matter, and what is no class's is)
+    [["check", "commands/undefined_for_a_text.ts"], 1, /has to be string/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
+    [["check", "--library", "rules/as_a_library_and_its_fields.ts"], 1, /has to be 1[^]*as long as whoever calls it/], [["check", "commands/proved_in_part.ts"], 1, /in part[^]*says more than is asked here/],
     [["check", deep], 3, /nested too deeply/], [["ir", deep], 3, /no answer.*nested too deeply/], [["info", `${deep}:2:7`], 3, /no answer.*nested too deeply/], [["check", closed], 3, /the kernel does not run/, { TOUCHSTONE_KERNEL: "/nowhere" }],
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],
     [["ir", closed], 0, /class B extends P/], [["info", `${open}:900:1`], 2, /no such place/], [["info", open], 2, /Exit status/],

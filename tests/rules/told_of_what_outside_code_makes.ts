@@ -16,7 +16,7 @@ the program: 6 goals, 1 proved, 2 never reached, 3 open
         made 5:14
       and so is open: the object of `.a` 6:13
 
-  4:16  the object of `.exec()` has to be object
+  4:16  the object of `.exec()` has to be RegExp
       it can be undefined
         made 4:16
       it can be null

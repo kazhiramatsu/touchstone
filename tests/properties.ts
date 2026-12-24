@@ -66,7 +66,7 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
-  return { seen, nodes, way: proof.way, as: { meets: l.meets, strangers: l.strangers, puts: l.puts, ...(as.probe === undefined ? {} : { probe: as.probe }) }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
+  return { seen, nodes, way: proof.way, as: { meets: l.meets, strangers: l.strangers, puts: l.puts }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };
 }
 /** Where `b` lacks a value that `a` has at the same one of the two lists of expressions; with `same`, also the other way
  *  round. (Any text has each in it, and it depends on which came first whether both are told.) */
@@ -121,21 +121,21 @@ const tally = { programs: 0, answered: 0, expressions: 0 };
 function ofPrograms(seed: number): void {
   const r = new Random(seed * 7 + 3), text = new Maker(new Random(seed)).program();
   tally.programs++;
-  const plain = printed(parse(text), () => (root) => root), all = values(plain, Infinity, { probe: false });
+  const plain = printed(parse(text), () => (root) => root), all = values(plain);
   // (a program with a gap says nothing of the first and the last; its beginning may still be answered for)
   if (all) {
     tally.answered++;
     tally.expressions += all.seen.length;
     // (one of the two may just have had room to tell its calls apart, and the other not: then none are told apart in either)
     const alike = (it: string, of: "seen" | "nodes"): string | undefined => {
-      const b = values(it, Infinity, { probe: false }), [x, y] = !b || b.way === all.way ? [all, b] : [values(plain, 0, { probe: false }), values(it, 0, { probe: false })];
+      const b = values(it), [x, y] = !b || b.way === all.way ? [all, b] : [values(plain, 0), values(it, 0)];
       return x && y ? lacks(x, y, of, true) : "something has no rule";
     };
     const e = alike(erased(text), "nodes");
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);
     const other = rewritten(text, r), w = alike(other, "seen");
     if (w) fail(`seed ${seed}: written in another way ${w}`, `${plain}\n// ----- and the other way:\n${other}`);
-    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), more = values(plain, 0, { meets: true, probe: false }), less = values(first, 0, more?.as ?? { meets: true, probe: false }), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
+    const lines = text.split("\n"), first = lines.slice(0, 3 + r.below(lines.length - 3)).concat("export {};").join("\n"), more = values(plain, 0, { meets: true }), less = values(first, 0, more?.as ?? { meets: true }), m = !more ? undefined : less ? lacks(less, more, "seen", false) : "something has no rule";
     if (m) fail(`seed ${seed}: with more statements after it ${m}`, `${first}\n// ----- and then:\n${lines.slice(first.split("\n").length - 1).join("\n")}`);
   }
 }

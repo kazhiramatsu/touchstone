@@ -12,3 +12,4 @@ class K { static x = 1; }
 const through: any = new Proxy(K, { defineProperty(t, k, d) { return Reflect.defineProperty(t, k, d); } });
 for (const k of told) Object.defineProperty(through, k, { value: yes });
 if (b instanceof K) used(b as any);
+// in part: 12:58

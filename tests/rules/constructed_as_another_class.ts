@@ -1,5 +1,5 @@
-// open: 5:1, 8:1, 8:14, 8:38, 8:54, 9:1, 9:28, 9:59, 10:15, 11:1, 11:24, 11:55, 12:9, 13:9, 17:29
-// tested: ; open: 5:1, 8:1, 8:14, 8:38, 8:54, 9:1, 9:28, 9:59, 10:15, 11:1, 11:24, 11:55, 12:9, 12:10, 13:9, 13:10, 17:29
+// open: 5:1, 8:1, 8:14, 8:38, 8:54, 9:1, 9:28, 9:59, 10:15, 11:1, 11:24, 11:40, 11:55, 12:9, 13:9, 17:29
+// tested: ; open: 5:1, 8:1, 8:14, 8:38, 8:54, 9:1, 9:28, 9:59, 10:15, 11:1, 11:24, 11:40, 11:55, 12:9, 12:10, 13:9, 13:10, 17:29
 // With a third argument `Reflect.construct` makes an object that inherits from what stands under `prototype` there, from its beginning on:
 // in the constructor `this` is an instance of the other class already.
 class A { a = 1; }

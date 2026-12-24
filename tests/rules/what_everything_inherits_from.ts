@@ -1,4 +1,4 @@
-// open: 13:13, 13:96, 18:7, 19:7, 21:7, 22:7, 22:42, 24:7, 25:7, 30:7, 31:25, 32:7
+// open: 18:7, 19:7, 21:7, 22:7, 22:42, 24:7, 25:7, 30:7, 31:25, 32:7
 // What everything inherits from, as a value: compared, read, passed on, and borrowed from, by its own name as by
 // `Object.getPrototypeOf([])`.
 class A { a = 1; }
@@ -31,3 +31,4 @@ const given: A = kept;
 String.prototype.concat({ toString() { told = new B(); return ""; } } as any);
 const asked: A = told;
 console.log(given, asked);
+// in part: 9:55, 13:13, 13:97

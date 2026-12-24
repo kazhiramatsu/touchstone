@@ -35,28 +35,6 @@ structure Prim where
 def Prim.int (q : Prim) : Option Int :=
   if q.kind = .num then q.text.toInt?.filter (·.natAbs ≤ 9007199254740992) else none
 
-/-- What a declared TypeScript type asks of a value.
-Types live in `Program.types`, referenced by `TypeId` so recursive interfaces are finite graphs. -/
-inductive Ty where
-  | any
-  | never
-  | undef
-  | null
-  | object
-  | prim (k : PKind)
-  | lit (q : Prim)
-  /-- Nominal class instances (optional `shape` describes declared members for external `typed` values). -/
-  | cls (cs : List ClassId) (shape : Option TypeId := none)
-  | arr (elem : TypeId)
-  | tuple (elems : List TypeId) (rest : Option TypeId)
-  /-- Structural object/interface type: `(name, optional, propType)` and optional index signature value type. -/
-  | obj (props : List (Key × Bool × TypeId)) (index : Option TypeId)
-  /-- Function type `(this: thisTy, ...params, ...rest) => ret`. -/
-  | fn (thisTy : TypeId) (params : List TypeId) (rest : Option TypeId) (ret : TypeId)
-  | union (ts : List TypeId)
-  | inter (ts : List TypeId)
-  deriving BEq, DecidableEq, Repr
-
 /-- What a value may be that no test of a program's tells, and that the library has to know. -/
 inductive Made where
   | outside
@@ -75,6 +53,32 @@ inductive Made where
   /-- one of the library's own things, into which others look -/
   | shared
   deriving DecidableEq, Repr
+
+/-- What a declared TypeScript type asks of a value.
+Types live in `Program.types`, referenced by `TypeId` so recursive interfaces are finite graphs. -/
+inductive Ty where
+  | any
+  | never
+  | undef
+  | null
+  | object
+  | prim (k : PKind)
+  | lit (q : Prim)
+  /-- Nominal class instances (optional `shape` describes declared members for external `typed` values). -/
+  | cls (cs : List ClassId) (shape : Option TypeId := none)
+  | arr (elem : TypeId)
+  | tuple (elems : List TypeId) (rest : Option TypeId)
+  /-- Structural object/interface type: `(name, optional, propType)` and optional index signature value type. -/
+  | obj (props : List (Key × Bool × TypeId)) (index : Option TypeId)
+  /-- Function type `(this: thisTy, ...params, ...rest) => ret`. -/
+  | fn (thisTy : TypeId) (params : List TypeId) (rest : Option TypeId) (ret : TypeId)
+  /-- What has been made so (`isMade`): what stands for a type of the library's where nothing says more of the value. -/
+  | made (m : Made)
+  /-- One of these classes itself, not an instance: `typeof C`. -/
+  | ctor (cs : List ClassId)
+  | union (ts : List TypeId)
+  | inter (ts : List TypeId)
+  deriving BEq, DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, and `x >= n`. -/
 inductive Numeric where

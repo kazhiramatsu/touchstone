@@ -7,7 +7,7 @@ const x: A = wrong[0], y: A = new A().next().next();
 void x.a; void y;
 
 /* told:
-the program: 11 goals, 9 proved, 2 open
+the program: 13 goals, 11 proved, 2 open
 
   6:7  the variable `x` has to be A
       it can be undefined
@@ -121,8 +121,26 @@ the program: 11 goals, 9 proved, 2 open
   {
    "at": "6:31",
    "to": "6:45",
+   "kind": "answer",
+   "name": "new A().next()",
+   "asks": "A",
+   "verdict": "proved",
+   "strays": []
+  },
+  {
+   "at": "6:31",
+   "to": "6:45",
    "kind": "receiver",
    "name": ".next()",
+   "asks": "A",
+   "verdict": "proved",
+   "strays": []
+  },
+  {
+   "at": "6:31",
+   "to": "6:52",
+   "kind": "answer",
+   "name": "new A().next().next()",
    "asks": "A",
    "verdict": "proved",
    "strays": []

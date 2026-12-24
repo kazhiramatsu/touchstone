@@ -17,7 +17,8 @@ generic_load_as_T.ts
   12:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   12:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
   12:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
-  16:7 variable loaded: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
+  16:7 variable loaded: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44 (a consequence)
+  16:16 answer load<A>('{"pad":"a string of more than a few units","items":[7,8,9]}'): a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
   20:7 variable t: the array made at 20:23
   21:1 receiver .reverse(): the array made at 20:23 (a consequence)
   22:73 receiver .items: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44 (a consequence)
@@ -38,7 +39,8 @@ generic_load_push.ts
   16:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   16:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
   16:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
-  18:7 variable c: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
+  18:7 variable c: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
+  18:11 answer load<Config>('{"names":["a","b"],"level":3}'): a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
 
 in_narrowing_and_guard.ts
   13:55 receiver .items: the object made at 9:16
@@ -63,7 +65,8 @@ overload_answers_class.ts
   16:15 parameter a: the object made at 9:22 (a consequence)
   18:36 receiver .items: the object made at 9:22 (a consequence)
   21:1 result result: one of the library's own things, something from outside the program, undefined, null
-  22:9 variable x: the object made at 9:22
+  22:9 variable x: the object made at 9:22 (a consequence)
+  22:13 answer pick("a"): the object made at 9:22
   23:47 receiver .items: the object made at 9:22 (a consequence)
   23:85 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   23:85 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
@@ -104,6 +107,7 @@ sibling_store_past_the_end.ts
   26:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   26:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
   28:23 receiver .first(): undefined (a consequence)
+  28:23 answer victim.first(): undefined (a consequence)
   28:61 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   28:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   28:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol

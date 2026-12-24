@@ -12,6 +12,8 @@ import { withTests } from "./write.ts";
 
 const USAGE = `touchstone check FILE...     what each typed place in the program can hold
   --library                  assume exported functions, classes, and APIs are called externally with typed arguments
+  --classes                  ask only which class it is of what is typed by classes: undefined and null go through as any of
+                             them, and nothing else is asked for
   --project=PATH             use a specific tsconfig.json (default: auto-discover when FILE is included)
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
@@ -23,7 +25,7 @@ touchstone info FILE:L:C     what can stand at the expression or the declaration
 touchstone ir FILE           the program as the checker sees it
 
 FILE is TypeScript (.ts, .mts, .tsx), and is taken as an ES module.
-Exit status: 0 no goal is open, 1 a goal is open, 2 called wrongly, 3 cannot tell, or the comparison found a fault.`;
+Exit status: 0 all is proved, 1 a goal is open or proved in part, 2 called wrongly, 3 cannot tell, or the comparison found a fault.`;
 
 /** Why the file is none that can be checked. (A `.cts` file is another kind of module, where a plain call's `this` is the
  *  global object.) */
@@ -94,11 +96,11 @@ function checked(f: string, flags: Set<string>, out: unknown[]): number {
   const path = resolve(f);
   const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const r = check(path, Infinity, { tested: flags.has("--tested-casts"), library: flags.has("--library") }, proj !== undefined ? { tsconfig: resolve(proj) } : undefined), o = flags.has("--observe") ? observe(r) : undefined;
+    const r = check(path, Infinity, { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes") }, proj !== undefined ? { tsconfig: resolve(proj) } : undefined), o = flags.has("--observe") ? observe(r) : undefined;
     if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
     else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
     const to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length), wrote = to === undefined ? 0 : write(r, to);
-    return wrote || (r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" ? 1 : 0);
+    return wrote || (r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0);
   } catch (e) {
     const why = stopped(e);
     if (flags.has("--json")) out.push({ file: path, status: "cannot tell", fault: why, gaps: [], goals: [] });
@@ -114,7 +116,7 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => command !== "check" || !(["--observe", "--json", "--tested-casts", "--library"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
+  if (files.length === 0 || [...flags].some((f) => command !== "check" || !(["--observe", "--json", "--tested-casts", "--library", "--classes"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
   const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
   const projects = [...flags].filter((f) => f.startsWith(PROJECT));
   if (to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();

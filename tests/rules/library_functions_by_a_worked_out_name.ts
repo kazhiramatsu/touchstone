@@ -8,3 +8,4 @@ const O: any = ({}).constructor, freeze = O.freeze, seal = O["seal"], name = "pr
 { const x: E = freeze(new F()); console.log(x); }
 { const x: G = seal(new H()); console.log(x); }
 { const x: B = Object[name](new A()) as any; console.log(x); }
+// in part: 10:16

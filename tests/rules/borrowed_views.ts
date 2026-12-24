@@ -11,3 +11,4 @@ const first: A = encoded[0] as any;
 const decoded: A = TextDecoder.prototype.decode.call(new TextDecoder(), encoded, { get stream() { return false; } }) as any;
 console.log(n, first, decoded);
 try { Int32Array.prototype.fill.call(new A() as any, 1); } catch (e) { console.log(e instanceof TypeError); }
+// in part: 4:7, 5:7, 8:14, 9:7, 10:18

@@ -1,4 +1,4 @@
-// open: 5:29, 9:14, 9:31
+// open: 5:29, 9:14, 9:31, 10:17
 // Every A is made with an `f` of its own, but one of them loses it, by a name that is worked out: then what the prototype has is found.
 class B { b = 1; hi(): number { return this.b; } }
 class C { c = 1; hi(): number { return this.c; } }

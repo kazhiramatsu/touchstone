@@ -1,4 +1,4 @@
-// open: 20:1, 21:1, 22:1, 24:1, 25:96, 25:127, 26:1, 27:1, 28:73, 29:1, 30:1, 34:30, 36:13
+// open: 20:1, 21:1, 22:1, 24:1, 25:96, 25:127, 26:1, 27:1, 28:73, 29:1, 30:1, 31:129, 34:30, 36:13, 36:13
 // What a test has let through of a property is what is read of it behind, where nothing can have changed it since.
 class A { kind: number = 1; text: string = "a"; next: any = undefined; }
 class B { kind: number = 2; b: string = "b"; }

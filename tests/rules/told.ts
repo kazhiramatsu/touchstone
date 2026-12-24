@@ -1,4 +1,4 @@
-// open: 8:5, 12:7, 12:44, 12:99, 15:7, 16:7, 16:20, 16:32, 16:44, 16:56, 16:68, 16:80, 17:7, 18:7, 18:21, 18:33, 18:45, 18:57, 18:69, 20:5, 20:14, 20:34, 20:59, 22:7, 22:32, 24:7, 25:9, 29:15, 29:36, 29:41, 29:50, 31:55, 31:73, 31:73, 31:74, 31:124, 31:124, 31:125
+// open: 4:93, 8:5, 12:7, 12:44, 12:99, 15:7, 16:7, 16:20, 16:32, 16:44, 16:56, 16:68, 16:80, 17:7, 18:7, 18:21, 18:33, 18:45, 18:57, 18:69, 20:5, 20:14, 20:34, 20:59, 22:7, 22:32, 24:7, 25:9, 25:9, 29:15, 29:36, 29:41, 29:50, 31:55, 31:73, 31:73, 31:74, 31:124, 31:124, 31:125
 // What is said of an open goal: every value that can stand there, by which way it came, and which goals are open because
 // of it. The comment at the end has it word for word.
 class A { a: string = "a"; [other: string]: any; } class Box<T> { v: T | undefined; } const box: Box<A> = new Box<A>();
@@ -32,7 +32,7 @@ const typed: (x: A) => void = (_x: any) => { }; typed(made); list[0].a; (list as
 console.log(typeof taken, typeof v);
 
 /* told:
-the program: 62 goals, 21 proved, 3 never reached, 38 open
+the program: 62 goals, 19 proved, 3 never reached, 40 open
 
   15:7  the variable `far` has to be A
       it can be undefined
@@ -47,6 +47,11 @@ the program: 62 goals, 21 proved, 3 never reached, 38 open
       it can be B
         made 6:19, `made` 6:7, an element 14:17, `x1` 14:7, an element 14:52, `x3` 14:42, kept in .x3 14:87, `x5` 14:77
       and so are open: the variable `z1` 18:7; the variable `z2` 18:21; the variable `z3` 18:33; the variable `z4` 18:45; the variable `z5` 18:57; the variable `z6` 18:69
+
+  4:93  the variable `box` has to be Box<A>
+      it can be Box
+        made 4:107
+      and so is open: the object of `[...] =` 25:9
 
   20:5  the variable `two` has to be A
       it can be B

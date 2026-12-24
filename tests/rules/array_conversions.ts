@@ -1,4 +1,4 @@
-// open: 6:61, 12:15, 12:66, 13:9, 14:17, 17:31, 18:37
+// open: 6:61, 7:11, 12:15, 12:66, 13:9, 14:17, 17:31, 18:37
 // The arguments that give an index or a text run code of their own.
 class A { a = 1; }
 const xs: any[] = [new A()];
@@ -16,3 +16,4 @@ xs.flat(new class { valueOf() { return 1; } }() as any);
 console.log(bytes[0], bytes[1], [[new class { toString() { return "x"; } }()]].toString());
 console.log(xs.hasOwnProperty(new class { toString() { return "0"; } }() as any));
 console.log(xs.propertyIsEnumerable(new class { toString() { return "0"; } }() as any));
+// in part: 5:7, 6:1, 7:1, 16:13, 16:23

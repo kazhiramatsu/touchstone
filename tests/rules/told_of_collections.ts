@@ -1,4 +1,4 @@
-// open: 7:46, 8:7, 8:29, 8:67, 8:70, 9:7, 9:9, 9:23, 9:24, 10:3, 12:7, 12:17, 12:35, 12:64, 12:104, 13:79, 13:113, 13:142, 14:12, 14:33, 14:43, 15:3, 15:5, 15:10, 16:49, 16:70, 17:7, 17:38, 17:90, 17:128
+// open: 7:46, 8:7, 8:18, 8:29, 8:67, 8:70, 9:7, 9:9, 9:23, 9:24, 10:3, 12:7, 12:17, 12:35, 12:64, 12:104, 13:79, 13:113, 13:142, 14:12, 14:33, 14:43, 15:3, 15:5, 15:10, 16:49, 16:70, 17:7, 17:38, 17:90, 17:128
 // What is said of a value that came through a collection or a pattern: by the place where it was taken out, and nothing of
 // how the collection is written here.
 class A { a: string = "a"; }
@@ -17,23 +17,23 @@ const n: Map<any, any> = new Map([["k", bad]]), got: A = n.get("k"), copied: A =
 const deep: A = [...[...[bad]]][0]!, helper: A = (n.values() as any).map((x: any) => x), step: A = (n.values() as any).next(), chain: A = new Set([...n.values()]).values().next().value;
 
 /* told:
-the program: 59 goals, 24 proved, 5 never reached, 30 open
+the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open
+
+  7:46  the argument `value` has to be A
+      it can be B
+        made 6:18, `bad` 6:7
+      and so are open: what comes of `m.get(1)` 8:18; the parameter `v` 14:12
 
   13:79  the variable `l` has to be L
       it can be B
         made 6:18, `bad` 6:7
       and so are open: the object of `[Symbol.iterator]()` 13:113; the object of `[Symbol.iterator]()` 13:142
 
-  7:46  the argument `value` has to be A
-      it can be B
-        made 6:18, `bad` 6:7
-      and so is open: the parameter `v` 14:12
-
   8:7  the variable `value` has to be A
       it can be undefined
-        made 8:18
+        made 8:18, `m.get(1)` 8:18
       it can be B
-        made 6:18, `bad` 6:7, `value` 7:46, a value 8:18
+        made 6:18, `bad` 6:7, `value` 7:46, a value 8:18, `m.get(1)` 8:18
 
   8:29  the variable `key` has to be A
       it can be undefined
@@ -85,7 +85,7 @@ the program: 59 goals, 24 proved, 5 never reached, 30 open
 
   12:35  the variable `each` has to be A
       it can be an iterator of the library's
-        made 12:45
+        made 12:45, `m.values()` 12:45
 
   12:64  the variable `all` has to be A
       it can be an array that the library makes
@@ -146,4 +146,8 @@ the program: 59 goals, 24 proved, 5 never reached, 30 open
         made 17:139
       it can be B
         made 6:18, `bad` 6:7, an element 17:148, a value 17:148, an element 17:139, a value 17:139
+
+  proved in part, for the type says more than is asked here:
+  8:76, 12:21  IteratorResult<[any, A], undefined>
 */
+// in part: 8:76, 12:21

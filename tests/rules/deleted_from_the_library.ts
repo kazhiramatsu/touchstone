@@ -22,3 +22,4 @@ if (o.tag === utc) { const x: A = o.v; console.log(x); }
 const max: any = Math.max;
 if (o.tag === max) { const x: A = o.v; console.log(x); }
 console.log(typeof hypot, typeof cbrt, typeof utc, typeof max);
+// in part: 18:18

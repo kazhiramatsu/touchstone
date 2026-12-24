@@ -18,3 +18,4 @@ const { get, set }: any = Object.getOwnPropertyDescriptor(o, "v"), again: A = ge
 const there: any = Object.getOwnPropertyDescriptors(o), from: A = there.v.get.call(1); console.log(from);
 // a descriptor's own getter runs when it is looked at
 let looked: any = new A(); Object.defineProperty({ }, name, { get value() { looked = new B(); return 1; } }); const l: A = looked; console.log(l);
+// in part: 5:57

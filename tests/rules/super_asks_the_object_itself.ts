@@ -1,4 +1,4 @@
-// open: 6:14
+// open: 5:57, 6:14
 // `super.hasOwnProperty(k)` finds the library's function, which asks the object itself: a program can put another above it.
 class B { b = 1; }
 class A { a = 1; }

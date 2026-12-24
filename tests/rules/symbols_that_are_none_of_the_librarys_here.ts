@@ -13,3 +13,4 @@ const odd: any = { [Symbol.species]: new D() };
 // What a function that nobody has read has for `prototype` is something from outside, by whatever name.
 class F { f = 6; } class G { g = 7; }
 { const p: any = WeakRef.prototype; p.extra = new F(); const x: G = (new WeakRef({}) as any).extra; console.log(x); }
+// in part: 12:16

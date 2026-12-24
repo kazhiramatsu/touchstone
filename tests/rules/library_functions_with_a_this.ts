@@ -27,3 +27,4 @@ s.add.call(t, new B()); for (const x of t) { const b12: A = x; void b12; } s.for
 const it: any = [new B()].values(), b13: A = it.next.call(it).value, p: any = Promise.resolve(new B());
 p.then.call(p, (x: any) => { const b14: A = x; console.log(b14 instanceof B); });
 console.log([a1, a2, a3].every((x) => x instanceof A), [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b13].every((x: any) => x instanceof B));
+// in part: 7:40, 7:119

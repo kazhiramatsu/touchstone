@@ -1,4 +1,4 @@
-// open: 8:9, 14:17, 20:7, 20:11, 20:12, 22:4, 22:17, 22:29, 24:14, 24:41, 31:26, 31:34, 35:14, 35:30, 39:37
+// open: 8:9, 14:17, 20:7, 20:11, 20:12, 22:4, 22:17, 22:29, 24:14, 24:14, 24:41, 31:26, 31:34, 35:14, 35:30, 39:37
 // What the library hands on: what an async generator's `next(v)` is handed, the text and the other argument that
 // `replace` gives an object's method under a symbol, the listener of an event that is no error, and the promise that
 // `rejectionHandled` gives its listener.
