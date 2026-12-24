@@ -5294,6 +5294,25 @@ class Lowering {
     }
   }
 
+  /** After a plain assignment `x = rhs` to a local variable, `x` in `rest` holds `rhs` until the next assignment. */
+  private refineWritten(s: ts.ExpressionStatement, rest: readonly ts.Statement[]): void {
+    let e: ts.Expression = s.expression;
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.EqualsToken) return;
+    let l: ts.Expression = e.left;
+    while (ts.isParenthesizedExpression(l)) l = l.expression;
+    if (!ts.isIdentifier(l)) return;
+    const sym = this.symbol(l), q = sym ? this.variables.get(key(sym)) : undefined;
+    if (q === undefined || this.pathOf.has(q) || !this.isRead(q, rest)) return;
+    const rhs = this.valueOf.get(e.right);
+    if (rhs === undefined) return;
+    const until = this.holds(q, [], rest);
+    if (until === undefined) return;
+    const copy = this.temp(e.right);
+    this.emit(["copy", copy, rhs], e.right);
+    this.refined.push({ place: q, copy, until, from: 0, tests: [s], region: rest, chosen: false, tells: false });
+  }
+
   /** `known`: how much of `refined` holds where the block begins. A function declared in it can be called from there on,
    *  before any test that stands above its text. */
   private block(ss: readonly ts.Statement[], known = this.refined.length): void {
@@ -5303,6 +5322,7 @@ class Lowering {
       this.statement(s);
       // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
       const rest = ss.slice(i + 1);
+      if (rest.length && ts.isExpressionStatement(s)) this.refineWritten(s, rest);
       if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
         const then = leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
@@ -5439,6 +5459,259 @@ class Lowering {
     }
   }
 
+  private definitelyAssigned(d: ts.VariableDeclaration, l: ts.VariableDeclarationList): boolean {
+    if ((l.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Let || d.initializer || !ts.isIdentifier(d.name)) return false;
+    if (this.generator !== undefined || this.waiting !== undefined) return false;
+    const stmt = l.parent;
+    if (!ts.isVariableStatement(stmt) || modified(stmt, K.ExportKeyword)) return false;
+    const scope = stmt.parent;
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return false;
+    const sym = this.checker.getSymbolAtLocation(d.name);
+    if (!sym || key(sym) !== d || !this.assigned.get(d)?.length) return false;
+    const stmtIdx = scope.statements.indexOf(stmt);
+    if (stmtIdx < 0) return false;
+
+    const readsOrCaptures = (n: ts.Node): boolean => {
+      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return false;
+      if (ts.isIdentifier(n)) {
+        const p = n.parent;
+        if (ts.isPropertyAccessExpression(p) && p.name === n) return false;
+        if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isAccessor(p)) && p.name === n) return false;
+        if ((ts.isBreakStatement(p) || ts.isContinueStatement(p) || ts.isLabeledStatement(p)) && p.label === n) return false;
+        return this.symbol(n) === sym;
+      }
+      return ts.forEachChild(n, (c) => readsOrCaptures(c) || undefined) === true;
+    };
+    // Later declarators in the same `let x, y = ...` list run before the next statement.
+    const declIdx = l.declarations.indexOf(d);
+    for (let i = declIdx + 1; i < l.declarations.length; i++) if (readsOrCaptures(l.declarations[i]!)) return false;
+    // Statements before `let x;` (and any hoisted function declaration anywhere in `scope`) may run before assignment.
+    for (let i = 0; i < stmtIdx; i++) if (readsOrCaptures(scope.statements[i]!)) return false;
+    const hasHoistedFnRef = (n: ts.Node): boolean => {
+      if (ts.isFunctionDeclaration(n) && n.body !== undefined) return readsOrCaptures(n.body) || n.parameters.some(readsOrCaptures);
+      if (isFunction(n) || ts.isClassLike(n)) return false;
+      return ts.forEachChild(n, (c) => hasHoistedFnRef(c) || undefined) === true;
+    };
+    if (hasHoistedFnRef(scope)) return false;
+
+    type DefState = {
+      ok: boolean;
+      fall: boolean;
+      fallDef: boolean;
+      brk: boolean;
+      brkDef: boolean;
+      cont: boolean;
+      brkLabels: Map<string, boolean>;
+      contLabels: ReadonlySet<string>;
+    };
+    const BAD: DefState = { ok: false, fall: true, fallDef: false, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() };
+    const norm = (def: boolean): DefState => ({ ok: true, fall: true, fallDef: def, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() });
+    const mergeLabels = (a: Map<string, boolean>, b: Map<string, boolean>): Map<string, boolean> => {
+      if (!a.size) return new Map(b);
+      if (!b.size) return new Map(a);
+      const out = new Map(a);
+      for (const [k, v] of b) out.set(k, (out.get(k) ?? true) && v);
+      return out;
+    };
+    const mergeDef = (a: DefState, b: DefState): DefState => {
+      if (!a.ok || !b.ok) return BAD;
+      return {
+        ok: true,
+        fall: a.fall || b.fall,
+        fallDef: (!a.fall || a.fallDef) && (!b.fall || b.fallDef),
+        brk: a.brk || b.brk,
+        brkDef: (!a.brk || a.brkDef) && (!b.brk || b.brkDef),
+        cont: a.cont || b.cont,
+        brkLabels: mergeLabels(a.brkLabels, b.brkLabels),
+        contLabels: unionSet(a.contLabels, b.contLabels),
+      };
+    };
+    const unwrapParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
+    const checkExpr = (e: ts.Expression, before: boolean): { ok: boolean; after: boolean } => {
+      if (before) return { ok: true, after: true };
+      const b = unwrapParens(e);
+      if (ts.isBinaryExpression(b) && b.operatorToken.kind === K.EqualsToken) {
+        const left = unwrapParens(b.left);
+        if (ts.isIdentifier(left) && this.symbol(left) === sym) {
+          const rhs = checkExpr(b.right, false);
+          return rhs.ok ? { ok: true, after: true } : { ok: false, after: false };
+        }
+      }
+      return readsOrCaptures(e) ? { ok: false, after: false } : { ok: true, after: false };
+    };
+    const checkList = (ss: readonly ts.Statement[], before: boolean): DefState => {
+      let cur = norm(before);
+      for (const s of ss) {
+        if (!cur.fall) break;
+        const st = checkStmt(s, cur.fallDef);
+        if (!st.ok) return BAD;
+        cur = {
+          ok: true,
+          fall: st.fall,
+          fallDef: st.fallDef,
+          brk: cur.brk || st.brk,
+          brkDef: (!cur.brk || cur.brkDef) && (!st.brk || st.brkDef),
+          cont: cur.cont || st.cont,
+          brkLabels: mergeLabels(cur.brkLabels, st.brkLabels),
+          contLabels: unionSet(cur.contLabels, st.contLabels),
+        };
+      }
+      return cur;
+    };
+    const checkStmt = (s: ts.Statement, before: boolean): DefState => {
+      if (before) {
+        const e = exits(s);
+        return {
+          ok: true,
+          fall: e.fall,
+          fallDef: true,
+          brk: e.brk,
+          brkDef: true,
+          cont: e.cont,
+          brkLabels: new Map([...e.brkLabels].map((k) => [k, true])),
+          contLabels: e.contLabels,
+        };
+      }
+      switch (s.kind) {
+        case K.ReturnStatement:
+        case K.ThrowStatement: {
+          const expr = (s as ts.ReturnStatement | ts.ThrowStatement).expression;
+          if (expr && readsOrCaptures(expr)) return BAD;
+          return { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() };
+        }
+        case K.BreakStatement: {
+          const lbl = (s as ts.BreakStatement).label;
+          return lbl
+            ? { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map([[lbl.text, false]]), contLabels: new Set() }
+            : { ok: true, fall: false, fallDef: true, brk: true, brkDef: false, cont: false, brkLabels: new Map(), contLabels: new Set() };
+        }
+        case K.ContinueStatement: {
+          const lbl = (s as ts.ContinueStatement).label;
+          return lbl
+            ? { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set([lbl.text]) }
+            : { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: true, brkLabels: new Map(), contLabels: new Set() };
+        }
+        case K.Block:
+          return checkList((s as ts.Block).statements, false);
+        case K.ExpressionStatement: {
+          const r = checkExpr((s as ts.ExpressionStatement).expression, false);
+          return r.ok ? norm(r.after) : BAD;
+        }
+        case K.IfStatement: {
+          const c = s as ts.IfStatement;
+          if (readsOrCaptures(c.expression)) return BAD;
+          return mergeDef(checkStmt(c.thenStatement, false), c.elseStatement ? checkStmt(c.elseStatement, false) : norm(false));
+        }
+        case K.SwitchStatement: {
+          const sw = s as ts.SwitchStatement;
+          if (readsOrCaptures(sw.expression)) return BAD;
+          const clauses = sw.caseBlock.clauses;
+          for (const c of clauses) if (ts.isCaseClause(c) && readsOrCaptures(c.expression)) return BAD;
+          const hasDefault = clauses.some(ts.isDefaultClause);
+          const cs = clauses.map((c) => checkList(c.statements, false));
+          if (cs.some((c) => !c.ok)) return BAD;
+          const anyBrk = cs.some((c) => c.brk);
+          const lastFalls = clauses.length === 0 || cs[cs.length - 1]!.fall;
+          let brkLabels = new Map<string, boolean>(), contLabels: ReadonlySet<string> = new Set(), anyCont = false;
+          for (const c of cs) {
+            anyCont ||= c.cont;
+            brkLabels = mergeLabels(brkLabels, c.brkLabels);
+            contLabels = unionSet(contLabels, c.contLabels);
+          }
+          const fall = !hasDefault || anyBrk || lastFalls;
+          const fallDef = hasDefault && (!anyBrk || cs.every((c) => !c.brk || c.brkDef)) && (!lastFalls || (clauses.length > 0 && cs[cs.length - 1]!.fallDef));
+          return { ok: true, fall, fallDef: !fall || fallDef, brk: false, brkDef: true, cont: anyCont, brkLabels, contLabels };
+        }
+        case K.TryStatement: {
+          const t = s as ts.TryStatement;
+          const tv = checkStmt(t.tryBlock, false);
+          const tc = t.catchClause ? mergeDef(tv, checkStmt(t.catchClause.block, false)) : tv;
+          if (!tc.ok) return BAD;
+          if (!t.finallyBlock) return tc;
+          const f = checkStmt(t.finallyBlock, false);
+          if (!f.ok) return BAD;
+          if (!f.fall) return f;
+          const brkLabels = new Map<string, boolean>();
+          for (const [k, v] of tc.brkLabels) brkLabels.set(k, v || f.fallDef);
+          for (const [k, v] of f.brkLabels) brkLabels.set(k, (brkLabels.get(k) ?? true) && v);
+          return {
+            ok: true,
+            fall: tc.fall,
+            fallDef: !tc.fall || tc.fallDef || f.fallDef,
+            brk: tc.brk || f.brk,
+            brkDef: (!tc.brk || tc.brkDef || f.fallDef) && (!f.brk || f.brkDef),
+            cont: tc.cont || f.cont,
+            brkLabels,
+            contLabels: unionSet(tc.contLabels, f.contLabels),
+          };
+        }
+        case K.ForStatement: {
+          const f = s as ts.ForStatement;
+          if ((f.initializer && readsOrCaptures(f.initializer)) || (f.condition && readsOrCaptures(f.condition)) || (f.incrementor && readsOrCaptures(f.incrementor))) return BAD;
+          const b = checkStmt(f.statement, false);
+          if (!b.ok) return BAD;
+          const endless = f.condition === undefined || isAlwaysTrue(f.condition);
+          const fall = !endless || b.brk;
+          return { ok: true, fall, fallDef: !fall || (endless && b.brkDef), brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+        }
+        case K.WhileStatement: {
+          const w = s as ts.WhileStatement;
+          if (readsOrCaptures(w.expression)) return BAD;
+          const b = checkStmt(w.statement, false);
+          if (!b.ok) return BAD;
+          const endless = isAlwaysTrue(w.expression);
+          const fall = !endless || b.brk;
+          return { ok: true, fall, fallDef: !fall || (endless && b.brkDef), brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+        }
+        case K.DoStatement: {
+          const d2 = s as ts.DoStatement;
+          const b = checkStmt(d2.statement, false);
+          if (!b.ok || readsOrCaptures(d2.expression)) return BAD;
+          const endless = isAlwaysTrue(d2.expression);
+          const fall = b.brk || (!endless && (b.fall || b.cont));
+          const fallDef = (!b.brk || b.brkDef) && (endless || (!b.cont && (!b.fall || b.fallDef)));
+          return { ok: true, fall, fallDef: !fall || fallDef, brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+        }
+        case K.ForInStatement:
+        case K.ForOfStatement: {
+          const f = s as ts.ForInStatement | ts.ForOfStatement;
+          if (readsOrCaptures(f.initializer) || readsOrCaptures(f.expression)) return BAD;
+          const b = checkStmt(f.statement, false);
+          if (!b.ok) return BAD;
+          return { ok: true, fall: true, fallDef: false, brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+        }
+        case K.LabeledStatement: {
+          const lb = s as ts.LabeledStatement, name = lb.label.text, e = checkStmt(lb.statement, false);
+          if (!e.ok) return BAD;
+          const brokeHere = e.brkLabels.has(name), brokeDef = e.brkLabels.get(name) ?? true;
+          const contHere = e.contLabels.has(name) && !isEndlessLoop(lb.statement);
+          const fall = e.fall || brokeHere || contHere;
+          const fallDef = (!e.fall || e.fallDef) && (!brokeHere || brokeDef) && !contHere;
+          const brkLabels = new Map(e.brkLabels);
+          brkLabels.delete(name);
+          return { ok: true, fall, fallDef: !fall || fallDef, brk: e.brk, brkDef: e.brkDef, cont: e.cont, brkLabels, contLabels: dropLabel(e.contLabels, name) };
+        }
+        case K.EmptyStatement:
+        case K.DebuggerStatement:
+        case K.VariableStatement:
+        case K.FunctionDeclaration:
+        case K.ClassDeclaration:
+        case K.InterfaceDeclaration:
+        case K.TypeAliasDeclaration:
+        case K.EnumDeclaration:
+        case K.ImportDeclaration:
+        case K.ExportDeclaration:
+        case K.ModuleDeclaration:
+        case K.ImportEqualsDeclaration:
+        case K.NamespaceExportDeclaration:
+          return readsOrCaptures(s) ? BAD : norm(false);
+        default:
+          return BAD;
+      }
+    };
+    return checkList(scope.statements.slice(stmtIdx + 1), false).ok;
+  }
+
   private declarations(l: ts.VariableDeclarationList): void {
     this.take(l);
     const using = (l.flags & ts.NodeFlags.Using) !== 0;
@@ -5447,6 +5720,12 @@ class Lowering {
       this.take(d, d.exclamationToken);
       const space = exportedFrom(d);
       if (space && !ts.isIdentifier(d.name)) { this.refuse(d, "a pattern whose names a namespace exports"); continue; }
+      if (!d.initializer && !space && !using && this.definitelyAssigned(d, l)) {
+        this.take(d.name);
+        const s = this.checker.getSymbolAtLocation(d.name);
+        if (s) this.variable(s);
+        continue;
+      }
       const v = d.initializer ? this.expr(d.initializer) : this.undef(d);
       if (space) {
         // (one without a value is not there until it gets one, whatever there is by its name)

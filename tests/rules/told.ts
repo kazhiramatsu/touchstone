@@ -53,11 +53,9 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open
         made 4:107
       and so is open: the object of `[...] =` 25:9
 
-  20:5  the variable `two` has to be A
-      it can be B
-        made 6:19, `made` 6:7, kept in .it 20:14, claimed by `held.it as A` 20:14
+  20:34  the cast `"text" as any as A` has to be A
       it can be "text"
-        made 20:34, claimed by `"text" as any as A` 20:34
+        made 20:34
       and so is open: the object of `.a` 20:59
 
   29:50  the parameter `x` has to be A
@@ -123,9 +121,11 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open
       it can be B
         made 6:19, `made` 6:7, kept in .it 20:14
 
-  20:34  the cast `"text" as any as A` has to be A
+  20:5  the variable `two` has to be A
+      it can be B
+        made 6:19, `made` 6:7, kept in .it 20:14, claimed by `held.it as A` 20:14
       it can be "text"
-        made 20:34
+        made 20:34, claimed by `"text" as any as A` 20:34
 
   22:7  the variable `union` has to be B | A
       it can be 1
