@@ -338,4 +338,12 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("all-types tests non-null assertions", [all.status, all.goals.filter((g) => g.place.kind === "nonnull").length, all.goals.filter((g) => g.verdict === "tested").length], ["proved", 1, 1]),
     ];
   },
+  "slot origin groups map and set causes"() {
+    const { program, source } = load("slot_origin.ts", `class A { tag = "A"; }\nconst maybe: A | undefined = Math.random() < 0 ? undefined : new A();\nconst m = new Map<string, A>();\nm.set("k", maybe as A);\nfor (const [k, v] of m) { const a: A = v; console.log(k, a); }\nfor (const v of m.values()) { const a: A = v; console.log(a); }\nconst s = new Set<A>();\ns.add(maybe as A);\nfor (const x of s) { const a: A = x; console.log(a); }\n`);
+    const r = checkSource(program, source, Infinity);
+    const cs = causes(r);
+    return [
+      ...same("downstream Map and Set loops trace to upstream casts", [r.status, cs.length, r.goals.filter((g) => g.verdict === "open").length], ["open", 3, 9]),
+    ];
+  },
 };

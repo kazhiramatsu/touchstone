@@ -806,6 +806,25 @@ class Prover {
     if (i === undefined) { this.ids.set(k, (i = this.vals.length)); this.vals.push(v); this.whole.push(v[0] === "const" && maySpell(v[1], v[2]) && !ownSymbols.has(v[2]) && asksArrays(v[2]) !== "symbol" ? this.val(["prim", v[1]]) : answers(v) ? this.val(["prim", "num"]) : i); }
     return i;
   }
+  /** When `assume d, undef, [there, there], true` replays a stored `undefined` from a library slot (`k + " is undefined"`),
+   *  point its origin back to the slot's own field holder (`k`) so routes and cause grouping trace through `Map`/`Set`/iterators. */
+  private slotOrigin(h: Holder, s: Holder): Holder | undefined {
+    const undef = this.flat[0]!;
+    if (this.values.indexOf(s, undef) < 0) return undefined;
+    const yes = this.ids.get("const\u0000bool\u0000true");
+    if (yes === undefined) return undefined;
+    const i1 = this.values.indexOf(h, yes);
+    if (i1 < 0) return undefined;
+    const h1 = this.cameBy(this.arrivedAs(h, i1)).from;
+    if (h1 === 0) return undefined;
+    const i2 = this.values.indexOf(h1, yes);
+    if (i2 < 0) return undefined;
+    const h2 = this.cameBy(this.arrivedAs(h1, i2)).from;
+    const is = h2 !== 0 ? this.is(h2) : undefined;
+    if (!is || !("field" in is) || !is.key.endsWith(" is undefined")) return undefined;
+    const base = this.field.get(is.field)?.get(is.key.slice(0, -" is undefined".length));
+    return base !== undefined && this.values.indexOf(base, undef) >= 0 ? base : undefined;
+  }
   private asking(what: string): number { let n = this.asked.get(what); if (n === undefined) this.asked.set(what, (n = this.asked.size + 1)); return n; }
   /** Is every number that is called so among those of the other? (It is asked of the same two again and again: what was asked last stands here.) */
   private covers(by: number, v: number): boolean {
@@ -1815,7 +1834,14 @@ class Prover {
           if (mayEq(a, b, truth)) this.put(d, truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "sym" ? e : v, s);
         });
         // (whatever it is, if there is something at the other place)
-        else if (t[0] === "there") { if (this.any(this.to(t[1]))) this.flow(s, d); }
+        else if (t[0] === "there") {
+          const h = this.to(t[1]);
+          if (this.any(h)) {
+            const src = this.slotOrigin(h, s);
+            if (src !== undefined) this.put(d, this.flat[0]!, src);
+            this.flow(s, d);
+          }
+        }
         // (and of a number is known what it was asked)
         else if (t[0] === "value") {
           const test = t.slice(1) as unknown as Numeric, answer: Answer = [truth, ...test], was = this.tested.get(s), of = withAnswer(was && this.onlyTested.has(i[2]) ? was : ["prim", "num"], answer);

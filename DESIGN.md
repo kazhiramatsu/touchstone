@@ -1592,13 +1592,29 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
     when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
     place so deep helper calls do not trip the 64-guard fallback limit.
+- **`Map`/`Set` stored-`undefined` cause tracing, safe constructor helper calls, strict-mode property write narrowing, and guarded accessor summaries (`slotOrigin`, `safeBornMethod`, `refineWritten`, `guardedBy`).**
+  - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
+    recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so
+    `route()` and `passed()` trace `for (const [k, v] of m)` / `m.keys()` / `m.values()` / `for (const x of s)` loops back to the
+    upstream `undefined` cause without altering the certificate.
+  - Constructor `born()` allows `this.m(...)` via `safeBornMethod()` when `protoSafe()` holds (rolled back at end of lowering if not,
+    and re-checked against reachable `index` on classes in `mistaken()` via `bornProtoCheck`/`protoIndexed` when `"prototype"` is unmade),
+    no subclass/ancestor overrides, shadows, or computes `m`, and `m`'s parameter defaults and body (depth <= 4, cycle-checked) never
+    escape `this` and only read already-born, non-stowed, non-accessor fields (or recursively safe `this.m2(...)`, never optional calls).
+  - In syntactically guaranteed strict scopes (`isStrictScope`: inside a `class`, an actual ES module with `import`/`export`, or a
+    `"use strict"` directive), `refineWritten()` narrows straight-line 1-level `this.p = rhs` / `x.p = rhs` writes (excluding accessors,
+    `everywhere`, indexed names, `"stack"`, `"prototype"`, `functionMembers`, `arrayMembers`, and `objectMembers`) using `holds(b, [s], rest)`
+    and `from: s.end`, with full `unsteady()` and `settle()` verification.
+  - `accessed()` and strictly iterative `guardedBy()` summarize class accessors whose bodies reach guarded effects without `any: true`
+    (deduplicating `(id, calls)` pairs in `e.may.classes`), gating their module-level guard by `assume(conj, g, ["there", runsAccessor], true)`
+    so unrelated receivers do not suffer false invalidation while own shadowing and overriding subclasses still invalidate cleanly.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 46 seconds with
-2.2 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,989 proved, 963 in part, 8,335 never reached, 32,693 open from 5,274 causes, and
-3,745 tested, in 52 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 39 seconds with
+2.1 GB. For all its types (`--tested-casts`) it has 198,725 goals: 153,128 proved, 963 in part, 8,353 never reached, 32,536 open from 5,100 causes, and
+3,745 tested, in 45 seconds with 2.5 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 

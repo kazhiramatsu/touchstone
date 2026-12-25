@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, tyAcceptsNullish, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
+import { arrayMembers, functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -86,6 +86,10 @@ export interface Lowered {
   resultless: ReadonlySet<number>;
   /** What everything may have from the library's own things, as the program has put it there. (`Meant.common`) */
   common: ReadonlySet<string>;
+  /** Did `born()` rely on a safe `this.m()` call while `"prototype"` is unmade (needing a certificate check for class indexing)? */
+  bornProtoCheck: boolean;
+  /** Did a previous pass find a reachable `index` instruction holding a class (`Meant.protoIndexed`)? */
+  protoIndexed: boolean;
   /** Is it a name for which the library itself never looks? */
   free: (k: string) => boolean;
 }
@@ -534,7 +538,7 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  prototypes: everything may have it from there (`withCommon`). The certificate says which they are, and for one that is not among them the
  *  kernel has no rule. */
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
-export interface Meant { tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+export interface Meant { tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 export type Bases = ReadonlyMap<number, readonly string[]>;
 export const FUNCTION = "(function)";
 /** How `Bases` calls a class of the program's: by where it begins, and by which of its parents, if it has several. */
@@ -738,6 +742,9 @@ class Lowering {
   private borrowedArrays = false;
   private userProto = false;
   private computedProtoMembers = false;
+  private readonly protoIndexed: boolean;
+  private allowBornMethods = true;
+  private readonly bornUsedMethods = new Set<number>();
   private readonly internalProtoGets = new Set<number>();
   private protoSafeCache: boolean | undefined;
   private protoIdxPlace: number | undefined;
@@ -828,6 +835,7 @@ class Lowering {
   private readonly handsOn: [by: number, to: ts.Node][] = [];
   private readonly withNew = new Map<ts.Node, boolean>();
   private readonly accessedBy = new Map<Effect, Stored & { guard: Guard | undefined }>();
+  private readonly guardedStoring = new Map<number, (Stored & { guard: Guard }) | undefined>();
   /** Places for the values of several classes, by the classes. */
   private readonly placesOfAny = new Map<string, number>();
   private known = 0;
@@ -838,7 +846,7 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -848,6 +856,7 @@ class Lowering {
     this.strangers = strangers;
     this.puts = puts;
     this.replaces = owns;
+    this.protoIndexed = protoIndexed;
     this.meets = this.constructs = meets;
     this.checker = program.getTypeChecker();
     this.file = file;
@@ -894,6 +903,15 @@ class Lowering {
       for (let i = 0; i < this.shapes.length; i++) this.shapes[i] = this.shapes[i]!.filter((k) => !namesElement(k));
     }
     this.showThemselves();
+    if (this.bornUsedMethods.size > 0 && !this.protoSafe()) {
+      this.allowBornMethods = false;
+      this.bornOf.clear();
+      for (const [decl, c] of this.classOf) {
+        if (!ts.isClassLike(decl)) continue;
+        const b = [...this.born(decl).names];
+        for (const copy of this.copiesOf(c)) this.classes[copy]!.born = this.borrowedArrays ? b.filter((k) => !namesElement(k)) : b;
+      }
+    }
     this.settle();
     this.refuseTheRest();
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
@@ -937,7 +955,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, bornProtoCheck: this.bornUsedMethods.size > 0 && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
@@ -3844,11 +3862,77 @@ class Lowering {
   private accessed(e: Effect): Stored & { guard: Guard | undefined } {
     let known = this.accessedBy.get(e);
     if (!known) {
-      const names: string[] = [], rare = new Set<Rare>(), any: number[] = [];
-      for (const { id, calls } of e.may?.classes ?? []) { const all = calls === undefined ? undefined : this.storedBy(calls); if (all) { names.push(...all.names); for (const w of all.rare) rare.add(w); } else any.push(id); }
-      this.accessedBy.set(e, known = { names, rare, guard: any.length ? e.may!.of(any) : undefined });
+      const unique = [...new Map((e.may?.classes ?? []).map((x) => [`${x.id}:${x.calls ?? ""}`, x])).values()];
+      const oneClass = unique.length > 0 && unique.every((u) => u.id === unique[0]!.id);
+      const names: string[] = [], rare = new Set<Rare>(), any: number[] = [], extra: Guard[] = [];
+      for (const { id, calls } of unique) {
+        const all = calls === undefined ? undefined : this.storedBy(calls);
+        if (all) { names.push(...all.names); for (const w of all.rare) rare.add(w); continue; }
+        const guarded = calls !== undefined ? this.guardedBy(calls) : undefined;
+        if (guarded && (oneClass || !guarded.names.length)) {
+          names.push(...guarded.names);
+          for (const w of guarded.rare) rare.add(w);
+          const run = e.may!.of([id]);
+          let conj: number | undefined;
+          extra.push(() => {
+            if (conj === undefined) {
+              const r = run(), rHome = this.places[r]!.home, rNode = this.places[r]!.node;
+              conj = this.place("", "value", rNode, undefined, rHome);
+              const g = guarded.guard();
+              this.writing(rHome, () => this.emit(["assume", conj!, g, ["there", r], true], rNode));
+            }
+            return conj;
+          });
+        } else any.push(id);
+      }
+      const base = any.length ? e.may!.of(any) : undefined;
+      let merged: number | undefined;
+      const guard: Guard | undefined = !extra.length ? base : !base && extra.length === 1 ? extra[0] : () => {
+        if (merged === undefined) {
+          const first = (base ?? extra[0]!)();
+          const home = this.places[first]!.home, node = this.places[first]!.node;
+          merged = this.place("", "value", node, undefined, home);
+          const qs = [...(base ? [base()] : []), ...extra.map((g) => g())];
+          this.writing(home, () => { for (const q of qs) this.emit(["copy", merged!, q], node); });
+        }
+        return merged;
+      };
+      this.accessedBy.set(e, known = { names, rare, guard });
     }
     return known;
+  }
+  /** Like `storedBy`, but allows effects with guards (returning a module-level guard place) when no `any: true` is reachable. */
+  private guardedBy(f: number): (Stored & { guard: Guard }) | undefined {
+    if (this.guardedStoring.has(f)) return this.guardedStoring.get(f);
+    this.guardedStoring.set(f, undefined);
+    const met = new Set([f]), names: string[] = [], rare = new Set<Rare>(), gs: Guard[] = [];
+    for (const g of met) for (const e of this.effects(g)) {
+      if (e.any) return undefined;
+      names.push(...e.names);
+      if (e.rare) for (const w of e.rare) rare.add(w);
+      for (const cg of e.guards) gs.push(() => this.shared(g, cg));
+      if (e.theirs) gs.push(() => this.shared(g, e.theirs!));
+      const nestedAny: number[] = [];
+      for (const { id, calls } of e.may?.classes ?? []) {
+        const all = calls === undefined ? undefined : this.storedBy(calls);
+        if (all) { names.push(...all.names); for (const w of all.rare) rare.add(w); }
+        else nestedAny.push(id);
+      }
+      if (nestedAny.length) { const ng = e.may!.of([...new Set(nestedAny)]); gs.push(() => this.shared(g, ng)); }
+      for (const c of e.calls) met.add(c);
+    }
+    if (!gs.length) return undefined;
+    let combined: number | undefined;
+    const guard: Guard = () => {
+      if (combined === undefined) {
+        combined = this.place("", "value", this.file, undefined, 0);
+        this.writing(0, () => { for (const g of gs) { const q = g(); this.emit(["copy", combined!, q], this.places[q]!.node); } });
+      }
+      return combined;
+    };
+    const res = { names, rare, guard };
+    this.guardedStoring.set(f, res);
+    return res;
   }
   /** The names under which the function, with all that it may call, stores something, and what is rare of what it does, if it does
    *  nothing else to a property. */
@@ -5943,6 +6027,7 @@ class Lowering {
         while (isAround(of.parent)) of = of.parent;
         const g = of.parent;
         if (k === undefined || this.hasAccessor(n, k) || isFunctionInside(e, n)) return false;
+        if (ts.isCallExpression(g) && g.expression === of && !ts.isOptionalChain(p) && !ts.isOptionalChain(g) && this.safeBornMethod(n, k, st.names, st.stowed)) return true;
         return ts.isBinaryExpression(g) && g.left === p && g.operatorToken.kind === K.EqualsToken || (st.names.has(k) && !st.stowed.has(k) && !((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)));
       }
       return !ts.forEachChild(e, (c) => !harmless(c, st));
@@ -6022,6 +6107,114 @@ class Lowering {
     const is = { names: state.names, whole: state.whole, stowed: state.stowed };
     this.bornOf.set(n, is);
     return is;
+  }
+
+  /** May a constructor call `this[k](...)` without escaping `this` or reading any uninitialized/stowed/accessor field? */
+  private safeBornMethod(
+    n: ts.ClassLikeDeclaration,
+    k: string,
+    bornNames: ReadonlySet<string>,
+    stowedNames: ReadonlySet<string>,
+    depth = 0,
+    visiting: ReadonlySet<ts.MethodDeclaration> = new Set(),
+  ): boolean {
+    if (depth > 4 || !this.allowBornMethods || this.protoIndexed) return false;
+    if (this.relinks || this.proxies || this.strangers || this.libraryMode || this.deleted.has(k) || this.accessors.has(k) || this.everywhere.has(k)) return false;
+    if (bornNames.has(k) || stowedNames.has(k)) return false;
+    const clsId = this.classOf.get(n);
+    if (clsId === undefined || this.copies.has(clsId) || this.returnsAbove(clsId)) return false;
+    const chain = this.upFrom(clsId);
+    for (const q of chain) {
+      if (this.classes[q]!.library || this.belowFunctions.has(q) || this.belowUnread.has(q) || this.extending.has(q)) return false;
+      const d = this.decls[q];
+      if (!d || (ts.canHaveDecorators(d) && ts.getDecorators(d)?.length)) return false;
+      for (const m of d.members) if (m.name && ts.isComputedPropertyName(m.name)) return false;
+    }
+    const top = chain.at(-1)!, topDecl = this.decls[top];
+    if (topDecl && extendedBy(topDecl) !== undefined && this.classes[top]!.parent === null) return false;
+    // No subclass of `clsId` may declare a member/parameter-property named `k` or a computed member.
+    for (const [subDecl, subId] of this.classOf) {
+      if (!this.copiesOf(subId).some((c) => c !== clsId && this.isBelow(c, clsId)) || !ts.isClassLike(subDecl)) continue;
+      for (const m of subDecl.members) {
+        if (m.name && ts.isComputedPropertyName(m.name)) return false;
+        if (!modified(m, K.StaticKeyword) && m.name && this.nameOf(m.name) === k) return false;
+        if (ts.isConstructorDeclaration(m)) {
+          for (const p of m.parameters) if (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) && p.name.text === k) return false;
+        }
+      }
+    }
+    // Resolve `k` along `chain`: must be a non-static, non-async, non-generator method with a body, and never shadowed on `this`.
+    let method: ts.MethodDeclaration | undefined;
+    for (const q of chain) {
+      const d = this.decls[q]!;
+      for (const m of d.members) {
+        if (ts.isConstructorDeclaration(m)) {
+          for (const p of m.parameters) if (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) && p.name.text === k) return false;
+        }
+        if (modified(m, K.StaticKeyword) || !m.name || this.nameOf(m.name) !== k) continue;
+        if (!ts.isMethodDeclaration(m) || !m.body || modified(m, K.AsyncKeyword) || m.asteriskToken) return false;
+        if (!method) method = m;
+      }
+    }
+    if (!method || !method.body || visiting.has(method)) return false;
+    const body = method.body;
+    // Ensure no own-property write `this.k = ...` or dynamic `this[...]` exists in constructors/initializers along `chain`.
+    const writesOnThis = (node: ts.Node): boolean => {
+      if (ts.isClassLike(node) || ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) return false;
+      if (node.kind === K.ThisKeyword) {
+        const p = node.parent;
+        if (ts.isElementAccessExpression(p) && p.expression === node) return true;
+        if (ts.isPropertyAccessExpression(p) && p.expression === node && this.nameOf(p.name) === k) {
+          let of: ts.Node = p;
+          while (isAround(of.parent)) of = of.parent;
+          const g = of.parent;
+          if ((ts.isBinaryExpression(g) && g.left === of && stores(g.operatorToken.kind)) ||
+            ts.isDeleteExpression(g) ||
+            ((ts.isPrefixUnaryExpression(g) || ts.isPostfixUnaryExpression(g)) && (g.operator === K.PlusPlusToken || g.operator === K.MinusMinusToken)) ||
+            ((ts.isForOfStatement(g) || ts.isForInStatement(g)) && g.initializer === of) ||
+            inPattern(of)) return true;
+        }
+      }
+      return ts.forEachChild(node, (c) => writesOnThis(c) || undefined) === true;
+    };
+    for (const q of chain) {
+      const d = this.decls[q]!;
+      for (const m of d.members) {
+        if (ts.isConstructorDeclaration(m) && m.body && writesOnThis(m.body)) return false;
+        if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && m.initializer && writesOnThis(m.initializer)) return false;
+      }
+    }
+    const nextVisiting = new Set(visiting);
+    nextVisiting.add(method);
+    const walkBody = (node: ts.Node): boolean => {
+      if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return true;
+      if (node.kind === K.SuperKeyword || ts.isClassLike(node) || ts.isWithStatement(node)) return false;
+      if (ts.isIdentifier(node) && node.text === "arguments") {
+        const p = node.parent;
+        if (!(ts.isPropertyAccessExpression(p) && p.name === node) && !(ts.isPropertyAssignment(p) && p.name === node)) return false;
+      }
+      if (node.kind === K.ThisKeyword) {
+        if (ts.findAncestor(node, isFunction) !== method) return false;
+        const p = node.parent;
+        if (!ts.isPropertyAccessExpression(p) || p.expression !== node || ts.isOptionalChain(p)) return false;
+        const prop = this.nameOf(p.name);
+        if (prop === undefined || this.hasAccessor(n, prop)) return false;
+        let outer: ts.Node = p;
+        while (isAround(outer.parent)) outer = outer.parent;
+        const parent = outer.parent;
+        if (ts.isDeleteExpression(parent)) return false;
+        if (ts.isCallExpression(parent) && parent.expression === outer) {
+          return !ts.isOptionalChain(parent) && this.safeBornMethod(n, prop, bornNames, stowedNames, depth + 1, nextVisiting);
+        }
+        if (ts.isTaggedTemplateExpression(parent)) return false;
+        return bornNames.has(prop) && !stowedNames.has(prop);
+      }
+      return !ts.forEachChild(node, (c) => !walkBody(c));
+    };
+    for (const p of method.parameters) if (!walkBody(p)) return false;
+    if (!walkBody(body)) return false;
+    this.bornUsedMethods.add(clsId);
+    return true;
   }
   /** What stands where a class extends the expression. Of a property (`N.C`) only what somebody has put there: where there is none
    *  yet it is undefined, and that throws. (Not null, which could be extended, and which is the same value here.) */
@@ -6370,6 +6563,25 @@ class Lowering {
     }
   }
 
+  /** True when `s` is guaranteed by JS syntax to execute in strict mode (inside a class body, an actual ES module with import/export, or `"use strict"`). */
+  private isStrictScope(s: ts.Node): boolean {
+    if (ts.findAncestor(s, ts.isClassLike) !== undefined) return true;
+    const hasUseStrict = (ss: readonly ts.Statement[]): boolean => {
+      for (const st of ss) {
+        if (!ts.isExpressionStatement(st) || !ts.isStringLiteral(st.expression)) break;
+        if (st.expression.text === "use strict") return true;
+      }
+      return false;
+    };
+    if (this.fileIsStrict ??= joinOf(this.file) !== undefined || hasUseStrict(this.file.statements) || this.file.statements.some((st) =>
+      ts.isImportDeclaration(st) || ts.isExportDeclaration(st) || ts.isExportAssignment(st) || modified(st, K.ExportKeyword))) return true;
+    for (let p: ts.Node | undefined = s.parent; p; p = p.parent) {
+      if (isFunction(p) && p.body && ts.isBlock(p.body) && hasUseStrict(p.body.statements)) return true;
+    }
+    return false;
+  }
+  private fileIsStrict: boolean | undefined;
+
   /** After a plain assignment `x = rhs` to a local variable, `x` in `rest` holds `rhs` until the next assignment. */
   private refineWritten(s: ts.ExpressionStatement, rest: readonly ts.Statement[]): void {
     let e: ts.Expression = s.expression;
@@ -6377,7 +6589,30 @@ class Lowering {
     if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.EqualsToken) return;
     let l: ts.Expression = e.left;
     while (ts.isParenthesizedExpression(l)) l = l.expression;
-    if (!ts.isIdentifier(l)) return;
+    if (!ts.isIdentifier(l)) {
+      if (!ts.isPropertyAccessExpression(l) || !this.isStrictScope(s)) return;
+      const of = this.partOf(l);
+      if (!of) return;
+      const k = of.name;
+      if (this.accessors.has(k) || this.everywhere.has(k) || isIndexed(k) || k === "stack" || k === "prototype" || functionMembers.has(k) || arrayMembers.has(k) || objectMembers.has(k)) return;
+      const obj = bare(of.object);
+      if (obj.kind !== K.ThisKeyword && !ts.isIdentifier(obj)) return;
+      const b = this.refinable(obj);
+      if (b === undefined || this.pathOf.has(b)) return;
+      const bp = this.places[b]!;
+      if (!rest.some((n) => this.isNamed(`${bp.kind === "this" ? "this" : bp.name}.${k}`, n.pos, n.end))) return;
+      const until = this.holds(b, [s], rest);
+      if (until === undefined) return;
+      const rhs = this.valueOf.get(e.right);
+      if (rhs === undefined) return;
+      const pKey = this.pathKey(b, k);
+      let q = this.paths.get(pKey);
+      if (q === undefined) { q = this.temp(l); this.paths.set(pKey, q); this.pathOf.set(q, { base: b, names: [k] }); this.partOfPlace.set(q, [b, k]); }
+      const copy = this.temp(e.right);
+      this.emit(["copy", copy, rhs], e.right);
+      this.refined.push({ place: q, copy, until, from: s.end, tests: [s], region: rest, chosen: false, tells: false });
+      return;
+    }
     const sym = this.symbol(l), q = sym ? this.variables.get(key(sym)) : undefined;
     if (q === undefined || this.pathOf.has(q) || !this.isRead(q, rest)) return;
     const rhs = this.valueOf.get(e.right);

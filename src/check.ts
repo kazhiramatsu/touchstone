@@ -177,7 +177,7 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, free }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   const theirs = (v: AVal): boolean => isOutside(v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), isOutside) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
@@ -206,7 +206,8 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
     // (what those things have themselves may be deleted: for that there is a rule)
     if (o !== undefined && holds(proof, o, i[0] === "delete" ? (v) => v[0] !== "shared" && own(v) : own)) for (const k of ks) if (!all.has(k) && free(k)) all.add(k);
   }
-  return now.meets === meets && now.puts === puts && now.owns === owns && !more && all.size === common.size ? undefined : { ...now, bases: found, common: all };
+  const indexedCls = protoIndexed || (bornProtoCheck && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => i[0] === "index" && holds(proof, i[2], (v) => v[0] === "cls"))));
+  return now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, bases: found, common: all };
 }
 /** Of how many classes a class may extend one. */
 const PARENTS = 12;
