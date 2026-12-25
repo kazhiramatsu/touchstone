@@ -77,8 +77,11 @@ jobs:
           - { name: "random IR (2)", run: "node tests/properties.ts 60 $((SEED + 100000)) 750" }
           - { name: "snippets (1)", run: "for g in flow names data classes awaits streams made worked; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
           - { name: "snippets (2)", run: "for g in mixed anew keys yields called linked shown; do node tests/snippets/run.mjs $g 10 $SEED 120 all; done" }
-          - { name: "snippets (3)", run: "printf '%s\\n' returned based spaces narrow asked flags born | xargs -P4 -I{} node tests/snippets/run.mjs {} 100 $SEED 120" }
+          # (each grammar in four parts of 25 batches: in one it takes half an hour)
+          - { name: "snippets (3)", run: "for g in returned flags born; do for n in 0 25 50 75; do echo $g $((SEED + n)); done; done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs $0 25 $1 120'" }
           - { name: "snippets (4)", run: "node tests/snippets/run.mjs handed 100 $SEED 4" }
+          - { name: "snippets (5)", run: "for g in based asked; do for n in 0 25 50 75; do echo $g $((SEED + n)); done; done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs $0 25 $1 120'" }
+          - { name: "snippets (6)", run: "for g in spaces narrow; do for n in 0 25 50 75; do echo $g $((SEED + n)); done; done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs $0 25 $1 120'" }
           - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
           - { name: "TypeScript's programs (2)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/conformance" }
