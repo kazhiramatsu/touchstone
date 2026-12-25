@@ -961,6 +961,13 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       o.emit(["assume", f, by, ["typeof", "function"], true]);
       o.emit(["obj", from]);
       o.emit(["define", from, "source", prim(o, "str")]);
+      // (it may change what holds the value, which is its `this`: each value is read when its turn comes, and is undefined where it
+      //  is gone, and an object that has been put there is gone through as well)
+      const inner = o.temp();
+      o.emit(["undef", v]);
+      o.emit(["assume", inner, v, ["typeof", "object"], true]);
+      o.emit(["copy", holder, inner]);
+      o.emit(["copy", v, owned(o, holder)]);
       o.emit(["call", v, f, holder, [prim(o, "str"), v, from]]);
     }
     o.emit(["copy", d, v]);

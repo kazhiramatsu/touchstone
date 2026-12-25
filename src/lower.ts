@@ -3350,12 +3350,12 @@ class Lowering {
       });
       for (const { node, of } of this.looks.get(f) ?? []) {
         if (of !== undefined) { if (this.strangers) ask(node, of); continue; }
-        const e = node as ts.CallExpression, c = bare(e.expression), g = this.functionOfName(c), lib = this.libraryPath(c);
+        const e = node as Call | ts.NewExpression, c = bare(calleeOf(e)), g = this.functionOfName(c), lib = this.libraryPath(c);
         if (g && this.fnOf.has(g)) continue;
         if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.add(node);
         // (a method of the library's may call what it keeps, too: `c.abort()`)
         if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) ask(node, this.valueOf.get(c.expression));
-        if (this.strangers) for (const a of e.arguments) ask(node, this.valueOf.get(a));
+        if (this.strangers) for (const a of argumentsOf(e)) ask(node, this.valueOf.get(a));
       }
       for (const node of new Set([...asked.keys(), ...called])) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsTheirs(f, node, asked.get(node) ?? [], called.has(node)) });
       for (const [node, which] of rare) all.push({ node, any: false, names: [], guards: [], calls: [], rare: [...which] });
