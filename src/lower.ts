@@ -6689,7 +6689,7 @@ class Lowering {
     let l: ts.Expression = e.left;
     while (ts.isParenthesizedExpression(l)) l = l.expression;
     if (!ts.isIdentifier(l)) {
-      if (!ts.isPropertyAccessExpression(l) || !this.isStrictScope(s)) return;
+      if (!(ts.isPropertyAccessExpression(l) || ts.isElementAccessExpression(l)) || !this.isStrictScope(s)) return;
       const of = this.partOf(l);
       if (!of) return;
       const k = of.name;
