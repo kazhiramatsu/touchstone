@@ -1774,6 +1774,22 @@ MUTANTS = [
     ('stowsOnly allows helper calling method on owner', L, '          if ((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)) return false;', '          if (false) return false;'),
     ('stowsOnly allows helper mutating born field on owner', L, '          if (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind >= K.FirstAssignment && g.operatorToken.kind <= K.LastAssignment) return false;', '          if (false) return false;'),
     ('stowsOnly allows helper invoking closure argument', L, '          if (taintedSyms.get(decl) !== "this" || ctor === undefined || ts.findAncestor(node, isFunction) !== ctor) return false;', '          if (ctor === undefined || ts.findAncestor(node, isFunction) !== ctor) return false;'),
+    # in-bounds array writes (0 <= i <= xs.length)
+    ('prover bounds-checked setIndex ignores inBounds false', P, 'if (!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);', 'if (!((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);'),
+    ('prover bounds-checked setIndex ignores non-number key', P, 'if (!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);', 'if (!i[4]) this.markDeleted(v, null);'),
+    ('boundLive ignores writeLe idxUntil', L, '      if (cur.spec.kind === "writeLe" && pos > cur.spec.idxUntil) return false;\n', ''),
+    ('matchWriteBound treats any constant as zero', L, '    if (k === 0) return "zero";', '    if (k !== undefined) return "zero";'),
+    ('matchWriteBound allows missing storeAt for non-zero write', L, '    if (!storeAt) return undefined;\n    const arr = this.arrRefOf(t.expression);', '    const arr = this.arrRefOf(t.expression);'),
+    ('target uses element node instead of enclosing assignment for boundedWrites', L, 'this.boundedWrites.push({ fn: this.fn, at: storeAt!, target: t, of: o, idx: i, val: s, bound: wb });', 'this.boundedWrites.push({ fn: this.fn, at: t, target: t, of: o, idx: i, val: s, bound: wb });'),
+    ('matchWriteBound skips arr.length check for different array', L, '    if (len && len.arr.key === arr.key) {', '    if (len) {'),
+    ('matchWriteBound skips arr.length - k check for different array', L, '      if (subLen && subLen.arr.key === arr.key && sub !== undefined && sub >= 1) {', '      if (subLen && sub !== undefined && sub >= 1) {'),
+    ('matchBound uses writeLe for array reads', L, '        if (b.arr.key === arr.key && b.spec.kind === "lt" && (b.spec.idx === q || b.spec.offsetVar === q) && this.boundLive(b, e.end)) return b;', '        if (b.arr.key === arr.key && ((b.spec.kind === "lt" && (b.spec.idx === q || b.spec.offsetVar === q)) || (b.spec.kind === "writeLe" && b.spec.idx === q)) && this.boundLive(b, e.end)) return b;'),
+    ('target skips unsteady guards for bounded array write', L, '          if (wb.arr.prop !== undefined) {\n            const baseExpr = (this.nonNullUnwrap(t.expression) as ts.PropertyAccessExpression).expression;', '          if (false && wb.arr.prop !== undefined) {\n            const baseExpr = (this.nonNullUnwrap(t.expression) as ts.PropertyAccessExpression).expression;'),
+    ('settle boundedWrites skips e.node === at coercion check', L, '        let hit = e.node === at;', '        let hit = false;'),
+    ('settle boundedWrites ignores property mutations', L, '        changed = all.any || all.names.some((k) => props.includes(k) || k === "length");', '        changed = all.any || all.names.some((k) => k === "length");'),
+    ('settle boundedWrites ignores parent bound chain', L, '        if (!hit) for (let b: Bound | undefined = bound; b; b = b.parent) if (this.between(e.node, b, at)) { hit = true; break; }', '        if (!hit && this.between(e.node, bound, at)) hit = true;'),
+    ('effect setIndex omits TypedArray value coercion guard', L, 'guards: [guard(i[2], noNumber), guardNums(i[1], i[3])]', 'guards: [guard(i[2], noNumber)]'),
+    ('while exit bound ignores break inside loop body', L, '        if (!ex.brk && ex.brkLabels.size === 0) {', '        if (true) {'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

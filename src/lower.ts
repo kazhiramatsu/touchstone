@@ -126,18 +126,21 @@ interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
   | { kind: "lt"; idx: number; offset: number; offsetVar?: number; idxUntil: number }
   | { kind: "le"; varPlace: number; varUntil: number }
+  | { kind: "writeLe"; idx: number; idxUntil: number }
   | { kind: "minLen"; min: number };
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
 interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.Node; to: number; of: number; idx: number; bound: Bound }
+/** A bounds-checked `arr[idx] = val` write to verify for intervening length/property mutations in `settle()`. */
+interface BoundedWrite { fn: number; at: ts.Node; target: ts.ElementAccessExpression; of: number; idx: number; val: number; bound: Bound }
 /** A place that has something in it only where code runs of which nobody knows here what it does; written when it is asked for. */
 type Guard = () => number;
 /** What an instruction may do to a property of something that is there already: `any` thing, a store under one of `names`
  *  (`INDEX`: of an element), what the functions do that it `calls`, where something stands at a guard, any thing again, and
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`); and any thing where
  *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. */
-interface Effect { node: ts.Node; any: boolean; names: readonly string[]; guards: readonly Guard[]; calls: readonly number[]; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[] }
+interface Effect { node: ts.Node; any: boolean; names: readonly string[]; guards: readonly Guard[]; calls: readonly number[]; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; selfSet?: ts.Node }
 interface Summary { any: boolean; names: string[]; guards: Guard[] }
 /** What the library runs of the program's though there is no code that nobody knows: where it makes a text of what is `stored` into
  *  one of its things (`url.hash = x`), and where that is `asked` for something and asks itself for something else, which has got an
@@ -696,6 +699,8 @@ class Lowering {
   private bounds: Bound[] = [];
   /** Bounds-checked array reads to verify for intervening length/property mutations in `settle()`. */
   private readonly bounded: Bounded[] = [];
+  /** Bounds-checked array writes to verify for intervening length/property mutations in `settle()`. */
+  private readonly boundedWrites: BoundedWrite[] = [];
   /** Cached per-function set of local `let`/`const` declarations proved to hold only non-negative integers (or `+Infinity`). */
   private readonly nonNegIntCache = new Map<ts.Node, ReadonlySet<ts.Declaration>>();
   /** Where each variable is assigned after its declaration. */
@@ -3118,6 +3123,7 @@ class Lowering {
       if (pos > cur.arrUntil) return false;
       if (cur.spec.kind === "lt" && pos > cur.spec.idxUntil) return false;
       if (cur.spec.kind === "le" && pos > cur.spec.varUntil) return false;
+      if (cur.spec.kind === "writeLe" && pos > cur.spec.idxUntil) return false;
     }
     return true;
   }
@@ -3139,6 +3145,12 @@ class Lowering {
       const arrUntil = this.holds(arr.base, tests, region);
       if (arrUntil !== undefined) out.push({ arr, arrUntil, from, tests, region, spec: { kind: "minLen", min } });
     };
+    const addWriteLe = (arr: ArrRef, from: number, q: number, parent?: Bound): void => {
+      const au = this.holds(arr.base, tests, region), iu = this.holds(q, tests, region);
+      if (au === undefined || iu === undefined) return;
+      const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
+      out.push({ arr, arrUntil, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "writeLe", idx: q, idxUntil: iu } });
+    };
     const go = (e: ts.Expression, t: boolean): void => {
       e = bare(e);
       if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken) { go(e.operand, !t); return; }
@@ -3148,23 +3160,28 @@ class Lowering {
         if (op === K.BarBarToken && !t) { go(e.left, false); go(e.right, false); return; }
         // Direct comparisons against `arr.length`: `a < b` (t), `b > a` (t), `a >= b` (!t), `b <= a` (!t).
         // Negated forms are sound only when neither side can be NaN (`nonNegInt` / constant vs real array `.length`).
+        // For writes, negative/fractional/NaN numbers never create holes, so any plain variable `q <= arr.length` is sound.
         const checkLt = (smaller: ts.Expression, larger: ts.Expression, positive: boolean): void => {
           const len = this.parseLenOf(larger);
           if (len) {
             const info = this.parseNonNegIndex(smaller, nonNegs);
             if (info) { addLt(len.arr, len.at.end, info); return; }
             const k = this.parseConstNonNegInt(smaller);
-            if (k !== undefined) addMin(len.arr, len.at.end, k + 1);
+            if (k !== undefined) { addMin(len.arr, len.at.end, k + 1); return; }
+            const q = this.plainPlace(smaller);
+            if (q !== undefined) addWriteLe(len.arr, len.at.end, q);
             return;
           }
           // Transitive `i < u` where `u <= arr.length` or `u < arr.length`: positive `<`/`>` only (avoids NaN in `!(i >= NaN)`).
           if (!positive) return;
           const u = this.plainPlace(larger), info = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
-          if (u === undefined || !info) return;
+          const sq = u !== undefined && !info ? this.plainPlace(smaller) : undefined;
+          if (u === undefined || (!info && sq === undefined)) return;
           for (const parent of this.bounds) {
             if (!this.boundLive(parent, larger.end)) continue;
             if ((parent.spec.kind === "le" && parent.spec.varPlace === u) || (parent.spec.kind === "lt" && parent.spec.idx === u && parent.spec.offsetVar === undefined)) {
-              addLt(parent.arr, larger.end, info, parent);
+              if (info) addLt(parent.arr, larger.end, info, parent);
+              else addWriteLe(parent.arr, larger.end, sq!, parent);
             }
           }
         };
@@ -3172,7 +3189,15 @@ class Lowering {
           const len = this.parseLenOf(larger);
           if (len) {
             const k = this.parseConstNonNegInt(smaller);
-            if (k !== undefined) addMin(len.arr, len.at.end, k);
+            if (k !== undefined) { addMin(len.arr, len.at.end, k); return; }
+            const info = this.parseNonNegIndex(smaller, nonNegs);
+            if (info && info.offset === 0 && info.offsetVar === undefined) {
+              const au = this.holds(len.arr.base, tests, region), vu = this.holds(info.idx, tests, region);
+              if (au !== undefined && vu !== undefined) out.push({ arr: len.arr, arrUntil: au, from: len.at.end, tests, region, spec: { kind: "le", varPlace: info.idx, varUntil: vu } });
+              return;
+            }
+            const q = this.plainPlace(smaller);
+            if (q !== undefined) addWriteLe(len.arr, len.at.end, q);
             return;
           }
           if (!positive) return;
@@ -3234,7 +3259,11 @@ class Lowering {
         }
       };
       const init = bare(d.initializer);
-      if (ts.isCallExpression(init) && this.libraryPath(bare(init.expression)) === "Math.min" && !init.arguments.some(ts.isSpreadElement)) {
+      if (ts.isArrayLiteralExpression(init) && !init.elements.some(ts.isOmittedExpression)) {
+        let len = 0;
+        for (const el of init.elements) { if (ts.isSpreadElement(el)) break; len++; }
+        if (len > 0) this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, spec: { kind: "minLen", min: len } });
+      } else if (ts.isCallExpression(init) && this.libraryPath(bare(init.expression)) === "Math.min" && !init.arguments.some(ts.isSpreadElement)) {
         for (const arg of init.arguments) addFromArg(arg);
       } else {
         addFromArg(init);
@@ -3286,6 +3315,49 @@ class Lowering {
           const b = this.bounds[i]!;
           if (b.arr.key === arr.key && b.spec.kind === "lt" && b.spec.offsetVar === undefined && b.spec.idx === vq && m <= b.spec.offset && this.boundLive(b, e.end)) return b;
         }
+      }
+    }
+    return undefined;
+  }
+  /** Finds a live bound proving `0 <= idx <= arr.length` for an array write `arr[idx] = ...`, or `"zero"` for constant `0`. */
+  private matchWriteBound(t: ts.ElementAccessExpression, storeAt: ts.Node | undefined): "zero" | Bound | undefined {
+    const idx = bare(t.argumentExpression);
+    const k = this.parseConstNonNegInt(idx);
+    // `0 <= arr.length` holds for every array regardless of length changes.
+    if (k === 0) return "zero";
+    if (!storeAt) return undefined;
+    const arr = this.arrRefOf(t.expression);
+    if (!arr) return undefined;
+    // `arr[arr.length] = v` and `arr[arr.length - k] = v` (`k >= 1`) never create holes unless an effect shrinks `arr`.
+    const len = this.parseLenOf(idx);
+    if (len && len.arr.key === arr.key) {
+      return { arr, arrUntil: Infinity, from: len.at.end, tests: [t.argumentExpression], region: [storeAt], spec: { kind: "minLen", min: 0 } };
+    }
+    if (ts.isBinaryExpression(idx) && idx.operatorToken.kind === K.MinusToken) {
+      const subLen = this.parseLenOf(idx.left), sub = this.parseConstNonNegInt(idx.right);
+      if (subLen && subLen.arr.key === arr.key && sub !== undefined && sub >= 1) {
+        return { arr, arrUntil: Infinity, from: subLen.at.end, tests: [t.argumentExpression], region: [storeAt], spec: { kind: "minLen", min: 0 } };
+      }
+    }
+    if (!this.bounds.length) return undefined;
+    const readBound = this.matchBound(t);
+    if (readBound) return readBound;
+    // Constant `k >= 1` is `<= arr.length` when `arr.length >= k`.
+    if (k !== undefined) {
+      for (let i = this.bounds.length - 1; i >= 0; i--) {
+        const b = this.bounds[i]!;
+        if (b.arr.key !== arr.key || !this.boundLive(b, t.end)) continue;
+        if (b.spec.kind === "minLen" && k <= b.spec.min) return b;
+        if (b.spec.kind === "lt" && !b.spec.offsetVar && k <= b.spec.offset + 1) return b;
+      }
+      return undefined;
+    }
+    // Variable `q` proved `q <= arr.length` (`const n = arr.length`, `Math.min(...)`, `if (q < arr.length)`, `if (q <= arr.length)`).
+    const q = this.plainPlace(idx);
+    if (q !== undefined) {
+      for (let i = this.bounds.length - 1; i >= 0; i--) {
+        const b = this.bounds[i]!;
+        if (b.arr.key === arr.key && ((b.spec.kind === "le" && b.spec.varPlace === q) || (b.spec.kind === "writeLe" && b.spec.idx === q)) && this.boundLive(b, t.end)) return b;
       }
     }
     return undefined;
@@ -3342,6 +3414,36 @@ class Lowering {
       this.writing(fn, () => {
         if (changed) { this.emit(["index", to, of, idx], at); return; }
         emitGuarded(to, at, guards, (d) => ["index", d, of, idx]);
+      });
+    }
+    for (const { fn, at, target, of, idx, val, bound } of this.boundedWrites) {
+      const guards = new Set<number>();
+      let changed = false;
+      const props: string[] = [];
+      for (let b: Bound | undefined = bound; b; b = b.parent) if (b.arr.prop !== undefined) props.push(b.arr.prop);
+      for (const e of this.effects(fn)) {
+        if (changed) break;
+        // Skip the target's own `setIndex` (which runs after `o`, `i`, and RHS are evaluated; non-number keys are caught by the kernel).
+        if (e.selfSet === target) continue;
+        let hit = e.node === at;
+        if (!hit) for (let b: Bound | undefined = bound; b; b = b.parent) if (this.between(e.node, b, at)) { hit = true; break; }
+        if (!hit) continue;
+        const all = this.summary(e);
+        changed = all.any || all.names.some((k) => props.includes(k) || k === "length");
+        if (!changed) for (const g of all.guards) guards.add(g());
+      }
+      if (!changed && !guards.size) continue;
+      this.writing(fn, () => {
+        if (changed || guards.size > 64) { this.emit(["setIndex", of, idx, val], at); return; }
+        const guarded = this.temp(at);
+        if (guards.size === 1) {
+          for (const g of guards) this.emit(["assume", guarded, of, ["there", g], true], at);
+        } else {
+          const any = this.temp(at);
+          for (const g of guards) this.emit(["copy", any, g], at);
+          this.emit(["assume", guarded, of, ["there", any], true], at);
+        }
+        this.emit(["setIndex", guarded, idx, val], at);
       });
     }
     this.writeRare();
@@ -3459,6 +3561,20 @@ class Lowering {
     };
     const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.emit(["own", g = this.temp(node), q, k], node)); return g!; }; };
     const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
+    /** Value coercion guard for `setIndex`: only TypedArrays (`made numbers`) coerce stored values when the index is a number. */
+    const guardNums = (o: number, val: number): Guard => {
+      let g: number | undefined;
+      return () => {
+        if (g === undefined) this.writing(f, () => {
+          const nums = this.temp(node);
+          this.emit(["assume", nums, o, ["made", "numbers"], true], node);
+          let s = val;
+          for (const [test, truth] of object) { const d = this.temp(node); this.emit(["assume", d, s, test, truth], node); s = d; }
+          this.emit(["assume", g = this.temp(node), s, ["there", nums], true], node);
+        });
+        return g!;
+      };
+    };
     /** What reading the name of something, or storing it, runs where that is an instance of a class with an accessor there, or
      *  the prototype of one. */
     const accessor = (o: number, k: string, which: (m: ts.ClassElement) => boolean): Partial<Effect> => this.looseAccessors.has(k) ? { any: true } :
@@ -3488,7 +3604,7 @@ class Lowering {
       case "define": case "preset": return is({ names: [i[2]] });
       case "update": return is({ names: [i[3]] });
       case "set": return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [i[2], INDEX] : [i[2]], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [] });
-      case "setIndex": return numbered ? is({ any: true }) : is({ names: [INDEX], guards: [guard(i[2], noNumber), guard(i[3], ...object)] });
+      case "setIndex": return numbered ? is({ any: true, selfSet: node }) : is({ names: [INDEX], guards: [guard(i[2], noNumber), guardNums(i[1], i[3])], selfSet: node });
       case "call": { const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g); return id === undefined ? is({ any: true }) : is({ calls: [id] }); }
       // (a collection of the library's keeps and gives things, and calls nobody, unless a class below writes its own method. What
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
@@ -5066,7 +5182,33 @@ class Lowering {
     }
     if (ts.isElementAccessExpression(t)) {
       const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression), v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression);
-      if (k !== undefined) this.put(o, k, s, t); else this.emit(["setIndex", o, i, s], t);
+      if (k !== undefined) this.put(o, k, s, t);
+      else {
+        let up: ts.Node = t;
+        while (isAround(up.parent)) up = up.parent;
+        const p = up.parent;
+        const storeAt = (ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) ||
+          ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && p.operand === up && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken))
+          ? p : undefined;
+        const wb = !ts.isOptionalChain(t) ? this.matchWriteBound(t, storeAt) : undefined;
+        if (wb === "zero") {
+          this.emit(["setIndex", o, i, s, true], t);
+        } else if (wb) {
+          this.emit(["setIndex", o, i, s, true], t);
+          if (wb.arr.prop !== undefined) {
+            const baseExpr = (this.nonNullUnwrap(t.expression) as ts.PropertyAccessExpression).expression;
+            const basePlace = this.valueOf.get(baseExpr) ?? this.read(wb.arr.base, t);
+            for (const u of this.unsteady(basePlace, wb.arr.prop, t)) {
+              const uProp = this.temp(t);
+              this.emit(["get", uProp, u, wb.arr.prop], t);
+              this.emit(["setIndex", uProp, i, s], t);
+            }
+          }
+          this.boundedWrites.push({ fn: this.fn, at: storeAt!, target: t, of: o, idx: i, val: s, bound: wb });
+        } else {
+          this.emit(["setIndex", o, i, s], t);
+        }
+      }
       return v;
     }
     this.refuse(t, `an assignment to ${kind(t)}`);
@@ -6081,6 +6223,13 @@ class Lowering {
       if (rest.length && ts.isVariableStatement(s)) { this.declBounds(s.declarationList, [s], rest); this.refineInitialized(s, rest); }
       if (rest.length && ts.isExpressionStatement(s)) this.refineWritten(s, rest);
       if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
+      if (rest.length && ts.isWhileStatement(s)) {
+        const ex = exits(s.statement);
+        if (!ex.brk && ex.brkLabels.size === 0) {
+          const bs = this.boundsOf(s.expression, false, [s.expression], rest);
+          if (bs.length) this.bounds.push(...bs);
+        }
+      }
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
         const then = leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
         if (then === otherwise) return;

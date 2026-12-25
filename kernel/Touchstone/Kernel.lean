@@ -1104,10 +1104,10 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .flat => sub (c.comes p) (c.seen p x d)
       | .plain => sub (answer p c a) (c.seen p x d)
       | .throws => true
-  | .setIndex o i s => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
+  | .setIndex o i s inBounds => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
-          (c.deletedOf a).contains none &&
+          ((inBounds && j.sort == .prim .num) || (c.deletedOf a).contains none) &&
           match j with
           | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
           | _ => sub (c.seen p x s) (c.elemsOf a)
@@ -1415,7 +1415,7 @@ def Instr.reads : Instr → List PlaceId
   | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
   | .getSuper _ o u _ => [o, u]
   | .index _ o i _ => [o, i]
-  | .setIndex o i s | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
+  | .setIndex o i s _ | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
   | .call _ f self args => f :: self :: args.reads
   | .callm _ o _ args => o :: args.reads
   | .callSuper _ o u _ args => o :: u :: args.reads

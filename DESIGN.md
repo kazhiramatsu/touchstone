@@ -1511,6 +1511,27 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         the fallback with `assume ... ["there", any] true`. `mayHave` on `.arr _` reports `arrayMembers ∪ objectMembers` (matching
         `.obj _`), so unescaped program arrays do not falsely trigger `runsTheirs` (`has GONE`) in programs with outside code.
 
+3. **In-bounds array writes (`0 <= i <= xs.length`).**
+   - `Instr.setIndex (o i s : PlaceId) (inBounds : Bool := false)` gains an `inBounds` flag. In `Rules.lean` (`deleteArrSetIndexElem`),
+     `Kernel.lean`, and `Sound.lean` (`proved_sound`, 0 `sorry`), `inBounds = true` suppresses `deleted v none` (sparsity) **only** when
+     the index is a number (`x.sort = .prim .num`). Non-number keys (strings, objects whose `valueOf()` passes `< arr.length` while
+     `toString()` writes past the end) still mark the array sparse in the kernel.
+   - **Lowering conditions for `inBounds = true` (trusted).** Because writing to a negative, fractional, `NaN`, or non-index numeric key
+     sets an ordinary property without creating holes in JavaScript arrays, a write `arr[idx] = val` (never optional chaining) only needs
+     that no numeric array index `idx > arr.length` can reach the store:
+     1. Constant `0` (`xs[0] = v`) always emits `inBounds = true`, since `0 <= xs.length` holds for every array regardless of side effects.
+     2. For non-zero indices in direct assignments (`=`, `+=`, `??=`, ...) and `++`/`--` (never destructuring targets where `storeAt` is
+        absent), `matchWriteBound` accepts `arr[arr.length] = v`, `arr[arr.length - k] = v` (`k >= 1`), any live read bound (`lt` / `minLen`,
+        including dense array literal declarations and break-free `while` loop exit negations `while (arr.length <= idx) ...`), constant
+        `k <= minLen`, `le` (`const n = arr.length` / `Math.min`), or `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`;
+        `matchBound` for reads ignores `writeLe`).
+     3. Property receivers `base.prop` emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`, and `settle()` verifies `boundedWrites`
+        against every effect on `storeAt` itself (`e.node === at`, catching `xs[i]++` `valueOf()` coercion) or `between(e.node, b, storeAt)`
+        across the bound chain (covering RHS evaluation `xs[i] = f()` and `xs[xs.length] = f()`), skipping only the target's own `setIndex`
+        (`e.selfSet === target`). On invalidation, `settle()` emits an unbounded `setIndex` (directly if `changed` or `> 64` guards, or with
+        receiver gated by `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only
+        when the receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
+
 ### Narrowing false opens for whole types
 
 Several lowering and kernel refinements remove common false `undefined` and mixed-array reports without trusting TypeScript types:

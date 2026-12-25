@@ -58,7 +58,8 @@ function reads(i: Instr): Read[] {
     case "set": case "define": case "preset": case "getter": case "setter": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], i[2], q]];
     case "getSuper": return [(q) => ["getSuper", i[1], q, i[3], i[4]], (q) => ["getSuper", i[1], i[2], q, i[4]]];
     case "index": return [(q) => (i[4] ? ["index", i[1], q, i[3], true] : ["index", i[1], q, i[3]]), (q) => (i[4] ? ["index", i[1], i[2], q, true] : ["index", i[1], i[2], q])];
-    case "setIndex": case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];
+    case "setIndex": return [(q) => (i[4] ? ["setIndex", q, i[2], i[3], true] : ["setIndex", q, i[2], i[3]]), (q) => (i[4] ? ["setIndex", i[1], q, i[3], true] : ["setIndex", i[1], q, i[3]]), (q) => (i[4] ? ["setIndex", i[1], i[2], q, true] : ["setIndex", i[1], i[2], q])];
+    case "defineIndex": return [(q) => [i[0], q, i[2], i[3]], (q) => [i[0], i[1], q, i[3]], (q) => [i[0], i[1], i[2], q]];
     case "accessorIndex": return [(q) => ["accessorIndex", q, i[2], i[3], i[4]], (q) => ["accessorIndex", i[1], q, i[3], i[4]], (q) => ["accessorIndex", i[1], i[2], q, i[4]]];
     case "elem": case "values": return [(q) => [i[0], i[1], q]];
     case "putElem": case "putNamed": return [(q) => [i[0], q, i[2]], (q) => [i[0], i[1], q]];

@@ -53,8 +53,9 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 
 Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an arbitrary index is within an array is a
 question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and
-pairs from `Map` and `Object.entries`) and bounds-checked reads under `0 <= i < xs.length` (when `i` is a non-negative integer
-and nothing shrinks the array in between), while unchecked `xs[i]` stays open unless a test stands before it. The calls of a function are told apart (what one is given does not mix
+pairs from `Map` and `Object.entries`), bounds-checked reads under `0 <= i < xs.length` (when `i` is a non-negative integer
+and nothing shrinks the array in between), and in-bounds writes under `0 <= i <= xs.length` (including `xs[0] = v`,
+`xs[xs.length] = v`, and `xs[xs.length - k] = v`, which leave a dense array hole-free when nothing shrinks it before the store), while unchecked `xs[i]` stays open unless a test stands before it. The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. A variable holds
 everything that is ever assigned to it, except where straight-line initialization, assignment, or definite assignment proves
 otherwise before the next write. An array has the first of its elements under their

@@ -1937,7 +1937,7 @@ class Prover {
       case "setIndex": this.cross(this.to(i[1]), this.to(i[2]), (v, x) => {
         const a = this.vals[x]!;
         switch (this.t.index(this.vals[v]!, a)) {
-          case "elem": this.markDeleted(v, null); this.flow(this.to(i[3]), a[0] === "const" ? this.keptAt(v, a[2]) : this.elemsOf(v)); break;
+          case "elem": if (!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null); this.flow(this.to(i[3]), a[0] === "const" ? this.keptAt(v, a[2]) : this.elemsOf(v)); break;
           case "key": {
             const ks = keysOf(a);
             this.asks(x, this.to(i[2]));
