@@ -3841,10 +3841,12 @@ class Lowering {
     });
     return this.protoIdxPlace = cls;
   }
-  /** Resolves known program class constructors/super calls to their init/ctor function IDs, or `undefined` if unknown/unsafe. */
+  /** Resolves known program class constructors/super calls to their init/ctor function IDs, or `undefined` if unknown/unsafe.
+   *  (A constructor of the library's runs what the program gives it: `new S([1])` calls the `add` of a class S below Set, and
+   *  `new E(x)` makes a text of x.) */
   private ctorCalls(id: number, withInit: boolean): readonly number[] | undefined {
     const chain = this.upFrom(id), top = chain.at(-1)!, topDecl = this.decls[top];
-    if ((topDecl && extendedBy(topDecl) !== undefined && this.classes[top]!.parent === null) ||
+    if ((topDecl && extendedBy(topDecl) !== undefined) ||
         chain.some((q) => this.classes[q]!.library || this.belowFunctions.has(q) || this.belowUnread.has(q) || this.extending.has(q))) return undefined;
     const calls: number[] = [];
     if (withInit) for (const q of chain) { const h = this.classes[q]!.init; if (h !== null) calls.push(h); }

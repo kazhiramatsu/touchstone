@@ -272,6 +272,7 @@
  "a class below a function does not find what that holds under a number": "rules/extends_a_function_that_has_elements.ts",
  "a class below a function does not run its getters": "rules/extends_a_function.ts",
  "a class below a function that has no constructor calls nothing": "rules/extends_a_function.ts",
+ "a class below one of the library's has no constructor that runs anything": "rules/narrowing_library_ctor.ts",
  "a class below one that nobody has read has nothing of that": "rules/extends_what_nobody_has_read_and_makes_none.ts",
  "a class below sees a method that is called `constructor`": "rules/constructor_of_a_class_below.ts",
  "a class does not say which one it is": "rules/extends_a_function.ts",
