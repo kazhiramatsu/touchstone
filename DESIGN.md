@@ -1540,12 +1540,22 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
 
+- **Constructor `born` fields after stowing `this` and across `if`/`else` (`born`, `stowsOnly`, `strictClass`).** In `born()`,
+  storing `this` into a non-accessor field directly (`this.self = this`), via an arrow/function expression (`cb = () => ...`), or
+  via `new Helper(..., this, ...)` continues tracking subsequent fields as born when `strictClass` resolves `Helper` to a single
+  unreassigned class and `stowsOnly` (recursively up to depth 8, cycle-checked, checking superclasses, field initializers,
+  parameter properties, setters, `arguments`, and `return <expr>`) verifies that `Helper` only stows the tainted arguments into
+  its own non-accessor fields (and only reads already-born, non-stowed, non-accessor fields of the owner) without escaping `Helper`'s
+  `this` or any tainted argument. Stowed field names propagate to subclasses (`bornOf.stowed`) and any subsequent read of a stowed
+  field ends `whole`. Exhaustive `if`/`else` branches in constructors also intersect the fields definitely assigned before any escape
+  on both branches.
+
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
 Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 37 seconds with
-2.1 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,248 proved, 852 in part, 8,332 never reached, 33,506 open from 5,602 causes, and
-3,787 tested (434 cast/generic + 3,353 non-null), in 44 seconds with 2.7 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+2.2 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,732 proved, 963 in part, 8,332 never reached, 32,911 open from 5,424 causes, and
+3,787 tested (434 cast/generic + 3,353 non-null), in 42 seconds with 2.6 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 
