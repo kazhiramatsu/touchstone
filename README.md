@@ -99,14 +99,16 @@ OUT.ts: 125559 goals, 122599 proved, 2960 never reached
 ```
 
 A large program has casts that nothing can show to hold. With this option touchstone answers another question: what holds
-of the program if `x as A`, with a class A, throws a `TypeError` where x is no A, and not null or undefined? Then a wrong value ends there
-and spoils no place after it. The casts that can throw are listed, and the others are proved like everything else. The same
+of the program if `x as A`, with a class A, throws a `TypeError` where x is no A, and not null or undefined, and (outside
+`--classes`) if `x!` throws a `TypeError` where x is null or undefined? Then a wrong value ends there
+and spoils no place after it. The casts and non-null assertions that can throw are listed, and the others are proved like everything else. The same
 goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. The exit
-status counts these as no open goals. The test is `instanceof`, which a prototype can deceive: a cast that lets through what
+status counts these as no open goals. The cast test is `instanceof`, which a prototype can deceive: a cast that lets through what
 was made with `Object.create(A.prototype)` is open.
 
-`--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, and `$isA` gives back what it is given or
-throws. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
+`--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, `$isA` gives back what it is given or
+throws, and a tested `x!` becomes `(x ?? $isNonNull())!`, where `$isNonNull` throws the engine's `TypeError` without
+evaluating `x` twice or losing `this` on `a!.m()`. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
 file without an option.
 
 ## Running it
@@ -214,9 +216,8 @@ Large programs are possible where their casts are taken for tests. A TypeScript 
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 36 seconds with 2.1 GB:
 asked for its classes (`--classes`) nothing is open (125,681 goals), and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types it has 195,069 goals in 42 seconds with 2.6 GB:
-145,507 proved, 862 in part, 8,245 never reached, 40,020 open, and 435 tested (down from 55,384 open after tracking per-class born fields,
-non-falling control flow, class getters, definite assignment, initial array lengths, bounds-checked indexing, and switch fallthrough).
+everything through, more comes together in it than there is room for. Asked for all its types it has 198,725 goals in 44 seconds with 2.7 GB:
+152,248 proved, 852 in part, 8,332 never reached, 33,506 open from 5,602 causes, and 3,787 tested (down from 40,020 open from 8,002 causes after runtime non-null assertion checks).
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

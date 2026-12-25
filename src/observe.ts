@@ -220,6 +220,11 @@ export function $M(kind, at, v, ms) {
 /** What the things that were made hold when the program ends: \`[holder, key, value]\`. */
 let threw;
 export function $T(at, cs, v) {
+  if (cs.length === 1 && cs[0] === "!") {
+    if (v !== undefined && v !== null) return v;
+    threw ??= at;
+    throw new TypeError("what is said to stand here does not");
+  }
   if (v === undefined ? cs.includes("undefined") : v === null ? cs.includes("null") : false) return v;
   for (let p = typeof v === "object" || typeof v === "function" ? proto(v) : null; p !== null; p = proto(p)) {
     const c = getOf(protos, p)?.split(" ")[0];
@@ -461,6 +466,7 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)]));
   for (const [c, of] of l.copies) names.set(c, names.get(of)!);
   return new Map(l.places.flatMap((p): [ts.Node, string[]][] => {
+    if (p.kind === "nonnull") return [[p.node, ["!"]]];
     const cs = (p.kind === "claim" || p.kind === "given") && p.goal !== undefined ? classGoals(l.program, p.goal) : undefined;
     if (!cs) return [];
     const allowed = classes.flatMap((k, c) => (cs.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []));
@@ -607,7 +613,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   };
   if (seen.blind !== undefined) return [];
   // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
-  if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
+  if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given" || g.place.kind === "nonnull") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     // (and where the program puts something on what comes from outside a function of the library's may have it: `Meant.puts`)

@@ -13,7 +13,7 @@
 import ts from "typescript";
 import { isTest, type Result } from "./check.ts";
 import { classGoals, tyAcceptsNullish } from "./ir.ts";
-import type { Lowered, Place } from "./lower.ts";
+import { canTestNonNull, inPattern, isAround, type Lowered, type Place } from "./lower.ts";
 import { refers, runsAsMade } from "./bundle.ts";
 
 /** The text with its tests, how many they are, and the casts where none can be put: so long as there are any, the text is no
@@ -23,8 +23,6 @@ export interface Written { text: string; tests: number; without: { node: ts.Node
 class NoPlace extends Error { }
 
 const K = ts.SyntaxKind;
-const isAround = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
-  ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
 
 /** The expression whose value has to be tested for the goal at `n`: what is cast, or the call that gives a T. */
 function tested(n: ts.Expression, l: Lowered): ts.Expression {
@@ -43,16 +41,15 @@ function tested(n: ts.Expression, l: Lowered): ts.Expression {
   return of;
 }
 
-/** Is it the left of `=`, or a target in a pattern there or in `for..of`? */
-function written(n: ts.Node): boolean {
-  const p = n.parent;
-  return (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === K.EqualsToken) || ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === n) || inPattern(n);
-}
-/** Does it stand in a pattern that is assigned to? */
-function inPattern(n: ts.Node): boolean {
-  const p = n.parent;
-  if (ts.isArrayLiteralExpression(p) || ts.isSpreadElement(p) || isAround(p)) return written(p);
-  return ((ts.isPropertyAssignment(p) && p.initializer === n) || ts.isShorthandPropertyAssignment(p) || ts.isSpreadAssignment(p)) && written(p.parent);
+/** Does inserting `(` at `n.getStart(file)` need a leading `;` to prevent ASI from merging with the previous statement? */
+function needsSemi(n: ts.Node, file: ts.SourceFile): boolean {
+  const start = n.getStart(file);
+  let cur: ts.Node = n;
+  while (cur.parent && cur.parent.getStart(file) === start && !ts.isStatement(cur)) cur = cur.parent;
+  if (!ts.isExpressionStatement(cur)) return false;
+  const p = cur.parent;
+  if (!ts.isBlock(p) && !ts.isSourceFile(p) && !ts.isModuleBlock(p) && !ts.isCaseOrDefaultClause(p)) return false;
+  return p.statements.indexOf(cur) > 0;
 }
 /** Does the class run code of the program's as it is made? Then an instance of it may be asked for while its name is not
  *  there yet, the name of a declaration as well: that stands for the class once the class is made. */
@@ -137,10 +134,26 @@ export function withTests(r: Result): Written {
     return name && (names.get(name.text) ?? []).filter((r) => inside(r, scope) && !(ts.isFunctionDeclaration(r.parent) && r.parent.name === r && r.parent.parent === f.parent));
   };
   const below = (c: number, goal: readonly number[]): boolean => { for (let q = classes[c]!.parent; q !== null; q = classes[q]!.parent) if (goal.includes(q)) return true; return false; };
-  const tests = new Map<string, string>(), put: { at: number; end: number; text: string }[] = [];        // (`end`: of what it opens; 0 for what stands by itself)
+  const tests = new Map<string, string>(), put: { at: number; kind: 0 | 1 | 2; start: number; end: number; outerEnd: number; text: string; semi?: boolean }[] = [];
   const without: Written["without"] = [];
   let many = 0;
   const one = (place: Place): void => {
+    if (place.kind === "nonnull") {
+      const nn = place.node as ts.NonNullExpression;
+      if (!canTestNonNull(nn)) throw new NoPlace("no non-null test can be put there");
+      const key = "!nonnull";
+      let f = tests.get(key);
+      if (f === undefined) {
+        f = `${$}isNonNull`;
+        while ([...tests.values()].includes(f)) f += "_";
+        tests.set(key, f);
+        put.push({ at: file.end, kind: 1, start: file.end, end: file.end, outerEnd: file.end, text: `\nfunction ${f}(): never { while (true) (null as any).${f}; }\n` });
+      }
+      const of = nn.expression, start = of.getStart(file);
+      put.push({ at: start, kind: 2, start, end: of.end, outerEnd: nn.end, text: "(", semi: needsSemi(nn, file) }, { at: of.end, kind: 0, start, end: of.end, outerEnd: nn.end, text: ` ?? ${f}())` });
+      many++;
+      return;
+    }
     // (the classes are asked for in the order of their numbers, which is that of the statements that make them: where an
     //  instance of one is asked for, those before it have been made)
     const of = tested(place.node as ts.Expression, l), cls = place.goal !== undefined ? classGoals(l.program, place.goal) : undefined;
@@ -176,14 +189,20 @@ export function withTests(r: Result): Written {
       const param = "T | {} | undefined | null", gives = `T${u ? " | undefined" : ""}${nu ? " | null" : ""}`;
       const text = early ? `function ${f}<T>(x: ${param}): ${gives} { ${nullish.length ? `if (${nullish.join(" || ")}) return x as any; ` : ""}try { if (${of}) return x as any; } catch { } ${no} }`
         : `function ${f}<T>(x: ${param}): ${gives} { if (${[...nullish, of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
-      put.push({ at: inner ? inner.by.end : file.end, end: 0, text: `\n${text}\n` });
+      const pos = inner ? inner.by.end : file.end;
+      put.push({ at: pos, kind: 1, start: pos, end: pos, outerEnd: pos, text: `\n${text}\n` });
     }
-    put.push({ at: of.getStart(file), end: of.end, text: `${f}(` }, { at: of.end, end: 0, text: ")" });
+    const start = of.getStart(file);
+    put.push({ at: start, kind: 2, start, end: of.end, outerEnd: place.node.end, text: `${f}(` }, { at: of.end, kind: 0, start, end: of.end, outerEnd: place.node.end, text: ")" });
     many++;
   };
   for (const { verdict, place } of r.goals) if (verdict === "tested" || (verdict === "open" && isTest(place, l.program))) try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
-  // what ends comes before what begins at the same place, and of what begins there the longest first
-  put.sort((a, b) => a.at - b.at || (a.end === 0 ? -1 : b.end === 0 ? 1 : b.end - a.end));
+  // closes before standalone defs before opens; among closes inner first; among opens outer first
+  put.sort((a, b) => a.at - b.at || a.kind - b.kind || (a.kind === 0 ? (b.start - a.start || a.outerEnd - b.outerEnd) : a.kind === 2 ? (b.end - a.end || b.outerEnd - a.outerEnd) : 0));
+  for (let i = 0; i < put.length; i++) {
+    const x = put[i]!;
+    if (x.kind === 2 && x.semi && x.text.startsWith("(") && (i === 0 || put[i - 1]!.at !== x.at || put[i - 1]!.kind !== 2)) x.text = `;${x.text}`;
+  }
   let text = "", from = 0;
   for (const x of put) { text += file.text.slice(from, x.at) + x.text; from = x.at; }
   return { text: text + file.text.slice(from), tests: many, without };

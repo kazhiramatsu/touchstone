@@ -79,7 +79,7 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
   // what is written down says by itself what the option has said of it: nothing is open there that was not (the test itself is
   // left out of the name of what is cast, and what comes of it is what the call was to give)
-  const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${/^\$+is\w+\(/.test(g.place.name) && g.place.kind === "answer" ? "given" : g.place.kind} ${g.place.name.replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
+  const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${/^\$+is\w+\(/.test(g.place.name) && g.place.kind === "answer" ? "given" : g.place.kind} ${g.place.name.replace(/\s*\?\?\s*\$+isNonNull_*\(\)/g, "").replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
   if (!w) return wrong;
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)

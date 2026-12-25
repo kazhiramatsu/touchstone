@@ -19,7 +19,7 @@ const K = ts.SyntaxKind;
 
 /** `argument`: what a call is given, `stored`: what a class's field is given, where the type asks for a class there and the
  *  function or the class itself may ask for something else. `outside`: what code from outside has got hold of. */
-export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "given" | "receiver" | "argument" | "stored" | "answer" | "outside" | "value";
+export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "given" | "nonnull" | "receiver" | "argument" | "stored" | "answer" | "outside" | "value";
 
 export interface Place {
   name: string;
@@ -446,8 +446,34 @@ const NAN: Numeric = ["least", -(2 ** 53)];
 /** Is there a cast among what is around the expression? */
 const claimsAround = (e: ts.Expression): boolean => { for (let x: ts.Node = e; isAround(x); x = x.expression) if ("type" in x) return true; return false; };
 /** What leaves nothing at run time around the expression in it: parentheses and casts. */
-const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression | ts.TypeAssertion | ts.NonNullExpression | ts.SatisfiesExpression =>
+export const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression | ts.TypeAssertion | ts.NonNullExpression | ts.SatisfiesExpression =>
   ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e);
+/** Is it the left of `=`, or a target in a pattern there or in `for..of` / `for..in`? */
+export function writtenTarget(n: ts.Node): boolean {
+  const p = n.parent;
+  return (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === K.EqualsToken) || ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === n) || inPattern(n);
+}
+/** Does it stand in a pattern that is assigned to? */
+export function inPattern(n: ts.Node): boolean {
+  const p = n.parent;
+  if (ts.isArrayLiteralExpression(p) || ts.isSpreadElement(p) || isAround(p)) return writtenTarget(p);
+  return ((ts.isPropertyAssignment(p) && p.initializer === n) || (ts.isShorthandPropertyAssignment(p) && p.name === n) || ts.isSpreadAssignment(p)) && writtenTarget(p.parent);
+}
+/** Can a non-null assertion `e` (`x!`) be checked at run time without changing JavaScript semantics?
+ *  Excludes optional-chain bases (`a?.b!.c`, `a?.b!?.c`, `(a?.b!)?.c`), compound-assignment and `++`/`--` targets
+ *  (`x! += 1`, `x!++`), `typeof`/`extends` operands, and `new` callees (`new C!()`). Plain `=`, patterns, `for..of`/
+ *  `for..in`, `delete`, and call/tagged-template callees unwrap `isAround` directly without visiting `value(NonNullExpression)`. */
+export function canTestNonNull(e: ts.NonNullExpression): boolean {
+  let up: ts.Expression = e;
+  while (isAround(up.parent)) up = up.parent;
+  const p = up.parent;
+  if (ts.isOptionalChain(p) && p.expression === up) return false;
+  if (ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
+  if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
+  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;
+  if (ts.isNewExpression(p) && p.expression === up) return false;
+  return true;
+}
 /** The expression in them. */
 const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
 /** What stands in parentheses: the same value, and the same reference (`(a.b)()` calls b with a). */
@@ -583,6 +609,8 @@ class Lowering {
   private readonly handed = new Map<number, { by: ts.Node; q: number }>();
   private readonly argumentsAt = new Map<ts.Node, ts.Node>();
   private readonly tested: boolean;
+  private nonNullId: number | undefined;
+  private readonly neverReturnsCache = new Map<ts.FunctionDeclaration, boolean>();
   private readonly meets: boolean;
   private readonly bases: Bases;
   private readonly extending = new Map<number, number>();
@@ -2539,6 +2567,7 @@ class Lowering {
   }
   /** The names by which the expression tells of a variable, of `this` or of a property of one, where it does. */
   private textIn(e: ts.Node): string | undefined {
+    if (ts.isExpression(e)) e = this.nonNullUnwrap(e);
     if (e.kind === K.ThisKeyword || e.kind === K.SuperKeyword) return "this";
     if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e) && !ts.isElementAccessExpression(e)) return undefined;
     return this.meant(e, (e) => {
@@ -2619,10 +2648,39 @@ class Lowering {
     const of = this.partOf(e), b = of && this.refinable(of.object), q = b === undefined ? undefined : this.paths.get(this.pathKey(b, of!.name)), by = q === undefined ? undefined : this.refinedAt(q, e);
     return by && { q: q!, by };
   }
+  /** Does calling `e` syntactically never return (a zero-arg call to a non-async, non-generator function declaration with no `return` and non-falling body)? */
+  private neverReturns(e: ts.Expression): boolean {
+    e = bare(e);
+    if (!ts.isCallExpression(e) || ts.isOptionalChain(e) || e.arguments.length !== 0) return false;
+    const callee = inParens(e.expression);
+    if (!ts.isIdentifier(callee)) return false;
+    const s = this.symbol(callee), d = s && key(s);
+    if (!s || !d || !ts.isFunctionDeclaration(d) || !d.body || s.declarations?.length !== 1 || !this.inProgram(s)) return false;
+    if (modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s)) return false;
+    let res = this.neverReturnsCache.get(d);
+    if (res === undefined) {
+      const hasReturn = (n: ts.Node): boolean => {
+        if (ts.isReturnStatement(n)) return true;
+        if (isFunction(n) || ts.isClassLike(n)) return false;
+        return ts.forEachChild(n, (c) => hasReturn(c) || undefined) === true;
+      };
+      res = !exits(d.body).fall && !hasReturn(d.body);
+      this.neverReturnsCache.set(d, res);
+    }
+    return res;
+  }
+  /** Strips parentheses, assertions, and `?? fail()` where `fail()` never returns: if the expression evaluates to a value, it is the inner expression's value. */
+  private nonNullUnwrap(e: ts.Expression): ts.Expression {
+    while (true) {
+      e = bare(e);
+      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.QuestionQuestionToken && this.neverReturns(e.right)) { e = e.left; continue; }
+      return e;
+    }
+  }
   /** Does it with the expression; for a parameter of a function whose test is asked here with what that has been given, as it
    *  is meant where that is written. */
   private meant<T>(e: ts.Expression, f: (e: ts.Expression) => T): T {
-    e = bare(e);
+    e = this.nonNullUnwrap(e);
     const { asking } = this, s = asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), as = d && asking!.given.get(d);
     if (!as) return f(e);
     this.asking = as.where;
@@ -2674,7 +2732,7 @@ class Lowering {
   }
   /** What it says of the variables in `c`, whose value has been lowered, that it came out as `truth`. */
   private facts(c: ts.Expression, truth: boolean): Facts {
-    c = bare(c);
+    c = this.nonNullUnwrap(c);
     // (each side of a condition is asked for both answers, and so is each side of that: what is known is kept)
     if (this.asking) return this.factsOf(c, truth);
     let known = this.saidOfConditions.get(c);
@@ -2964,14 +3022,14 @@ class Lowering {
 
   /** Plain variable or `this` place without side-effecting property reads. */
   private plainPlace(e: ts.Expression): number | undefined {
-    e = bare(e);
+    e = this.nonNullUnwrap(e);
     if (e.kind === K.ThisKeyword) return this.self;
     const s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
     return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
   }
   /** Receiver reference for an array bound (`xs` or `base.prop` without loose/prototype accessors). */
   private arrRefOf(e: ts.Expression): ArrRef | undefined {
-    e = bare(e);
+    e = this.nonNullUnwrap(e);
     if (ts.isPropertyAccessExpression(e) && !ts.isOptionalChain(e) && ts.isIdentifier(e.name)) {
       const prop = e.name.text;
       if (prop === "__proto__" || this.looseAccessors.has(prop) || this.everywhere.has(prop) || this.libraryPath(e) !== undefined) return undefined;
@@ -2982,7 +3040,7 @@ class Lowering {
     return base === undefined ? undefined : { base, key: `${base}` };
   }
   private parseLenOf(e: ts.Expression): { arr: ArrRef; at: ts.Node } | undefined {
-    e = bare(e);
+    e = this.nonNullUnwrap(e);
     if (!ts.isPropertyAccessExpression(e) || ts.isOptionalChain(e) || !ts.isIdentifier(e.name) || e.name.text !== "length") return undefined;
     const arr = this.arrRefOf(e.expression);
     return arr && { arr, at: e };
@@ -3423,8 +3481,8 @@ class Lowering {
       case "shrink": return is({ names: ["length"] });
       case "lib": return is({ names: [INDEX, "length"] });
       case "coerce": return is({ guards: [guard(i[1], ...object)] });
-      // (the first line of an error's stack is made when somebody asks for that, by whatever name)
-      case "get": return i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));
+      // (the first line of an error's stack is made when somebody asks for that, by whatever name; reading a property of `null` always throws before any accessor runs)
+      case "get": return ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword ? undefined : i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));
       case "getSuper": return this.accessors.has(i[4]) ? is({ any: true }) : undefined;
       case "index": return numbered ? is({ any: true }) : is({ guards: [this.accessors.size ? guard(i[3], noNumber) : guard(i[3], ...object), stack(i[3])] });
       case "define": case "preset": return is({ names: [i[2]] });
@@ -3673,13 +3731,29 @@ class Lowering {
     return has((t) => ts.isTypeLiteralNode(t) && !t.members.length) && has((t) => t.kind === K.UndefinedKeyword) && has((t) => ts.isLiteralTypeNode(t) && t.literal.kind === K.NullKeyword);
   }
   private claim(e: ts.Expression, goal: number): number { return this.place(this.textOf(e), "claim", e, goal); }
+  /** Type accepting every non-nullish value (`v !== undefined && v !== null`). */
+  private nonNullGoal(): number {
+    return this.nonNullId ??= this.unionTy([
+      this.internTy(["object"], "object"),
+      ...(["num", "str", "bool", "big", "sym"] as PKind[]).map((k) => this.internTy(["prim", k], k)),
+    ], "non-null");
+  }
   /** The place of an expression that has just been written. */
   private written(e: ts.Node): number | undefined { return this.valueOf.get(e); }
 
   private value(e: ts.Expression): number {
     switch (e.kind) {
       case K.ParenthesizedExpression: return this.expr((e as ts.ParenthesizedExpression).expression);
-      case K.NonNullExpression: return this.expr((e as ts.NonNullExpression).expression);
+      case K.NonNullExpression: {
+        const nn = e as ts.NonNullExpression, s = this.expr(nn.expression);
+        if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;
+        const q = this.place(this.textOf(e), "nonnull", e, this.nonNullGoal());
+        this.emit(["copy", q, s], e);
+        const nu = this.temp(e), d = this.temp(e);
+        this.emit(["assume", nu, q, ["typeof", "undefined"], false], e);
+        this.emit(["assume", d, nu, ["same", this.nullVal(e)], false], e);
+        return d;
+      }
       case K.AsExpression: case K.TypeAssertionExpression: case K.SatisfiesExpression: {
         const c = e as ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression;       // (`satisfies` says it too)
         const s = this.expr(c.expression), goal = this.goalOf(this.checker.getTypeFromTypeNode(c.type));
@@ -4396,7 +4470,7 @@ class Lowering {
       const idx = this.byName(e.expression, i, d, e);
       this.emit(["index", d, o, idx, true], e);
       if (bound.arr.prop !== undefined) {
-        const baseExpr = (bare(e.expression) as ts.PropertyAccessExpression).expression;
+        const baseExpr = (this.nonNullUnwrap(e.expression) as ts.PropertyAccessExpression).expression;
         const basePlace = this.valueOf.get(baseExpr) ?? this.read(bound.arr.base, e);
         for (const u of this.unsteady(basePlace, bound.arr.prop, e)) {
           const uProp = this.temp(e);

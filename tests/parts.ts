@@ -328,4 +328,13 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("plain does not split calls", made.apart.fns.get(plainFn), undefined),
     ];
   },
+  "non-null assertions under --classes"() {
+    const { program, source } = load("classes_nn.ts", `class A { a = 1; }\nclass B { b = 2; }\nfunction pick(v: A | undefined): A { if (v === undefined) return new B() as any; return new A(); }\nconst x: A | undefined = Math.random() < 0 ? new A() : undefined;\nconst z: A = pick(x!);\nconsole.log(z);\n`);
+    const cls = checkSource(program, source, Infinity, { tested: true, classes: true });
+    const all = checkSource(program, source, Infinity, { tested: true });
+    return [
+      ...same("--classes leaves non-null assertions unchecked so undefined still reaches pick", [cls.status, cls.goals.filter((g) => g.verdict === "tested").length], ["open", 0]),
+      ...same("all-types tests non-null assertions", [all.status, all.goals.filter((g) => g.place.kind === "nonnull").length, all.goals.filter((g) => g.verdict === "tested").length], ["proved", 1, 1]),
+    ];
+  },
 };

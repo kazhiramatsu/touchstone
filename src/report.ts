@@ -3,7 +3,7 @@ import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 import { formatTy } from "./ir.ts";
 
-const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in" };
+const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", nonnull: "the assertion", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in" };
 
 function title(r: Result, g: GoalResult): string {
   const p = g.place;

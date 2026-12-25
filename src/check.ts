@@ -375,7 +375,8 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     const here = proof.at(id), none = here.filter(({ id: vid }) => !proof.satisfies(vid, tid));
     // (a cast that is a test throws what `instanceof` finds none of the classes in: a class's prototype has that of the class
     //  above, and the program may have made it the prototype of anything)
-    const past = lowered.tested && isTest(places[id]!, p) && cls ? none.filter((s) => proof.seems(s.value, cls)) : none, all = past.length ? past : none;
+    const nonNull = places[id]!.kind === "nonnull";
+    const past = lowered.tested && isTest(places[id]!, p) ? (nonNull ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none) : none, all = past.length ? past : none;
     if (verdict.proved[j] !== (none.length === 0)) unlike ??= position(places[id]!.node);
     if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
@@ -404,8 +405,8 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results, gaps: [], fault: undefined };
 }
 
-/** Is it the place of a cast, or of what a call gives for a T, where a program may test it? */
-export const isTest = (p: Place, prog?: Program): boolean => (p.kind === "claim" || p.kind === "given") && (prog === undefined || (p.goal !== undefined && classGoals(prog, p.goal) !== undefined));
+/** Is it the place of a cast, a non-null assertion, or what a call gives for a T, where a program may test it? */
+export const isTest = (p: Place, prog?: Program): boolean => p.kind === "nonnull" || ((p.kind === "claim" || p.kind === "given") && (prog === undefined || (p.goal !== undefined && classGoals(prog, p.goal) !== undefined)));
 
 /** The nearest goal before on the value's way that does not let it through either. */
 function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
@@ -440,7 +441,7 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     if (o.from === 0) step("made", node);
     else if (!is) continue;
     else if ("by" in is) step(is.by === "throw" ? "caught" : is.by === "prototype" ? "inherited from" : "an accessor", node);
-    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
+    else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "nonnull" ? `asserted by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }
     else if ("elem" in is) step("an element", node);
     else if (is.key === KEYS || is.key === VALUES) step(is.key === KEYS ? "a key" : "a value", node);
     else if (is.key === RETURNED) step("returned by the generator", node);

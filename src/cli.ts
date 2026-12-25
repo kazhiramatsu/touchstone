@@ -17,8 +17,8 @@ const USAGE = `touchstone check FILE...     what each typed place in the program
   --project=PATH             use a specific tsconfig.json (default: auto-discover when FILE is included)
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
-  --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, and so does a generic function
-                             where it gives one for its T. It says which of them have to be tested
+  --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, a generic function throws where it
+                             gives one for its T, and \`x!\` throws undefined and null. It says which of them have to be tested
   --write=OUT                with --tested-casts: writes the program, as one file, with those tests in it
 touchstone info FILE:L:C     what can stand at the expression or the declaration there
   in ENTRY                   in the program that begins with that file, of which FILE is a module

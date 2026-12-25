@@ -579,17 +579,27 @@ instructions (95).
 ## Casts that are tests
 
 `--tested-casts` answers for another program than the one that Node runs: one in which each `x as A` throws where x is
-something else than an A, null or undefined, and in which a call that gives a `T` is such a cast to what T is there.
+something else than an A, null or undefined, a call that gives a `T` is such a cast to what T is there, and (when not
+under `--classes`) each testable `x!` throws a `TypeError` where x is null or undefined.
 
-- **It is one line of the lowering**, a test like `instanceof` behind each of those places (`passed`), and nothing in the kernel.
-  Nobody has to believe that a cast holds: what is left to be tested is told, and whoever leaves one of them out has no proof.
+- **It is a few lines of the lowering**, a test like `instanceof` behind each cast (`passed`) and `typeof !== "undefined"` /
+  `!== null` behind each testable `x!` (`canTestNonNull`), and nothing in the kernel.
+  Nobody has to believe that a cast or `!` holds: what is left to be tested is told, and whoever leaves one of them out has no proof.
+  Non-null assertions that cannot be checked without changing JavaScript semantics — optional chains (`a?.b!.c`, `a?.b!?.c`),
+  write targets (`x! = v`, `x!++`, `[x!] = ...`, `delete a.b!`), `typeof`/`extends` operands, and callees (`a.b!()`, `` a.b!`t` ``,
+  `super.m!()`, `new C!()`, where calling/constructing nullish already throws) — are excluded by the same shared `canTestNonNull`
+  predicate in both lowering and `--write`, so the checked assumptions and emitted checks match identically.
 - **That makes large programs possible.** A cast lets everything through, so one that cannot be shown to hold spoils all that
   comes after it, also where no value ever comes that should not: in tsc-ts everything came together until there was no
   room. With the tests the search ends by itself after ten seconds.
 - **The comparison with Node runs that other program**: the recorder puts the tests in. What throws there has to be among
   those that are told, and what stood anywhere until then in the certificate.
 - **`--write` makes it a program of its own** (`src/write.ts`), with a function for each set of classes that is asked for:
-  `$isA(x) as A`. The function's parameter is a `T | {} | null | undefined`: from that TypeScript still knows what it gives,
+  `$isA(x) as A`, and `(x ?? $isNonNull())!` for each tested `x!`, where `function $isNonNull(): never { while (true) (null as any).$isNonNull; }`
+  throws the engine's `TypeError` without evaluating `x` twice, without shadowing collisions with a user `TypeError`, and without introducing
+  a `new TypeError` into `out` or invalidating narrowed facts. The lowering unwraps `x ?? f()` in narrowing (`nonNullUnwrap`) whenever `f`
+  is a zero-arg synchronous non-generator function declaration that syntactically never returns, so rewritten conditions like `(t.flags ?? $isNonNull())! & F.Union`
+  preserve the same narrowing as `t.flags! & F.Union`. The class test function's parameter is a `T | {} | null | undefined`: from that TypeScript still knows what it gives,
   and nobody has claimed yet that it is an A. (Nothing is asked of a call that is given to such a parameter: `givenAsAnything`.) Asked without the option, the checker has to find every one of those tests in
   the text, follow it like any other and come to the same answer. `tests/run.ts` wants that of each program it has, and so
   holds the option to what it says. There is no test for a cast where a pattern or a loop stores something, and none for a
@@ -1533,12 +1543,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 36 seconds with
-2.1 GB. For all its types (`--tested-casts`) it has 195,069 goals: 145,507 proved, 862 in part, 8,245 never reached, 40,020 open, and
-435 tested, in 42 seconds with 2.6 GB (down from 55,384 open). The remaining open goals are dominated by cross-array relational invariants
-(such as template literal builders where `texts.length === types.length + 1`, whose unchecked `+=` can produce `NaN` in `string`),
-unchecked dynamic indexing, optional fields and nullable lookups, bitflag enum combinations outside the declared enum members, and
-`Uint16Array` token tables. The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 37 seconds with
+2.1 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,248 proved, 852 in part, 8,332 never reached, 33,506 open from 5,602 causes, and
+3,787 tested (434 cast/generic + 3,353 non-null), in 44 seconds with 2.7 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 

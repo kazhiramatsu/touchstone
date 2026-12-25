@@ -168,7 +168,7 @@ piece("tables of whole numbers", () => {
     [["check", closed], 0, /goals, \d+ proved(, \d+ never reached)?$/m], [["check", open], 1, /the cast `p as A` has to be A/], [["check", refused], 3, /cannot tell/],
     [["check", closed, open, refused], 3, /proved[^]*has to be A[^]*cannot tell/], [["check", "--observe", closed], 0, /all of them expected/],
     // (undefined for a text is no class's matter, and what is no class's is)
-    [["check", "commands/undefined_for_a_text.ts"], 1, /1 open from 1 cause\n[^]*has to be string/], [["check", "--classes", "commands/one_of_two_classes.ts"], 1, /7 proved, 3 open from 3 causes/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
+    [["check", "commands/undefined_for_a_text.ts"], 1, /1 open from 1 cause\n[^]*has to be string/], [["check", "--classes", "commands/one_of_two_classes.ts"], 1, /7 proved, 3 open from 3 causes/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", "--tested-casts", "commands/with_a_nonnull.ts"], 0, /goals, \d+ proved\n[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
     [["check", "--library", "rules/as_a_library_and_its_fields.ts"], 1, /has to be 1[^]*as long as whoever calls it/], [["check", "commands/proved_in_part.ts"], 1, /in part[^]*says more than is asked here/],
     [["check", deep], 3, /nested too deeply/], [["ir", deep], 3, /no answer.*nested too deeply/], [["info", `${deep}:2:7`], 3, /no answer.*nested too deeply/], [["check", closed], 3, /the kernel does not run/, { TOUCHSTONE_KERNEL: "/nowhere" }],
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],
@@ -219,6 +219,12 @@ piece("tables of whole numbers", () => {
     const again = run(["check", to]), node = spawnSync(process.execPath, ["--no-warnings", to], { encoding: "utf8" });
     if (again.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?\n$/.test(again.text)) fail(at, `what is written is not proved: ${again.text.slice(0, 300)}`);
     if (node.stdout !== "kept\nundefined\nTypeError\n") fail(at, `what is written does something else: ${node.stdout}${node.stderr}`);
+    const toNN = join(dir, "nonnull.ts");
+    const nnWrite = run(["check", "--tested-casts", `--write=${toNN}`, "commands/with_a_nonnull.ts"]);
+    if (nnWrite.status !== 0 || !/written with \d+ tests?: /.test(nnWrite.text) || !existsSync(toNN)) fail(at, `with_a_nonnull.ts: exit status ${nnWrite.status}; it prints ${JSON.stringify(nnWrite.text.slice(-300))}`);
+    const nnAgain = run(["check", toNN]), nnNode = spawnSync(process.execPath, ["--no-warnings", toNN], { encoding: "utf8" });
+    if (nnAgain.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?\n$/.test(nnAgain.text)) fail(at, `written nonnull is not proved: ${nnAgain.text.slice(0, 300)}`);
+    if (nnNode.stdout !== "ok 1\nok t:ok\nundef true 2\nnull true 3\nchain undefined\nparen-chain true\nasi 1\n") fail(at, `written nonnull does something else: ${nnNode.stdout}${nnNode.stderr}`);
     rmSync(dir, { recursive: true, force: true });
   });
   piece("tests/review/questions.py", () => {
