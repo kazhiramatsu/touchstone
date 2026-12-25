@@ -7,7 +7,7 @@ class Got { get x(): A { return new A(); } declare z: A; }
 console.log(Object.keys(new Held()).length, new Got().x.a);
 
 /* told:
-the program: 13 goals, 10 proved, 3 open
+the program: 13 goals, 10 proved, 3 open from 3 causes
 
   5:18  the field `Held.x` has to be A
       it can be undefined

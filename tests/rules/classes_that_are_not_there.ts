@@ -14,7 +14,7 @@ none(); none(holder.at);
 console.log(take(given), answer(given) === given, kept === given, declared() === given);
 
 /* told:
-the program: 11 goals, 5 proved, 6 open
+the program: 11 goals, 5 proved, 6 open from 5 causes
 
   8:15  the parameter `x` has to be `Elsewhere`, which nothing in the program is
       it can be A

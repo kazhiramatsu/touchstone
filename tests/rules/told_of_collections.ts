@@ -17,7 +17,7 @@ const n: Map<any, any> = new Map([["k", bad]]), got: A = n.get("k"), copied: A =
 const deep: A = [...[...[bad]]][0]!, helper: A = (n.values() as any).map((x: any) => x), step: A = (n.values() as any).next(), chain: A = new Set([...n.values()]).values().next().value;
 
 /* told:
-the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open
+the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open from 26 causes
 
   7:46  the argument `value` has to be A
       it can be B

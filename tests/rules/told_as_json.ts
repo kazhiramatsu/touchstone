@@ -7,7 +7,7 @@ const x: A = wrong[0], y: A = new A().next().next();
 void x.a; void y;
 
 /* told:
-the program: 13 goals, 11 proved, 2 open
+the program: 13 goals, 11 proved, 2 open from 1 cause
 
   6:7  the variable `x` has to be A
       it can be B
@@ -20,6 +20,7 @@ the program: 13 goals, 11 proved, 2 open
  "file": "the program",
  "status": "open",
  "gaps": [],
+ "causes": 1,
  "goals": [
   {
    "at": "3:1",

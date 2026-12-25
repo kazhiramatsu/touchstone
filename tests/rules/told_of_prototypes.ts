@@ -14,7 +14,7 @@ const made: any = Object.create(A.prototype);
 const w: A = made, found: A = Object.create({ k: new B() }).k;
 console.log(x.a, y.b, z.up, w.a, found.a);
 /* told:
-the program: 25 goals, 14 proved, 11 open
+the program: 25 goals, 14 proved, 11 open from 7 causes
 
   8:7  the variable `x` has to be A
       it can be Low, which inherits from something else since 7:1

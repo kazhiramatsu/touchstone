@@ -5,7 +5,7 @@ const r: any = /b/.exec("abc")!;
 const x: A = r.slice(0);
 console.log(x.a);
 /* told:
-the program: 6 goals, 1 proved, 2 never reached, 3 open
+the program: 6 goals, 1 proved, 2 never reached, 3 open from 2 causes
 
   5:7  the variable `x` has to be A
       it can be something from outside the program

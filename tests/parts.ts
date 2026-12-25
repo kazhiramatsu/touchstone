@@ -205,7 +205,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("one", gaps(1), ["p: cannot tell", line]), ...same("twenty", gaps(20), ["p: cannot tell", ...Array.from({ length: 20 }, () => line)]),
       ...same("more", gaps(23), ["p: cannot tell", ...Array.from({ length: 20 }, () => line), "  and 3 more"]),
       ...same("a fault", report("p", { ...r, gaps: [], fault: "nothing works" }), "p: cannot tell\n  a fault of touchstone: nothing works"),
-      ...same("the same as JSON", json("p", { ...r, fault: "nothing works" }), { file: "p", status: "cannot tell", fault: "nothing works", gaps: [{ at: "2:1", why: "ImportEqualsDeclaration" }], goals: [] }),
+      ...same("the same as JSON", json("p", { ...r, fault: "nothing works" }), { file: "p", status: "cannot tell", fault: "nothing works", gaps: [{ at: "2:1", why: "ImportEqualsDeclaration" }], causes: 0, goals: [] }),
     ];
   },
   "which goal stands for others"() {

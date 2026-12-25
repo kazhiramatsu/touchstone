@@ -23,7 +23,7 @@ class D9 implements I9 { m(x: any) { return x; } } interface I9 extends D9 { n?(
 console.log("", out);
 
 /* told:
-the program: 75 goals, 53 proved, 14 never reached, 8 open
+the program: 75 goals, 53 proved, 14 never reached, 8 open from 8 causes
 
   13:28  the result of `D1.m` has to be A
       it can be B

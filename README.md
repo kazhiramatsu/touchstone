@@ -30,7 +30,7 @@ for (const p of ps) out += head(p as A) + ",";
 
 ```
 $ node src/cli.ts check tests/open/wrong_downcast_to_parameter.ts
-tests/open/wrong_downcast_to_parameter.ts: 20 goals, 14 proved, 2 never reached, 4 open
+tests/open/wrong_downcast_to_parameter.ts: 20 goals, 14 proved, 2 never reached, 4 open from 1 cause
 
   10:33  the cast `p as A` has to be A
       it can be B

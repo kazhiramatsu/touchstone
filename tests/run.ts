@@ -168,7 +168,7 @@ piece("tables of whole numbers", () => {
     [["check", closed], 0, /goals, \d+ proved(, \d+ never reached)?$/m], [["check", open], 1, /the cast `p as A` has to be A/], [["check", refused], 3, /cannot tell/],
     [["check", closed, open, refused], 3, /proved[^]*has to be A[^]*cannot tell/], [["check", "--observe", closed], 0, /all of them expected/],
     // (undefined for a text is no class's matter, and what is no class's is)
-    [["check", "commands/undefined_for_a_text.ts"], 1, /has to be string/], [["check", "--classes", "commands/one_of_two_classes.ts"], 1, /7 proved, 3 open/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
+    [["check", "commands/undefined_for_a_text.ts"], 1, /1 open from 1 cause\n[^]*has to be string/], [["check", "--classes", "commands/one_of_two_classes.ts"], 1, /7 proved, 3 open from 3 causes/], [["check", "--classes", "commands/undefined_for_a_text.ts"], 0, /proved[^]*only of classes/], [["check", "--classes", open], 1, /the cast `p as A` has to be/],
     [["check", "--library", "rules/as_a_library_and_its_fields.ts"], 1, /has to be 1[^]*as long as whoever calls it/], [["check", "commands/proved_in_part.ts"], 1, /in part[^]*says more than is asked here/],
     [["check", deep], 3, /nested too deeply/], [["ir", deep], 3, /no answer.*nested too deeply/], [["info", `${deep}:2:7`], 3, /no answer.*nested too deeply/], [["check", closed], 3, /the kernel does not run/, { TOUCHSTONE_KERNEL: "/nowhere" }],
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],
@@ -200,9 +200,9 @@ piece("tables of whole numbers", () => {
   piece("touchstone check --json", () => {
   const j = run(["check", "--json", "--observe", closed, open, refused, deep]);
     try {
-      const all = JSON.parse(j.out) as { status: string; goals: { verdict: string; kind: string; name: string; at: string; to: string }[]; gaps: unknown[]; fault?: string }[];
+      const all = JSON.parse(j.out) as { status: string; causes: number; goals: { verdict: string; kind: string; name: string; at: string; to: string }[]; gaps: unknown[]; fault?: string }[];
       for (const x of all) if (new Set(x.goals.map((g) => [g.kind, g.name, g.at, g.to].join())).size !== x.goals.length) fail("touchstone check --json", "two goals that nothing tells apart");
-      if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
+      if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || all.map((x) => x.causes).join() !== "0,1,0,0" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
     } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
   });
   piece("touchstone check --write", () => {

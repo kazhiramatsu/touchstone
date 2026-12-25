@@ -32,7 +32,7 @@ const typed: (x: A) => void = (_x: any) => { }; typed(made); list[0].a; (list as
 console.log(typeof taken, typeof v);
 
 /* told:
-the program: 62 goals, 19 proved, 3 never reached, 40 open
+the program: 62 goals, 19 proved, 3 never reached, 40 open from 22 causes
 
   15:7  the variable `far` has to be A
       it can be B

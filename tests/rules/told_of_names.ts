@@ -17,7 +17,7 @@ const above: A = Object.getPrototypeOf(Object.create(new B()));
 console.log(w.a, x.a, y.a, z.a, above.a);
 try { throw new B(); } catch (e) { const c: A = e as any; console.log(c.a); }
 /* told:
-the program: 27 goals, 11 proved, 2 in part, 2 never reached, 12 open
+the program: 27 goals, 11 proved, 2 in part, 2 never reached, 12 open from 6 causes
 
   8:7  the variable `w` has to be A
       it can be B

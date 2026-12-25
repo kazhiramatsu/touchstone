@@ -36,9 +36,9 @@ export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
 export function report(name: string, r: Result): string {
   if (r.status === "cannot tell") return [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
     ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])].join("\n");
-  const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), part = r.goals.filter((g) => g.verdict === "in part");
-  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}`];
-  for (const { goal: g, rest } of causes(r)) {
+  const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
+  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}`];
+  for (const { goal: g, rest } of groups) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
       const steps = s.route.map((x) => `${x.what} ${position(x.node)}`);
@@ -63,7 +63,7 @@ export function report(name: string, r: Result): string {
 const named = (r: Result, text: string): string => { const names = joinOf(r.file)?.names; return names?.size ? text.replace(/[\w$]+/g, (w) => names.get(w) ?? w) : text; };
 export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
 function entry(path: string, r: Result): object {
-  return { file: path, status: r.status, fault: r.fault, gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })),
+  return { file: path, status: r.status, fault: r.fault, gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
       strays: g.strays.map((s) => ({ value: s.name, route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
