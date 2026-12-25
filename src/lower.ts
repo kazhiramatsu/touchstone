@@ -2779,15 +2779,28 @@ class Lowering {
     const of = this.partOf(e), b = of && this.refinable(of.object), q = b === undefined ? undefined : this.paths.get(this.pathKey(b, of!.name)), by = q === undefined ? undefined : this.refinedAt(q, e);
     return by && { q: q!, by };
   }
+  /** The function declaration that `e` calls by its name, with so many arguments, where nothing else can have been called. */
+  private calledByName(e: ts.Expression, many: number): ts.FunctionDeclaration | undefined {
+    if (!ts.isCallExpression(e) || ts.isOptionalChain(e) || e.arguments.length !== many) return undefined;
+    const callee = inParens(e.expression);
+    if (!ts.isIdentifier(callee)) return undefined;
+    const s = this.symbol(callee), d = s && key(s);
+    if (!s || !d || !ts.isFunctionDeclaration(d) || !d.body || s.declarations?.length !== 1 || !this.inProgram(s)) return undefined;
+    return modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s) ? undefined : d;
+  }
+  /** What the call is given, if that is what it gives back wherever it does not throw, and it runs nothing that changes anything
+   *  (as the tests that write.ts adds). */
+  private givenBack(e: ts.Expression): ts.Expression | undefined {
+    // (what is asked with `instanceof` may answer by code of its own)
+    if (this.proxies || this.symbols.has(HAS_INSTANCE)) return undefined;
+    const d = this.calledByName(e, 1), x = d && (e as ts.CallExpression).arguments[0]!;
+    return x && !ts.isSpreadElement(x) && gives(d!) ? x : undefined;
+  }
   /** Does calling `e` syntactically never return (a zero-arg call to a non-async, non-generator function declaration with no `return` and non-falling body)? */
   private neverReturns(e: ts.Expression): boolean {
     e = bare(e);
-    if (!ts.isCallExpression(e) || ts.isOptionalChain(e) || e.arguments.length !== 0) return false;
-    const callee = inParens(e.expression);
-    if (!ts.isIdentifier(callee)) return false;
-    const s = this.symbol(callee), d = s && key(s);
-    if (!s || !d || !ts.isFunctionDeclaration(d) || !d.body || s.declarations?.length !== 1 || !this.inProgram(s)) return false;
-    if (modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s)) return false;
+    const d = this.calledByName(e, 0);
+    if (!d) return false;
     let res = this.neverReturnsCache.get(d);
     if (res === undefined) {
       const hasReturn = (n: ts.Node): boolean => {
@@ -2795,16 +2808,18 @@ class Lowering {
         if (isFunction(n) || ts.isClassLike(n)) return false;
         return ts.forEachChild(n, (c) => hasReturn(c) || undefined) === true;
       };
-      res = !exits(d.body).fall && !hasReturn(d.body);
+      res = !exits(d.body!).fall && !hasReturn(d.body!);
       this.neverReturnsCache.set(d, res);
     }
     return res;
   }
-  /** Strips parentheses, assertions, and `?? fail()` where `fail()` never returns: if the expression evaluates to a value, it is the inner expression's value. */
+  /** Strips parentheses, assertions, a test that gives back what it is given, and `?? fail()` where `fail()` never returns: if the expression evaluates to a value, it is the inner expression's value. */
   private nonNullUnwrap(e: ts.Expression): ts.Expression {
     while (true) {
       e = bare(e);
       if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.QuestionQuestionToken && this.neverReturns(e.right)) { e = e.left; continue; }
+      const x = this.givenBack(e);
+      if (x) { e = x; continue; }
       return e;
     }
   }
@@ -7249,4 +7264,18 @@ class Lowering {
       before = exitsAll(c.statements).fall ? facts : undefined;
     }
   }
+}
+/** `function f(x) { if (x === null || x instanceof A) return x as any; throw new TypeError("no A"); }`: gives back what it is given. */
+export function gives(f: ts.FunctionDeclaration): boolean {
+  const x = f.parameters[0]?.name;
+  if (!f.body || f.parameters.length !== 1 || !ts.isIdentifier(x!) || f.asteriskToken || f.modifiers) return false;
+  const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; }, isX = (e: ts.Expression): boolean => { e = bare(e); return ts.isIdentifier(e) && e.text === x.text; };
+  const asks = (e: ts.Expression): boolean => ts.isBinaryExpression(e) && (e.operatorToken.kind === K.BarBarToken ? asks(e.left) && asks(e.right)
+    : isX(e.left) && (e.operatorToken.kind === K.InstanceOfKeyword ? ts.isIdentifier(e.right) : e.operatorToken.kind === K.EqualsEqualsEqualsToken && (e.right.kind === K.NullKeyword || (ts.isIdentifier(e.right) && e.right.text === "undefined"))));
+  const fine = (s: ts.Statement): boolean => ts.isReturnStatement(s) ? s.expression !== undefined && isX(s.expression)
+    : ts.isIfStatement(s) ? asks(s.expression) && !s.elseStatement && fine(s.thenStatement)
+      : ts.isTryStatement(s) ? s.tryBlock.statements.every(fine) && s.catchClause?.block.statements.length === 0 && !s.finallyBlock
+        : ts.isThrowStatement(s) && ts.isNewExpression(s.expression) && ts.isIdentifier(s.expression.expression) && s.expression.expression.text === "TypeError" && (s.expression.arguments ?? []).every(ts.isStringLiteral);
+  const ss = f.body.statements;
+  return ss.length > 0 && ts.isThrowStatement(ss.at(-1)!) && ss.every(fine);
 }

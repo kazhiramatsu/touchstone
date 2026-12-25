@@ -98,6 +98,7 @@ $ node src/cli.ts check --classes --tested-casts --write=OUT.ts FILE
 FILE: 125534 goals, 122141 proved, 2970 never reached, if 423 are tested as the program runs
   ...
   written with 423 tests: OUT.ts
+    checked again as it stands: without them it is the program, and with them nothing is open that was not
 $ node src/cli.ts check --classes OUT.ts
 OUT.ts: 125559 goals, 122599 proved, 2960 never reached
 ```
@@ -114,6 +115,13 @@ was made with `Object.create(A.prototype)` is open.
 throws, and a tested `x!` becomes `(x ?? $isNonNull())!`, where `$isNonNull` throws the engine's `TypeError` without
 evaluating `x` twice or losing `this` on `a!.m()`. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
 file without an option.
+
+Nobody has to believe that either. Before the file is written, two things are asked of its text: that it is the program, letter
+for letter and read in the same way, once the tests are taken out, each of which stands around a whole expression and gives back
+what it is given or throws; and that the same check, run again on the text without `--tested-casts`, finds nothing open that was
+not open before. If one of them does not hold, nothing is written, and the exit status is 3. The second check takes about as
+long as the first, and no more memory. Neither says that the file does what you want where a test throws: that is a
+`TypeError` which the program did not have.
 
 ## Running it
 

@@ -31,6 +31,7 @@ import { standing } from "../src/node.ts";
 import { record } from "../src/observe.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
+import { confirms } from "./confirm.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
 import { forget } from "./kept.ts";
 import { parts } from "./parts.ts";
@@ -205,6 +206,7 @@ piece("tables of whole numbers", () => {
       if (all.map((x) => x.status).join() !== "proved,open,cannot tell,cannot tell" || all.map((x) => x.causes).join() !== "0,1,0,0" || j.status !== 3 || !all[3]!.fault || !all[1]!.goals.some((g) => g.verdict === "open") || all[2]!.gaps.length === 0) fail("touchstone check --json", `another answer: ${j.out.slice(0, 200)}`);
     } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
   });
+  piece("tests/confirm.ts", () => { for (const w of confirms()) fail("tests/confirm.ts", w); });
   piece("touchstone check --write", () => {
     const dir = mkdtempSync(join(tmpdir(), "touchstone-written-")), to = join(dir, "out.ts"), at = "touchstone check --write";
     const write = (f: string, status: number, prints: RegExp, there: boolean): void => {

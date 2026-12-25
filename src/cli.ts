@@ -3,11 +3,13 @@
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { joinOf } from "./bundle.ts";
-import { check, describe, load, position, type Result } from "./check.ts";
+import ts from "typescript";
+import { check, describe, load, position, type LoadOptions, type Result } from "./check.ts";
+import { keep, undone, worse, type Kept, type Undone } from "./confirm.ts";
 import { observe, type Observation } from "./observe.ts";
 import { asked, json, report } from "./report.ts";
 import { show } from "./show.ts";
-import { lower } from "./lower.ts";
+import { lower, type Meant } from "./lower.ts";
 import { withTests } from "./write.ts";
 
 const USAGE = `touchstone check FILE...     what each typed place in the program can hold
@@ -79,28 +81,43 @@ function told(r: Result, o: Observation): void {
   if (r.status !== "cannot tell") for (const x of o.misses.slice(0, 10)) console.log(`    ${x.at}  ${x.where} was ${x.seen}`);
 }
 
-/** Writes the program with its tests. Gives the exit status that this calls for. */
-function write(r: Result, to: string): number {
-  if (r.status === "cannot tell") { console.log(`  not written: ${to}`); return 3; }
-  const { text, tests, without } = withTests(r);
-  if (without.length) { console.log([`  not written: ${to}`, ...without.map(({ node, why }) => `    no test can be put at ${position(node)}: ${why}`)].join("\n")); return 3; }
-  writeFileSync(to, text);
-  console.log(`  written with ${tests} ${tests === 1 ? "test" : "tests"}: ${to}`);
+/** Writes the program with its tests, once what is to be written has been checked by itself. Gives the exit status that this
+ *  calls for. (`held`: the answer, which is let go before the other is asked for: a large program has no room for two.) */
+function write(held: { r?: Result }, to: string, path: string, meant: Meant, options: LoadOptions | undefined): number {
+  const made = tested(held.r!);
+  delete held.r;
+  const no = typeof made === "string" ? made : worse(made.was, check(path, Infinity, { ...meant, tested: false }, { ...options, text: made.text }), made.how);
+  if (typeof made === "string" || no !== undefined) { console.log(`  not written: ${to}${typeof made === "string" ? made : `\n    a fault of touchstone: ${no}`}`); return 3; }
+  writeFileSync(to, made.text);
+  console.log(`  written with ${made.tests} ${made.tests === 1 ? "test" : "tests"}: ${to}\n    checked again as it stands: without them it is the program, and with them nothing is open that was not`);
   return 0;
+}
+/** The text with its tests, and what the answer for it is held against; or why there is none. */
+function tested(r: Result): string | { text: string; tests: number; how: Undone; was: Kept } {
+  if (r.status === "cannot tell") return "";
+  const { text, tests, without, names } = withTests(r);
+  if (without.length) return without.map(({ node, why }) => `\n    no test can be put at ${position(node)}: ${why}`).join("");
+  const how = undone(r.file, ts.createSourceFile(r.file.fileName, text, ts.ScriptTarget.ESNext, true), names), why = how.why ?? (how.tests === tests ? undefined : `it has ${how.tests} tests, not ${tests}`);
+  return why === undefined ? { text, tests, how, was: keep(r) } : `\n    a fault of touchstone: ${why}`;
 }
 
 /** Why there is no answer. */
 const stopped = (e: unknown): string => (e instanceof RangeError ? `the program is nested too deeply for it (${e.message})` : e instanceof Error ? e.message : String(e));
+/** Prints the answer or adds it to `out`, with what the run under Node showed if that is asked for. Gives the exit status. */
+function shown(path: string, r: Result, flags: Set<string>, out: unknown[]): number {
+  const o = flags.has("--observe") ? observe(r) : undefined;
+  if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
+  else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
+  return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0;
+}
 /** The exit status for the file, with what it prints or what it adds to `out`. */
 function checked(f: string, flags: Set<string>, out: unknown[]): number {
   const path = resolve(f);
   const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const r = check(path, Infinity, { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes") }, proj !== undefined ? { tsconfig: resolve(proj) } : undefined), o = flags.has("--observe") ? observe(r) : undefined;
-    if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
-    else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
-    const to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length), wrote = to === undefined ? 0 : write(r, to);
-    return wrote || (r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0);
+    const meant = { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
+    const held: { r?: Result } = { r: check(path, Infinity, meant, options) }, status = shown(path, held.r!, flags, out), to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length);
+    return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {
     const why = stopped(e);
     if (flags.has("--json")) out.push({ file: path, status: "cannot tell", fault: why, gaps: [], causes: 0, goals: [] });

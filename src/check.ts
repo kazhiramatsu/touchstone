@@ -22,6 +22,8 @@ export const OPTIONS: ts.CompilerOptions = {
 export interface LoadOptions {
   /** Path to a `tsconfig.json` to load, `false` to ignore `tsconfig.json`, or `undefined` to auto-discover when `file` is included by a nearby `tsconfig.json`. */
   tsconfig?: string | false;
+  /** This instead of what the file holds, with the options that the file has. */
+  text?: string;
 }
 
 const libraries = new Map<string, ts.SourceFile | undefined>();
@@ -61,7 +63,7 @@ export function compilerOptions(file: string, tsconfig?: string | false): ts.Com
 /** The program of the file; with `text` that instead of what the file holds. With modules of the program that it imports it
  *  is one text (bundle.ts), under the name of the file. */
 export function load(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
-  const opts = compilerOptions(file, text !== undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
+  const opts = compilerOptions(file, text !== undefined && options?.text === undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
   const one = modulesWith(file, text, opts);
   if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier)) return one;
   const all = joined(one.program, one.source);
@@ -162,7 +164,7 @@ export function check(path: string, limit = Infinity, meant?: Meant, options?: L
 }
 /** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
 function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.SourceFile; lowered: Lowered } {
-  const { program, source } = load(path, undefined, options);
+  const { program, source } = load(path, options?.text, options);
   letGo();
   return { file: source, lowered: lower(program, source, meant) };
 }

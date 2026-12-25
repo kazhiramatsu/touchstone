@@ -8,8 +8,7 @@
 // the cast may run before the class is made, the test catches what `instanceof` throws there, a ReferenceError, and throws
 // its TypeError: nothing is a Name yet.
 // Only the casts that the answer lists get one; the others are proved. Nothing here has to be believed: what is written needs
-// no option any more and is asked as it stands, and nothing in it is open that was not open before. (tests/held.ts asks that
-// of every program, and so holds the option to what it says.)
+// no option any more and is asked as it stands, and nothing in it is open that was not open before (confirm.ts).
 import ts from "typescript";
 import { isTest, type Result } from "./check.ts";
 import { classGoals, tyAcceptsNullish } from "./ir.ts";
@@ -17,8 +16,8 @@ import { canTestNonNull, inPattern, isAround, type Lowered, type Place } from ".
 import { refers, runsAsMade } from "./bundle.ts";
 
 /** The text with its tests, how many they are, and the casts where none can be put: so long as there are any, the text is no
- *  program of which the answer holds. */
-export interface Written { text: string; tests: number; without: { node: ts.Node; why: string }[] }
+ *  program of which the answer holds. `names`: of the functions that have been added. */
+export interface Written { text: string; tests: number; without: { node: ts.Node; why: string }[]; names: ReadonlySet<string> }
 /** Why no test can be put there. */
 class NoPlace extends Error { }
 
@@ -205,6 +204,6 @@ export function withTests(r: Result): Written {
   }
   let text = "", from = 0;
   for (const x of put) { text += file.text.slice(from, x.at) + x.text; from = x.at; }
-  return { text: text + file.text.slice(from), tests: many, without };
+  return { text: text + file.text.slice(from), tests: many, without, names: new Set(tests.values()) };
 }
 const inside = (n: ts.Node, p: ts.Node): boolean => p.pos <= n.pos && n.end <= p.end;

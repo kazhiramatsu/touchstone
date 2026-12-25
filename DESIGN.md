@@ -611,6 +611,18 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   name is called, any other function where it is made, and a member of the class itself once the class has been made, but
   for what the class runs as it is made: from that the writer knows where the plain test does.
 
+- **What is written is confirmed each time** (`src/confirm.ts`, 2026-12-26), so that `src/write.ts` need not be believed.
+  `undone` walks the program's tree and that of the text side by side, takes out what has been added (calls of the added
+  functions, those functions, and a semicolon in front of a parenthesis), and wants the rest to be the same tree and the same
+  letters; an added function has to be one that can only give back its argument or throw (`gives`, `throws`), and a test may
+  stand only where the value alone is asked for (`valued`). `worse` holds the second answer to the first, place by place.
+  Of the first only the places are kept until then: tsc-ts takes twice the time (110 s) and as much memory as before (2.6 GB).
+  `tests/confirm.ts` has texts with something wrong in them, and every program of the tests is confirmed too.
+- **The first run on tsc-ts found something**: after `(tp as T).target` the lowering knows that tp is not undefined, and after
+  `($isT(tp) as T).target` it did not, so three goals were open in what was written. A call of a function that `gives` is now
+  looked through like `x ?? f()` (`givenBack`), but not where `instanceof` may run code of the program's (a
+  `[Symbol.hasInstance]`, a proxy).
+
 ## Reflection
 
 Designed (2026-12-21); R1 built the same day. Of garnet's 941 programs 473 could not be told, and 77 of them for this alone: what looks

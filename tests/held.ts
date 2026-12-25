@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatTy } from "../src/ir.ts";
 import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
+import { keep as sum, undone, worse } from "../src/confirm.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { withTests as write, type Written } from "../src/write.ts";
@@ -38,10 +39,12 @@ export function shown(h: Held): Shown {
   return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }) };
 }
 /** The answer for the program with its tests written down, and the casts that are without one. */
-function written(t: Result): { result: Result; without: Written["without"]; text: string } | undefined {
+function written(t: Result): { result: Result; without: Written["without"]; text: string; not: string | undefined } | undefined {
   if (!t.goals.some((g) => g.verdict === "tested")) return undefined;
-  const { text, without } = write(t), { program, source } = load("written.ts", text);
-  return { result: checkSource(program, source), without, text };
+  const { text, tests, without, names } = write(t), { program, source } = load("written.ts", text), result = checkSource(program, source), how = undone(t.file, source, names);
+  // (where a cast is without a test, what follows from it may be open)
+  const not = how.why ?? (how.tests !== tests ? `${how.tests} tests, not ${tests}` : without.length ? undefined : worse(sum(t), result, how));
+  return { result, without, text, not };
 }
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. (There is none for a
  *  recorder with a fault in it: then the program runs, or every such fault would be seen by a file that is not there.) */
@@ -82,6 +85,7 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${/^\$+is\w+\(/.test(g.place.name) && g.place.kind === "answer" ? "given" : g.place.kind} ${g.place.name.replace(/\s*\?\?\s*\$+isNonNull_*\(\)/g, "").replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));
   if (!w) return wrong;
   if (w.result.status === "cannot tell") return [...wrong, `with its tests written down it cannot tell: ${w.result.fault ?? w.result.gaps[0]!.why}`];
+  if (w.not) wrong.push(`with its tests written down it is not confirmed: ${w.not}`);
   // (where a cast is without one, what follows from it may be open as well, as it is without the option)
   const before = opens(w.without.length ? r : t), more = opens(w.result).filter((n) => { const i = before.indexOf(n); if (i >= 0) before.splice(i, 1); return i < 0; });
   if (more.length) wrong.push(`with its tests written down ${more.join(", ")} is open, and was not`);

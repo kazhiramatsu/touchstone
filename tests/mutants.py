@@ -17,7 +17,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts"
 # (Four places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, and that an array is not given a name of Node's a second time in `showThemselves`.)
@@ -726,7 +726,7 @@ MUTANTS = [
     ("what a class runs as it is made does not look at `this`", U, "[...(n.heritageClauses ?? []), ...outer(n), ...n.members.flatMap(outer)].some(look)", "false"),
     ("a test for two classes asks for one", W, "const of = names.map((c) => `x instanceof ${c}`)", "const of = names.slice(0, 1).map((c) => `x instanceof ${c}`)"),
     ("what ends behind what begins there", W, "a.kind - b.kind || (a.kind === 0 ? (b.start - a.start || a.outerEnd - b.outerEnd) : a.kind === 2 ? (b.end - a.end || b.outerEnd - a.outerEnd) : 0)", "(b.end - a.end)"),
-    ("a program without all of its tests is written", M, "if (without.length) {", "if (false) {"),
+    ("a program without all of its tests is written", M, 'if (without.length) return without', 'if (false) return without'),
     ("an object that nobody got has all that it was to have", O, "!knownTo(whole, o)", "knownTo(whole, o)"),
     ("a borrowed valueOf loses the receiver", B, 'borrow("Object", "valueOf", (o, a, _args, d) => o.emit(["copy", d, boxed(o, a)]));', ''),
     ("a borrowed isPrototypeOf has no rule", B, 'borrow("Object", "isPrototypeOf", saysYesOrNo);', ''),
@@ -1754,8 +1754,8 @@ MUTANTS = [
     ('canTestNonNull allows typeof operand', L, '  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;', '  if (ts.isExpressionWithTypeArguments(p)) return false;'),
     ('canTestNonNull allows extends heritage', L, '  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;', '  if (ts.isTypeOfExpression(p)) return false;'),
     ('canTestNonNull allows new callee', L, '  if (ts.isNewExpression(p) && p.expression === up) return false;\n', ''),
-    ('neverReturns allows function with return statement', L, '      res = !exits(d.body).fall && !hasReturn(d.body);', '      res = !exits(d.body).fall;'),
-    ('neverReturns allows async/generator/assigned function', L, '    if (modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s)) return false;', '    if (false) return false;'),
+    ('neverReturns allows function with return statement', L, 'res = !exits(d.body!).fall && !hasReturn(d.body!);', 'res = !exits(d.body!).fall;'),
+    ('neverReturns allows async/generator/assigned function', L, 'return modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s) ? undefined : d;', 'return d;'),
     ('write skips ASI semicolon before non-null wrapper', W, '    if (x.kind === 2 && x.semi && x.text.startsWith("(") && (i === 0 || put[i - 1]!.at !== x.at || put[i - 1]!.kind !== 2)) x.text = `;${x.text}`;\n', ''),
     ('write allows non-null helper name collision', W, '        f = `${$}isNonNull`;\n        while ([...tests.values()].includes(f)) f += "_";', '        f = `${$}isNonNull`;'),
     ('write omits non-null test helper', W, '    if (place.kind === "nonnull") {', '    if (false && place.kind === "nonnull") {'),
@@ -1836,6 +1836,24 @@ MUTANTS = [
     ('lowerNew treats partial enum subset union as full enum', L, '        if (members && members.every((m) => set.has(m))) {', '        if (members) {'),
     ('whole skips transitive expansion of nested looseBy types', L, '      for (let i = 0; i < 8; i++) { const next = this.changed(cur, by, done); if (next === cur) break; cur = next; }', '      cur = this.changed(cur, by, done);'),
     ('theirAsking suppresses in part on library generic numeric enum argument', L, '      if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(d);', '      if (fromLib) this.theirAsking.add(d);'),
+    ("a text that is not the program's without its tests is confirmed", F, '  if (left !== program.text) {', '  if (false) {'),
+    ('a test around what is stored or called is confirmed', F, 'if (!ts.isExpression(n) || !valued(n)) wrong', 'if (false) wrong'),
+    ('a method that is called as another function is confirmed', F, '{ if (member) return false; }', '{ }'),
+    ('a chain that is parted is confirmed', F, 'if (ts.isOptionalChain(n) && ts.isOptionalChain(c.parent) && c.parent.expression === c) return false;', ''),
+    ('a function that has been added may be anything', F, '|| !(gives(f) || throws(f))) wrong', '|| false) wrong'),
+    ('a function that has been added may be there twice', F, 'if (met.has(f.name!.text) || ', 'if ('),
+    ('a text that is read otherwise is confirmed', F, 'if (n.kind !== w.kind) return wrong', 'if (false) return wrong'),
+    ("a text that lacks something of the program's is confirmed", F, 'if (k < of.length) wrong', 'if (false) wrong'),
+    ('something open in what is written is not told', F, 'if (rank > before) {', 'if (false) {'),
+    ('what cannot be told of what is written is not told', F, 'if (is.fault || is.status === "cannot tell") return', 'if (false) return'),
+    ('a function that throws may end', F, 's.expression.kind !== K.TrueKeyword || ', 'false || '),
+    ('a function that throws may read something of anything', F, 'return e.kind === K.NullKeyword;', 'return true;'),
+    ('a test may give back another thing', L, 'ts.isReturnStatement(s) ? s.expression !== undefined && isX(s.expression)', 'ts.isReturnStatement(s) ? s.expression !== undefined'),
+    ('a test may ask by a call', L, '(e.operatorToken.kind === K.InstanceOfKeyword ? ts.isIdentifier(e.right)', '(e.operatorToken.kind === K.InstanceOfKeyword ? true'),
+    ('a test may do anything where it catches', L, 's.catchClause?.block.statements.length === 0 && !s.finallyBlock', '!s.finallyBlock'),
+    ('a test may do anything at its end', L, 's.catchClause?.block.statements.length === 0 && !s.finallyBlock', 's.catchClause?.block.statements.length === 0'),
+    ('what a function gives back is what it is given, whatever it does', L, 'return x && !ts.isSpreadElement(x) && gives(d!) ? x : undefined;', 'return x && !ts.isSpreadElement(x) ? x : undefined;'),
+    ('a test that asks by code of its own changes nothing', L, 'if (this.proxies || this.symbols.has(HAS_INSTANCE)) return undefined;\n    const d = this.calledByName', 'const d = this.calledByName'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
@@ -1861,7 +1879,7 @@ if "--take" in args:
         hints.update((k, v) for k, v in json.loads(pathlib.Path(f).read_text()).items() if v != was.get(k))
     write_hints()
     sys.exit()
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F)}
 todo, unseen, stale, anyway = queue.Queue(), [], [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     # (the others are looked for all the same: a run takes long)
