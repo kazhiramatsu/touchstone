@@ -1790,6 +1790,21 @@ MUTANTS = [
     ('settle boundedWrites ignores parent bound chain', L, '        if (!hit) for (let b: Bound | undefined = bound; b; b = b.parent) if (this.between(e.node, b, at)) { hit = true; break; }', '        if (!hit && this.between(e.node, bound, at)) hit = true;'),
     ('effect setIndex omits TypedArray value coercion guard', L, 'guards: [guard(i[2], noNumber), guardNums(i[1], i[3])]', 'guards: [guard(i[2], noNumber)]'),
     ('while exit bound ignores break inside loop body', L, '        if (!ex.brk && ex.brkLabels.size === 0) {', '        if (true) {'),
+    # narrowing across calls (isNumberKey, new/super effects, callm class method dispatch)
+    ('isNumberKey ignores negative/fractional numeric strings', L, 'const isNumberKey = (k: string): boolean => k === NUMBERED || (k !== "" && String(Number(k)) === k);', 'const isNumberKey = (k: string): boolean => k === NUMBERED || /^\\d+$/.test(k);'),
+    ('effect new ignores arguments to Map/Set constructor', L, 'if ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[3].length === 0 && i[4] === undefined) return undefined;', 'if (lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") return undefined;'),
+    ('effect new Date ignores argument coercion', L, 'if (lib === "Date" && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;', 'if (lib === "Date" && i[4] === undefined) return undefined;'),
+    ('effect new Error ignores message coercion', L, 'if (i[3].length === 1) return is({ guards: [guard(i[3][0]!, ...object)] });', 'if (i[3].length === 1) return undefined;'),
+    ('ctorCalls skips field initializers on new', L, 'if (withInit) for (const q of chain) { const h = this.classes[q]!.init; if (h !== null) calls.push(h); }', 'void withInit;'),
+    ('ctorCalls ignores inherited constructor on new', L, 'for (const q of chain) { const h = this.classes[q]!.ctor; if (h !== null) { calls.push(h); break; } }', 'const h = this.classes[id]!.ctor; if (h !== null) calls.push(h);'),
+    ('effect super ignores superclass constructor', L, '      case "super": {\n        const calls = this.ctorCalls(i[2], false);\n        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls }) : undefined;\n      }', '      case "super": return undefined;'),
+    ('protoSafe ignores get prototype instruction', L, '    for (const { code } of this.fns) for (const i of code) if (i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])) return this.protoSafeCache = false;\n', ''),
+    ('protoSafe ignores Object.getPrototypeOf and __proto__', L, 'if (this.relinks || this.proxies || this.strangers || this.userProto || this.computedProtoMembers || this.libraryMode) return this.protoSafeCache = false;', 'if (this.relinks || this.proxies || this.strangers || this.computedProtoMembers || this.libraryMode) return this.protoSafeCache = false;'),
+    ('protoSafe ignores computed instance methods on classes', L, 'if (this.relinks || this.proxies || this.strangers || this.userProto || this.computedProtoMembers || this.libraryMode) return this.protoSafeCache = false;', 'if (this.relinks || this.proxies || this.strangers || this.userProto || this.libraryMode) return this.protoSafeCache = false;'),
+    ('callm dispatch skips protoIndexedGuard when prototype is unmade', L, 'const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];', 'const protoGuard: Guard[] = [];'),
+    ('callm dispatch skips own shadowing property guard', L, 'guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],', 'guards: [guard(i[2], ...object, ...handled), ...badGuards, ...protoGuard],'),
+    ('callm dispatch skips unsafe overriding subclass guard', L, 'const badGuards = prog.badSubs.map((c) => guard(i[2], inst(c, true)));', 'const badGuards: Guard[] = [];'),
+    ('callm dispatch omits receiver class guard', L, 'guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],', 'guards: [own(i[2], i[3]), ...badGuards, ...protoGuard],'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

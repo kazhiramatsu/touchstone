@@ -10,7 +10,7 @@ import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREA
 import { functionMembers, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -184,6 +184,8 @@ function looksInto(i: Instr, made: boolean): readonly number[] {
 /** What all objects have to be asked for themselves. */
 const LOOKING = ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "toLocaleString", "valueOf"];
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
+/** Can a JavaScript number convert to this property name (`String(n) === k`), or is it the sentinel for computed/symbol numeric keys? */
+const isNumberKey = (k: string): boolean => k === NUMBERED || (k !== "" && String(Number(k)) === k);
 /** Names that the program gives something. Where it works one out (`undefined`) any may be among them. */
 class Names {
   private readonly known = new Set<string>();
@@ -641,6 +643,7 @@ class Lowering {
   private readonly library = new Set<number>();
   /** The place and the number of each class of the library's that the program names. */
   private readonly libraryPlaces = new Map<string, number>();
+  private readonly libraryPlaceNames = new Map<number, string>();
   private readonly libraryIds = new Map<string, number>();
   /** The library's classes that the program names anywhere. */
   private readonly libraryNames = new Set<string>();
@@ -733,6 +736,13 @@ class Lowering {
   /** Has one of them an index for its name? */
   private numbered: boolean | undefined;
   private borrowedArrays = false;
+  private userProto = false;
+  private computedProtoMembers = false;
+  private readonly internalProtoGets = new Set<number>();
+  private protoSafeCache: boolean | undefined;
+  private protoIdxPlace: number | undefined;
+  private readonly protoGuardFn: Guard = () => this.protoIndexedGuard();
+  private methodMetaCache: { hasAny: ReadonlySet<number>; byName: Map<string, { cls: number; fn: number }[]> } | undefined;
   private readonly prototypeMethods = new Map<ts.PropertyAccessExpression, string>();
   /** The variables whose value is called somewhere with a `this` that is given to it (`push.call(xs, 1)`). */
   private readonly receiving = new Set<ts.Declaration>();
@@ -1909,7 +1919,7 @@ class Lowering {
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes,
       unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
-      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
+      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret, fn.self), "nothing"), emit: (i) => {
@@ -1932,6 +1942,7 @@ class Lowering {
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
     const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [], library: true, ...(hidden && { hidden }) };
     this.libraryPlaces.set(name, q);
+    this.libraryPlaceNames.set(q, name);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
     const write = (what: string, [params, body]: LibraryFunction): number => this.libraryCode(`${name}.${what}`, params, false, (o, fn) => body(o, fn.self, fn.params, fn.ret));
     if (fields) cls.init = write("(fields)", fields);
@@ -3582,7 +3593,7 @@ class Lowering {
         classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).flatMap((m) => this.copiesOf(this.classOf.get(c)!).map((id) => ({ id, calls: this.fnOf.get(m) })))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
-    const numbered = this.numbered ??= this.accessors.some(isIndexed);
+    const numbered = this.numbered ??= this.accessors.some(isNumberKey);
     switch (i[0]) {
       case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "typed": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": 
       // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
@@ -3606,12 +3617,43 @@ class Lowering {
       case "set": return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [i[2], INDEX] : [i[2]], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [] });
       case "setIndex": return numbered ? is({ any: true, selfSet: node }) : is({ names: [INDEX], guards: [guard(i[2], noNumber), guardNums(i[1], i[3])], selfSet: node });
       case "call": { const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g); return id === undefined ? is({ any: true }) : is({ calls: [id] }); }
+      case "new": {
+        const lib = this.libraryPlaceNames.get(i[2]);
+        if (lib !== undefined) {
+          if (lib === EACH || lib === HELPER || lib === GENERATOR || lib === ASYNC_GENERATOR || lib === "TextEncoder") return undefined;
+          if ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[3].length === 0 && i[4] === undefined) return undefined;
+          if (lib === "Date" && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
+          if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {
+            if (i[3].length === 0) return undefined;
+            if (i[3].length === 1) return is({ guards: [guard(i[3][0]!, ...object)] });
+          }
+          return is({ any: true });
+        }
+        const clsDecl = ts.isNewExpression(node) ? this.strictClass(node.expression) : undefined;
+        const id = clsDecl && this.classOf.get(clsDecl), calls = id !== undefined ? this.ctorCalls(id, true) : undefined;
+        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls }) : undefined;
+      }
+      case "super": {
+        const calls = this.ctorCalls(i[2], false);
+        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls }) : undefined;
+      }
       // (a collection of the library's keeps and gives things, and calls nobody, unless a class below writes its own method. What
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        const prog = kept.length === 0 ? this.methodDispatchFor(i[3], node) : undefined;
+        if (prog) {
+          const handled = prog.good.map((m) => inst(m.cls, false));
+          const badGuards = prog.badSubs.map((c) => guard(i[2], inst(c, true)));
+          const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
+          return is({
+            names: SIZED.has(i[3]) ? ["size"] : [],
+            calls: prog.good.map((m) => m.fn),
+            guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
+          });
+        }
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: SIZED.has(i[3]) ? ["size"] : [], guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
@@ -3623,26 +3665,179 @@ class Lowering {
   private summary(e: Effect): Summary {
     const known = this.summaries.get(e);
     if (known) return known;
-    const met = new Set<number>(), names: string[] = [], guards: Guard[] = [], theirs = new Map<number, Guard[]>();
+    const met = new Set<number>(), names: string[] = [], guards: Guard[] = [], theirs = new Map<number, Guard[]>(), local = new Set<Guard>();
     /** (Where it may be anything there is nothing more to say: that would be all that a large part of the program does.) */
     const any = (e: Effect, f: number | undefined): boolean => {
       if (e.any) return true;
       names.push(...e.names);
       // (what stands at a place of another function is there for that one alone: the module has a place for it)
-      for (const g of e.guards) guards.push(f === undefined ? g : () => this.shared(f, g));
+      for (const g of e.guards) { if (f === undefined) local.add(g); guards.push(f === undefined ? g : () => this.shared(f, g)); }
+      if (e.theirs && f === undefined) local.add(e.theirs);
       if (e.theirs) { if (f === undefined) guards.push(e.theirs); else push(theirs, f, e.theirs); }
       const { names: more, guard, rare } = this.accessed(e);
       for (const which of [...(e.rare ?? []), ...rare]) guards.push(() => { const q = this.rare.get(which) ?? this.place("", "value", this.file, undefined, 0); this.rare.set(which, q); return q; });
       for (const c of e.calls) if (!met.has(c)) { met.add(c); if (this.effects(c).some((x) => any(x, c))) return true; }
       names.push(...more);
-      if (guard) guards.push(f === undefined ? guard : () => this.shared(f, guard));
+      if (guard) { if (f === undefined) local.add(guard); guards.push(f === undefined ? guard : () => this.shared(f, guard)); }
       return false;
     };
     const out: Summary = any(e, undefined) ? { any: true, names: [], guards: [] } : { any: false, names, guards };
     // (one for all that a function does: it may ask for much)
     for (const [f, gs] of theirs) guards.push(() => this.theirsIn(f, gs));
+    const remote = guards.filter((g) => !local.has(g));
+    if (!out.any && remote.length > 4) {
+      let collapsed: number | undefined;
+      out.guards = [...guards.filter((g) => local.has(g)), () => {
+        if (collapsed === undefined) {
+          collapsed = this.place("", "value", this.file, undefined, 0);
+          this.writing(0, () => { for (const g of remote) { const q = g(); this.emit(["copy", collapsed!, q], this.places[q]!.node); } });
+        }
+        return collapsed;
+      }];
+    }
     this.summaries.set(e, out);
     return out;
+  }
+  /** May program class prototypes be mutated, relinked, proxied, or read as values? When false, class prototype methods stay fixed. */
+  private protoSafe(): boolean {
+    if (this.protoSafeCache !== undefined) return this.protoSafeCache;
+    if (this.relinks || this.proxies || this.strangers || this.userProto || this.computedProtoMembers || this.libraryMode) return this.protoSafeCache = false;
+    for (const { code } of this.fns) for (const i of code) if (i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])) return this.protoSafeCache = false;
+    return this.protoSafeCache = true;
+  }
+  /** Guard place inhabited if any dynamic `o[k]` ever indexes a program class (which could read `C["prototype"]` when `"prototype"` is unmade). */
+  private protoIndexedGuard(): number {
+    if (this.protoIdxPlace !== undefined) return this.protoIdxPlace;
+    const all = this.place("", "value", this.file, undefined, 0);
+    for (let f = 0; f < this.fns.length; f++) {
+      const code = this.fns[f]!.code, at = this.at[f]!;
+      const len = code.length;
+      for (let n = 0; n < len; n++) {
+        const i = code[n]!;
+        if (i[0] === "index") this.writing(f, () => this.emit(["copy", all, i[2]], at[n]!));
+      }
+    }
+    const cls = this.place("", "value", this.file, undefined, 0);
+    this.writing(0, () => {
+      const fn = this.temp(this.file), own = this.temp(this.file);
+      this.emit(["assume", fn, all, ["typeof", "function"], true], this.file);
+      this.emit(["assume", own, fn, ["made", "function"], false], this.file);
+      this.emit(["assume", cls, own, ["made", "outside"], false], this.file);
+    });
+    return this.protoIdxPlace = cls;
+  }
+  /** Resolves known program class constructors/super calls to their init/ctor function IDs, or `undefined` if unknown/unsafe. */
+  private ctorCalls(id: number, withInit: boolean): readonly number[] | undefined {
+    const chain = this.upFrom(id), top = chain.at(-1)!, topDecl = this.decls[top];
+    if ((topDecl && extendedBy(topDecl) !== undefined && this.classes[top]!.parent === null) ||
+        chain.some((q) => this.classes[q]!.library || this.belowFunctions.has(q) || this.belowUnread.has(q) || this.extending.has(q))) return undefined;
+    const calls: number[] = [];
+    if (withInit) for (const q of chain) { const h = this.classes[q]!.init; if (h !== null) calls.push(h); }
+    for (const q of chain) { const h = this.classes[q]!.ctor; if (h !== null) { calls.push(h); break; } }
+    return calls;
+  }
+  /** Precomputes which functions can reach `any: true` and indexes program class methods by name. */
+  private methodMeta(): { hasAny: ReadonlySet<number>; byName: Map<string, { cls: number; fn: number }[]> } {
+    if (this.methodMetaCache) return this.methodMetaCache;
+    const byName = new Map<string, { cls: number; fn: number }[]>(), hasAny = new Set<number>();
+    if (!this.protoSafe()) return this.methodMetaCache = { hasAny, byName };
+    const numbered = this.numbered ??= this.accessors.some(isNumberKey);
+    const callers = new Map<number, number[]>();
+    const addEdge = (from: number, to: number): void => { push(callers, to, from); };
+    for (let f = 0; f < this.fns.length; f++) {
+      if ((this.deletes.get(f) ?? []).some((d) => d.name === undefined)) { hasAny.add(f); continue; }
+      const { code } = this.fns[f]!, at = this.at[f]!;
+      let any = false;
+      for (let n = 0; n < code.length && !any; n++) {
+        const i = code[n]!, node = at[n]!;
+        if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) { any = true; break; }
+        switch (i[0]) {
+          case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "typed": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target":
+          case "getter": case "setter": case "throw": case "catch": case "norule": case "delete":
+          case "shrink": case "lib": case "coerce": case "define": case "preset": case "update": case "callm": break;
+          case "elem": case "spread": case "putElem": case "index": case "setIndex": if (numbered) any = true; break;
+          case "values": if (this.accessors.size) any = true; break;
+          case "assign": if (ts.isCallExpression(node) || this.accessors.size) any = true; break;
+          case "get": if (!(ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword) && (i[3] === "stack" || this.looseAccessors.has(i[3]))) any = true; break;
+          case "getSuper": if (this.accessors.has(i[4])) any = true; break;
+          case "set": if (this.looseAccessors.has(i[2])) any = true; break;
+          case "call": { const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g); if (id === undefined) any = true; else addEdge(f, id); break; }
+          case "new": {
+            const lib = this.libraryPlaceNames.get(i[2]);
+            if (lib !== undefined) {
+              if (!(lib === EACH || lib === HELPER || lib === GENERATOR || lib === ASYNC_GENERATOR || lib === "TextEncoder" ||
+                ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[3].length === 0 && i[4] === undefined) ||
+                (lib === "Date" && i[4] === undefined) ||
+                (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined && i[3].length <= 1))) any = true;
+              break;
+            }
+            const clsDecl = ts.isNewExpression(node) ? this.strictClass(node.expression) : undefined;
+            const id = clsDecl && this.classOf.get(clsDecl), cs = id !== undefined ? this.ctorCalls(id, true) : undefined;
+            if (cs === undefined) any = true; else for (const c of cs) addEdge(f, c);
+            break;
+          }
+          case "super": {
+            const cs = this.ctorCalls(i[2], false);
+            if (cs === undefined) any = true; else for (const c of cs) addEdge(f, c);
+            break;
+          }
+          default: any = true; break;
+        }
+      }
+      if (any) hasAny.add(f);
+    }
+    const queue = [...hasAny];
+    for (let head = 0; head < queue.length; head++) {
+      for (const from of callers.get(queue[head]!) ?? []) if (!hasAny.has(from)) { hasAny.add(from); queue.push(from); }
+    }
+    for (let c = 0; c < this.classes.length; c++) {
+      const cls = this.classes[c]!;
+      if (cls.library) continue;
+      for (const m of cls.members) if (m[1] === "method") push(byName, m[0], { cls: c, fn: m[2] });
+    }
+    return this.methodMetaCache = { hasAny, byName };
+  }
+  /** Picks a sound subset of program classes for `callm` method `k` at `node`. Type hints narrow the subset only for precision;
+   *  every class outside the subset (and any overriding subclass below it) is guarded at runtime via `inst` / `own` checks. */
+  private methodDispatchFor(k: string, node: ts.Node): { good: { cls: number; fn: number }[]; badSubs: number[] } | undefined {
+    if (!this.protoSafe() || this.deleted.has(k) || this.accessors.has(k) || this.everywhere.has(k)) return undefined;
+    const { hasAny, byName } = this.methodMeta(), all = byName.get(k);
+    if (!all?.length) return undefined;
+    const methodOf = (c: number): number | undefined => {
+      for (const q of this.upFrom(c)) {
+        const cls = this.classes[q]!;
+        if (cls.library) return undefined;
+        for (const m of cls.members) if (m[0] === k && m[1] === "method") return m[2];
+      }
+      return undefined;
+    };
+    const hinted: number[] = [];
+    if (ts.isCallExpression(node) || ts.isTaggedTemplateExpression(node)) {
+      const callee = bare(calleeOf(node));
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+        const t = this.typeOf(callee.expression);
+        for (const u of t.isUnion() ? t.types : [t]) {
+          const sym = u.getSymbol(), d = sym && (sym.flags & ts.SymbolFlags.Class) && this.inProgram(sym) ? key(sym) : undefined;
+          const cid = d !== undefined ? this.classIds.get(d) : undefined;
+          if (cid !== undefined) hinted.push(...this.copiesOf(cid));
+        }
+      }
+    }
+    const good: { cls: number; fn: number }[] = [], goodSet = new Set<number>();
+    const addGood = (cls: number, fn: number): void => { if (!goodSet.has(cls)) { goodSet.add(cls); good.push({ cls, fn }); } };
+    if (hinted.length) {
+      for (const h of hinted) {
+        const fn = methodOf(h);
+        if (fn !== undefined && !hasAny.has(fn)) addGood(h, fn);
+        for (const m of all) if (m.cls !== h && this.isBelow(m.cls, h) && !hasAny.has(m.fn)) addGood(m.cls, m.fn);
+      }
+      if (!good.length || good.length > 16) return undefined;
+    } else {
+      for (const m of all) if (!hasAny.has(m.fn)) addGood(m.cls, m.fn);
+      if (!good.length || good.length > 4) return undefined;
+    }
+    const badSubs = all.filter((m) => !goodSet.has(m.cls) && good.some((g) => this.isBelow(m.cls, g.cls))).map((m) => m.cls);
+    return { good, badSubs };
   }
   /** What the accessors do that the instruction may call: the names under which they store something, and a guard for the
    *  instances of those that may do anything. (One for all of them: there may be many, and many that read the name.) */
@@ -5978,6 +6173,7 @@ class Lowering {
         if (!ts.isPropertyDeclaration(m)) {
           let on = d;
           if (!fixed) on = this.homeOf(id, m);
+          if (!fixed) this.computedProtoMembers = true;
           this.member(m, on, i, this.functionOf(m, id, undefined, fixed));
           continue;
         }

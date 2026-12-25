@@ -60,6 +60,10 @@ export interface Out {
    *  object is left with none. */
   readonly relinks: boolean;
   relink(to: number, by?: number): void;
+  /** Notes that user code read an object's prototype (`Object.getPrototypeOf`, `Reflect.getPrototypeOf`, or `__proto__`). */
+  userProto(): void;
+  /** Reads a class's `.prototype` solely for read-only inspection (`console.log` / `util.inspect`), without exposing it to user code. */
+  inspectProto(cls: number): number;
   /** Who asks a proxy gets this from the program. */
   given(v: number): void;
   /** The object that has just been made inherits from what stands at `from`. */
@@ -320,7 +324,7 @@ function prototypes(o: Out, vs: number): number {
   o.emit(["assume", fn, vs, ["typeof", "function"], true]);
   o.emit(["assume", notFn, fn, ["made", "function"], false]);
   o.emit(["assume", cls, notFn, ["made", "outside"], false]);
-  return read(o, cls, "prototype");
+  return o.inspectProto(cls);
 }
 /** Those of these prototypes that may inherit from nothing: an object of which no `constructor` says whose instance it is Node
  *  shows with the last of its prototypes, unless that is the library's. (What a `constructor` says is not followed.) */
@@ -684,6 +688,7 @@ export function madeOutside(o: Out, d: number, v: number): void {
 }
 /** What the value inherits from. (That may be the prototype of a class of theirs, below the program's.) */
 export function prototypeOf(o: Out, d: number, v: number): void {
+  o.userProto();
   o.emit(["protoOf", d, v]);
   madeOutside(o, d, v);
 }

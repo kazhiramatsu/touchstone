@@ -1570,13 +1570,35 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   `this` or any tainted argument. Stowed field names propagate to subclasses (`bornOf.stowed`) and any subsequent read of a stowed
   field ends `whole`. Exhaustive `if`/`else` branches in constructors also intersect the fields definitely assigned before any escape
   on both branches.
+- **In-bounds array writes without holes (`setIndex` `inBounds`, `matchWriteBound`, `boundedWrites`).** Writing `xs[i] = v` where
+  lowering proves `0 <= i <= xs.length` (`0`, `xs.length`, `xs.length - k`, loop `i < xs.length` / `i <= xs.length`, or `minLen`
+  including dense literals and break-free `while` exit bounds) and `settle()` verifies that no interfering effect changed the array
+  length or key between the bound check and the enclosing assignment (guarding any non-number key or TypedArray value coercion)
+  emits `setIndex` with `inBounds = true`. Both the TypeScript prover and the Lean kernel suppress sparsity on `setIndex` when
+  `inBounds` is true and the key value is a number.
+- **Precise effect summaries across array ops, constructors, and class methods (`isNumberKey`, `new`/`super`, `callm`, `summary`).**
+  - `numbered` in `effect()` now uses `isNumberKey(k)` (`k === NUMBERED || (k !== "" && String(Number(k)) === k)`) instead of
+    `isIndexed(k)`, so an unrelated class declaring `get length()` no longer poisons `index`, `setIndex`, `elem`, `spread`, and
+    `putElem` across the entire program with `any: true` while still catching every numeric-string accessor (including negative,
+    fractional, `NaN`, and `Infinity`).
+  - `effect()` handles `new` (internal iterator classes, zero-arg `Map`/`Set`/`WeakMap`/`WeakSet`, `TextEncoder`, `Date` with
+    argument coercion guards, `Error` subclasses with 0–1 argument coercion guard, and `strictClass` program classes via
+    `ctorCalls` collecting all ancestor `init` functions and the resolved constructor) and `super` (resolving superclass `ctor`),
+    falling back to `any: true` whenever any ancestor is dynamic, a function, unread, or a library class.
+  - When `protoSafe()` confirms class prototypes are never relinked, proxied, read via `get("prototype")` / `Object.getPrototypeOf` /
+    `Reflect.getPrototypeOf` / `__proto__`, mutated via computed prototype methods, or exposed to outside code or `--library` callers,
+    `callm` dispatches non-`KEEPING` program class methods (`methodDispatchFor`) using receiver class types purely as a precision hint:
+    every class outside the dispatched `good` subset is caught by chained `inst(c, false)` guards, any own shadowing property by
+    `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
+    when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
+    place so deep helper calls do not trip the 64-guard fallback limit.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 37 seconds with
-2.2 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,732 proved, 963 in part, 8,332 never reached, 32,911 open from 5,424 causes, and
-3,787 tested (434 cast/generic + 3,353 non-null), in 42 seconds with 2.6 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 46 seconds with
+2.2 GB. For all its types (`--tested-casts`) it has 198,725 goals: 152,989 proved, 963 in part, 8,335 never reached, 32,693 open from 5,274 causes, and
+3,745 tested, in 52 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 
