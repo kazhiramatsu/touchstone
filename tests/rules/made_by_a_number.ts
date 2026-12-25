@@ -1,4 +1,4 @@
-// open: 4:14, 4:38, 9:7, 9:42, 9:90, 9:99, 13:7, 13:52, 17:7, 17:37, 17:93, 17:102, 20:7, 20:109, 22:7, 22:58, 23:17, 24:7, 24:56, 25:16, 26:7, 26:55, 31:7, 31:48, 34:37, 34:42, 34:88, 35:7, 35:54
+// open: 9:7, 9:42, 9:90, 9:99, 13:7, 13:52, 17:7, 17:37, 17:93, 17:102, 20:7, 20:109, 22:7, 22:58, 24:7, 24:56, 26:7, 26:55, 31:7, 31:48, 34:37, 34:42, 34:88, 35:7, 35:54
 // A function that chooses by what it is given which class it makes gives each call only what that can be.
 enum Kind { Leaf, Pair, List, Other = 8 }
 class Tree { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }
@@ -33,3 +33,4 @@ const g4: Leaf = counted() as any; console.log(g4.kind);
 function down(kind: Kind): Tree { return kind === Kind.List ? down(Kind.Pair) : kind === Kind.Pair ? new Pair(kind) : new Leaf(kind); }
 const h1 = down(Kind.List) as Pair, h2 = down(Kind.Leaf) as Leaf; console.log(h1.left, h2.leaf);
 const h3: Leaf = down(Kind.List) as any; console.log(h3.kind);
+// in part: 4:14, 4:38, 23:17, 25:16

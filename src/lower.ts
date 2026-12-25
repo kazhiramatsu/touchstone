@@ -1154,7 +1154,12 @@ class Lowering {
       if (l) return l.all;
       return t[0] === "fn" ? id : undefined;             // (what it takes and gives is asked where it is called)
     };
-    for (const { goal } of [...this.places]) if (goal !== undefined && !out.has(goal)) { const all = this.changed(goal, by, done); if (all !== goal) out.set(goal, all); }
+    const expand = (id: number): number => {
+      let cur = id;
+      for (let i = 0; i < 8; i++) { const next = this.changed(cur, by, done); if (next === cur) break; cur = next; }
+      return cur;
+    };
+    for (const { goal } of [...this.places]) if (goal !== undefined && !out.has(goal)) { const all = expand(goal); if (all !== goal) out.set(goal, all); }
     return out;
   }
   /** What a class below a function inherits from is that function, whoever asks. */
@@ -2353,6 +2358,73 @@ class Lowering {
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
   private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string }>();
+  private readonly looseEnums = new Set<number>();
+  private readonly hasEnumCache = new Map<number, boolean>();
+  /** If `u` is a numeric enum or enum member type, returns its owning enum declaration symbol. */
+  private enumSymbolOf(u: ts.Type): ts.Symbol | undefined {
+    if (!(u.flags & (ts.TypeFlags.EnumLiteral | ts.TypeFlags.Enum))) return undefined;
+    const s = u.getSymbol();
+    if (!s) return undefined;
+    if (s.flags & (ts.SymbolFlags.RegularEnum | ts.SymbolFlags.ConstEnum)) return s;
+    if (s.flags & ts.SymbolFlags.EnumMember) {
+      const d = s.valueDeclaration ?? s.declarations?.[0];
+      if (d && ts.isEnumMember(d) && ts.isEnumDeclaration(d.parent)) return this.checker.getSymbolAtLocation(d.parent.name);
+    }
+    return undefined;
+  }
+  /** If `enumSym` is a pure numeric enum (every member is a numeric enum literal or computed numeric enum, no strings), returns all member types of its declared type. */
+  private pureNumericEnum(enumSym: ts.Symbol): readonly ts.Type[] | undefined {
+    const declared = this.checker.getDeclaredTypeOfSymbol(enumSym);
+    const members = declared.isUnion() ? declared.types : [declared];
+    if (!members.length) return undefined;
+    const isNum = (m: ts.Type): boolean =>
+      (m.flags & (ts.TypeFlags.NumberLiteral | ts.TypeFlags.EnumLiteral)) === (ts.TypeFlags.NumberLiteral | ts.TypeFlags.EnumLiteral) ||
+      (m.flags & ts.TypeFlags.Enum) !== 0;
+    return members.every(isNum) ? members : undefined;
+  }
+  /** Lowers a full pure numeric enum as `number` (`least`) with its exact member literals as `all` (`whole: false` so `--library` callers may pass any number). */
+  private lowerNumericEnum(t: ts.Type, members: readonly ts.Type[]): number {
+    const cached = this.tsTypeIds.get(t);
+    if (cached !== undefined) return cached;
+    const exactIds: number[] = [];
+    for (const m of members) {
+      if (m.flags & ts.TypeFlags.NumberLiteral) {
+        const s = String((m as ts.NumberLiteralType).value);
+        exactIds.push(this.internTy(["lit", "num", s], s));
+      }
+    }
+    const name = this.checker.typeToString(t);
+    const exact = exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
+    const id = this.types.push(["prim", "num"]) - 1;
+    this.tsTypeIds.set(t, id);
+    this.typeNames.set(id, name);
+    this.looseBy.set(id, { all: exact, whole: false, name });
+    this.looseEnums.add(id);
+    return id;
+  }
+  /** Does `tid` contain any loose numeric enum type (outside function signatures)? */
+  private hasNumericEnum(tid: number): boolean {
+    if (!this.looseEnums.size) return false;
+    const cached = this.hasEnumCache.get(tid);
+    if (cached !== undefined) return cached;
+    const seen = new Set<number>();
+    const walk = (id: number): boolean => {
+      if (this.looseEnums.has(id)) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      const t = this.types[id]!;
+      switch (t[0]) {
+        case "arr": return walk(t[1]);
+        case "tuple": return t[1].some(walk) || (t[2] !== null && walk(t[2]));
+        case "obj": return t[1].some(([, , u]) => walk(u)) || (t[2] !== null && walk(t[2]));
+        case "union": case "inter": return t[1].some(walk);
+        default: return false;
+      }
+    };
+    const res = walk(tid);
+    this.hasEnumCache.set(tid, res);
+    return res;
+  }
   /** The classes that types name, to be filled in when all of them are there. */
   private readonly ctorsOf: [number, number[]][] = [];
   private readonly instancesOf: [readonly string[], number[]][] = [];
@@ -2367,6 +2439,12 @@ class Lowering {
     if (t.flags & ts.TypeFlags.BigInt) return this.internTy(["prim", "big"], "bigint");
     if (t.flags & ts.TypeFlags.ESSymbol) return this.internTy(["prim", "sym"], "symbol");
     if (t.flags & ts.TypeFlags.UniqueESSymbol) return this.looseTy(t, ["prim", "sym"]);
+    if (!t.isUnion() && (t.flags & (ts.TypeFlags.EnumLiteral | ts.TypeFlags.Enum))) {
+      const sym = this.enumSymbolOf(t);
+      const members = sym ? this.pureNumericEnum(sym) : undefined;
+      if (members && members.length === 1 && members[0] === t) return this.lowerNumericEnum(t, members);
+      if (t.flags & ts.TypeFlags.Enum) { const id = this.looseTy(t, ["prim", "num"]); this.looseEnums.add(id); return id; }
+    }
     if (t.flags & ts.TypeFlags.NumberLiteral) {
       const s = String((t as ts.NumberLiteralType).value);
       return this.internTy(["lit", "num", s], s);
@@ -2391,7 +2469,26 @@ class Lowering {
       return c && c !== t ? this.lowerType(c) : 0;
     }
     if (t.isUnion()) {
-      const id = this.unionTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));
+      const ownEnum = this.enumSymbolOf(t);
+      const ownMembers = ownEnum ? this.pureNumericEnum(ownEnum) : undefined;
+      if (ownMembers && t.types.length === ownMembers.length && ownMembers.every((m) => t.types.includes(m))) {
+        return this.lowerNumericEnum(t, ownMembers);
+      }
+      const byEnum = new Map<ts.Symbol, Set<ts.Type>>();
+      for (const u of t.types) {
+        const sym = this.enumSymbolOf(u);
+        if (sym) { let set = byEnum.get(sym); if (!set) byEnum.set(sym, set = new Set()); set.add(u); }
+      }
+      const collapsed = new Set<ts.Type>(), partIds: number[] = [];
+      for (const [sym, set] of byEnum) {
+        const members = this.pureNumericEnum(sym);
+        if (members && members.every((m) => set.has(m))) {
+          for (const m of members) collapsed.add(m);
+          partIds.push(this.lowerNumericEnum(this.checker.getDeclaredTypeOfSymbol(sym), members));
+        }
+      }
+      for (const u of t.types) if (!collapsed.has(u)) partIds.push(this.lowerType(u));
+      const id = this.unionTy(partIds, this.checker.typeToString(t));
       this.tsTypeIds.set(t, id);
       return id;
     }
@@ -3984,7 +4081,7 @@ class Lowering {
       if (of && ts.isParameter(of) && this.runs(of.parent, e) && goal === this.goalOf(this.typeOf(of))) return q;
       const fromLib = of !== undefined && this.program.isSourceFileDefaultLibrary(of.getSourceFile());
       const d = this.place(p.name, "argument", at, goal, this.fn);
-      if (fromLib) this.theirAsking.add(d);
+      if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(d);
       this.emit(["copy", d, q], at);
       return d;
     };
@@ -4046,7 +4143,7 @@ class Lowering {
     if (goal === undefined || goal === this.places[o]!.goal) return o;
     const of = p?.valueDeclaration, fromLib = of !== undefined && this.program.isSourceFileDefaultLibrary(of.getSourceFile());
     const d = this.place("this", "argument", object, goal);
-    if (fromLib) this.theirAsking.add(d);
+    if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(d);
     this.emit(["copy", d, o], object);
     return d;
   }
@@ -5508,7 +5605,7 @@ class Lowering {
     if (goal === undefined || (there && goal === this.goalOf(this.typeOf(there))) || goal === this.places[v]!.goal) return v;
     const fromLib = d !== undefined && this.program.isSourceFileDefaultLibrary(d.getSourceFile());
     const q = this.place(this.textOf(t), "stored", t, goal);
-    if (fromLib) this.theirAsking.add(q);
+    if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(q);
     this.emit(["copy", q, v], t);
     return q;
   }

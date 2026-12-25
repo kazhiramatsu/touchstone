@@ -1,4 +1,4 @@
-// open: 4:11, 4:33, 8:29, 8:48, 8:68, 16:1, 16:146, 17:13, 20:45, 20:67, 21:1, 22:13, 28:1, 29:1, 30:1, 32:13, 32:38, 35:68, 35:87, 36:1, 36:13, 36:51, 37:1, 38:13, 40:1, 41:1, 41:49, 43:62, 43:133, 45:11, 45:26, 45:73, 48:105, 48:106, 51:144, 51:145
+// open: 16:1, 16:146, 17:13, 21:1, 22:13, 28:1, 29:1, 30:1, 32:13, 32:38, 36:1, 36:13, 36:51, 37:1, 38:13, 41:49, 48:105, 48:106, 51:144, 51:145
 // What `|=`, `&=`, `^=` and `~` make of a number is known bit by bit, and what one object has does not become another's.
 enum F { None = 0, A = 1, B = 2, C = 4, Seen = 8, Done = 16, Kinds = A | B | C }
 class T { flags: F; constructor(flags: F) { this.flags = flags; } }
@@ -49,3 +49,4 @@ const nobody: any = many.length > 5 ? g : undefined; try { nobody.flags |= 1; } 
 const h = new H(); h.count |= 3; h.count ^= -1; console.log(h.count, ~h.count, ~~outside.half, -1 & 0xff, (1 << 31) | 1, 5 ^ outside.n);
 // a bigint keeps its kind, and goes with no number
 let big: any = 6n; big |= 1n; big &= ~2n; console.log(typeof big, String(big)); try { console.log(big | (1 as any)); } catch (e) { console.log((e as Error).name); }
+// in part: 4:11, 4:33, 8:29, 8:48, 8:68, 20:45, 20:67, 35:68, 35:87, 40:1, 41:1, 43:62, 43:133, 45:11, 45:26, 45:73

@@ -1,4 +1,4 @@
-// open: 4:11, 19:67, 19:67, 19:75, 20:13, 20:27, 20:48, 20:49, 20:77, 22:12, 23:12, 26:12, 29:12, 29:105, 31:13, 31:38, 31:63, 31:125, 31:165
+// open: 19:67, 19:67, 19:75, 20:13, 20:27, 20:48, 20:49, 20:77, 22:12, 23:12, 26:12, 29:12, 29:105, 31:13, 31:38, 31:63, 31:125, 31:165
 // Classes told apart by the bits of a number.
 enum F { None = 0, Any = 1, Text = 2, Number = 4, Union = 8, Both = 16, Literal = Text | Number, Composite = Union | Both, Top = 1 << 31 }
 class T { flags: F; constructor(flags: F) { this.flags = flags; } }
@@ -29,3 +29,4 @@ class None { flags: number | undefined = undefined; none: string = "none"; }
 const g4 = (t: T | None): None | undefined => ((t.flags! & F.Union) === 0 ? t as any : undefined), g5 = (t: T | None | undefined): Uni | undefined => (t?.flags! & F.Union ? t as any : undefined), f10 = (t: Uni | None): Uni | undefined => (t.flags! & F.Union ? t as Uni : undefined);
 const part: any = new Late(); part.flags = 8.5;
 console.log(g1(u)?.constructor.name, g2(i)?.constructor.name, g3(late)?.constructor.name, g4(new None())?.constructor.name, g4(a)?.constructor.name, g5(undefined), g5(part)?.constructor.name, f10(new None()), f10(u)?.constructor.name);
+// in part: 4:11

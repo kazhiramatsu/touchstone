@@ -1822,6 +1822,15 @@ MUTANTS = [
     ('safeBornMethod allows optional call on born field', L, '        if (ts.isCallExpression(parent) && parent.expression === outer) {\n          return !ts.isOptionalChain(parent) && this.safeBornMethod(n, prop, bornNames, stowedNames, depth + 1, nextVisiting);\n        }', '        if (ts.isCallExpression(parent) && parent.expression === outer && !ts.isOptionalChain(parent)) {\n          return this.safeBornMethod(n, prop, bornNames, stowedNames, depth + 1, nextVisiting);\n        }'),
     ('bornUsedMethods skips protoSafe rollback', L, '    if (this.bornUsedMethods.size > 0 && !this.protoSafe()) {', '    if (false) {'),
     ('mistaken ignores protoIndexed check for born methods', C, '  const indexedCls = protoIndexed || (bornProtoCheck && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => i[0] === "index" && holds(proof, i[2], (v) => v[0] === "cls"))));', '  const indexedCls = protoIndexed;'),
+    # numeric enums as in part
+    ('pureNumericEnum allows mixed numeric and string enums', L, '    return members.every(isNum) ? members : undefined;', '    return members.some(isNum) ? members : undefined;'),
+    ('lowerNumericEnum treats arbitrary numbers as proved', L, '    this.looseBy.set(id, { all: exact, whole: false, name });', '    void exact;'),
+    ('lowerNumericEnum sets whole true for library contract', L, '    this.looseBy.set(id, { all: exact, whole: false, name });', '    this.looseBy.set(id, { all: exact, whole: true, name });'),
+    ('lowerNumericEnum accepts any instead of number', L, '    const id = this.types.push(["prim", "num"]) - 1;', '    const id = this.types.push(["any"]) - 1;'),
+    ('lowerNew treats single member of multi-member enum as full enum', L, '      if (members && members.length === 1 && members[0] === t) return this.lowerNumericEnum(t, members);', '      if (members) return this.lowerNumericEnum(t, members);'),
+    ('lowerNew treats partial enum subset union as full enum', L, '        if (members && members.every((m) => set.has(m))) {', '        if (members) {'),
+    ('whole skips transitive expansion of nested looseBy types', L, '      for (let i = 0; i < 8; i++) { const next = this.changed(cur, by, done); if (next === cur) break; cur = next; }', '      cur = this.changed(cur, by, done);'),
+    ('theirAsking suppresses in part on library generic numeric enum argument', L, '      if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(d);', '      if (fromLib) this.theirAsking.add(d);'),
 ]
 args = [a for a in sys.argv[1:] if a != "--random"]
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)

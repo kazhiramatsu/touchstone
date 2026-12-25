@@ -346,4 +346,11 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("downstream Map and Set loops trace to upstream casts", [r.status, cs.length, r.goals.filter((g) => g.verdict === "open").length], ["open", 3, 9]),
     ];
   },
+  "library mode allows arbitrary numbers for numeric enums"() {
+    const { program, source } = load("lib_enum.ts", `export enum E { A = 0, B = 1 }\nexport function f(x: E): string {\n  switch (x) {\n    case E.A: return "a";\n    case E.B: return "b";\n  }\n}\n`);
+    const r = checkSource(program, source, Infinity, { library: true });
+    return [
+      ...same("external callers may pass non-member numbers so switch fallthrough stays open", [r.status, causes(r).length, r.goals.filter((g) => g.verdict === "open").length, r.goals.filter((g) => g.verdict === "in part").length], ["open", 1, 2, 1]),
+    ];
+  },
 };

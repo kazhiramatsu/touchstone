@@ -1608,13 +1608,23 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - `accessed()` and strictly iterative `guardedBy()` summarize class accessors whose bodies reach guarded effects without `any: true`
     (deduplicating `(id, calls)` pairs in `e.may.classes`), gating their module-level guard by `assume(conj, g, ["there", runsAccessor], true)`
     so unrelated receivers do not suffer false invalidation while own shadowing and overriding subclasses still invalidate cleanly.
+- **Pure numeric enums as `in part` (`enumSymbolOf`, `pureNumericEnum`, `lowerNumericEnum`, `whole`).**
+  - Full pure numeric enums (regular, `const`, single-member, computed, merged, and flattened inside unions like `SyntaxKind | undefined`,
+    never string enums, mixed numeric+string enums, plain numeric literal unions `1 | 2 | 3`, single members of multi-member enums like
+    `SyntaxKind.Identifier`, or proper member subsets) lower to `["prim", "num"]` as `least` and the exact union of their numeric member
+    literals as `all` (`looseBy` with `whole: false`).
+  - Consequently, places receiving only exact enum members remain `proved`, places receiving arbitrary numbers (such as bitwise flag
+    combinations `flags | NodeFlags.X` or `kind | 0`) become `in part` (never `proved`, including inside library generic arguments via
+    `hasNumericEnum` and nested `looseBy` wrappers such as `IteratorResult<[string, SyntaxKind]>` via transitive `whole()` expansion),
+    and places receiving non-numbers or unexpected `undefined`/`null` remain `open`. Keeping `whole: false` preserves soundness in
+    `--library` mode (`contract()`), where external TypeScript callers may pass any `number` to a numeric enum parameter.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
 Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 39 seconds with
-2.1 GB. For all its types (`--tested-casts`) it has 198,725 goals: 153,128 proved, 963 in part, 8,353 never reached, 32,536 open from 5,100 causes, and
-3,745 tested, in 45 seconds with 2.5 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+2.6 GB. For all its types (`--tested-casts`) it has 198,726 goals: 153,129 proved, 3,933 in part, 8,353 never reached, 29,566 open from 4,328 causes, and
+3,745 tested, in 43 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
 
 ## Others
 

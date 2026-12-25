@@ -67,8 +67,11 @@ may still stand.
 ### What is proved in part
 
 Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
-(an iterator, a `PropertyDescriptor`), a function that is the library's own. There a part is asked for, that it is a text, or an
-object of the library's of that kind, and the answer is "in part", never "proved". The exit status is that of an open goal.
+(an iterator, a `PropertyDescriptor`), a function that is the library's own, and a pure numeric enum where a non-member
+number (such as `flags | NodeFlags.X`) arrives. There a part is asked for — that it is a text, an object of the library's of
+that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", while
+string enums, mixed enums, plain numeric literal unions (`1 | 2 | 3`), non-numbers, and unexpected `undefined` stay "open".
+The exit status is that of an open goal.
 
 A function type is asked for a function only. What a call of it gives is asked at the call ("what comes of `f(x)`"), and
 what it is given at the function's own parameters.
@@ -214,11 +217,11 @@ what programs for its command line use most (`src/node.ts`). It may call what it
 and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
-([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 36 seconds with 2.1 GB:
+([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 39 seconds:
 asked for its classes (`--classes`) nothing is open (125,681 goals), and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types it has 198,725 goals in 42 seconds with 2.6 GB:
-152,732 proved, 963 in part, 8,332 never reached, 32,911 open from 5,424 causes, and 3,787 tested (down from 40,020 open from 8,002 causes after runtime non-null assertion checks and constructor `this`-stowing analysis).
+everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`) it has 198,726 goals in 43 seconds with 2.4 GB:
+153,129 proved, 3,933 in part, 8,353 never reached, 29,566 open from 4,328 causes, and 3,745 tested (down from 40,020 open from 8,002 causes).
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.
