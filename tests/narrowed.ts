@@ -19,15 +19,38 @@ function ofValues(r: Random, name: string, site: (e: string) => string): string 
   const value = (): string => pick("a()", "a()", "a()", "v()", "undefined", "null", x(), `(${x()} ?? a())`, `(${test(2)} ? ${x()} : a())`, `(${x()} || a())`);
   const asks = (): string => site(r.below(6) ? x() : value());
   const one = (depth: number): string => {
-    if (depth > 2 || r.below(5) < 2) return pick(asks(), asks(), asks(), asks(), `${x()} = ${value()};`, `${x()} = ${value()};`, `(${x()}) = ${value()};`, `if (${test()}) return;`, `if (${test()}) return;`, `if (${test()}) ${x()} = ${value()};`, `if (${test()}) ${x()} = ${value()};`, `${x()} ??= ${value()};`, `${x()} ||= a();`, `${test()} && (${x()} = ${value()});`,
-      `if (${test()}) throw 1;`, "f();", "f();", "c();", depth ? "return;" : "c();", `{ let z = ${value()}; ${asks().replace(/\b(?:x|y|h\.x);/, "z;")} if (z === undefined) z = a(); ${site("z")} }`);
-    return pick(`if (${test()}) ${block(depth)}`, `if (${test()}) ${block(depth)} else ${block(depth)}`, `if (${test()}) ${block(depth)} else if (${test()}) ${block(depth)}`, `while (${test()}) { if (c()) break; ${list(depth + 1)} }`, `do ${block(depth)} while (${test()} && c());`, `for (const e of [1, 2]) ${block(depth)}`,
-      `try { ${list(depth + 1)} if (c()) throw 1; ${list(depth + 1)} } catch ${block(depth)}`, `try ${block(depth)} finally ${block(depth)}`, `switch (${x()}?.kind) { case "a": ${list(depth + 1)} ${pick("break;", "")} case "b": ${list(depth + 1)} ${pick("break;", "")} ${pick(`default: ${list(depth + 1)}`, "")} }`, `{ const g = (): void => ${block(depth)}; g(); }`);
+    if (depth > 2 || r.below(5) < 2) return r.pick<() => string>([
+      asks, asks, asks, asks,
+      () => `${x()} = ${value()};`, () => `${x()} = ${value()};`, () => `(${x()}) = ${value()};`,
+      () => `if (${test()}) return;`, () => `if (${test()}) return;`,
+      () => `if (${test()}) ${x()} = ${value()};`, () => `if (${test()}) ${x()} = ${value()};`,
+      () => `${x()} ??= ${value()};`, () => `${x()} ||= a();`, () => `${x()} &&= ${value()};`,
+      () => `${test()} && (${x()} = ${value()});`,
+      () => `${x()} = (${x()} = undefined, ${value()});`, () => `${x()} = (${x()} = a(), undefined);`,
+      () => `h["x"] = ${value()};`, () => `({ x: h.x } = { x: ${value()} });`, () => `[x] = [${value()}];`, () => `delete h.x;`,
+      () => `if (${test()}) throw 1;`, () => "f();", () => "f();", () => "c();", () => (depth ? "return;" : "c();"),
+      () => `{ let z = ${value()}; ${asks().replace(/\b(?:x|y|h\.x);/, "z;")} if (z === undefined) z = a(); ${site("z")} }`,
+    ])();
+    return r.pick<() => string>([
+      () => `if (${test()}) ${block(depth)}`,
+      () => `if (${test()}) ${block(depth)} else ${block(depth)}`,
+      () => `if (${test()}) ${block(depth)} else if (${test()}) ${block(depth)}`,
+      () => `while (${test()}) { if (c()) break; ${list(depth + 1)} }`,
+      () => `do ${block(depth)} while (${test()} && c());`,
+      () => `for (const e of [1, 2]) ${block(depth)}`,
+      () => `for (let k = 0; k < 2; k++, ${x()} = ${value()}) ${block(depth)}`,
+      () => `L${depth}: { if (${test()}) break L${depth}; ${list(depth + 1)} }`,
+      () => `L${depth}: for (let k = 0; k < 2; k++) { if (${test()}) continue L${depth}; ${list(depth + 1)} }`,
+      () => `try { ${list(depth + 1)} if (c()) throw 1; ${list(depth + 1)} } catch ${block(depth)}`,
+      () => `try ${block(depth)} finally ${block(depth)}`,
+      () => `switch (${x()}?.kind) { case "a": ${list(depth + 1)} ${pick("break;", "")} case "b": ${list(depth + 1)} ${pick("break;", "")} ${pick(`default: ${list(depth + 1)}`, "")} }`,
+      () => `{ const g = (): void => ${block(depth)}; g(); }`,
+    ])();
   };
   const list = (depth: number, n = 1 + r.below(3)): string => Array.from({ length: n }, () => one(depth)).join(" "), block = (depth: number): string => `{ ${list(depth + 1)} }`;
   // (what is called in between)
-  const f = pick("", "", `${x()} = ${value()};`, `if (${test()}) ${x()} = a();`, asks());
-  return `function ${name}(p: any, q: any): void { let x: any = p, y: any = ${pick("q", "a()", "undefined", "p")}; const h: { x: any } = { x: ${pick("p", "q", "a()")} }, f = (): void => { ${f} }, isA = (e: any): e is A => ${pick("e instanceof A", "e instanceof A", "e !== undefined && e !== null", "e?.kind === \"a\"")}; ${list(0, 3)} }\n${name}(v(), v());`;
+  const f = pick("", "", `${x()} = ${value()};`, `if (${test()}) ${x()} = a();`, asks()), strict = r.below(2) ? '"use strict"; ' : "";
+  return `function ${name}(p: any, q: any): void { ${strict}let x: any = p, y: any = ${pick("q", "a()", "undefined", "p")}; const h: { x: any } = { x: ${pick("p", "q", "a()")} }, f = (): void => { ${f} }, isA = (e: any): e is A => ${pick("e instanceof A", "e instanceof A", "e !== undefined && e !== null", "e?.kind === \"a\"")}; ${list(0, 3)} }\n${name}(v(), v());`;
 }
 
 /** One that goes through an array of its own, in which every element is an A. */
@@ -74,7 +97,7 @@ function ${name}(u: any, w: any): void { ${x} = u; const o = new ${C}(), d = new
 
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [44, 138], indices: [43, 72], calls: [59, 263] }, MANY = { values: 30, indices: 60, calls: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls };
+const PROVED = { values: [38, 92], indices: [43, 72], calls: [59, 263] }, MANY = { values: 60, indices: 60, calls: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
@@ -92,7 +115,7 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
     if (says.get(k) === "unreached") { wrong.push(`q${k} is said never to be reached:\n${t}`); continue; }
     if (got.has(k)) { if (says.get(k) !== "open") wrong.push(`q${k} is ${says.get(k)}, and has got ${typeof got.get(k) === "object" && got.get(k) ? "a B" : String(got.get(k))}:\n${t}`); } else { all++; if (says.get(k) !== "open") proved++; }
   }
-  if (from === 1 && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
+  if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
 if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }

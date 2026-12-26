@@ -1,4 +1,4 @@
-// open: 11:16, 12:7, 23:42, 23:42
+// open: 12:7
 // Types that name themselves in ever new forms, by other ways than a reference: a type literal in a generic function, tuples.
 function twice<T>(n: number) {
   const z: any = n > 0 ? twice<typeof y>(n - 1) : undefined;

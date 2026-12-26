@@ -1587,16 +1587,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the
   implicit `undefined` with `assume ... ["same", k] false` across all case values so exhaustive constant switches emit `undefined` only
   when an unmatched discriminant can reach them.
-- **Class members (`Read.member`) and post-branch assignment refinement (`refineAssigned`).** In `Tables.lean` and `Rules.lean`,
+- **Class members (`Read.member`).** In `Tables.lean` and `Rules.lean`,
   reading a method or getter defined on a class or its ancestor returns `Read.member` rather than `Read.own`, so reading a class getter
-  on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`). After
-  `if (test) { x = rhs; }` (or the symmetric `else`) where the other branch leaves `x` unchanged and `holds` confirms no intervening
-  write, `refineAssigned` narrows `x` to the union of the narrowed kept branch and the final assigned RHS expressions (`finalValues`).
-- **Definite assignment (`definitelyAssigned`) and straight-line write/init refinement (`refineWritten`, `refineInitialized`).** For an
+  on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`).
+- **Definite assignment (`definitelyAssigned`).** For an
   uninitialized local `let x: T;` (never `var`, exported, generator, or `async`), `definitelyAssigned` checks syntactically that every
   control-flow path assigns `x` before any read or closure capture (ignoring TypeScript's `!` and definite-assignment checks) and omits
-  the initial `undefined`. (A variable that nobody assigns at all keeps it.) After a straight-line `x = rhs;` (`refineWritten`) or initialized `let x = rhs;` with later reassignments
-  (`refineInitialized`), `x` is narrowed to `rhs` until the next assignment (`holds`).
+  the initial `undefined`. (A variable that nobody assigns at all keeps it.)
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
@@ -1632,15 +1629,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
     when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
     place so deep helper calls do not trip the 64-guard fallback limit.
-- **`Map`/`Set` stored-`undefined` cause tracing, strict-mode property write narrowing, and guarded accessor summaries (`slotOrigin`, `refineWritten`, `guardedBy`).**
+- **`Map`/`Set` stored-`undefined` cause tracing and guarded accessor summaries (`slotOrigin`, `guardedBy`).**
   - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
     recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so
     `route()` and `passed()` trace `for (const [k, v] of m)` / `m.keys()` / `m.values()` / `for (const x of s)` loops back to the
     upstream `undefined` cause without altering the certificate.
-  - In syntactically guaranteed strict scopes (`isStrictScope`: inside a `class`, an actual ES module with `import`/`export`, or a
-    `"use strict"` directive), `refineWritten()` narrows straight-line 1-level `this.p = rhs` / `x.p = rhs` writes (excluding accessors,
-    `everywhere`, indexed names, `"stack"`, `"prototype"`, `functionMembers`, `arrayMembers`, and `objectMembers`) using `holds(b, [s], rest)`
-    and `from: s.end`, with full `unsteady()` and `settle()` verification.
   - `accessed()` and strictly iterative `guardedBy()` summarize class accessors whose bodies reach guarded effects without `any: true`
     (deduplicating `(id, calls)` pairs in `e.may.classes`), gating their module-level guard by `assume(conj, g, ["there", runsAccessor], true)`
     so unrelated receivers do not suffer false invalidation while own shadowing and overriding subclasses still invalidate cleanly.
@@ -1650,6 +1643,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - `coerces(q)` checks `["has", "toString"]` and excludes `["made", "outside"]` before branching on `["arr"]` and recursively flattens nested array elements via fixed point (falling back to `guard(q, ...object)` when numbered accessors, own array properties, relinks, strangers, or `everywhere` array coercers exist). `Atomics.*` only coerces non-TypedArray arguments, `new TypedArray(from, ...)` only iterates object/function `from`, and `sort`/`toSorted` only coerces elements when the comparator is omitted or `undefined`.
   - `effect("call")` resolves finite sets of functions and parameters (`resolveFns`, instantiated at call sites via exact `calledParamsOf` fixed point in `summary()`), guards library-emitted internal calls (`libCallInstrs`) by `typeof === "function"`, and dispatches `get`+`call` method calls (`methodDispatchFor`, adding overriding accessor subclasses to `badSubs` and supporting `requireHint` on `KEEPING` names). `fnOwnGuard()` and `fnSummaries` memoize and collapse per-function guards.
   - `settle()` tracks write targets (`WriteSite`) to preserve narrowing across writes to freshly allocated objects (`freshPlaceInfo`, `returnsFresh` fixed point, `preExistingInFn`, `disjointFresh`, `isFreshAfter`) and across distinct classes separated via Law of Excluded Middle on a `guaranteedClass` (an unconditional `cls` instruction in `fn 0` with a single class copy).
+- **Unified flow-sensitive reaching-values analysis (`FlowEnv`, `FlowWays`, `FlowSlice`).** Replaces the three separate ad-hoc refinements (`refineAssigned`/`finalValues`, `refineWritten`, `refineInitialized`) with a single forward reaching-values analysis tracking both local variables (`isFlowLocal`: owned by `this.fn`, no closure assignments) and 1-level properties (`isFlowProp`: `this.k` or `b.k` where `b` is a flow local or never reassigned, including dot, bracket, parenthesized, destructuring, and compound logical stores).
+  - Control flow merges normal and abrupt completions (`""`, `break`, `continue`, labeled exits, `return`, `throw`) uniformly across `if`/`else`, `&&`/`||`/`??`/`?:`/`??=`/`||=`/`&&=`, `switch` (including fallthrough and `O(N)` negative case guards), `for`/`while`/`do`/`for..of`/`for..in` (loop-header phis `openLoopPhis`/`closeLoopPhis` with back-edge closure, omitting redundant phis for initialized block-scoped loop accumulators), labeled blocks, and `try`/`catch`/`finally` (`flowTryStack` recording pre- and post-write throw states and `mergeAfterFinally` preserving unmodified pre-`try` entries).
+  - Entries (`FlowLeaf` / `FlowUnion`) are materialized lazily on read (`materializeFlow`) and collapse complementary branches of total non-throwing predicates (`isTotal`, excluding throwing property/call tests) back to their shared ancestor entry to keep lowered IR compact.
+  - Property stores narrow only in syntactically strict scopes and exclude `"length"` (`canStoreNarrowProp`; TypedArray numeric keys and class accessors are guarded by `unsteady()`, borrowed prototype methods by `methodsOf()` in `emitNarrowed`, and base mutations during RHS evaluation by `flowEpoch`). Every narrowed property read carries per-leaf `FlowSlice` invalidation windows (`from`, `skip` intersecting mutually exclusive sibling branches on merge, checked only after loop back-edge checks in `between()`) verified by `settle()`.
+  - `constants()` inherits never-reassigned narrowed locals from `this.flow` into closures, while hoisted `FunctionDeclaration`s inherit only block-entry `flowKnown`. Verified against Node via `tests/narrowed.ts` (expanded with strict mode, `&&=`, `for` incrementors, labeled `break`/`continue`, bracket/destructuring writes, `delete`, and self-assigning RHS) and `tests/ways.ts`.
 - **Pure numeric enums as `in part` (`enumSymbolOf`, `pureNumericEnum`, `lowerNumericEnum`, `whole`).**
   - Full pure numeric enums (regular, `const`, single-member, computed, merged, and flattened inside unions like `SyntaxKind | undefined`,
     never string enums, mixed numeric+string enums, plain numeric literal unions `1 | 2 | 3`, single members of multi-member enums like

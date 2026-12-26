@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { arrayCoercers, arrayMembers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
+import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -119,9 +119,49 @@ interface PathOf { base: number; names: readonly string[] }
  *  in others, and how many statements may still be looked at. */
 interface Asking { at: number; given: ReadonlyMap<ts.Declaration, { e: ts.Expression; where: Asking | undefined }>; depth: number; left: { steps: number } }
 
+/** Per-path invalidation window for a flow-tracked property (allows each branch of a union to keep its own `from` and skipped sibling subtrees). */
+interface FlowSlice {
+  readonly from: number;
+  readonly tests: readonly ts.Node[];
+  readonly skip?: readonly ts.Node[];
+}
 /** What a test let through of a variable: `copy` holds it, for reads that end before the position `until`. For a property: it
  *  was read at `from`, in one of `tests`, and then runs what stands behind that and in `region`. */
-interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean }
+interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean; flow?: true; slices?: readonly FlowSlice[] }
+/** A single lazy narrowing predicate applied on top of a `FlowEntry`. */
+interface FlowGuard {
+  readonly split: number;
+  readonly part: number;
+  readonly total: number;
+  readonly paths: readonly Path[];
+  readonly tests: readonly ts.Node[];
+  readonly says: number | undefined;
+  readonly from: number;
+  readonly propNode?: ts.Node;
+}
+/** A single reaching value leaf (possibly lazily narrowed by `guards`). */
+interface FlowLeaf {
+  readonly kind: "leaf";
+  readonly base: number;
+  readonly baseEntry?: FlowEntry;
+  readonly baseRef?: FlowEntry;
+  readonly baseFrom?: number;
+  readonly baseOrigins?: readonly ts.Node[];
+  readonly guards: readonly FlowGuard[];
+  readonly skip?: readonly ts.Node[];
+  readonly parent?: FlowEntry;
+  place?: number;
+}
+/** Lazy union of 2..16 non-reducible reaching value leaves. */
+interface FlowUnion {
+  readonly kind: "union";
+  readonly leaves: readonly FlowLeaf[];
+  place?: number;
+}
+/** Flow-sensitive reaching value for a local variable or 1-level property `b.k`. Absent map entries represent top (raw place). */
+type FlowEntry = FlowLeaf | FlowUnion;
+type FlowEnv = Map<number, FlowEntry>;
+type FlowWays = Map<string, FlowEnv>;
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
  *  instead, which gives it at `to`. */
 interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; of?: number; raw: (to: number) => Instr }
@@ -712,6 +752,28 @@ class Lowering {
   private readonly fnSummaries = new Map<string, Summary>();
   /** Memoized class-disjointness guards for `(targetPlace, fn, cls, truth)`. */
   private readonly clsGuards = new Map<string, Guard>();
+  /** Unified flow-sensitive reaching values for locals and 1-level properties in the active function/module body. */
+  private flow: FlowEnv | undefined;
+  /** False while lowering syntactically unreachable statements (still lowered for `take()`, without polluting live joins). */
+  private flowLive = true;
+  /** Enclosing function or module (`owner(...)` target) for `this.flow`. */
+  private flowRoot: ts.Node | undefined;
+  /** Stack of enclosing `try` frames collecting states from which throws may enter `catch` / `finally`. */
+  private flowTryStack: FlowEnv[][] = [];
+  /** Monotonic per-local write counter so `b.k = (b = other, v)` detects receiver mutation during RHS evaluation. */
+  private readonly flowEpoch = new Map<number, number>();
+  /** Per-function cache of `isFlowLocal(q)`. */
+  private flowLocalCache = new Map<number, boolean>();
+  /** Condition split `{ t, f }` produced by lowering a boolean expression (`!`, `&&`, `||`, `?:`, `,`, parens). */
+  private lastCond: { node: ts.Expression; t: FlowEnv | null; f: FlowEnv | null } | undefined;
+  /** Outermost enclosing loop start position inside the active function (`-1` when not inside any loop). */
+  private flowLoopStart = -1;
+  /** Reaching values at the start of the active block, inherited by hoisted `FunctionDeclaration`s. */
+  private flowKnown: FlowEnv | undefined;
+  /** Monotonic counter assigning a unique ID to each partitioning control-flow split (`if`, `&&`, `||`, `??`, `switch`). */
+  private flowSplitId = 0;
+  /** Latest property access AST node lowered for each canonical path place `q` (for attributing synthetic narrowing reads). */
+  private readonly lastPathNode = new Map<number, ts.Node>();
   /** Cached fresh unescaped local array info, keyed by declaration. */
   private readonly freshArrCache = new Map<ts.Declaration, { alloc: { from: number; tests: readonly ts.Node[]; region: readonly ts.Node[] }; guards: readonly Guard[]; alwaysEscaped: boolean; escapes: ts.Node[] } | null>();
   /** Region for each local `const` array declaration that may be checked as a fresh unescaped array. */
@@ -899,7 +961,16 @@ class Lowering {
     this.at.push([]);
     this.emit(["undef", this.self], this.file);
     this.refuseMisread();
+    this.flow = new Map();
+    this.flowLive = true;
+    this.flowRoot = this.file;
+    this.flowTryStack = [];
+    this.flowLocalCache = new Map();
+    this.lastCond = undefined;
+    this.flowLoopStart = -1;
     this.block(this.file.statements);
+    this.flow = undefined;
+    this.flowRoot = undefined;
     if (this.throws) {
       // what nobody catches is shown, and whoever reports it may ask for its text: Node does, outside an ES module
       const v = this.temp(this.file);
@@ -2796,6 +2867,7 @@ class Lowering {
     const key = this.pathKey(b, name), from = this.asking ? b : this.read(b, e);
     let q = this.paths.get(key);
     if (q === undefined) { const up = this.pathOf.get(b); this.paths.set(key, q = this.temp(e)); this.pathOf.set(q, { base: up?.base ?? b, names: [...up?.names ?? [], name] }); this.partOfPlace.set(q, [b, name]); }
+    this.lastPathNode.set(q, e);
     if (!this.pathsRead.has(`${q} ${from}`)) { this.pathsRead.add(`${q} ${from}`); this.emit(["get", q, from, name], e); }
     return q;
   }
@@ -2833,11 +2905,17 @@ class Lowering {
     for (const of of this.unsteady(o, name, e)) this.emit(raw(d, of), e);
     this.againAt(q, e, by, d, (to) => raw(to, o), o);
   }
-  /** What a test has let through of the property that the expression reads, where it is still that: undefined where nothing is
-   *  known. */
+  /** What a test or flow-sensitive assignment has let through of the property that the expression reads, where it is still that:
+   *  undefined where nothing is known. */
   private narrowed(e: ts.Expression): { q: number; by: Refined } | undefined {
-    const of = this.partOf(e), b = of && this.refinable(of.object), q = b === undefined ? undefined : this.paths.get(this.pathKey(b, of!.name)), by = q === undefined ? undefined : this.refinedAt(q, e);
-    return by && { q: q!, by };
+    const of = this.partOf(e), b = of && this.refinable(of.object), q = b === undefined ? undefined : this.paths.get(this.pathKey(b, of!.name));
+    if (q === undefined) return undefined;
+    if (this.flow && this.isFlowProp(q)) {
+      const fe = this.flow.get(q);
+      return fe && { q, by: this.flowToRefined(q, fe, e) };
+    }
+    const by = this.refinedAt(q, e);
+    return by && { q, by };
   }
   /** The function declaration that `e` calls by its name, with so many arguments, where nothing else can have been called. */
   private calledByName(e: ts.Expression, many: number): ts.FunctionDeclaration | undefined {
@@ -3160,18 +3238,27 @@ class Lowering {
       const chosen = paths.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q);
       // (whether there is something at all is asked everywhere. By which of several values it is a function chooses)
       const tells = chosen && paths.some((path) => path.some(({ test: t }) => t[0] === "value" || (t[0] === "same" && !this.nulls.has(t[1]))));
+      // Flow-tracked locals and 1-level properties are tracked directly in `this.flow` unless needed for `chosen`.
+      if (this.flow && !chosen && (this.isFlowProp(q) || this.isFlowLocal(q))) continue;
       if (!this.isRead(q, own) && !(chosen && own.some((n) => leavesInside(n) || hasNew(n)))) continue;
       const since = Math.min(...paths.flat().map((t) => t.from ?? 0));
       const until = this.holds(this.pathOf.get(q)?.base ?? q, tests, region);
       if (until === undefined) continue;
-      const copy = this.temp(n), from = this.standsNow(q, n);
-      for (const path of paths) {
-        let s = from;
-        for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
-        this.emit(["copy", copy, s], n);
+      const flowHit = this.flow && this.isFlowLocal(q) ? this.flow.get(q) : undefined;
+      let copy: number;
+      if (flowHit) {
+        copy = this.materializeFlow(q, flowHit, n);
+      } else {
+        copy = this.temp(n);
+        const from = this.standsNow(q, n);
+        for (const path of paths) {
+          let s = from;
+          for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
+          this.emit(["copy", copy, s], n);
+        }
+        const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
+        if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);
       }
-      const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
-      if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);
       this.refined.push({ place: q, copy, until, from: since, tests, region, chosen, tells });
     }
   }
@@ -3209,6 +3296,23 @@ class Lowering {
   }
   /** The place to read the variable from at the node, or the property that a test has asked. */
   private read(q: number, at: ts.Node): number {
+    if (this.flow) {
+      if (this.isFlowLocal(q)) {
+        const fe = this.flow.get(q);
+        return fe ? this.materializeFlow(q, fe, at) : q;
+      }
+      if (this.isFlowProp(q)) {
+        const fe = this.flow.get(q);
+        if (!fe) return q;
+        const d = this.temp(at), by = this.flowToRefined(q, fe, at);
+        this.emit(["copy", d, by.copy], at);
+        const part = this.partOfPlace.get(q)!;
+        const baseRead = this.read(part[0], at);
+        for (const of of this.unsteady(baseRead, part[1], at)) this.emit(["get", d, of, part[1]], at);
+        this.againAt(q, at, by, d, (to) => ["get", to, baseRead, part[1]], baseRead);
+        return d;
+      }
+    }
     const r = this.refinedAt(q, at);
     if (!r || !this.pathOf.has(q)) return r?.copy ?? q;
     const d = this.temp(at);
@@ -3218,6 +3322,455 @@ class Lowering {
   }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
   private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number): void { this.again.push({ fn: this.fn, at, names: this.pathOf.get(q)!.names, refined, to, ...(of !== undefined ? { of } : {}), raw }); }
+
+  // ----- unified flow-sensitive reaching-values analysis -----
+
+  /** True when `q` is a local variable, parameter, or `this` belonging to `this.fn` with no closure assignments. */
+  private isFlowLocal(q: number): boolean {
+    const hit = this.flowLocalCache.get(q);
+    if (hit !== undefined) return hit;
+    let ok = false;
+    if (!this.pathOf.has(q) && this.flowRoot !== undefined && this.places[q]!.home === this.fn) {
+      if (q === this.self) ok = true;
+      else {
+        const d = this.declaredAt.get(q);
+        if (d !== undefined) ok = this.assignments(q).every((a) => owner(a) === this.flowRoot);
+      }
+    }
+    this.flowLocalCache.set(q, ok);
+    return ok;
+  }
+  /** True when `b` can anchor a tracked 1-level property `b.k` in `this.flow` (`this`, flow local, or immutable `const`). */
+  private isFlowPropBase(b: number): boolean {
+    if (this.pathOf.has(b)) return false;
+    return b === this.self || this.isFlowLocal(b) || this.assignments(b).length === 0;
+  }
+  /** True when `q` is a canonical 1-level property path whose base is flow-tracked. */
+  private isFlowProp(q: number): boolean {
+    const p = this.pathOf.get(q);
+    return p !== undefined && p.names.length === 1 && this.isFlowPropBase(p.base);
+  }
+  /** True when a strict-mode store `b.k = rhs` at `node` guarantees reading `b.k` returns `rhs` (until another mutation). */
+  private canStoreNarrowProp(k: string, node: ts.Node): boolean {
+    return this.isStrictScope(node) && k !== "length";
+  }
+  /** Returns or creates the canonical path place for 1-level property `b.k` without emitting a read. */
+  private ensurePropPath(b: number, k: string, node: ts.Node): number {
+    const pKey = this.pathKey(b, k);
+    let q = this.paths.get(pKey);
+    if (q === undefined) {
+      q = this.temp(node);
+      this.paths.set(pKey, q);
+      this.pathOf.set(q, { base: b, names: [k] });
+      this.partOfPlace.set(q, [b, k]);
+    }
+    return q;
+  }
+  private entryFrom(fe: FlowEntry): number {
+    if (fe.kind === "union") return Math.min(...fe.leaves.map((l) => this.entryFrom(l)));
+    return fe.guards.length ? fe.guards.at(-1)!.from : (fe.baseFrom ?? 0);
+  }
+  private entryOrigins(fe: FlowEntry): readonly ts.Node[] {
+    if (fe.kind === "union") return [...new Set(fe.leaves.flatMap((l) => this.entryOrigins(l)))];
+    return fe.guards.length ? fe.guards.at(-1)!.tests : (fe.baseOrigins ?? []);
+  }
+  private leafSlice(l: FlowLeaf): FlowSlice {
+    const from = l.guards.length ? l.guards.at(-1)!.from : (l.baseFrom ?? 0);
+    const tests = l.guards.length ? l.guards.at(-1)!.tests : (l.baseOrigins ?? []);
+    return { from, tests, ...(l.skip?.length ? { skip: l.skip } : {}) };
+  }
+  private entrySlices(fe: FlowEntry): readonly FlowSlice[] {
+    return fe.kind === "leaf" ? [this.leafSlice(fe)] : fe.leaves.map((l) => this.leafSlice(l));
+  }
+  private addLeafSkip(l: FlowLeaf, sk: ts.Node): FlowLeaf {
+    if (this.entryFrom(l) >= sk.end) return l;
+    if (l.skip?.includes(sk)) return l;
+    return { ...l, skip: l.skip ? [...l.skip, sk] : [sk] };
+  }
+  private addEntrySkip(fe: FlowEntry, sk: ts.Node): FlowEntry {
+    if (fe.kind === "leaf") return this.addLeafSkip(fe, sk);
+    let changed = false;
+    const leaves = fe.leaves.map((l) => { const nl = this.addLeafSkip(l, sk); if (nl !== l) changed = true; return nl; });
+    return changed ? { kind: "union", leaves, ...(fe.place !== undefined ? { place: fe.place } : {}) } : fe;
+  }
+  private addFlowSkip(env: FlowEnv, sk: ts.Node): FlowEnv {
+    const out: FlowEnv = new Map();
+    for (const [q, fe] of env) out.set(q, this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe);
+    return out;
+  }
+  private addFlowSkipWays(ways: FlowWays, sk: ts.Node): void {
+    for (const [k, env] of ways) ways.set(k, this.addFlowSkip(env, sk));
+  }
+  private intersectSkip(a?: readonly ts.Node[], b?: readonly ts.Node[]): readonly ts.Node[] | undefined {
+    if (!a?.length || !b?.length) return undefined;
+    const out = a.filter((n) => b.includes(n));
+    return out.length ? out : undefined;
+  }
+  private withLeafSkip(l: FlowLeaf, skip: readonly ts.Node[] | undefined): FlowLeaf {
+    if (l.skip === skip || (!l.skip?.length && !skip?.length)) return l;
+    if (l.skip && skip && l.skip.length === skip.length && l.skip.every((x, i) => x === skip[i])) return l;
+    const { skip: _, ...rest } = l;
+    return skip?.length ? { ...rest, skip } : rest;
+  }
+  /** Lazily materializes a `FlowEntry` into an IR place (emitting `assume`/`copy`/`get` only when actually read or capped). */
+  private materializeFlow(q: number, fe: FlowEntry, at: ts.Node): number {
+    if (fe.place !== undefined) return fe.place;
+    if (fe.kind === "union") {
+      const places: number[] = [];
+      for (const leaf of fe.leaves) {
+        const p = this.materializeFlow(q, leaf, at);
+        if (!places.includes(p)) places.push(p);
+      }
+      if (places.length === 1) return (fe.place = places[0]!);
+      const phi = this.temp(at);
+      for (const p of places) this.emit(["copy", phi, p], at);
+      return (fe.place = phi);
+    }
+    const isProp = this.pathOf.has(q);
+    if (!fe.guards.length) {
+      if (fe.baseEntry) return (fe.place = this.materializeFlow(q, fe.baseEntry, at));
+      if (isProp && fe.base === q) {
+        const part = this.partOfPlace.get(q)!;
+        const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, at) : part[0];
+        const raw = this.temp(at);
+        this.emit(["get", raw, basePlace, part[1]], at);
+        return (fe.place = raw);
+      }
+      return (fe.place = fe.base);
+    }
+    const g = fe.guards.at(-1)!, n = g.tests[0] ?? at;
+    let cur: number;
+    if (fe.parent) {
+      cur = this.materializeFlow(q, fe.parent, n);
+      if (isProp) {
+        const part = this.partOfPlace.get(q)!;
+        const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, n) : part[0];
+        const mid = this.temp(n), slices = this.entrySlices(fe.parent);
+        this.emit(["copy", mid, cur], n);
+        for (const of of this.unsteady(basePlace, part[1], n)) this.emit(["get", mid, of, part[1]], n);
+        this.againAt(q, n, {
+          place: q, copy: cur, until: Infinity, from: Math.max(...slices.map((s) => s.from)),
+          tests: this.entryOrigins(fe.parent), region: [this.flowRoot!],
+          chosen: false, tells: false, flow: true, slices,
+        }, mid, (to) => ["get", to, basePlace, part[1]], basePlace);
+        cur = mid;
+      }
+    } else if (isProp && fe.base === q) {
+      const part = this.partOfPlace.get(q)!;
+      const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, n) : part[0];
+      const getAt = g.propNode ?? n;
+      cur = this.temp(getAt);
+      this.emit(["get", cur, basePlace, part[1]], getAt);
+    } else {
+      cur = fe.base;
+    }
+    const copy = this.temp(n);
+    for (const path of g.paths) {
+      let s = cur;
+      for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
+      this.emit(["copy", copy, s], n);
+    }
+    if (g.says !== undefined) this.emit(["assume", copy, cur, ["there", g.says], true], n);
+    return (fe.place = copy);
+  }
+  private flowToRefined(q: number, fe: FlowEntry, at: ts.Node): Refined {
+    const slices = this.entrySlices(fe);
+    return {
+      place: q, copy: this.materializeFlow(q, fe, at), until: Infinity, from: Math.max(...slices.map((s) => s.from)),
+      tests: this.entryOrigins(fe), region: [this.flowRoot!],
+      chosen: false, tells: false, flow: true, slices,
+    };
+  }
+  private cloneEnv(env: FlowEnv): FlowEnv { return new Map(env); }
+  private recordFlowThrow(): void {
+    if (this.flow && this.flowLive && this.flowTryStack.length) this.flowTryStack.at(-1)!.push(this.cloneEnv(this.flow));
+  }
+  /** Removes every tracked property `(b, *)` from `env` after base variable `b` is reassigned. */
+  private killFlowBase(env: FlowEnv, b: number): void {
+    for (const q of [...env.keys()]) if (this.pathOf.get(q)?.base === b) env.delete(q);
+  }
+  /** Removes every tracked property from `env` (e.g. across `await`, `yield`, or `using` block exit). */
+  private killFlowProps(env: FlowEnv): void {
+    for (const q of [...env.keys()]) if (this.pathOf.has(q)) env.delete(q);
+  }
+  /** True when `q` (a variable or property path) is mentioned anywhere reachable after `at` in `this.flowRoot`. */
+  private isFlowUsedAfter(q: number, at: ts.Node): boolean {
+    if (!this.flowRoot) return true;
+    const { base, names } = this.pathOf.get(q) ?? { base: q, names: [] }, p = this.places[base]!;
+    const from = this.flowLoopStart >= 0 ? this.flowLoopStart : at.end;
+    return this.isNamed([p.kind === "this" ? "this" : p.name, ...names].join("."), from, this.flowRoot.end);
+  }
+  /** Records a direct write `q = v` to a local variable in `this.flow`. Never-reassigned locals (`const` / single-init `let`)
+   *  already hold `v` in their own place `q` (preserving `places[q].goal`) and do not need an entry until tested. */
+  private flowWriteLocal(q: number, v: number, fromInit = false): void {
+    this.flowEpoch.set(q, (this.flowEpoch.get(q) ?? 0) + 1);
+    if (!this.flow) return;
+    if (fromInit && !this.assignments(q).length) return;
+    this.recordFlowThrow();
+    this.killFlowBase(this.flow, q);
+    if (this.isFlowLocal(q)) this.flow.set(q, { kind: "leaf", base: v, guards: [], place: v });
+    this.recordFlowThrow();
+  }
+  /** Records a direct store `b.k = v` in `this.flow` when narrowing is safe (unsafe stores are invalidated by `settle()`). */
+  private flowWriteProp(b: number, k: string, v: number, targetNode: ts.Expression, assignNode: ts.Node, baseEpoch: number): void {
+    if (!this.flow) return;
+    this.recordFlowThrow();
+    if (this.isFlowPropBase(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {
+      const q = this.paths.get(this.pathKey(b, k)) ?? this.ensurePropPath(b, k, targetNode);
+      const baseRef = this.flow.get(b);
+      this.flow.set(q, {
+        kind: "leaf", base: v, ...(baseRef ? { baseRef } : {}),
+        baseFrom: assignNode.end, baseOrigins: [assignNode],
+        guards: [], place: v,
+      });
+    }
+    this.recordFlowThrow();
+  }
+  private sameFlowRoot(a: FlowLeaf, b: FlowLeaf): boolean {
+    return a.base === b.base && a.baseEntry === b.baseEntry && a.baseRef === b.baseRef &&
+      a.baseFrom === b.baseFrom && a.baseOrigins === b.baseOrigins;
+  }
+  private commonGuardPrefix(a: readonly FlowGuard[], b: readonly FlowGuard[]): number {
+    const n = Math.min(a.length, b.length);
+    let i = 0;
+    while (i < n && a[i] === b[i]) i++;
+    return i;
+  }
+  /** Joins multiple `FlowEntry` values for slot `q`, collapsing subsumed and complementary-partition branches back to their parent
+   *  before keeping a lazy union (or materializing a single `phi` when above the leaf cap). Returns `undefined` when collapsed to top. */
+  private joinFlowEntries(q: number, entries: readonly FlowEntry[], node: ts.Node): FlowEntry | undefined {
+    const leaves: FlowLeaf[] = [];
+    const pushEntry = (e: FlowEntry): void => {
+      if (e.kind === "leaf") { if (!leaves.includes(e)) leaves.push(e); }
+      else for (const l of e.leaves) if (!leaves.includes(l)) leaves.push(l);
+    };
+    for (const e of entries) pushEntry(e);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      // 1. Subsumption / dedup: `(root, P) ∪ (root, P ∧ Q) = (root, P)` (keeping only skips shared by both)
+      for (let i = 0; i < leaves.length; i++) {
+        let a = leaves[i]!;
+        for (let j = i + 1; j < leaves.length; j++) {
+          const b = leaves[j]!;
+          if (!this.sameFlowRoot(a, b)) continue;
+          const p = this.commonGuardPrefix(a.guards, b.guards);
+          if (p === a.guards.length) {
+            a = leaves[i] = this.withLeafSkip(a, this.intersectSkip(a.skip, b.skip));
+            leaves.splice(j, 1);
+            j--;
+            changed = true;
+          } else if (p === b.guards.length) {
+            leaves[j] = this.withLeafSkip(b, this.intersectSkip(a.skip, b.skip));
+            leaves.splice(i, 1);
+            i--;
+            changed = true;
+            break;
+          }
+        }
+      }
+      // 2. Partition collapse: `⋃_{k=0}^{total-1} (parent ∧ split_k) = parent`
+      type Group = { parent: FlowEntry | undefined; split: number; total: number; parts: Set<number>; idxs: number[]; sample: FlowLeaf };
+      const groups: Group[] = [];
+      for (let i = 0; i < leaves.length; i++) {
+        const l = leaves[i]!;
+        if (!l.guards.length) continue;
+        const last = l.guards.at(-1)!;
+        if (!last.split) continue;
+        let grp = groups.find((g) => g.split === last.split && g.parent === l.parent && (l.parent !== undefined || this.sameFlowRoot(g.sample, l)));
+        if (!grp) groups.push(grp = { parent: l.parent, split: last.split, total: last.total, parts: new Set(), idxs: [], sample: l });
+        grp.parts.add(last.part);
+        grp.idxs.push(i);
+      }
+      for (const grp of groups) {
+        if (grp.parts.size < grp.total) continue;
+        if (!grp.parent) return undefined;
+        for (let k = grp.idxs.length - 1; k >= 0; k--) leaves.splice(grp.idxs[k]!, 1);
+        pushEntry(grp.parent);
+        changed = true;
+        break;
+      }
+    }
+    if (!leaves.length) return undefined;
+    if (leaves.length === 1) return leaves[0]!;
+    const isProp = this.pathOf.has(q);
+    if (isProp) {
+      const origins = new Set<ts.Node>();
+      for (const l of leaves) for (const o of this.entryOrigins(l)) origins.add(o);
+      if (origins.size > 24) return undefined;
+    }
+    if (leaves.length <= 16) return { kind: "union", leaves };
+    // Above leaf cap: materialize once into a single phi leaf.
+    const places: number[] = [];
+    for (const l of leaves) {
+      const p = this.materializeFlow(q, l, node);
+      if (!places.includes(p)) places.push(p);
+    }
+    const phi = places.length === 1 ? places[0]! : this.temp(node);
+    if (places.length > 1) for (const p of places) this.emit(["copy", phi, p], node);
+    if (!isProp) return { kind: "leaf", base: phi, guards: [], place: phi };
+    const origins = [...new Set(leaves.flatMap((l) => this.entryOrigins(l)))];
+    const from = Math.min(...leaves.map((l) => this.entryFrom(l)));
+    const baseRef = leaves.every((l) => l.baseRef === leaves[0]!.baseRef) ? leaves[0]!.baseRef : undefined;
+    return {
+      kind: "leaf", base: phi, ...(baseRef ? { baseRef } : {}),
+      baseFrom: from, baseOrigins: origins,
+      guards: [], place: phi,
+    };
+  }
+  /** Joins two reaching-value maps at a control-flow merge (`null` = unreachable / bottom). */
+  private joinEnv(a: FlowEnv | null, b: FlowEnv | null, node: ts.Node): FlowEnv | null {
+    return this.joinAllEnvs([a, b], node);
+  }
+  /** Joins any number of reaching-value maps at once (`null`/`undefined` = unreachable / bottom). */
+  private joinAllEnvs(envs: readonly (FlowEnv | null | undefined)[], node: ts.Node): FlowEnv | null {
+    const live: FlowEnv[] = [];
+    for (const e of envs) if (e) live.push(e);
+    if (!live.length) return null;
+    if (live.length === 1) return this.cloneEnv(live[0]!);
+    let smallest = live[0]!;
+    for (let i = 1; i < live.length; i++) if (live[i]!.size < smallest.size) smallest = live[i]!;
+    const out: FlowEnv = new Map();
+    for (const q of smallest.keys()) {
+      const entries: FlowEntry[] = [];
+      let allHave = true;
+      for (const e of live) {
+        const fe = e.get(q);
+        if (!fe) { allHave = false; break; }
+        entries.push(fe);
+      }
+      if (!allHave) continue;
+      if (entries.every((e) => e === entries[0])) { out.set(q, entries[0]!); continue; }
+      const joined = this.joinFlowEntries(q, entries, node);
+      if (joined) out.set(q, joined);
+    }
+    return out;
+  }
+  private joinWays(a: FlowWays, b: FlowWays, node: ts.Node): FlowWays {
+    const out: FlowWays = new Map();
+    for (const [k, v] of a) out.set(k, v);
+    this.mergeWaysInto(out, b, node);
+    return out;
+  }
+  private mergeWaysInto(dst: FlowWays, src: FlowWays, node: ts.Node, skip?: readonly string[]): void {
+    for (const [k, v] of src) {
+      if (skip?.includes(k)) continue;
+      const prev = dst.get(k);
+      dst.set(k, prev ? this.joinEnv(prev, v, node)! : v);
+    }
+  }
+  private addFlowGuard(q: number, prev: FlowEntry | undefined, env: FlowEnv, g: FlowGuard, isProp: boolean): FlowEntry {
+    if (!prev) {
+      const baseRef = isProp ? env.get(this.pathOf.get(q)!.base) : undefined;
+      return { kind: "leaf", base: q, ...(baseRef ? { baseRef } : {}), guards: [g] };
+    }
+    if (prev.kind === "leaf") {
+      return {
+        kind: "leaf",
+        base: prev.base,
+        ...(prev.baseEntry ? { baseEntry: prev.baseEntry } : {}),
+        ...(prev.baseRef ? { baseRef: prev.baseRef } : {}),
+        ...(prev.baseFrom !== undefined ? { baseFrom: prev.baseFrom } : {}),
+        ...(prev.baseOrigins ? { baseOrigins: prev.baseOrigins } : {}),
+        guards: [...prev.guards, g],
+        parent: prev,
+      };
+    }
+    const baseRef = isProp ? env.get(this.pathOf.get(q)!.base) : undefined;
+    return { kind: "leaf", base: 0, baseEntry: prev, ...(baseRef ? { baseRef } : {}), guards: [g], parent: prev };
+  }
+  /** Lazily records `facts` (from evaluating `tests`) onto a copy of `env`, skipping any slot assigned inside `tests`. */
+  private narrowEnvByFacts(env: FlowEnv, facts: Facts, tests: readonly ts.Node[], split = 0, part = 0, total = 0): FlowEnv {
+    if (!facts.size) return this.cloneEnv(env);
+    const out = this.cloneEnv(env);
+    const n = tests[0]!;
+    for (const [q, paths] of facts) {
+      const isLocal = this.isFlowLocal(q);
+      const isProp = !isLocal && this.isFlowProp(q);
+      if (!isLocal && !isProp) continue;
+      const base = isProp ? this.pathOf.get(q)!.base : q;
+      if (this.assignments(base).some((a) => tests.some((t) => inside(a, t)))) continue;
+      if (!this.isFlowUsedAfter(q, n) && !this.isChoice(q)) continue;
+      const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
+      const since = isProp ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
+      const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
+      const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
+      const propNode = rawProp && rawProp.end <= since ? rawProp : undefined;
+      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}) };
+      out.set(q, this.addFlowGuard(q, env.get(q), env, g, isProp));
+    }
+    return out;
+  }
+  /** Applies a nullish (`??` / `??=`) test on expression `e` to `env`. */
+  private narrowEnvNullish(env: FlowEnv, e: ts.Expression, wantNullish: boolean, split = 0, part = 0, total = 0): FlowEnv {
+    const u = this.nonNullUnwrap(e);
+    const q = this.refinable(u);
+    if (q === undefined) return this.cloneEnv(env);
+    const isUndef: Test = ["typeof", "undefined"], isNull: Test = ["same", this.nullVal(u)];
+    const from = u.end;
+    const facts: Facts = new Map([[q, wantNullish ? [[{ test: isNull, truth: true, from }], [{ test: isUndef, truth: true, from }]]
+      : [[{ test: isNull, truth: false, from }, { test: isUndef, truth: false, from }]]]]);
+    return this.narrowEnvByFacts(env, facts, [e], split, part, total);
+  }
+  /** Lowers condition expression `e` once and returns its value plus the reaching states for the truthy and falsy outcomes. */
+  private condSplit(e: ts.Expression): { val: number; t: FlowEnv | null; f: FlowEnv | null } {
+    this.lastCond = undefined;
+    const val = this.expr(e);
+    if (!this.flow || !this.flowLive) return { val, t: null, f: null };
+    const lc = this.lastCond as { node: ts.Expression; t: FlowEnv | null; f: FlowEnv | null } | undefined;
+    if (lc && lc.node === e) {
+      this.lastCond = undefined;
+      return { val, t: lc.t, f: lc.f };
+    }
+    this.lastCond = undefined;
+    const after = this.flow, split = ts.isCallExpression(this.nonNullUnwrap(e)) ? 0 : ++this.flowSplitId;
+    return {
+      val,
+      t: this.narrowEnvByFacts(after, this.facts(e, true), [e], split, 0, 2),
+      f: this.narrowEnvByFacts(after, this.facts(e, false), [e], split, 1, 2),
+    };
+  }
+  /** Allocates deferred loop-header phi places for local variables in `entry` modified inside `loopNode`
+   *  (property mutations inside the loop are invalidated by `settle()`). */
+  private openLoopPhis(entry: FlowEnv, loopNode: ts.Node): { header: FlowEnv; phis: { q: number; phi: number }[] } {
+    const header: FlowEnv = new Map(), phis: { q: number; phi: number }[] = [];
+    for (const [q, fe] of entry) {
+      if (this.pathOf.has(q)) {
+        const { base } = this.pathOf.get(q)!;
+        if (this.assignments(base).some((a) => inside(a, loopNode))) continue;
+        header.set(q, fe);
+      } else if (this.assignments(q).some((a) => inside(a, loopNode))) {
+        // When every write to an initialized block-scoped local is inside this loop and nothing narrows it before entry,
+        // its raw place `q` already holds the exact loop-header union (preserving `places[q].goal` and consequence chains).
+        const decl = this.declaredAt.get(q);
+        if (fe.kind === "leaf" && !fe.guards.length && decl && ts.isVariableDeclaration(decl) && decl.initializer !== undefined &&
+          (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.BlockScoped) !== 0 && this.assignments(q).every((a) => inside(a, loopNode)) && !leavesInside(loopNode)) {
+          continue;
+        }
+        const phi = this.temp(loopNode);
+        this.emit(["copy", phi, this.materializeFlow(q, fe, loopNode)], loopNode);
+        header.set(q, { kind: "leaf", base: phi, guards: [], place: phi });
+        phis.push({ q, phi });
+      } else {
+        header.set(q, fe);
+      }
+    }
+    return { header, phis };
+  }
+  /** Closes loop-header phis with back-edge values from `back` (`null` if the back-edge is unreachable). */
+  private closeLoopPhis(phis: readonly { q: number; phi: number }[], back: FlowEnv | null, loopNode: ts.Node): void {
+    if (!back || !phis.length) return;
+    for (const { q, phi } of phis) {
+      const b = back.get(q);
+      if (b) {
+        if (b.kind === "leaf" && b.base === phi && !b.guards.length) continue;
+        const bp = this.materializeFlow(q, b, loopNode);
+        if (bp !== phi) this.emit(["copy", phi, bp], loopNode);
+      } else {
+        this.emit(["copy", phi, q], loopNode);
+      }
+    }
+  }
 
   // ----- array bounds-checked indexing -----
 
@@ -4385,7 +4938,12 @@ class Lowering {
       let changed = false;
       const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       for (const e of this.effects(fn)) {
-        if (changed || !this.between(e.node, refined, at)) continue;
+        if (changed) continue;
+        if (refined.slices) {
+          if (!refined.slices.some((sl) => this.between(e.node, { from: sl.from, tests: sl.tests, region: refined.region, flow: true, ...(sl.skip ? { skip: sl.skip } : {}) }, at))) continue;
+        } else {
+          if (!this.between(e.node, refined, at)) continue;
+        }
         const all = this.summary(e);
         if (all.any || all.names.some((k) => matchName(k, names))) { changed = true; continue; }
         for (const gn of all.guardedNames) if (matchName(gn.name, names)) guards.add(gn.guard());
@@ -4544,9 +5102,9 @@ class Lowering {
   }
   /** Writes something into a function that is not the one here, or that all of it has in common: what holds where it is first
    *  needed does not hold there. */
-  private writing(fn: number, write: () => void): void { const outer = this.fn, refined = this.refined, bounds = this.bounds; this.fn = fn; this.refined = []; this.bounds = []; write(); this.fn = outer; this.refined = refined; this.bounds = bounds; }
+  private writing(fn: number, write: () => void): void { const outer = this.fn, refined = this.refined, bounds = this.bounds, flow = this.flow, flowKnown = this.flowKnown; this.fn = fn; this.refined = []; this.bounds = []; this.flow = undefined; this.flowKnown = undefined; write(); this.fn = outer; this.refined = refined; this.bounds = bounds; this.flow = flow; this.flowKnown = flowKnown; }
   /** May what happens at `n` happen between the test and the read at `at`? */
-  private between(n: ts.Node, { from, tests, region }: { from: number; tests: readonly ts.Node[]; region: readonly ts.Node[] }, at: ts.Node): boolean {
+  private between(n: ts.Node, { from, tests, region, flow, skip }: { from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; flow?: true; skip?: readonly ts.Node[] }, at: ts.Node): boolean {
     for (let p: ts.Node | undefined = at; p; p = p.parent) {
       const here = tests.every((t) => inside(t, p!));
       // (a `for` initializer runs only once before the loop, so body/incrementor effects still precede subsequent iterations)
@@ -4559,7 +5117,7 @@ class Lowering {
     const loop = ts.findAncestor(at, (p) => p.parent !== undefined && ts.isForStatement(p.parent) && p.parent.incrementor === p)?.parent as ts.ForStatement | undefined;
     if (loop && inside(n, loop.statement)) return true;
     if (tests.some((t) => inside(n, t))) return n.end > from && !inside(at, n);
-    return region.some((r) => inside(n, r)) && n.pos < at.end && !(inside(at, n) && after(n, at));
+    return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && n.end > from)) && !skip?.some((sk) => inside(n, sk)) && n.pos < at.end && !(inside(at, n) && after(n, at));
   }
   /** Does `n` run before `at` in the construct `p`, though it may stand behind it? What a loop has run in the round before does (but
    *  not before what it begins with, or goes through: that is worked out once); so does what every case of a `switch` asks for, and
@@ -5512,9 +6070,14 @@ class Lowering {
 
   private value(e: ts.Expression): number {
     switch (e.kind) {
-      case K.ParenthesizedExpression: return this.expr((e as ts.ParenthesizedExpression).expression);
+      case K.ParenthesizedExpression: {
+        const inner = (e as ts.ParenthesizedExpression).expression, v = this.expr(inner);
+        if (this.lastCond && this.lastCond.node === inner) this.lastCond.node = e;
+        return v;
+      }
       case K.NonNullExpression: {
         const nn = e as ts.NonNullExpression, s = this.expr(nn.expression);
+        if (this.lastCond && this.lastCond.node === nn.expression) this.lastCond.node = e;
         if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;
         const q = this.place(this.textOf(e), "nonnull", e, this.nonNullGoal());
         this.emit(["copy", q, s], e);
@@ -5526,6 +6089,7 @@ class Lowering {
       case K.AsExpression: case K.TypeAssertionExpression: case K.SatisfiesExpression: {
         const c = e as ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression;       // (`satisfies` says it too)
         const s = this.expr(c.expression), goal = this.goalOf(this.checker.getTypeFromTypeNode(c.type));
+        if (this.lastCond && this.lastCond.node === c.expression) this.lastCond.node = e;
         if (goal === undefined) return s;
         const d = this.claim(e, goal);
         this.emit(["copy", d, s], e);
@@ -5616,7 +6180,9 @@ class Lowering {
         //  `new` does, but not because that is what happens)
         if (!this.awaits()) return this.refuse(e, "await outside of an async function");
         push(this.deletes, this.fn, { node: e, name: undefined });
-        return awaited(this.out(e, true), this.expr((e as ts.AwaitExpression).expression));
+        const v = this.expr((e as ts.AwaitExpression).expression);
+        this.recordFlowThrow();
+        return awaited(this.out(e, true), v);
       }
       case K.PrefixUnaryExpression: case K.PostfixUnaryExpression: return this.unary(e as ts.PrefixUnaryExpression | ts.PostfixUnaryExpression);
       case K.TypeOfExpression: {
@@ -5643,10 +6209,35 @@ class Lowering {
       case K.ConditionalExpression: {
         const c = e as ts.ConditionalExpression;
         this.take(c.questionToken, c.colonToken);
-        this.expr(c.condition);
+        const cond = this.condSplit(c.condition);
         const d = this.temp(e);
-        this.under(this.facts(c.condition, true), [c.condition], [c.whenTrue], () => this.emit(["copy", d, this.expr(c.whenTrue)], c.whenTrue), [c.whenTrue], this.boundsOf(c.condition, true, [c.condition], [c.whenTrue]));
-        this.under(this.facts(c.condition, false), [c.condition], [c.whenFalse], () => this.emit(["copy", d, this.expr(c.whenFalse)], c.whenFalse), [c.whenFalse], this.boundsOf(c.condition, false, [c.condition], [c.whenFalse]));
+        const savedFlow = this.flow, savedLive = this.flowLive;
+        let tEnv: FlowEnv | null = null, fEnv: FlowEnv | null = null;
+        let tSplit: { t: FlowEnv | null; f: FlowEnv | null } | undefined, fSplit: { t: FlowEnv | null; f: FlowEnv | null } | undefined;
+        if (cond.t) { this.flow = this.cloneEnv(cond.t); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+        this.under(this.facts(c.condition, true), [c.condition], [c.whenTrue], () => {
+          const r = this.condSplit(c.whenTrue);
+          this.emit(["copy", d, r.val], c.whenTrue);
+          tEnv = this.flowLive && this.flow ? this.flow : null;
+          tSplit = { t: r.t, f: r.f };
+        }, [c.whenTrue], this.boundsOf(c.condition, true, [c.condition], [c.whenTrue]));
+        if (cond.f) { this.flow = this.addFlowSkip(cond.f, c.whenTrue); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+        this.under(this.facts(c.condition, false), [c.condition], [c.whenFalse], () => {
+          const r = this.condSplit(c.whenFalse);
+          this.emit(["copy", d, r.val], c.whenFalse);
+          fEnv = this.flowLive && this.flow ? this.flow : null;
+          fSplit = { t: r.t, f: r.f };
+        }, [c.whenFalse], this.boundsOf(c.condition, false, [c.condition], [c.whenFalse]));
+        this.flowLive = savedLive;
+        if (savedFlow && savedLive) {
+          const tOut = tEnv ? this.addFlowSkip(tEnv, c.whenFalse) : null;
+          const tSplitT = tSplit?.t ? this.addFlowSkip(tSplit.t, c.whenFalse) : null;
+          const tSplitF = tSplit?.f ? this.addFlowSkip(tSplit.f, c.whenFalse) : null;
+          this.flow = this.joinEnv(tOut, fEnv, e) ?? new Map();
+          this.lastCond = { node: e, t: this.joinEnv(tSplitT, fSplit?.t ?? null, e), f: this.joinEnv(tSplitF, fSplit?.f ?? null, e) };
+        } else {
+          this.flow = savedFlow;
+        }
         return d;
       }
       default: return this.refuse(e, kind(e));
@@ -6118,7 +6709,7 @@ class Lowering {
     this.parts.set(e, { object: o });
     const d = this.temp(e), known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     if (k === "__proto__") this.inherited(d, o, e);
-    else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]); else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
+    else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, this.methodsOf(of, k, to, e), k]); else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return this.alsoPut(d, k, e);
   }
@@ -6230,7 +6821,7 @@ class Lowering {
     const d = this.temp(e), i = this.index(e.argumentExpression);
     const known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     this.parts.set(e, { object: o, index: i });
-    const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, of, k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
+    const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, this.methodsOf(of, k, to, e), k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
     const bound = !ts.isOptionalChain(e) && k === undefined && !known && !taken ? this.matchBound(e) : undefined;
     if (k === "__proto__") this.inherited(d, o, e);
     else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw);
@@ -6248,7 +6839,7 @@ class Lowering {
         }
       }
       this.bounded.push({ fn: this.fn, at: e, to: d, of: o, idx, bound });
-    } else this.emit(raw(d, k === undefined ? o : this.methodsOf(o, k, d, e)), e);
+    } else this.emit(raw(d, o), e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return this.alsoPut(d, k, e);
   }
@@ -6624,6 +7215,7 @@ class Lowering {
     this.take(e.asteriskToken);
     if (!e.asteriskToken) {
       const v = e.expression ? this.expr(e.expression) : this.undef(e);
+      this.recordFlowThrow();
       this.emit(["set", g, VALUES, this.asyncGenerator ? awaited(this.out(e, true), v) : v], e);
       this.emit(["get", d, g, SENT], e);
       this.emit(["undef", d], e);
@@ -6634,6 +7226,7 @@ class Lowering {
     if (this.asyncGenerator) {
       this.emit(["get", sent, g, REJECTED], e);
       const x = this.eachAwaited(of, e, { sent });
+      this.recordFlowThrow();
       this.emit(["set", g, VALUES, x], e);
       this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);
       this.emit(["copy", d, x], e);
@@ -6648,6 +7241,7 @@ class Lowering {
       o.emit(["elem", x, from]);
       return x;
     });
+    this.recordFlowThrow();
     this.emit(["set", g, VALUES, x], e);
     this.emit(["set", g, RETURNED, returned], e);
     this.emit(["copy", d, returned], e);
@@ -6655,7 +7249,11 @@ class Lowering {
     return d;
   }
   private unary(e: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression): number {
-    if (e.operator === K.ExclamationToken) { this.expr(e.operand); return this.prim("bool", e); }
+    if (e.operator === K.ExclamationToken) {
+      const sub = this.condSplit(e.operand);
+      if (this.flow && this.flowLive) this.lastCond = { node: e, t: sub.f, f: sub.t };
+      return this.prim("bool", e);
+    }
     const s = this.expr(e.operand);
     this.coerce(s, e);
     // (`-1` is a constant, but there is no text for `-0`)
@@ -6680,26 +7278,87 @@ class Lowering {
     this.take(e.operatorToken);
     if (stores(op) && isPrimitive(e.right)) this.plainly.add(bare(e.left));
     if (op === K.EqualsToken) return this.target(e.left, () => this.expr(e.right), [this.typeOf(e.right)]);
-    if (op === K.CommaToken) { this.expr(e.left); return this.expr(e.right); }
+    if (op === K.CommaToken) {
+      this.expr(e.left);
+      const r = this.condSplit(e.right);
+      if (this.flow && this.flowLive) this.lastCond = { node: e, t: r.t, f: r.f };
+      return r.val;
+    }
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken || op === K.QuestionQuestionToken) {
-      const l = this.expr(e.left), d = this.temp(e);
+      const d = this.temp(e);
       if (op === K.QuestionQuestionToken) {
+        const L = this.condSplit(e.left);
+        const nu = this.temp(e.left);
+        this.emit(["assume", nu, L.val, ["typeof", "undefined"], false], e.left);
+        this.emit(["assume", d, nu, ["same", this.nullVal(e.left)], false], e.left);
+        const savedFlow = this.flow, savedLive = this.flowLive;
+        const split = savedFlow && savedLive ? ++this.flowSplitId : 0;
+        const keepEnv = savedFlow && savedLive ? this.addFlowSkip(this.narrowEnvNullish(savedFlow, e.left, false, split, 0, 2), e.right) : null;
+        if (savedFlow && savedLive) {
+          const runBase = L.f && this.refinable(this.nonNullUnwrap(e.left)) === undefined ? L.f : savedFlow;
+          this.flow = this.narrowEnvNullish(runBase, e.left, true, split, 1, 2);
+        }
+        let afterRight: FlowEnv | null = null;
+        this.under(this.facts(e.left, false), [e.left], [e.right], () => {
+          this.emit(["copy", d, this.expr(e.right)], e.right);
+          afterRight = this.flowLive && this.flow ? this.flow : null;
+        }, [e.right], []);
+        this.flowLive = savedLive;
+        if (savedFlow && savedLive) this.flow = this.joinEnv(keepEnv, afterRight, e) ?? new Map();
+        else this.flow = savedFlow;
+        return d;
+      }
+      const isAnd = op === K.AmpersandAmpersandToken;
+      const L = this.condSplit(e.left);
+      this.emit(["assume", d, L.val, ["truthy"], !isAnd], e.left);
+      const savedFlow = this.flow, savedLive = this.flowLive;
+      const runEnv = isAnd ? L.t : L.f, shortEnv = isAnd ? L.f : L.t;
+      if (runEnv) { this.flow = this.cloneEnv(runEnv); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+      let afterRight: FlowEnv | null = null;
+      let R: { val: number; t: FlowEnv | null; f: FlowEnv | null } = { val: d, t: null, f: null };
+      const bs = this.boundsOf(e.left, isAnd, [e.left], [e.right]);
+      this.under(this.facts(e.left, isAnd), [e.left], [e.right], () => {
+        R = this.condSplit(e.right);
+        this.emit(["copy", d, R.val], e.right);
+        afterRight = this.flowLive && this.flow ? this.flow : null;
+      }, [e.right], bs);
+      this.flowLive = savedLive;
+      if (savedFlow && savedLive) {
+        const shortSkipped = shortEnv ? this.addFlowSkip(shortEnv, e.right) : null;
+        this.flow = this.joinEnv(shortSkipped, afterRight, e) ?? new Map();
+        this.lastCond = { node: e, t: isAnd ? R.t : this.joinEnv(shortSkipped, R.t, e), f: isAnd ? this.joinEnv(shortSkipped, R.f, e) : R.f };
+      } else {
+        this.flow = savedFlow;
+      }
+      return d;
+    }
+    if (op === K.AmpersandAmpersandEqualsToken || op === K.BarBarEqualsToken || op === K.QuestionQuestionEqualsToken) {
+      const l = this.expr(e.left), d = this.temp(e);
+      if (op === K.QuestionQuestionEqualsToken) {
         const nu = this.temp(e.left);
         this.emit(["assume", nu, l, ["typeof", "undefined"], false], e.left);
         this.emit(["assume", d, nu, ["same", this.nullVal(e.left)], false], e.left);
       } else {
-        this.emit(["assume", d, l, ["truthy"], op === K.BarBarToken], e.left);
+        this.emit(["assume", d, l, ["truthy"], op === K.BarBarEqualsToken], e.left);
       }
-      // (where `??` goes on the left side came out no more true than where `||` does)
-      const bs = op === K.QuestionQuestionToken ? [] : this.boundsOf(e.left, op === K.AmpersandAmpersandToken, [e.left], [e.right]);
-      this.under(this.facts(e.left, op === K.AmpersandAmpersandToken), [e.left], [e.right], () => this.emit(["copy", d, this.expr(e.right)], e.right), [e.right], bs);
-      return d;
-    }
-    if (op === K.AmpersandAmpersandEqualsToken || op === K.BarBarEqualsToken || op === K.QuestionQuestionEqualsToken) {
-      const l = this.expr(e.left), r = this.expr(e.right), d = this.temp(e);
-      this.emit(["copy", d, l], e.left);
+      const savedFlow = this.flow, savedLive = this.flowLive;
+      let keepEnv: FlowEnv | null = null;
+      if (savedFlow && savedLive) {
+        const split = ++this.flowSplitId;
+        keepEnv = this.addFlowSkip(
+          op === K.QuestionQuestionEqualsToken ? this.narrowEnvNullish(savedFlow, e.left, false, split, 0, 2)
+            : this.narrowEnvByFacts(savedFlow, this.facts(e.left, op === K.BarBarEqualsToken), [e.left], split, 0, 2),
+          e.right,
+        );
+        this.flow = op === K.QuestionQuestionEqualsToken ? this.narrowEnvNullish(savedFlow, e.left, true, split, 1, 2)
+          : this.narrowEnvByFacts(savedFlow, this.facts(e.left, op === K.AmpersandAmpersandEqualsToken), [e.left], split, 1, 2);
+      }
+      let r = l;
+      this.target(e.left, () => (r = this.expr(e.right)));
       this.emit(["copy", d, r], e.right);
-      this.target(e.left, () => r);
+      if (savedFlow && savedLive) this.flow = this.joinEnv(keepEnv, this.flow ?? null, e) ?? new Map();
+      else this.flow = savedFlow;
+      this.flowLive = savedLive;
       return d;
     }
     if (op === K.InstanceOfKeyword) {
@@ -6828,7 +7487,7 @@ class Lowering {
       }
       const s = this.symbol(t);
       const v = value(), why = this.noVariable(t, s);
-      if (s && !why) this.emit(["copy", this.variable(s), v], t);
+      if (s && !why) { const q = this.variable(s); this.emit(["copy", q, v], t); this.flowWriteLocal(q, v); }
       // (what nothing declares is an error in a module, and a name on the global object where Node takes the text for a script)
       else if (!s && !(t.text in globalThis) && !this.meaning(t) && !ownSymbols.has(t.text) && !unmadeNames.has(t.text) && (this.isModule || !this.globalGoes)) { if (!this.isModule) this.putGlobal(t.text, v, t); }
       else if (t.text in globalThis || this.elsewhere(t, s) === undefined) this.refuse(t, `an assignment to ${t.text}, ${why}`);
@@ -6858,16 +7517,29 @@ class Lowering {
       this.superStore(i, this.stored(t, v), t);
       return v;
     }
+    const assignEndOf = (target: ts.Expression): ts.Node => {
+      let up: ts.Node = target;
+      while (isAround(up.parent)) up = up.parent;
+      const p = up.parent;
+      return (ts.isBinaryExpression(p) && p.left === up && stores(p.operatorToken.kind)) || (steps(p) && p.operand === up) ? p : target;
+    };
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
-      const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`), v = value();
+      const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`);
+      const base = this.plainPlace(t.expression), baseEpoch = base !== undefined ? (this.flowEpoch.get(base) ?? 0) : -1;
+      const v = value();
       this.put(o, name, this.stored(t, v), t);
+      if (base !== undefined) this.flowWriteProp(base, name, v, t, assignEndOf(t), baseEpoch);
       return v;
     }
     if (ts.isElementAccessExpression(t)) {
-      const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression), v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression);
-      if (k !== undefined) this.put(o, k, s, t);
-      else {
+      const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression);
+      const base = this.plainPlace(t.expression), baseEpoch = base !== undefined ? (this.flowEpoch.get(base) ?? 0) : -1;
+      const v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression);
+      if (k !== undefined) {
+        this.put(o, k, s, t);
+        if (base !== undefined) this.flowWriteProp(base, k, v, t, assignEndOf(t), baseEpoch);
+      } else {
         let up: ts.Node = t;
         while (isAround(up.parent)) up = up.parent;
         const p = up.parent;
@@ -7092,11 +7764,20 @@ class Lowering {
     this.fns.push(fn);
     this.at.push([]);
     this.fnOf.set(n, id);
-    const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above };
+    const inherited = this.constants(n);
+    const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
     this.fn = id;
     if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = home === undefined ? undefined : { parent: null, value: null, fixed: false, home: ["object", home] }; }
-    this.refined = this.constants();
+    this.refined = inherited;
     this.bounds = [];
+    this.flow = new Map();
+    this.flowLive = true;
+    this.flowRoot = n;
+    this.flowTryStack = [];
+    this.flowLocalCache = new Map();
+    this.lastCond = undefined;
+    this.flowLoopStart = -1;
+    this.flowKnown = undefined;
     if (other) {
       this.thisOf.set(n, this.self = this.place("this", "this", n, this.classGoal(cls!), id));
       this.emit(["copy", this.self, self], n);
@@ -7159,7 +7840,7 @@ class Lowering {
     this.generator = generator;
     this.waiting = waiting;
     this.asyncGenerator = asyncGenerator;
-    ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above } = outer);
+    ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
     return id;
   }
 
@@ -7213,7 +7894,18 @@ class Lowering {
 
   /** What was tested and holds in a function written here, whenever that runs: of the variables that are never assigned. (Of a
    *  property nothing is known there: it has another place in each function.) */
-  private constants(): Refined[] { return this.refined.filter((r) => !this.assignments(r.place).length); }
+  private constants(scope: ts.Node): Refined[] {
+    const out = this.refined.filter((r) => !this.assignments(r.place).length);
+    if (this.flow) {
+      const seen = new Set(out.map((r) => r.place));
+      for (const [q, fe] of this.flow) {
+        if (seen.has(q) || this.pathOf.has(q) || this.assignments(q).length) continue;
+        if (!this.isRead(q, [scope])) continue;
+        out.push({ place: q, copy: this.materializeFlow(q, fe, scope), until: Infinity, from: 0, tests: [], region: [scope], chosen: false, tells: false });
+      }
+    }
+    return out;
+  }
 
   /** May an instance of the class, or of one below it, find an accessor under the name? */
   private hasAccessor(n: ts.ClassLikeDeclaration, k: string): boolean {
@@ -7455,28 +8147,37 @@ class Lowering {
       this.at.push([]);
       return f;
     };
-    const inBody = (f: number, fixed: boolean, write: (self: number) => void): void => {
-      const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above };
+    const inBody = (f: number, fixed: boolean, write: (self: number) => void, root?: ts.Node): void => {
+      const inherited = this.constants(root ?? n);
+      const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
       this.fn = f;
       this.self = this.fns[f]!.self;
-      this.refined = this.constants();
+      this.refined = inherited;
       this.bounds = [];
       this.making = undefined;
       this.above = { parent, value: sup, fixed, home: ["class", id] };
+      this.flow = root ? new Map() : undefined;
+      this.flowLive = true;
+      this.flowRoot = root;
+      this.flowTryStack = [];
+      this.flowLocalCache = new Map();
+      this.lastCond = undefined;
+      this.flowLoopStart = -1;
+      this.flowKnown = undefined;
       write(this.self);
-      ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above } = outer);
+      ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
     };
     const init = cls.init = body("fields", n, this.classGoal(id)), above = this.above, born = this.born(n);
     cls.born = [...born].map(spell);
     let own: number | undefined;
-    const inInit = (write: (self: number) => void): void => inBody(init, false, write), inClass = (write: (self: number) => void): void => inBody(own ??= body("static", n, undefined), true, write);
+    const inInit = (write: (self: number) => void): void => inBody(init, false, write), inClass = (write: (self: number) => void, root?: ts.Node): void => inBody(own ??= body("static", n, undefined), true, write, root);
     for (const m of n.members) {
       this.take(m);
       const fixed = modified(m, K.StaticKeyword);
       this.take(ts.getModifiers(m as ts.PropertyDeclaration)?.find((x) => x.kind === K.StaticKeyword));
       if (ts.isSemicolonClassElement(m)) continue;
       if (ts.isIndexSignatureDeclaration(m) || (ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }
-      if (ts.isClassStaticBlockDeclaration(m)) { this.take(m.body); inClass(() => this.block(m.body.statements)); continue; }
+      if (ts.isClassStaticBlockDeclaration(m)) { this.take(m.body); inClass(() => this.block(m.body.statements), m); continue; }
       this.above = { parent, value: sup, fixed, home: ["class", id] };
       if (ts.isConstructorDeclaration(m)) {
         if (!m.body) { this.takeAll(m); continue; }
@@ -7627,77 +8328,6 @@ class Lowering {
 
   // ----- statements -----
 
-  /** RHS expressions of plain `x = rhs` assignments that definitely hold the final value of local `q` on every path
-   *  that completes `s` normally, or `undefined` if `s` may fall through without definitely assigning `q`.
-   *  Returns `[]` if `s` never completes normally. (Caller must ensure no closure assigns `q`.) */
-  private finalValues(s: ts.Statement, q: number, sets: readonly ts.Node[]): ts.Expression[] | undefined {
-    if (leaves(s)) return [];
-    const writes = (n: ts.Node): boolean => sets.some((a) => inside(a, n));
-    if (ts.isBlock(s)) {
-      let vals: ts.Expression[] | undefined;
-      for (const st of s.statements) {
-        if (leaves(st)) return [];
-        const v = this.finalValues(st, q, sets);
-        if (v !== undefined) vals = v;
-        else if (vals !== undefined && writes(st)) vals = undefined;
-      }
-      return vals;
-    }
-    if (ts.isExpressionStatement(s)) {
-      const e = bare(s.expression);
-      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken) {
-        const l = bare(e.left);
-        if (ts.isIdentifier(l)) {
-          const sym = this.symbol(l);
-          if (sym && this.variables.get(key(sym)) === q) return [e.right];
-        }
-      }
-      return undefined;
-    }
-    if (ts.isIfStatement(s)) {
-      if (writes(s.expression)) return undefined;
-      const tFalls = falls(s.thenStatement), eFalls = !s.elseStatement || falls(s.elseStatement);
-      if (!tFalls && !eFalls) return [];
-      if (!tFalls) return s.elseStatement ? this.finalValues(s.elseStatement, q, sets) : undefined;
-      if (!eFalls) return this.finalValues(s.thenStatement, q, sets);
-      if (!s.elseStatement) return undefined;
-      const tv = this.finalValues(s.thenStatement, q, sets), ev = this.finalValues(s.elseStatement, q, sets);
-      return tv && ev ? [...tv, ...ev] : undefined;
-    }
-    return undefined;
-  }
-
-  /** After `if (test) { x = rhs; }` (or the symmetric `else`), where the other branch leaves `x` alone so `facts` holds
-   *  there, `x` in `rest` holds either what `facts` lets through or one of the assigned RHS values. */
-  private refineAssigned(c: ts.IfStatement, rest: readonly ts.Statement[]): void {
-    const tFalls = falls(c.thenStatement), eFalls = !c.elseStatement || falls(c.elseStatement);
-    if (!tFalls || !eFalls) return;
-    for (const dir of [false, true]) {
-      const assignBranch = dir ? c.elseStatement : c.thenStatement;
-      const keepBranch = dir ? c.thenStatement : c.elseStatement;
-      if (!assignBranch) continue;
-      for (const [q, paths] of this.facts(c.expression, dir)) {
-        if (this.pathOf.has(q) || !this.isRead(q, rest)) continue;
-        const until = this.holds(q, [c.expression], rest);
-        if (until === undefined) continue;
-        const sets = this.assignments(q);
-        if (keepBranch && sets.some((a) => inside(a, keepBranch))) continue;
-        const vals = this.finalValues(assignBranch, q, sets);
-        if (!vals || !vals.length || !vals.every((e) => this.valueOf.has(e))) continue;
-        const copy = this.temp(c.expression), from = this.standsNow(q, c.expression);
-        for (const path of paths) {
-          let src = from;
-          for (const { test, truth } of path) { const d = this.temp(c.expression); this.emit(["assume", d, src, test, truth], c.expression); src = d; }
-          this.emit(["copy", copy, src], c.expression);
-        }
-        const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
-        if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], c.expression);
-        for (const e of vals) this.emit(["copy", copy, this.valueOf.get(e)!], e);
-        this.refined.push({ place: q, copy, until, from: Math.min(...paths.flat().map((t) => t.from ?? 0)), tests: [c.expression], region: rest, chosen: false, tells: false });
-      }
-    }
-  }
-
   /** True when `s` is guaranteed by JS syntax to execute in strict mode (inside a class body, an actual ES module with import/export, or `"use strict"`). */
   private isStrictScope(s: ts.Node): boolean {
     if (ts.findAncestor(s, ts.isClassLike) !== undefined) return true;
@@ -7717,193 +8347,249 @@ class Lowering {
   }
   private fileIsStrict: boolean | undefined;
 
-  /** After a plain assignment `x = rhs` to a local variable, `x` in `rest` holds `rhs` until the next assignment. */
-  private refineWritten(s: ts.ExpressionStatement, rest: readonly ts.Statement[]): void {
-    let e: ts.Expression = s.expression;
-    while (ts.isParenthesizedExpression(e)) e = e.expression;
-    if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.EqualsToken) return;
-    let l: ts.Expression = e.left;
-    while (ts.isParenthesizedExpression(l)) l = l.expression;
-    if (!ts.isIdentifier(l)) {
-      if (!(ts.isPropertyAccessExpression(l) || ts.isElementAccessExpression(l)) || !this.isStrictScope(s)) return;
-      const of = this.partOf(l);
-      if (!of) return;
-      const k = of.name;
-      if (this.accessors.has(k) || this.everywhere.has(k) || isIndexed(k) || k === "stack" || k === "prototype" || functionMembers.has(k) || arrayMembers.has(k) || objectMembers.has(k)) return;
-      const obj = bare(of.object);
-      if (obj.kind !== K.ThisKeyword && !ts.isIdentifier(obj)) return;
-      const b = this.refinable(obj);
-      if (b === undefined || this.pathOf.has(b)) return;
-      const bp = this.places[b]!;
-      if (!rest.some((n) => this.isNamed(`${bp.kind === "this" ? "this" : bp.name}.${k}`, n.pos, n.end))) return;
-      const until = this.holds(b, [s], rest);
-      if (until === undefined) return;
-      const rhs = this.valueOf.get(e.right);
-      if (rhs === undefined) return;
-      const pKey = this.pathKey(b, k);
-      let q = this.paths.get(pKey);
-      if (q === undefined) { q = this.temp(l); this.paths.set(pKey, q); this.pathOf.set(q, { base: b, names: [k] }); this.partOfPlace.set(q, [b, k]); }
-      const copy = this.temp(e.right);
-      this.emit(["copy", copy, rhs], e.right);
-      this.refined.push({ place: q, copy, until, from: s.end, tests: [s], region: rest, chosen: false, tells: false });
-      return;
-    }
-    const sym = this.symbol(l), q = sym ? this.variables.get(key(sym)) : undefined;
-    if (q === undefined || this.pathOf.has(q) || !this.isRead(q, rest)) return;
-    const rhs = this.valueOf.get(e.right);
-    if (rhs === undefined) return;
-    const until = this.holds(q, [], rest);
-    if (until === undefined) return;
-    const copy = this.temp(e.right);
-    this.emit(["copy", copy, rhs], e.right);
-    this.refined.push({ place: q, copy, until, from: 0, tests: [s], region: rest, chosen: false, tells: false });
-  }
-
-  /** After `let x = rhs;` (with later reassignments), `x` in `rest` holds `rhs` until the next assignment. */
-  private refineInitialized(s: ts.VariableStatement, rest: readonly ts.Statement[]): void {
-    const l = s.declarationList;
-    if ((l.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Let || modified(s, K.ExportKeyword)) return;
-    for (const d of l.declarations) {
-      if (!ts.isIdentifier(d.name) || !d.initializer) continue;
-      const sym = this.checker.getSymbolAtLocation(d.name), decl = sym && this.inProgram(sym) ? key(sym) : undefined, q = decl ? this.variables.get(decl) : undefined;
-      if (q === undefined || this.pathOf.has(q) || !this.assignments(q).length || !this.isRead(q, rest)) continue;
-      const rhs = this.valueOf.get(d.initializer);
-      if (rhs === undefined) continue;
-      const until = this.holds(q, [s], rest);
-      if (until === undefined) continue;
-      const copy = this.temp(d.initializer);
-      this.emit(["copy", copy, rhs], d.initializer);
-      this.refined.push({ place: q, copy, until, from: 0, tests: [s], region: rest, chosen: false, tells: false });
-    }
-  }
-
   /** `known`: how much of `refined` holds where the block begins. A function declared in it can be called from there on,
-   *  before any test that stands above its text. */
-  private block(ss: readonly ts.Statement[], known = this.refined.length): void {
-    const depth = this.refined.length, boundDepth = this.bounds.length, outer = this.known;
+   *  before any test that stands above its text. Returns reaching values for normal completion (`""`) and abrupt exits (`break`/`continue`). */
+  private block(ss: readonly ts.Statement[], known = this.refined.length, flowKnown?: FlowEnv): FlowWays {
+    const depth = this.refined.length, boundDepth = this.bounds.length, outer = this.known, outerFlowKnown = this.flowKnown;
     this.known = known;
+    const hasUsing = ss.some((s) => ts.isVariableStatement(s) && (s.declarationList.flags & ts.NodeFlags.Using) !== 0);
+    const exits: FlowWays = new Map();
+    let cur: FlowEnv | null = this.flow && this.flowLive ? this.cloneEnv(this.flow) : null;
+    const deadFallback = this.flow ? this.cloneEnv(this.flow) : undefined;
+    if (flowKnown !== undefined) this.flowKnown = flowKnown;
+    else if (ss.some(ts.isFunctionDeclaration)) this.flowKnown = cur ? this.cloneEnv(cur) : deadFallback;
     ss.forEach((s, i) => {
-      this.statement(s);
+      if (cur !== null) { this.flow = cur; this.flowLive = true; }
+      else { this.flow = deadFallback ? this.cloneEnv(deadFallback) : undefined; this.flowLive = false; }
+      const w = this.statement(s);
+      if (cur !== null) {
+        this.mergeWaysInto(exits, w, s, [""]);
+        cur = w.get("") ?? null;
+      }
       // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
       const rest = ss.slice(i + 1);
-      if (rest.length && ts.isVariableStatement(s)) { this.declBounds(s.declarationList, [s], rest); this.refineInitialized(s, rest); }
+      if (rest.length && ts.isVariableStatement(s)) this.declBounds(s.declarationList, [s], rest);
       if (rest.length && ts.isForStatement(s)) this.fillLoopBounds(s, rest);
-      if (rest.length && ts.isExpressionStatement(s)) this.refineWritten(s, rest);
-      if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
       if (rest.length && ts.isWhileStatement(s)) {
         if (![...ways(s.statement).keys()].some((k) => k.startsWith("break"))) {
           const bs = this.boundsOf(s.expression, false, [s.expression], rest);
           if (bs.length) this.bounds.push(...bs);
         }
       }
+      const savedFlow = this.flow;
+      if (cur !== null) this.flow = cur;
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
         const then = leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
-        if (then === otherwise) return;
+        if (then === otherwise) break;
         const reg = ran ? [ran, ...rest] : rest;
         this.refine(this.facts(c.expression, !then), [c.expression], reg);
         const bs = this.boundsOf(c.expression, !then, [c.expression], reg);
         if (bs.length) this.bounds.push(...bs);
         c = ran;
       }
+      this.flow = savedFlow;
     });
+    if (cur !== null) exits.set("", cur);
+    if (hasUsing) {
+      for (const env of exits.values()) this.killFlowProps(env);
+      if (cur !== null) { this.flow = cur; this.flowLive = true; this.recordFlowThrow(); }
+    }
+    if (cur !== null) { this.flow = cur; this.flowLive = true; }
     this.refined.length = depth;
     this.bounds.length = boundDepth;
     this.known = outer;
+    this.flowKnown = outerFlowKnown;
+    return exits;
   }
 
-  private statement(s: ts.Statement): void {
+  private statement(s: ts.Statement, labels: readonly string[] = []): FlowWays {
+    const normal = (): FlowWays => (this.flow && this.flowLive ? new Map([["", this.flow]]) : new Map());
     this.take(s);
-    if (ambient(s)) { this.takeAll(s); return; }           // (nothing runs; a use of the name is refused)
+    if (ambient(s)) { this.takeAll(s); return normal(); }           // (nothing runs; a use of the name is refused)
     switch (s.kind) {
-      case K.InterfaceDeclaration: case K.TypeAliasDeclaration: this.takeAll(s); return;
-      case K.EmptyStatement: case K.DebuggerStatement: return;
+      case K.InterfaceDeclaration: case K.TypeAliasDeclaration: this.takeAll(s); return normal();
+      case K.EmptyStatement: case K.DebuggerStatement: return normal();
       case K.EnumDeclaration: {
         const e = s as ts.EnumDeclaration, of = this.checker.getSymbolAtLocation(e.name)!;
         // (where nobody asks for the object its members are what is written)
         if (this.enumValues(of) && !this.enumsAsObjects.has(key(of))) this.takeAll(s); else this.enumObject(e, of);
-        return;
+        return normal();
       }
       case K.ImportDeclaration: {
         // (an import of types is none at run time, and of Node's modules each name has its rules where it is used)
         const i = s as ts.ImportDeclaration, names = i.importClause?.namedBindings;
         const types = i.importClause?.isTypeOnly || (names && !i.importClause!.name && ts.isNamedImports(names) && names.elements.length > 0 && names.elements.every((x) => x.isTypeOnly));
-        if (!types && this.ofTheProgram(i)) { this.refuse(s, "a module of the program that is used as a value"); return; }
+        if (!types && this.ofTheProgram(i)) { this.refuse(s, "a module of the program that is used as a value"); return normal(); }
         this.takeAll(s);
-        return;
+        return normal();
       }
       case K.ExportDeclaration: {
         const e = s as ts.ExportDeclaration;
         if (e.moduleSpecifier) this.refuse(s, "an export from another module"); else if (this.within) this.refuse(s, "an export of names in a namespace"); else this.takeAll(s);
-        return;
+        return normal();
       }
-      case K.ModuleDeclaration: this.space(s as ts.ModuleDeclaration); return;
-      case K.ClassDeclaration: this.exported(s as ts.ClassDeclaration, this.classLike(s as ts.ClassDeclaration)); return;
+      case K.ModuleDeclaration: this.space(s as ts.ModuleDeclaration); return normal();
+      case K.ClassDeclaration: this.exported(s as ts.ClassDeclaration, this.classLike(s as ts.ClassDeclaration)); return normal();
       case K.FunctionDeclaration: {
         const f = s as ts.FunctionDeclaration;
-        if (!f.body) { this.takeAll(s); return; }        // an overload's signature: a type
+        if (!f.body) { this.takeAll(s); return normal(); }        // an overload's signature: a type
         const sym = f.name && this.checker.getSymbolAtLocation(f.name);
         this.take(f.name);
-        const d = sym ? this.variable(sym) : this.temp(s), refined = this.refined;
+        const d = sym ? this.variable(sym) : this.temp(s), refined = this.refined, savedFlow = this.flow;
         this.refined = refined.slice(0, this.known);
+        this.flow = this.flowKnown;
         this.emit(["fn", d, this.lowerFunction(f)], s);
         this.refined = refined;
+        this.flow = savedFlow;
         this.exported(f, d);
-        return;
+        return normal();
       }
-      case K.VariableStatement: this.takeModifiers(s); this.declarations((s as ts.VariableStatement).declarationList); return;
-      case K.ExpressionStatement: this.expr((s as ts.ExpressionStatement).expression); return;
-      case K.Block: this.block((s as ts.Block).statements); return;
+      case K.VariableStatement: this.takeModifiers(s); this.declarations((s as ts.VariableStatement).declarationList); return normal();
+      case K.ExpressionStatement: this.expr((s as ts.ExpressionStatement).expression); return normal();
+      case K.Block: return this.block((s as ts.Block).statements);
       case K.IfStatement: {
         const c = s as ts.IfStatement;
-        this.expr(c.expression);
-        this.under(this.facts(c.expression, true), [c.expression], [c.thenStatement], () => this.statement(c.thenStatement), [c.thenStatement], this.boundsOf(c.expression, true, [c.expression], [c.thenStatement]));
+        const cond = this.condSplit(c.expression);
+        const savedFlow = this.flow, savedLive = this.flowLive;
+        let wT: FlowWays = new Map(), wE: FlowWays = new Map();
+        if (cond.t) { this.flow = this.cloneEnv(cond.t); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+        this.under(this.facts(c.expression, true), [c.expression], [c.thenStatement], () => { wT = this.statement(c.thenStatement); }, [c.thenStatement], this.boundsOf(c.expression, true, [c.expression], [c.thenStatement]));
+        if (!cond.t) wT = new Map();
         const e = c.elseStatement;
-        if (e) this.under(this.facts(c.expression, false), [c.expression], [e], () => this.statement(e), [e], this.boundsOf(c.expression, false, [c.expression], [e]));
-        return;
+        if (e) {
+          this.addFlowSkipWays(wT, e);
+          if (cond.f) { this.flow = this.addFlowSkip(cond.f, c.thenStatement); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+          this.under(this.facts(c.expression, false), [c.expression], [e], () => { wE = this.statement(e); }, [e], this.boundsOf(c.expression, false, [c.expression], [e]));
+          if (!cond.f) wE = new Map();
+        } else if (cond.f) {
+          wE = new Map([["", this.addFlowSkip(cond.f, c.thenStatement)]]);
+        }
+        this.flowLive = savedLive;
+        const joined = this.joinWays(wT, wE, s);
+        if (savedFlow && savedLive) this.flow = joined.get("") ?? savedFlow;
+        else this.flow = savedFlow;
+        return joined;
       }
       case K.ForStatement: {
         const f = s as ts.ForStatement, boundDepth = this.bounds.length;
+        const savedLive = this.flowLive, savedLoopStart = this.flowLoopStart;
+        const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
         if (f.initializer) {
           if (ts.isVariableDeclarationList(f.initializer)) {
             this.declarations(f.initializer);
             this.declBounds(f.initializer, [f.initializer], [f]);
           } else this.expr(f.initializer);
         }
-        if (f.condition) this.expr(f.condition);
+        if (this.flowLoopStart < 0) this.flowLoopStart = f.pos;
+        const entry = this.flow && this.flowLive ? this.flow : null;
+        const { header, phis } = entry ? this.openLoopPhis(entry, f) : { header: null, phis: [] };
+        if (header) { this.flow = this.cloneEnv(header); this.flowLive = true; }
+        const cond = f.condition ? this.condSplit(f.condition) : { val: 0, t: header ? this.cloneEnv(header) : null, f: header ? this.cloneEnv(header) : null };
         const facts: Facts = f.condition ? this.facts(f.condition, true) : new Map(), tests = [f.condition ?? s];
         const bs = f.condition ? this.boundsOf(f.condition, true, tests, [f.statement]) : [];
-        this.under(facts, tests, [f.statement], () => this.statement(f.statement), [f.statement], bs);
-        const i = f.incrementor;
-        // (it runs after the body, whose assignments end what was tested)
-        if (i) this.under(new Map([...facts].filter(([q]) => this.holds(this.pathOf.get(q)?.base ?? q, tests, [f.statement]) === Infinity)), tests, [i], () => this.expr(i));
+        let wBody: FlowWays = new Map();
+        if (cond.t) { this.flow = this.cloneEnv(cond.t); this.flowLive = true; } else { this.flowLive = false; }
+        this.under(facts, tests, [f.statement], () => { wBody = this.statement(f.statement); }, [f.statement], bs);
+        if (!cond.t) wBody = new Map();
+        const toIncr = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), f);
+        let back: FlowEnv | null = toIncr;
+        const inc = f.incrementor;
+        if (inc) {
+          if (toIncr) { this.flow = this.cloneEnv(toIncr); this.flowLive = true; } else { this.flow = header ? this.cloneEnv(header) : this.flow; this.flowLive = false; }
+          // (it runs after the body, whose assignments end what was tested)
+          this.under(new Map([...facts].filter(([q]) => this.holds(this.pathOf.get(q)?.base ?? q, tests, [f.statement]) === Infinity)), tests, [inc], () => { this.expr(inc); });
+          back = toIncr && this.flow ? this.flow : null;
+        }
+        this.closeLoopPhis(phis, back, f);
         this.bounds.length = boundDepth;
-        return;
+        this.flowLive = savedLive;
+        this.flowLoopStart = savedLoopStart;
+        const exits: FlowWays = new Map();
+        this.mergeWaysInto(exits, wBody, f, [...againKeys, "break"]);
+        const normalOut = this.joinAllEnvs([isAlwaysTrue(f.condition) ? null : cond.f, wBody.get("break")], f);
+        if (normalOut) exits.set("", normalOut);
+        if (normalOut) this.flow = normalOut;
+        return exits;
       }
       case K.WhileStatement: {
-        const w = s as ts.WhileStatement;
-        this.expr(w.expression);
-        this.under(this.facts(w.expression, true), [w.expression], [w.statement], () => this.statement(w.statement), [w.statement], this.boundsOf(w.expression, true, [w.expression], [w.statement]));
-        return;
+        const w = s as ts.WhileStatement, savedLive = this.flowLive, savedLoopStart = this.flowLoopStart;
+        if (this.flowLoopStart < 0) this.flowLoopStart = w.pos;
+        const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
+        const entry = this.flow && this.flowLive ? this.flow : null;
+        const { header, phis } = entry ? this.openLoopPhis(entry, w) : { header: null, phis: [] };
+        if (header) { this.flow = this.cloneEnv(header); this.flowLive = true; }
+        const cond = this.condSplit(w.expression);
+        let wBody: FlowWays = new Map();
+        if (cond.t) { this.flow = this.cloneEnv(cond.t); this.flowLive = true; } else { this.flowLive = false; }
+        this.under(this.facts(w.expression, true), [w.expression], [w.statement], () => { wBody = this.statement(w.statement); }, [w.statement], this.boundsOf(w.expression, true, [w.expression], [w.statement]));
+        if (!cond.t) wBody = new Map();
+        const back = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), w);
+        this.closeLoopPhis(phis, back, w);
+        this.flowLive = savedLive;
+        this.flowLoopStart = savedLoopStart;
+        const exits: FlowWays = new Map();
+        this.mergeWaysInto(exits, wBody, w, [...againKeys, "break"]);
+        const normalOut = this.joinAllEnvs([isAlwaysTrue(w.expression) ? null : cond.f, wBody.get("break")], w);
+        if (normalOut) exits.set("", normalOut);
+        if (normalOut) this.flow = normalOut;
+        return exits;
       }
-      case K.DoStatement: this.statement((s as ts.DoStatement).statement); this.expr((s as ts.DoStatement).expression); return;
+      case K.DoStatement: {
+        const d = s as ts.DoStatement, savedLive = this.flowLive, savedLoopStart = this.flowLoopStart;
+        if (this.flowLoopStart < 0) this.flowLoopStart = d.pos;
+        const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
+        const entry = this.flow && this.flowLive ? this.flow : null;
+        const { header, phis } = entry ? this.openLoopPhis(entry, d) : { header: null, phis: [] };
+        if (header) { this.flow = this.cloneEnv(header); this.flowLive = true; }
+        const wBody = header ? this.statement(d.statement) : (this.statement(d.statement), new Map<string, FlowEnv>());
+        const toCond = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), d);
+        if (toCond) { this.flow = this.cloneEnv(toCond); this.flowLive = true; } else { this.flow = header ? this.cloneEnv(header) : this.flow; this.flowLive = false; }
+        const cond = this.condSplit(d.expression);
+        this.closeLoopPhis(phis, toCond ? cond.t : null, d);
+        this.flowLive = savedLive;
+        this.flowLoopStart = savedLoopStart;
+        const exits: FlowWays = new Map();
+        this.mergeWaysInto(exits, wBody, d, [...againKeys, "break"]);
+        const normalOut = this.joinAllEnvs([isAlwaysTrue(d.expression) || !toCond ? null : cond.f, wBody.get("break")], d);
+        if (normalOut) exits.set("", normalOut);
+        if (normalOut) this.flow = normalOut;
+        return exits;
+      }
       case K.ForInStatement: case K.ForOfStatement: {
         const f = s as ts.ForOfStatement | ts.ForInStatement, names = ts.isForInStatement(f), waits = !names && f.awaitModifier !== undefined;
-        if (waits && !this.awaits()) { this.refuse(s, "for await outside of an async function"); return; }
+        if (waits && !this.awaits()) { this.refuse(s, "for await outside of an async function"); return normal(); }
         // (the names that an object has are texts, and to go through them runs nothing but what a proxy asks its handler for before
         //  each round. `for await` waits there, and at the end: meanwhile anything may happen)
         if (waits) { this.take(f.awaitModifier); push(this.deletes, this.fn, { node: s, name: undefined }); }
+        const savedLive = this.flowLive, savedLoopStart = this.flowLoopStart;
+        const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
         const x = names ? everyName(this.out(s), this.lookedInto(s, this.expr(f.expression))) : waits ? this.eachAwaited(f.expression, s) : this.each(f.expression, s), l = f.initializer;
+        if (waits) this.recordFlowThrow();
+        if (this.flowLoopStart < 0) this.flowLoopStart = f.pos;
+        const entry = this.flow && this.flowLive ? this.flow : null;
+        const { header, phis } = entry ? this.openLoopPhis(entry, f) : { header: null, phis: [] };
+        if (header) { this.flow = this.cloneEnv(header); this.flowLive = true; }
+        let iterUsing = false;
         if (ts.isVariableDeclarationList(l)) {
           const d = l.declarations[0];
-          if (!d) { this.refuse(s, "a loop without a variable"); return; }
-          if (this.caught(l, d)) { this.refuse(s, "a var with the name of a caught value"); return; }
+          if (!d) { this.refuse(s, "a loop without a variable"); return normal(); }
+          if (this.caught(l, d)) { this.refuse(s, "a var with the name of a caught value"); return normal(); }
           this.take(l, d);
           this.bindName(d.name, x, l);
-          if (l.flags & ts.NodeFlags.Using) this.disposes(l, x, l);
-          if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
+          if (l.flags & ts.NodeFlags.Using) { this.disposes(l, x, l); iterUsing = true; }
+          if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d, true);
         } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)], waits));
-        this.statement(f.statement);
-        return;
+        const wBody = header ? this.statement(f.statement) : (this.statement(f.statement), new Map<string, FlowEnv>());
+        if (iterUsing) for (const env of wBody.values()) this.killFlowProps(env);
+        const back = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), f);
+        this.closeLoopPhis(phis, back, f);
+        this.flowLive = savedLive;
+        this.flowLoopStart = savedLoopStart;
+        const exits: FlowWays = new Map();
+        this.mergeWaysInto(exits, wBody, f, [...againKeys, "break"]);
+        const normalOut = this.joinAllEnvs([header, wBody.get("break")], f);
+        if (normalOut) { if (iterUsing) this.killFlowProps(normalOut); exits.set("", normalOut); this.flow = normalOut; }
+        return exits;
       }
       case K.ReturnStatement: {
         const r = s as ts.ReturnStatement;
@@ -7912,33 +8598,120 @@ class Lowering {
         // (what is no object is none to `new`, or an error)
         if (r.expression && f && ts.isConstructorDeclaration(f)) for (const c of this.copiesOf(this.making!)) this.emit(["define", this.classPlace(c, s), RETURNS, v], s);
         else this.returned(v, s);
-        return;
+        return new Map();
       }
       case K.ThrowStatement: {
         this.emit(["throw", this.expr((s as ts.ThrowStatement).expression)], s);
-        return;
+        this.recordFlowThrow();
+        return new Map();
       }
       case K.TryStatement: {
-        const t = s as ts.TryStatement;
-        this.statement(t.tryBlock);
+        const t = s as ts.TryStatement, savedFlow = this.flow, savedLive = this.flowLive;
+        const entry = savedFlow && savedLive ? this.cloneEnv(savedFlow) : null;
+        const tryThrows: FlowEnv[] = entry ? [this.cloneEnv(entry)] : [];
+        this.flowTryStack.push(tryThrows);
+        if (entry) { this.flow = this.cloneEnv(entry); this.flowLive = true; }
+        const wTry = this.statement(t.tryBlock);
+        this.flowTryStack.pop();
+        if (!t.catchClause && !t.finallyBlock) {
+          if (this.flowTryStack.length) for (const env of tryThrows) this.flowTryStack.at(-1)!.push(env);
+          this.flowLive = savedLive;
+          if (wTry.has("")) this.flow = wTry.get("")!;
+          return wTry;
+        }
+        const throwFromTry = this.joinAllEnvs(tryThrows, t);
+        let wTC: FlowWays = wTry;
+        let escapeThrows: FlowEnv[] = [];
         const c = t.catchClause;
         if (c) {
           this.take(c);
+          const catchThrows: FlowEnv[] | undefined = t.finallyBlock ? (throwFromTry ? [this.cloneEnv(throwFromTry)] : []) : undefined;
+          if (catchThrows) this.flowTryStack.push(catchThrows);
+          if (throwFromTry) { this.flow = this.cloneEnv(throwFromTry); this.flowLive = true; this.recordFlowThrow(); }
+          else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
           if (c.variableDeclaration) {
             const q = this.temp(c);
             this.take(c.variableDeclaration);
             this.emit(["catch", q], c);
             this.bindName(c.variableDeclaration.name, q, c);
           }
-          this.statement(c.block);
+          const wCatch = throwFromTry ? this.statement(c.block) : (this.statement(c.block), new Map<string, FlowEnv>());
+          if (catchThrows) {
+            this.flowTryStack.pop();
+            escapeThrows = catchThrows;
+          }
+          wTC = this.joinWays(wTry, wCatch, t);
+        } else {
+          escapeThrows = tryThrows;
         }
-        if (t.finallyBlock) this.statement(t.finallyBlock);
-        return;
+        if (!t.finallyBlock) {
+          if (this.flowTryStack.length) for (const env of escapeThrows) this.flowTryStack.at(-1)!.push(env);
+          this.flowLive = savedLive;
+          if (wTC.has("")) this.flow = wTC.get("")!;
+          return wTC;
+        }
+        const finIn = this.joinAllEnvs([...wTC.values(), ...escapeThrows], t.finallyBlock);
+        const finSnap = finIn ? new Map(finIn) : null;
+        if (finIn) { this.flow = this.cloneEnv(finIn); this.flowLive = true; }
+        else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+        const wFin = finIn ? this.statement(t.finallyBlock) : (this.statement(t.finallyBlock), new Map<string, FlowEnv>());
+        this.flowLive = savedLive;
+        if (!wFin.has("")) {
+          if (savedFlow && savedLive) this.flow = savedFlow;
+          return wFin;
+        }
+        const finNormal = wFin.get("")!;
+        const mergeAfterFinally = (tcEnv: FlowEnv): FlowEnv => {
+          const merged: FlowEnv = new Map();
+          for (const [q, fEntry] of finNormal) {
+            if (finSnap?.get(q) === fEntry) {
+              const prev = tcEnv.get(q);
+              if (prev) merged.set(q, prev);
+            } else {
+              merged.set(q, fEntry);
+            }
+          }
+          for (const [q, tcEntry] of tcEnv) {
+            if (merged.has(q) || finNormal.has(q)) continue;
+            if (!this.pathOf.has(q)) {
+              if (!this.assignments(q).some((a) => inside(a, t.finallyBlock!))) merged.set(q, tcEntry);
+            } else {
+              const { base } = this.pathOf.get(q)!;
+              if (!this.assignments(base).some((a) => inside(a, t.finallyBlock!))) merged.set(q, tcEntry);
+            }
+          }
+          return merged;
+        };
+        const out: FlowWays = new Map();
+        for (const [k, tcEnv] of wTC) out.set(k, mergeAfterFinally(tcEnv));
+        this.mergeWaysInto(out, wFin, t, [""]);
+        if (this.flowTryStack.length) for (const env of escapeThrows) this.flowTryStack.at(-1)!.push(mergeAfterFinally(env));
+        if (out.has("")) this.flow = out.get("")!;
+        return out;
       }
-      case K.SwitchStatement: this.switch(s as ts.SwitchStatement); return;
-      case K.BreakStatement: case K.ContinueStatement: this.take((s as ts.BreakStatement).label); return;
-      case K.LabeledStatement: this.take((s as ts.LabeledStatement).label); this.statement((s as ts.LabeledStatement).statement); return;
-      default: this.refuse(s, kind(s));
+      case K.SwitchStatement: return this.switch(s as ts.SwitchStatement);
+      case K.BreakStatement: case K.ContinueStatement: {
+        const b = s as ts.BreakOrContinueStatement;
+        this.take(b.label);
+        if (!this.flow || !this.flowLive) return new Map();
+        const k = s.kind === K.BreakStatement ? "break" : "continue";
+        return new Map([[b.label ? `${k} ${b.label.text}` : k, this.cloneEnv(this.flow)]]);
+      }
+      case K.LabeledStatement: {
+        const l = s as ts.LabeledStatement, name = l.label.text;
+        this.take(l.label);
+        const w = this.statement(l.statement, [...labels, name]);
+        const brk = w.get(`break ${name}`);
+        if (brk) {
+          w.delete(`break ${name}`);
+          const prev = w.get("") ?? null;
+          const next = this.joinEnv(prev, brk, s)!;
+          w.set("", next);
+          if (this.flowLive) this.flow = next;
+        }
+        return w;
+      }
+      default: this.refuse(s, kind(s)); return normal();
     }
   }
 
@@ -7975,8 +8748,6 @@ class Lowering {
       if (space && !ts.isIdentifier(d.name)) { this.refuse(d, "a pattern whose names a namespace exports"); continue; }
       if (!d.initializer && !space && !using && this.definitelyAssigned(d, l)) {
         this.take(d.name);
-        const s = this.checker.getSymbolAtLocation(d.name);
-        if (s) this.variable(s);
         continue;
       }
       const v = d.initializer ? this.expr(d.initializer) : this.undef(d);
@@ -7988,10 +8759,10 @@ class Lowering {
         if (goal !== undefined) this.askField(`${space.name.text}.${k}`, d, goal, o, k, d.initializer !== undefined);
         continue;
       }
-      this.bindName(d.name, v, d);
+      this.bindName(d.name, v, d, !d.initializer && !(l.flags & ts.NodeFlags.BlockScoped));
       if (using) this.disposes(l, v, d);
       // (a `var` is undefined before its declaration has run)
-      if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d);
+      if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d, true);
       this.askedAgain(d);
     }
   }
@@ -8018,11 +8789,15 @@ class Lowering {
     return false;
   }
   /** Gives the value at `v` to the name, or to each name of the pattern its part. */
-  private bindName(n: ts.BindingName, v: number, at: ts.Node): void {
+  private bindName(n: ts.BindingName, v: number, at: ts.Node, hoist = false): void {
     if (ts.isIdentifier(n)) {
       const s = this.checker.getSymbolAtLocation(n);
       this.take(n);
-      if (s) this.emit(["copy", this.variable(s), v], at);          // (a name that is missing is an error of the parser's)
+      if (s) {
+        const q = this.variable(s);
+        this.emit(["copy", q, v], at);          // (a name that is missing is an error of the parser's)
+        if (!hoist) this.flowWriteLocal(q, v, true);
+      }
       return;
     }
     this.take(n);
@@ -8036,24 +8811,76 @@ class Lowering {
       const whole = ts.walkUpBindingElementsAndPatterns(e);
       if (s && key(s) !== e && (ts.isParameter(whole) || whole.type)) { this.refuse(e, "a pattern with a name that is declared before"); return []; }
       const name = e.propertyName ?? (e.name as ts.Identifier);
-      return [{ node: e, key: e.dotDotDotToken ? { from: i } : array ? String(i) : this.keyed(name), initial: e.initializer, to: (q) => this.bindName(e.name, q, e) }];
+      return [{ node: e, key: e.dotDotDotToken ? { from: i } : array ? String(i) : this.keyed(name), initial: e.initializer, to: (q) => this.bindName(e.name, q, e, hoist) }];
     }));
   }
 
-  private switch(s: ts.SwitchStatement): void {
+  private switch(s: ts.SwitchStatement): FlowWays {
     this.take(s.caseBlock);
     this.expr(s.expression);
     const clauses = s.caseBlock.clauses, cases = clauses.filter(ts.isCaseClause);
-    for (const c of clauses) { this.take(c); if (ts.isCaseClause(c)) this.expr(c.expression); }
+    const savedFlow = this.flow, savedLive = this.flowLive;
+    const switchFlowKnown = savedFlow && clauses.some((c) => c.statements.some(ts.isFunctionDeclaration)) ? this.cloneEnv(savedFlow) : this.flowKnown;
+    let testEnv: FlowEnv | null = savedFlow && savedLive ? this.cloneEnv(savedFlow) : null;
+    const caseEnvs: (FlowEnv | null)[] = [], askedExprs: ts.Expression[] = [];
+    const switchSplit = testEnv ? ++this.flowSplitId : 0, total = cases.length + 1;
+    let negFacts: Facts = new Map(), caseIdx = 0;
+    for (const c of clauses) {
+      this.take(c);
+      if (ts.isCaseClause(c)) {
+        if (testEnv) { this.flow = this.cloneEnv(testEnv); this.flowLive = true; } else { this.flowLive = false; }
+        this.expr(c.expression);
+        askedExprs.push(c.expression);
+        const afterExpr = testEnv && this.flow ? this.flow : null;
+        const tests = [s.expression, ...askedExprs];
+        caseEnvs.push(afterExpr ? this.narrowEnvByFacts(afterExpr, this.tag(s.expression, c.expression, true), tests, switchSplit, caseIdx++, total) : null);
+        negFacts = both(negFacts, this.tag(s.expression, c.expression, false));
+        testEnv = afterExpr;
+      } else {
+        caseEnvs.push(null);
+      }
+    }
+    const defaultEnv = testEnv ? this.narrowEnvByFacts(testEnv, negFacts, [s.expression, ...askedExprs], switchSplit, cases.length, total) : null;
     let before: Facts | undefined;                        // what is known where the clause before goes on into this one
     const known = this.refined.length;                    // (the clauses are one block: a function of one is there in all)
     let begin = 0;                                         // (who comes to a clause comes from the test, or from those before it that go on)
+    let pendingEnvs: FlowEnv[] = [];
+    const exitLists = new Map<string, FlowEnv[]>();
     for (const [i, c] of clauses.entries()) {
       if (!before) begin = i;
       const own: Facts = ts.isCaseClause(c) ? this.tag(s.expression, c.expression, true) : cases.reduce<Facts>((l, x) => both(l, this.tag(s.expression, x.expression, false)), new Map()), facts = before ? either(before, own) : own;
-      this.under(facts, [s.expression, ...cases.map((x) => x.expression)], clauses.slice(begin).flatMap((x) => [...x.statements]), () => this.block(c.statements, known), [...c.statements]);
+      const ownEnv = ts.isCaseClause(c) ? caseEnvs[i]! : defaultEnv;
+      if (ownEnv) {
+        let skipped = ownEnv;
+        for (let j = 0; j < i; j++) skipped = this.addFlowSkip(skipped, clauses[j]!);
+        pendingEnvs.push(skipped);
+      }
+      if (!c.statements.length) {
+        before = facts;
+        continue;
+      }
+      const bodyIn = this.joinAllEnvs(pendingEnvs, c);
+      pendingEnvs = [];
+      if (bodyIn) { this.flow = this.cloneEnv(bodyIn); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
+      let wClause: FlowWays = new Map();
+      this.under(facts, [s.expression, ...cases.map((x) => x.expression)], clauses.slice(begin).flatMap((x) => [...x.statements]), () => { wClause = this.block(c.statements, known, switchFlowKnown); }, [...c.statements]);
+      if (!bodyIn) wClause = new Map();
+      for (const [k, v] of wClause) if (k !== "") push(exitLists, k, v);
+      const norm = wClause.get("");
+      if (norm) pendingEnvs.push(norm);
       before = waysOfAll(c.statements).has("") ? facts : undefined;
     }
+    this.flowLive = savedLive;
+    const exits: FlowWays = new Map();
+    for (const [k, list] of exitLists) {
+      if (k === "break") continue;
+      const joined = this.joinAllEnvs(list, s);
+      if (joined) exits.set(k, joined);
+    }
+    const normalOut = this.joinAllEnvs([...pendingEnvs, clauses.some(ts.isDefaultClause) ? null : defaultEnv, ...(exitLists.get("break") ?? [])], s);
+    if (normalOut) { exits.set("", normalOut); this.flow = normalOut; }
+    else if (savedFlow) this.flow = savedFlow;
+    return exits;
   }
 }
 /** `function f(x) { if (x === null || x instanceof A) return x as any; throw new TypeError("no A"); }`: gives back what it is given. */
