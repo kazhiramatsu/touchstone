@@ -17,6 +17,11 @@ import { prove, type Held } from "../src/prove.ts";
 import { causes, json, report } from "../src/report.ts";
 import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
+import { wrongBorn } from "./born.ts";
+import { wrongNarrowed } from "./narrowed.ts";
+import { wrongTheirs } from "./theirs.ts";
+import { wrongTypes } from "./types.ts";
+import { wrongWays } from "./ways.ts";
 
 const same = (what: string, is: unknown, want: unknown): string[] => (JSON.stringify(is) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(is)}, expected ${JSON.stringify(want)}`]);
 const lowered = (text: string): { source: ts.SourceFile; made: Lowered } => { const { program, source } = load("parts.ts", text); return { source, made: lower(program, source) }; };
@@ -320,6 +325,13 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("mis-homed place fails wellFormed", [bad.accepted, bad.wellFormed], [true, false]),
     ];
   },
+  "what random classes are born with"() { return wrongBorn(); },
+  "how control goes through random functions"() { return wrongWays(); },
+  "what tests say of random values"() { return wrongNarrowed("values"); },
+  "what tests say of random indices"() { return wrongNarrowed("indices"); },
+  "what random calls leave of what was tested"() { return wrongNarrowed("calls"); },
+  "what is done with a random library"() { return wrongTheirs(); },
+  "what random types ask of random values"() { return wrongTypes(); },
   "array-returning helper split"() {
     const { made } = lowered(`function cow(xs: number[]): number[] { for (const x of xs) void x; return xs; }\nfunction plain(x: number): number { return x + 1; }\nconsole.log(cow([1]), plain(1));\n`);
     const cowFn = made.program.fns.findIndex((fn) => fn.name === "cow");

@@ -1063,7 +1063,9 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
         ((∃ len a n j, v = .arr len a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
         (∀ (i : Nat) t w, elems[i]? = some t → May p (Fact.field v (toString i) w) → p.HasTyN d t w) ∧
         (∀ k w, isIndex k = true → (∀ i < elems.length, k ≠ toString i) → May p (Fact.field v k w) →
-          match rest with | some r => p.HasTyN d r w | none => False)
+          match rest with | some r => p.HasTyN d r w | none => False) ∧
+        -- (an array that may lack one of them has undefined there)
+        (v.sort.isArr = true → ∀ (i : Nat) t, elems[i]? = some t → May p (Fact.read v (toString i) .undef) → p.HasTyN d t .undef)
     | .obj props idx =>
         v ≠ .undef ∧ v ≠ .null ∧
         (∀ tid' i, v = .typed tid' i → subTy p tid' tid = true) ∧
@@ -1071,7 +1073,10 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
           (∀ w, May p (Fact.read v k w) → (opt = true ∧ w = .undef) ∨ p.HasTyN d pt w) ∧
           (∀ (g : FnId) e, May p (Fact.getter v k g e) → ∀ fn a' w, p.fns[g]? = some fn → May p (Fact.stands a' fn.ret w) →
             (opt = true ∧ w = .undef) ∨ p.HasTyN d pt w)) ∧
-        (match idx with | none => True | some it => ∀ k w, May p (Fact.field v k w) → p.HasTyN d it w)
+        -- (no text and no number is a thing with a value under any name)
+        (match idx with
+          | none => True
+          | some it => v.sort.noThing = false ∧ (v.sort.told = true ∨ p.tyOf it = .any) ∧ ∀ k w, May p (Fact.field v k w) → p.HasTyN d it w)
     | .fn _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)
     | .union ts => ∃ t ∈ ts, p.HasTyN d t v
     | .inter ts => ∀ t ∈ ts, p.HasTyN d t v

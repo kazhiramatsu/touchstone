@@ -101,6 +101,9 @@ messages are in English.
   of those of 47f2793..ff24d4e thirty more (`tests/rules/settled_in_odd_ways.ts` and four more), of those of
   ff24d4e..bcfd711 forty (`tests/rules/iterated_by_their_types.ts` and nine more), and on the way three wrong answers of
   the checker itself.
+  Where the survivors stand close together, a test that makes programs at random and compares with Node sees more of them than
+  a reader does ("Random programs held to Node" in DESIGN.md): extend one of those first, and ask `node tests/unseen.ts
+  REPORTS PROGRAM[,PROGRAM...]` what it sees. A condition that no such program needs decides nothing: take it out.
 - **A fault that a program shows can hide in a file of several.** To the checker a getter of one block runs wherever
   another block reads by a key that a variable holds, and the goal that the fault would prove is open for that; and where
   any object has an accessor under a name, nothing under that name is narrowed anywhere. Each test that is made of such a

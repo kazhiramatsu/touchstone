@@ -216,135 +216,94 @@ const HARMLESS = new Set([K.PublicKeyword, K.PrivateKeyword, K.ProtectedKeyword,
 
 /** Has the function a `return` of its own there? */
 const returns = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunctionLike(n) && !ts.isClassLike(n) && ts.forEachChild(n, returns) === true);
-type Outcome = { fall: boolean; brk: boolean; cont: boolean; brkLabels: ReadonlySet<string>; contLabels: ReadonlySet<string> };
-const NONE_EXIT: Outcome = { fall: false, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set() };
-const NORMAL_EXIT: Outcome = { fall: true, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set() };
-const unionSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> => (a.size === 0 ? b : b.size === 0 ? a : new Set([...a, ...b]));
-const dropLabel = (s: ReadonlySet<string>, k: string): ReadonlySet<string> => { if (!s.has(k)) return s; const r = new Set(s); r.delete(k); return r; };
-const joinExit = (a: Outcome, b: Outcome): Outcome => ({
-  fall: a.fall || b.fall, brk: a.brk || b.brk, cont: a.cont || b.cont,
-  brkLabels: unionSet(a.brkLabels, b.brkLabels), contLabels: unionSet(a.contLabels, b.contLabels),
-});
-const isAlwaysTrue = (e: ts.Expression): boolean => bare(e).kind === K.TrueKeyword;
-const isEndlessLoop = (s: ts.Statement): boolean => {
-  while (ts.isLabeledStatement(s)) s = s.statement;
-  if (ts.isForStatement(s)) return s.condition === undefined || isAlwaysTrue(s.condition);
-  if (ts.isWhileStatement(s) || ts.isDoStatement(s)) return isAlwaysTrue(s.expression);
-  return false;
+/** How control goes on behind a statement, but for `return` and what is thrown: to the next one (""), or by a `break` or a
+ *  `continue` to what is around it ("break", or "break name"). And of each way whether what `look` looks for has happened on
+ *  every path to it. */
+type Ways = ReadonlyMap<string, boolean>;
+/** What is evaluated there, and whether it had happened before: has it then? */
+type Look = (n: ts.Node, before: boolean) => boolean;
+const meet = (...all: Ways[]): Map<string, boolean> => {
+  const out = new Map<string, boolean>();
+  for (const w of all) for (const [k, v] of w) out.set(k, (out.get(k) ?? true) && v);
+  return out;
 };
-/** Conservative fallback for an unhandled compound statement: may fall through, break, continue, or jump to any label inside. */
-function unknownExit(n: ts.Node): Outcome {
-  const brkLabels = new Set<string>(), contLabels = new Set<string>();
-  const walk = (x: ts.Node): void => {
-    if (isFunction(x) || ts.isClassLike(x)) return;
-    if (ts.isBreakStatement(x) && x.label) brkLabels.add(x.label.text);
-    if (ts.isContinueStatement(x) && x.label) contLabels.add(x.label.text);
-    ts.forEachChild(x, walk);
-  };
-  walk(n);
-  return { fall: true, brk: true, cont: true, brkLabels, contLabels };
-}
-function exitsAll(ss: readonly ts.Statement[]): Outcome {
-  let acc: Outcome = NORMAL_EXIT;
+const on = (b: boolean): Ways => new Map([["", b]]);
+const isAlwaysTrue = (e: ts.Expression | undefined): boolean => e === undefined || bare(e).kind === K.TrueKeyword;
+function waysOfAll(ss: readonly ts.Statement[], before = true, look: Look = (_, b) => b): Ways {
+  let out: Ways = on(before);
   for (const s of ss) {
-    if (!acc.fall) break;
-    const e = exits(s);
-    acc = { fall: e.fall, brk: acc.brk || e.brk, cont: acc.cont || e.cont, brkLabels: unionSet(acc.brkLabels, e.brkLabels), contLabels: unionSet(acc.contLabels, e.contLabels) };
+    const b = out.get("");
+    if (b === undefined) break;                            // (nobody gets here)
+    out = meet(new Map([...out].filter(([k]) => k !== "")), ways(s, b, look));
   }
-  return acc;
+  return out;
 }
-/** All ways control can leave a statement without throwing or returning (ECMAScript completion tracking). */
-function exits(s: ts.Statement): Outcome {
+/** `labels`: those of the statement itself. */
+function ways(s: ts.Statement, before = true, look: Look = (_, b) => b, labels: readonly string[] = []): Ways {
+  const at = (n: ts.Node | undefined, b: boolean): boolean => (n ? look(n, b) : b);
+  /** The ways of `w`, of which those by `names` go on to the next statement; or only those, or the others. */
+  const by = (w: Ways, names: readonly string[]): Ways => meet(...[...w].filter(([k]) => names.includes(k)).map(([, v]) => on(v)));
+  const but = (w: Ways, names: readonly string[]): Ways => new Map([...w].filter(([k]) => !names.includes(k)));
+  /** Those of a loop. `again`: what is evaluated between two rounds. The first begins with what stands above, or in a `do` below. */
+  const again = ["", "continue", ...labels.map((l) => `continue ${l}`)];
+  const loop = (body: ts.Statement, b: boolean, between: (b: boolean) => boolean): { out: Ways; end: boolean | undefined } => {
+    const w = ways(body, b, look), round = by(w, again).get("");
+    return { out: meet(but(w, [...again, "break"]), by(w, ["break"])), end: round === undefined ? undefined : between(round) };
+  };
   switch (s.kind) {
-    case K.ReturnStatement:
-    case K.ThrowStatement:
-      return NONE_EXIT;
-    case K.BreakStatement: {
-      const l = (s as ts.BreakStatement).label;
-      return l ? { fall: false, brk: false, cont: false, brkLabels: new Set([l.text]), contLabels: new Set() } : { fall: false, brk: true, cont: false, brkLabels: new Set(), contLabels: new Set() };
+    case K.ReturnStatement: case K.ThrowStatement: at((s as ts.ReturnStatement | ts.ThrowStatement).expression, before); return new Map();
+    case K.BreakStatement: case K.ContinueStatement: {
+      const l = (s as ts.BreakOrContinueStatement).label, k = s.kind === K.BreakStatement ? "break" : "continue";
+      return new Map([[l ? `${k} ${l.text}` : k, before]]);
     }
-    case K.ContinueStatement: {
-      const l = (s as ts.ContinueStatement).label;
-      return l ? { fall: false, brk: false, cont: false, brkLabels: new Set(), contLabels: new Set([l.text]) } : { fall: false, brk: false, cont: true, brkLabels: new Set(), contLabels: new Set() };
+    case K.Block: return waysOfAll((s as ts.Block).statements, before, look);
+    case K.LabeledStatement: {
+      const l = s as ts.LabeledStatement, name = l.label.text, w = ways(l.statement, before, look, [...labels, name]);
+      return meet(but(w, [`break ${name}`]), by(w, [`break ${name}`]));
     }
-    case K.Block:
-      return exitsAll((s as ts.Block).statements);
     case K.IfStatement: {
-      const c = s as ts.IfStatement;
-      return joinExit(exits(c.thenStatement), c.elseStatement ? exits(c.elseStatement) : NORMAL_EXIT);
+      const c = s as ts.IfStatement, b = at(c.expression, before);
+      return meet(ways(c.thenStatement, b, look), c.elseStatement ? ways(c.elseStatement, b, look) : on(b));
     }
     case K.SwitchStatement: {
-      const clauses = (s as ts.SwitchStatement).caseBlock.clauses;
-      const hasDefault = clauses.some(ts.isDefaultClause);
-      const all = clauses.map((c) => exitsAll(c.statements));
-      const lastFalls = clauses.length === 0 || all[all.length - 1]!.fall;
-      let brkLabels: ReadonlySet<string> = new Set(), contLabels: ReadonlySet<string> = new Set(), anyBrk = false, anyCont = false;
-      for (const e of all) {
-        anyBrk ||= e.brk;
-        anyCont ||= e.cont;
-        brkLabels = unionSet(brkLabels, e.brkLabels);
-        contLabels = unionSet(contLabels, e.contLabels);
-      }
-      return { fall: !hasDefault || anyBrk || lastFalls, brk: false, cont: anyCont, brkLabels, contLabels };
+      const { expression, caseBlock: { clauses } } = s as ts.SwitchStatement;
+      let b = at(expression, before);
+      const asked = clauses.map((c) => ts.isCaseClause(c) && (b = at(c.expression, b))), all: Ways[] = [];
+      // (the `default` runs when each `case` has been asked, and any of them where the one above it falls through)
+      for (const [i, c] of clauses.entries()) all.push(waysOfAll(c.statements, (ts.isCaseClause(c) ? asked[i]! : b) && (all.at(-1)?.get("") ?? true), look));
+      const w = meet(...all.map((x, i) => (i < clauses.length - 1 ? but(x, [""]) : x)), clauses.some(ts.isDefaultClause) ? new Map() : on(b));
+      return meet(but(w, ["break"]), by(w, ["break"]));
     }
     case K.ForStatement: {
-      const f = s as ts.ForStatement, b = exits(f.statement);
-      return { fall: (f.condition !== undefined && !isAlwaysTrue(f.condition)) || b.brk, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+      const f = s as ts.ForStatement, b = at(f.condition, at(f.initializer, before)), { out } = loop(f.statement, b, (r) => at(f.incrementor, r));
+      return isAlwaysTrue(f.condition) ? out : meet(out, on(b));
     }
     case K.WhileStatement: {
-      const w = s as ts.WhileStatement, b = exits(w.statement);
-      return { fall: !isAlwaysTrue(w.expression) || b.brk, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+      const w = s as ts.WhileStatement, b = at(w.expression, before), { out } = loop(w.statement, b, (r) => r);
+      return isAlwaysTrue(w.expression) ? out : meet(out, on(b));
     }
     case K.DoStatement: {
-      const d = s as ts.DoStatement, b = exits(d.statement);
-      return { fall: b.brk || (!isAlwaysTrue(d.expression) && (b.fall || b.cont)), brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
+      const d = s as ts.DoStatement, { out, end } = loop(d.statement, before, (r) => at(d.expression, r));
+      return isAlwaysTrue(d.expression) || end === undefined ? out : meet(out, on(end));
     }
-    case K.ForInStatement:
-    case K.ForOfStatement: {
-      const b = exits((s as ts.ForInStatement | ts.ForOfStatement).statement);
-      return { fall: true, brk: false, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
-    }
-    case K.LabeledStatement: {
-      const l = s as ts.LabeledStatement, name = l.label.text, e = exits(l.statement);
-      return {
-        fall: e.fall || e.brkLabels.has(name) || (e.contLabels.has(name) && !isEndlessLoop(l.statement)),
-        brk: e.brk,
-        cont: e.cont,
-        brkLabels: dropLabel(e.brkLabels, name),
-        contLabels: dropLabel(e.contLabels, name),
-      };
+    case K.ForInStatement: case K.ForOfStatement: {
+      const f = s as ts.ForInOrOfStatement, b = at(f.expression, before);
+      return meet(loop(f.statement, at(f.initializer, b), (r) => r).out, on(b));
     }
     case K.TryStatement: {
-      const t = s as ts.TryStatement;
-      const tc = t.catchClause ? joinExit(exits(t.tryBlock), exits(t.catchClause.block)) : exits(t.tryBlock);
-      if (!t.finallyBlock) return tc;
-      const f = exits(t.finallyBlock);
-      return f.fall
-        ? { fall: tc.fall, brk: tc.brk || f.brk, cont: tc.cont || f.cont, brkLabels: unionSet(tc.brkLabels, f.brkLabels), contLabels: unionSet(tc.contLabels, f.contLabels) }
-        : f;
+      // (what is thrown can come from anywhere in it)
+      const t = s as ts.TryStatement, w = meet(ways(t.tryBlock, before, look), t.catchClause ? ways(t.catchClause.block, before, look) : new Map());
+      if (!t.finallyBlock) return w;
+      const f = ways(t.finallyBlock, before, look), end = f.get("");
+      return end === undefined ? f : meet(new Map([...w].map(([k, v]) => [k, v || end])), but(f, [""]));
     }
-    // Statements with no sub-statements in this function (declarations and expressions cannot break or continue).
-    case K.EmptyStatement:
-    case K.DebuggerStatement:
-    case K.VariableStatement:
-    case K.ExpressionStatement:
-    case K.FunctionDeclaration:
-    case K.ClassDeclaration:
-    case K.InterfaceDeclaration:
-    case K.TypeAliasDeclaration:
-    case K.EnumDeclaration:
-    case K.ImportDeclaration:
-    case K.ExportDeclaration:
-    case K.ModuleDeclaration:
-    case K.ImportEqualsDeclaration:
-    case K.NamespaceExportDeclaration:
-      return NORMAL_EXIT;
-    default:
-      return unknownExit(s);
+    default: return on(at(s, before));                     // (nothing in it but declarations and expressions)
   }
 }
+/** Does control come to the statement that stands behind it? */
+const falls = (s: ts.Statement): boolean => ways(s).has("");
 /** Does control never go on past the statement? */
-const leaves = (s: ts.Statement): boolean => !exits(s).fall;
+const leaves = (s: ts.Statement): boolean => !falls(s);
 
 /** The instruction with its texts as the kernel reads them. */
 function spelled(i: Instr): Instr {
@@ -368,6 +327,7 @@ function spelled(i: Instr): Instr {
 
 /** `x = e`, `x += e`, `x ??= e`: does the operator store what it gives on its left? */
 const stores = (op: ts.SyntaxKind): boolean => op >= K.FirstAssignment && op <= K.LastAssignment;
+const bigOf = (e: ts.BigIntLiteral): string => String(BigInt(e.text.slice(0, -1).replace(/_/g, "")));
 /** `x++`, `--x`. */
 const steps = (n: ts.Node): n is ts.PrefixUnaryExpression | ts.PostfixUnaryExpression =>
   (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken);
@@ -584,8 +544,6 @@ function isReceived(e: ts.Expression): boolean {
 }
 /** What the class extends. */
 const extendedBy = (d: ts.ClassLikeDeclaration): ts.Expression | undefined => d.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
-/** Is there a function around the node that stands in the class, and is no member of it? */
-const isFunctionInside = (e: ts.Node, n: ts.ClassLikeDeclaration): boolean => ts.findAncestor(e, (p) => p === n || (isFunction(p) && p.parent !== n)) !== n;
 /** Does it give a value back anywhere, as a constructor may? */
 const givesInside = (s: ts.Node): boolean => (ts.isReturnStatement(s) ? s.expression !== undefined : !isFunction(s) && !ts.isClassLike(s) && (ts.forEachChild(s, (c) => givesInside(c) || undefined) ?? false));
 /** Can the statement leave the function before its end? */
@@ -597,6 +555,13 @@ function isAskedFor(n: ts.Node): boolean {
   if (ts.isPropertyAccessExpression(p) && ts.isCallExpression(p.parent) && p.parent.expression === p) p = p.parent;
   return (!ts.isIdentifier(n) || ts.isPropertyAccessExpression(n.parent) || ts.isObjectBindingPattern(p.parent)) && !ts.isExpressionStatement(p.parent);
 }
+
+/** What a constructor makes, as far as it has come: the fields that it has, and those of them that hold the thing itself, or another
+ *  that is being made. */
+interface Growing { of: ts.ClassLikeDeclaration; names: Set<string>; holding: Set<string> }
+interface Constructed extends Growing { whole: boolean }
+/** The thing being made that the expression stands for; or null: it may be kept, and nothing be done with it. */
+type Stands = (e: ts.Node) => Growing | null | undefined;
 
 class Lowering {
   private checker: ts.TypeChecker;
@@ -672,7 +637,8 @@ class Lowering {
    *  rule for that, and cost nothing.) */
   private constructs = false;
   private asking: Asking | undefined;
-  private readonly bornOf = new Map<ts.ClassLikeDeclaration, { names: ReadonlySet<string>; whole: boolean; stowed: ReadonlySet<string> }>();
+  private readonly bornOf = new Map<ts.ClassLikeDeclaration, ReadonlySet<string>>();
+  private readonly membersOfClass = new Map<ts.ClassLikeDeclaration, Map<string, ts.Declaration[]>>();
   /** The names of the properties that the program deletes somewhere. */
   private readonly deleted = new Names();
   /** The places of the constants that tests ask for, by the function that asks. */
@@ -744,12 +710,15 @@ class Lowering {
   private computedProtoMembers = false;
   private readonly protoIndexed: boolean;
   private allowBornMethods = true;
-  private readonly bornUsedMethods = new Set<number>();
+  /** Has a constructor been looked at that calls methods of what it makes? */
+  private usesMethods = false;
   private readonly internalProtoGets = new Set<number>();
   private protoSafeCache: boolean | undefined;
   private protoIdxPlace: number | undefined;
   private readonly protoGuardFn: Guard = () => this.protoIndexedGuard();
-  private methodMetaCache: { hasAny: ReadonlySet<number>; byName: Map<string, { cls: number; fn: number }[]> } | undefined;
+  private wildOnes: Set<number> | undefined;
+  /** The methods of the program's classes by their names. */
+  private methods: Map<string, { name: string; cls: number; fn: number }[]> | undefined;
   private readonly prototypeMethods = new Map<ts.PropertyAccessExpression, string>();
   /** The variables whose value is called somewhere with a `this` that is given to it (`push.call(xs, 1)`). */
   private readonly receiving = new Set<ts.Declaration>();
@@ -903,12 +872,12 @@ class Lowering {
       for (let i = 0; i < this.shapes.length; i++) this.shapes[i] = this.shapes[i]!.filter((k) => !namesElement(k));
     }
     this.showThemselves();
-    if (this.bornUsedMethods.size > 0 && !this.protoSafe()) {
+    if (this.usesMethods && !this.protoSafe()) {
       this.allowBornMethods = false;
       this.bornOf.clear();
       for (const [decl, c] of this.classOf) {
         if (!ts.isClassLike(decl)) continue;
-        const b = [...this.born(decl).names];
+        const b = [...this.born(decl)];
         for (const copy of this.copiesOf(c)) this.classes[copy]!.born = this.borrowedArrays ? b.filter((k) => !namesElement(k)) : b;
       }
     }
@@ -955,7 +924,7 @@ class Lowering {
     const out = this.gone, kept = this.keeps;
     this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, bornProtoCheck: this.bornUsedMethods.size > 0 && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
@@ -1038,6 +1007,8 @@ class Lowering {
     const with_ = (more: number | undefined): [number] | [] => (more === undefined ? [] : [more]);
     const use = (q: number, t: ts.Type, node: ts.Node): void => {
       const d = (): number => this.temp(node), abstract = t.getSymbol()?.valueDeclaration;
+      /** What is so of what they have got hold of. */
+      const only = (of: number, test: Test, truth = true): number => { const x = d(); this.emit(["assume", x, of, test, truth], node); return x; };
       for (const sig of t.getCallSignatures()) called(sig, node, (r, args, more, self) => ["call", r, q, self, args, ...with_(more)]);
       const whole = !(abstract && ts.isClassLike(abstract) && modified(abstract, K.AbstractKeyword));
       for (const sig of t.getConstructSignatures()) {
@@ -1055,11 +1026,36 @@ class Lowering {
         hand(below, its, node);
       }
       const args = this.checker.isTupleType(t) || this.checker.isArrayType(t) || this.isDefaultLibOnly(t.getSymbol()) ? this.checker.getTypeArguments(t as ts.TypeReference) : [], name = t.getSymbol()?.name ?? "";
-      if (this.checker.isTupleType(t)) { args.forEach((u, i) => { const v = d(); this.emit(["get", v, q, String(i)], node); hand(v, u, node); }); return; }
-      if (this.checker.isArrayType(t) || name === "ReadonlyArray") {
+      // (a store leaves no hole in front of it where there is something already)
+      const put = (k: string, v: number): void => {
+        const none: Test = ["prop", k, ["typeof", "undefined"]], i = this.constant("num", k, node);
+        this.emit(["setIndex", only(q, none, false), i, v, true], node);
+        this.emit(["setIndex", only(q, none), i, v], node);
+      };
+      if (this.checker.isTupleType(t)) {
+        const { fixedLength, readonly: fixed } = (t as ts.TupleTypeReference).target;
+        args.slice(0, fixedLength).forEach((u, i) => { const v = d(); this.emit(["get", v, q, String(i)], node); hand(v, u, node); if (!fixed) put(String(i), theirs(u, node)); });
+        // (of those behind them nobody knows which is which)
+        for (const u of args.slice(fixedLength)) {
+          const others = d(), v = d();
+          this.emit(["arr", others], node);
+          this.emit(["spread", others, q, fixedLength, 0], node);
+          this.emit(["elem", v, others], node);
+          hand(v, u, node);
+          if (fixed) continue;
+          // (what is of their own making holds what its type says already)
+          const more = d();
+          this.emit(["arr", more], node);
+          this.emit(["putElem", more, theirs(u, node)], node);
+          this.emit(["spread", only(only(q, ["arr"]), ["made", "outside"], false), more, 0, fixedLength], node);
+        }
+        return;
+      }
+      if (this.checker.isArrayType(t)) {
         const v = d();
         this.emit(["elem", v, q], node);
-        if (args[0]) { hand(v, args[0], node); if (name === "Array") this.emit(["putElem", q, theirs(args[0], node)], node); }
+        hand(v, args[0]!, node);
+        if (name === "Array") this.emit(["putElem", q, theirs(args[0]!, node)], node);
         return;
       }
       if (this.isDefaultLibOnly(t.getSymbol())) {
@@ -1067,9 +1063,17 @@ class Lowering {
         under.forEach((k, i) => {
           if (!args[i]) return;
           hand(slot(this.out(node), q, k), args[i]!, node);
-          if (name === "Map" || name === "Set") this.emit(["set", q, k, theirs(args[i]!, node)], node);
+          const c = name === "Map" || name === "Set" ? this.libraryIds.get(name) : undefined;
+          if (c !== undefined) this.emit(["set", only(q, ["inst", this.classPlace(c, node)]), k, theirs(args[i]!, node)], node);
         });
         return;
+      }
+      for (const { keyType, type: u, isReadonly } of this.checker.getIndexInfosOfType(t)) {
+        const k = d(), v = d();
+        this.emit(["prim", k, keyType.flags & ts.TypeFlags.Number ? "num" : keyType.flags & ts.TypeFlags.ESSymbol ? "sym" : "str"], node);
+        this.emit(["index", v, q, k], node);
+        hand(v, u, node);
+        if (!isReadonly) this.emit(["setIndex", q, k, theirs(u, node)], node);
       }
       for (const p of this.checker.getPropertiesOfType(t)) {
         const k = this.lowerPropName(p), by = p.valueDeclaration;
@@ -2803,12 +2807,7 @@ class Lowering {
     if (!d) return false;
     let res = this.neverReturnsCache.get(d);
     if (res === undefined) {
-      const hasReturn = (n: ts.Node): boolean => {
-        if (ts.isReturnStatement(n)) return true;
-        if (isFunction(n) || ts.isClassLike(n)) return false;
-        return ts.forEachChild(n, (c) => hasReturn(c) || undefined) === true;
-      };
-      res = !exits(d.body!).fall && !hasReturn(d.body!);
+      res = leaves(d.body!) && !returns(d.body!);
       this.neverReturnsCache.set(d, res);
     }
     return res;
@@ -3868,108 +3867,35 @@ class Lowering {
     for (const q of chain) { const h = this.classes[q]!.ctor; if (h !== null) { calls.push(h); break; } }
     return calls;
   }
-  /** Precomputes which functions can reach `any: true` and indexes program class methods by name. */
-  private methodMeta(): { hasAny: ReadonlySet<number>; byName: Map<string, { cls: number; fn: number }[]> } {
-    if (this.methodMetaCache) return this.methodMetaCache;
-    const byName = new Map<string, { cls: number; fn: number }[]>(), hasAny = new Set<number>();
-    if (!this.protoSafe()) return this.methodMetaCache = { hasAny, byName };
-    const numbered = this.numbered ??= this.accessors.some(isNumberKey);
-    const callers = new Map<number, number[]>();
-    const addEdge = (from: number, to: number): void => { push(callers, to, from); };
-    for (let f = 0; f < this.fns.length; f++) {
-      if ((this.deletes.get(f) ?? []).some((d) => d.name === undefined)) { hasAny.add(f); continue; }
-      const { code } = this.fns[f]!, at = this.at[f]!;
-      let any = false;
-      for (let n = 0; n < code.length && !any; n++) {
-        const i = code[n]!, node = at[n]!;
-        if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) { any = true; break; }
-        switch (i[0]) {
-          case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "typed": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target":
-          case "getter": case "setter": case "throw": case "catch": case "norule": case "delete":
-          case "shrink": case "lib": case "coerce": case "define": case "preset": case "update": case "callm": break;
-          case "elem": case "spread": case "putElem": case "index": case "setIndex": if (numbered) any = true; break;
-          case "values": if (this.accessors.size) any = true; break;
-          case "assign": if (ts.isCallExpression(node) || this.accessors.size) any = true; break;
-          case "get": if (!(ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword) && (i[3] === "stack" || this.looseAccessors.has(i[3]))) any = true; break;
-          case "getSuper": if (this.accessors.has(i[4])) any = true; break;
-          case "set": if (this.looseAccessors.has(i[2])) any = true; break;
-          case "call": { const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g); if (id === undefined) any = true; else addEdge(f, id); break; }
-          case "new": {
-            const lib = this.libraryPlaceNames.get(i[2]);
-            if (lib !== undefined) {
-              if (!(lib === EACH || lib === HELPER || lib === GENERATOR || lib === ASYNC_GENERATOR || lib === "TextEncoder" ||
-                ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[3].length === 0 && i[4] === undefined) ||
-                (lib === "Date" && i[4] === undefined) ||
-                (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined && i[3].length <= 1))) any = true;
-              break;
-            }
-            const clsDecl = ts.isNewExpression(node) ? this.strictClass(node.expression) : undefined;
-            const id = clsDecl && this.classOf.get(clsDecl), cs = id !== undefined ? this.ctorCalls(id, true) : undefined;
-            if (cs === undefined) any = true; else for (const c of cs) addEdge(f, c);
-            break;
-          }
-          case "super": {
-            const cs = this.ctorCalls(i[2], false);
-            if (cs === undefined) any = true; else for (const c of cs) addEdge(f, c);
-            break;
-          }
-          default: any = true; break;
-        }
-      }
-      if (any) hasAny.add(f);
-    }
-    const queue = [...hasAny];
-    for (let head = 0; head < queue.length; head++) {
-      for (const from of callers.get(queue[head]!) ?? []) if (!hasAny.has(from)) { hasAny.add(from); queue.push(from); }
-    }
-    for (let c = 0; c < this.classes.length; c++) {
-      const cls = this.classes[c]!;
-      if (cls.library) continue;
-      for (const m of cls.members) if (m[1] === "method") push(byName, m[0], { cls: c, fn: m[2] });
-    }
-    return this.methodMetaCache = { hasAny, byName };
+  /** The functions that may do anything, by themselves or by what they call. (A method that is called by its name is not looked at: this
+   *  only says which methods it is of use to look into.) */
+  private get wild(): ReadonlySet<number> {
+    if (this.wildOnes) return this.wildOnes;
+    const all = this.wildOnes = new Set<number>(), callers = new Map<number, number[]>();
+    this.fns.forEach(({ code }, f) => {
+      if (this.deletes.get(f)?.some((d) => d.name === undefined)) all.add(f);
+      code.forEach((i, n) => {
+        const e = i[0] === "callm" ? undefined : this.effect(i, this.at[f]![n]!, f);
+        if (e?.any) all.add(f);
+        for (const c of e?.calls ?? []) push(callers, c, f);
+      });
+    });
+    for (const f of all) for (const by of callers.get(f) ?? []) all.add(by);      // (which grows while it is gone through)
+    return all;
   }
-  /** Picks a sound subset of program classes for `callm` method `k` at `node`. Type hints narrow the subset only for precision;
-   *  every class outside the subset (and any overriding subclass below it) is guarded at runtime via `inst` / `own` checks. */
+  /** The methods that the call may run of what is an instance of one of the program's classes: `good`, of these classes; and `badSubs`, the
+   *  classes below them of whose methods nothing is said. (Whether it is such an instance, and none of the latter, the effect asks.) The
+   *  type of the receiver says which classes to take, if it names some. */
   private methodDispatchFor(k: string, node: ts.Node): { good: { cls: number; fn: number }[]; badSubs: number[] } | undefined {
-    if (!this.protoSafe() || this.deleted.has(k) || this.accessors.has(k) || this.everywhere.has(k)) return undefined;
-    const { hasAny, byName } = this.methodMeta(), all = byName.get(k);
-    if (!all?.length) return undefined;
-    const methodOf = (c: number): number | undefined => {
-      for (const q of this.upFrom(c)) {
-        const cls = this.classes[q]!;
-        if (cls.library) return undefined;
-        for (const m of cls.members) if (m[0] === k && m[1] === "method") return m[2];
-      }
-      return undefined;
-    };
-    const hinted: number[] = [];
-    if (ts.isCallExpression(node) || ts.isTaggedTemplateExpression(node)) {
-      const callee = bare(calleeOf(node));
-      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
-        const t = this.typeOf(callee.expression);
-        for (const u of t.isUnion() ? t.types : [t]) {
-          const sym = u.getSymbol(), d = sym && (sym.flags & ts.SymbolFlags.Class) && this.inProgram(sym) ? key(sym) : undefined;
-          const cid = d !== undefined ? this.classIds.get(d) : undefined;
-          if (cid !== undefined) hinted.push(...this.copiesOf(cid));
-        }
-      }
-    }
-    const good: { cls: number; fn: number }[] = [], goodSet = new Set<number>();
-    const addGood = (cls: number, fn: number): void => { if (!goodSet.has(cls)) { goodSet.add(cls); good.push({ cls, fn }); } };
-    if (hinted.length) {
-      for (const h of hinted) {
-        const fn = methodOf(h);
-        if (fn !== undefined && !hasAny.has(fn)) addGood(h, fn);
-        for (const m of all) if (m.cls !== h && this.isBelow(m.cls, h) && !hasAny.has(m.fn)) addGood(m.cls, m.fn);
-      }
-      if (!good.length || good.length > 16) return undefined;
-    } else {
-      for (const m of all) if (!hasAny.has(m.fn)) addGood(m.cls, m.fn);
-      if (!good.length || good.length > 4) return undefined;
-    }
-    const badSubs = all.filter((m) => !goodSet.has(m.cls) && good.some((g) => this.isBelow(m.cls, g.cls))).map((m) => m.cls);
-    return { good, badSubs };
+    if (!this.protoSafe() || this.accessors.has(k)) return undefined;
+    this.methods ??= Map.groupBy(this.classes.flatMap((c, cls) => (c.library ? [] : c.members.flatMap(([name, what, fn]) => (what === "method" ? [{ name, cls, fn }] : [])))), (m) => m.name);
+    const all = this.methods.get(k) ?? [];
+    const callee = ts.isCallExpression(node) || ts.isTaggedTemplateExpression(node) ? bare(calleeOf(node)) : undefined, t = callee && (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) ? this.typeOf(callee.expression) : undefined;
+    const hinted = (t?.isUnion() ? t.types : t ? [t] : []).flatMap((u) => { const s = u.getSymbol(), c = s && this.classIds.get(key(s)); return c === undefined ? [] : this.copiesOf(c); });
+    const found = hinted.flatMap((h) => { const by = this.upFrom(h).map((q) => all.find((m) => m.cls === q)).find((m) => m); return [...(by ? [{ cls: h, fn: by.fn }] : []), ...all.filter((m) => m.cls !== h && this.isBelow(m.cls, h))]; });
+    const good = [...new Map((hinted.length ? found : all).filter((m) => !this.wild.has(m.fn)).map((m) => [m.cls, m])).values()];
+    if (!good.length || good.length > (hinted.length ? 16 : 4)) return undefined;
+    return { good, badSubs: all.filter((m) => !good.some((g) => g.cls === m.cls) && good.some((g) => this.isBelow(m.cls, g.cls))).map((m) => m.cls) };
   }
   /** What the accessors do that the instruction may call: the names under which they store something, and a guard for the
    *  instances of those that may do anything. (One for all of them: there may be many, and many that read the name.) */
@@ -4273,7 +4199,7 @@ class Lowering {
         return this.passed(d, goal, e);
       }
       case K.NumericLiteral: return this.constant("num", String(Number((e as ts.NumericLiteral).text)), e);
-      case K.BigIntLiteral: return this.constant("big", String(BigInt((e as ts.BigIntLiteral).text.slice(0, -1).replace(/_/g, ""))), e);
+      case K.BigIntLiteral: return this.constant("big", bigOf(e as ts.BigIntLiteral), e);
       case K.StringLiteral: case K.NoSubstitutionTemplateLiteral: return this.constant("str", (e as ts.StringLiteralLike).text, e);
       case K.TrueKeyword: return this.constant("bool", "true", e);
       case K.FalseKeyword: return this.constant("bool", "false", e);
@@ -4637,7 +4563,7 @@ class Lowering {
   }
   private nameOf(n: ts.PropertyName | ts.StringLiteralLike): string | undefined {
     if (ts.isPrivateIdentifier(n)) return this.privateName(n);
-    return ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isComputedPropertyName(n) ? this.named(n.expression) : ts.isBigIntLiteral(n) ? String(BigInt(n.text.slice(0, -1))) : n.text;
+    return ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isComputedPropertyName(n) ? this.named(n.expression) : ts.isBigIntLiteral(n) ? bigOf(n) : n.text;
   }
   /** `#x`: a name that only one class has, the nearest around it that declares one, whatever the type of the object. (What a
    *  class extends stands outside of it.) */
@@ -5398,6 +5324,10 @@ class Lowering {
     if (e.operator === K.ExclamationToken) { this.expr(e.operand); return this.prim("bool", e); }
     const s = this.expr(e.operand);
     this.coerce(s, e);
+    // (`-1` is a constant, but there is no text for `-0`)
+    const is = steps(e) ? undefined : this.constantOf(e);
+    if (typeof is === "number" && is !== 0) return this.constant("num", String(is), e);
+    if (e.operator === K.MinusToken && ts.isBigIntLiteral(e.operand)) return this.constant("big", String(-BigInt(bigOf(e.operand))), e);
     const d = this.temp(e);
     if (e.operator !== K.TildeToken) this.emit(["op", d, [s], false], e);
     else {
@@ -5877,9 +5807,9 @@ class Lowering {
   private emitFallthrough(body: ts.Block, ret: number): void {
     interface SwitchExit { sw: ts.SwitchStatement; disc: number; consts: (number | string | boolean)[] }
     const collect = (s: ts.Statement): SwitchExit[] | null => {
-      if (!exits(s).fall) return [];
+      if (leaves(s)) return [];
       if (ts.isBlock(s)) {
-        for (const st of s.statements) if (!exits(st).fall) return [];
+        for (const st of s.statements) if (leaves(st)) return [];
         const last = s.statements[s.statements.length - 1];
         return last ? collect(last) : null;
       }
@@ -5892,8 +5822,7 @@ class Lowering {
       if (ts.isSwitchStatement(s)) {
         const clauses = s.caseBlock.clauses;
         if (!clauses.length || !clauses.every(ts.isCaseClause)) return null;
-        const all = clauses.map((c) => exitsAll(c.statements));
-        if (all.some((e) => e.brk || e.cont || e.brkLabels.size > 0 || e.contLabels.size > 0) || all[all.length - 1]!.fall) return null;
+        if (clauses.some((c, i) => [...waysOfAll(c.statements).keys()].some((k) => k !== "" || i === clauses.length - 1))) return null;
         const disc = this.valueOf.get(s.expression);
         if (disc === undefined) return null;
         const consts: (number | string | boolean)[] = [];
@@ -5925,410 +5854,141 @@ class Lowering {
    *  property nothing is known there: it has another place in each function.) */
   private constants(): Refined[] { return this.refined.filter((r) => !this.assignments(r.place).length); }
 
-  /** May an instance of `n` (or of a class below it running its constructor) find an accessor under the name `k`? */
+  /** May an instance of the class, or of one below it, find an accessor under the name? */
   private hasAccessor(n: ts.ClassLikeDeclaration, k: string): boolean {
-    if (this.looseAccessors.has(k)) return true;
-    const id = this.classOf.get(n)!;
+    const id = this.classOf.get(n)!, mine = this.copiesOf(id);
     if (this.relinks || this.returnsAbove(id)) return this.accessors.has(k);
-    const cs = this.classAccessors.get(k);
-    if (!cs) return false;
-    const mine = this.copiesOf(id);
-    const unresolved = (c: number): boolean => {
-      const top = this.upFrom(c).at(-1)!, d = this.decls[top], up = d && extendedBy(d);
-      return up !== undefined && !this.extended.has(top) && this.libraryName(up) === undefined && !this.belowUnread.has(top);
-    };
-    if (mine.some(unresolved)) return true;
-    return cs.some((c) => this.copiesOf(this.classOf.get(c)!).some((b) => unresolved(b) || mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))));
+    return this.looseAccessors.has(k) || (this.classAccessors.get(k) ?? []).some((c) => this.copiesOf(this.classOf.get(c)!).some((b) => mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))));
   }
-
-  /** Resolves `e` to a single statically known class declaration of the program that cannot be reassigned, replaced by a proxy,
-   *  mutated via a namespace object, or duplicated via a dynamic `extends` clause. */
+  /** The class of the program that `new` makes an instance of there, where it is the same one each time. */
   private strictClass(e: ts.Expression): ts.ClassLikeDeclaration | undefined {
     e = bare(e);
-    if (ts.isClassExpression(e)) {
-      const id = this.classOf.get(e);
-      return id !== undefined && !this.copies.has(id) ? e : undefined;
-    }
-    if (!ts.isIdentifier(e)) return undefined;
-    const all = this.meaning(e);
-    if (all && this.spaceOf(e, all)) return undefined;
-    const s = this.symbol(e), d = s && this.inProgram(s) && !this.namedOtherwise(e, s) ? key(s) : undefined;
-    if (!d || this.assigned.get(d)?.length) return undefined;
-    if (s!.declarations?.some((x) => x !== d && !ts.isInterfaceDeclaration(x) && !ts.isTypeAliasDeclaration(x))) return undefined;
-    const cls = ts.isClassDeclaration(d) && !ambient(d) ? d
-      : ts.isVariableDeclaration(d) && (ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const && d.initializer && ts.isClassExpression(bare(d.initializer))
-        ? bare(d.initializer) as ts.ClassExpression : undefined;
-    if (!cls) return undefined;
-    const id = this.classOf.get(cls);
-    return id !== undefined && !this.copies.has(id) ? cls : undefined;
+    const c = this.classNamed(e), s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
+    return c === undefined || this.copies.has(c) || (s && this.assigned.has(key(s))) ? undefined : this.decls[c];
   }
-
-  /** Does `new target(...args)` only stow the `tainted` arguments (`"this"` = `owner`'s `this`, `"closure"` = a closure capturing
-   *  `owner`'s `this`) into own non-accessor fields of the new `target` instance (or transitively into nested stowing helpers),
-   *  without escaping `target`'s own `this` or any tainted argument, without reading any uninitialized/stowed/accessor field of
-   *  `owner`, without calling methods on `owner` or invoking any tainted closure, and without returning another object? */
-  private stowsOnly(
-    target: ts.ClassLikeDeclaration,
-    tainted: ReadonlyMap<number, "this" | "closure">,
-    owner: ts.ClassLikeDeclaration,
-    readable: ReadonlySet<string>,
-    depth: number,
-    visiting: ReadonlySet<ts.ClassLikeDeclaration>,
-  ): boolean {
-    if (depth > 8 || visiting.has(target)) return false;
-    if (this.proxies && this.relinks) return false;
-    const targetId = this.classOf.get(target);
-    if (targetId === undefined || this.copies.has(targetId) || this.returnsAbove(targetId)) return false;
-    if (ts.canHaveDecorators(target) && ts.getDecorators(target)?.length) return false;
-    const nextVisiting = new Set(visiting);
-    nextVisiting.add(target);
-    const up = extendedBy(target);
-    let superCls: ts.ClassLikeDeclaration | undefined;
-    if (up !== undefined) {
-      if (this.relinks) return false;
-      superCls = this.strictClass(up);
-      if (!superCls) return false;
+  /** Which of its fields does each instance of the class have before any code can look at it? The constructor, with those above, stores
+   *  them one after the other as long as what is being made goes nowhere, or only into its own fields. */
+  private born(n: ts.ClassLikeDeclaration): ReadonlySet<string> {
+    let names = this.bornOf.get(n);
+    if (!names) {
+      this.bornOf.set(n, new Set());                       // (a class can extend itself)
+      this.bornOf.set(n, names = this.constructing(n, new Map(), []).names);
     }
-    const isNonValueName = (id: ts.Identifier): boolean => {
-      const p = id.parent;
-      if ((ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isAccessor(p) || ts.isEnumMember(p) || ts.isParameter(p) || ts.isVariableDeclaration(p) || ts.isBindingElement(p) || ts.isFunctionDeclaration(p) || ts.isFunctionExpression(p)) && p.name === id) return true;
-      if ((ts.isBreakStatement(p) || ts.isContinueStatement(p) || ts.isLabeledStatement(p)) && p.label === id) return true;
-      return false;
-    };
-    const safeExpr = (node: ts.Node, taintedSyms: ReadonlyMap<ts.Declaration, "this" | "closure">, ctor: ts.ConstructorDeclaration | undefined): boolean => {
-      if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return true;
-      if (node.kind === K.ThisKeyword || node.kind === K.SuperKeyword || ts.isClassLike(node)) return false;
-      if (ts.isIdentifier(node)) {
-        if (isNonValueName(node)) return true;
-        if (node.text === "arguments") return false;
-        const sym = this.symbol(node), decl = sym && key(sym);
-        if (decl && taintedSyms.has(decl)) {
-          if (taintedSyms.get(decl) !== "this" || ctor === undefined || ts.findAncestor(node, isFunction) !== ctor) return false;
-          const p = node.parent;
-          if (!ts.isPropertyAccessExpression(p) || p.expression !== node || ts.isOptionalChain(p)) return false;
-          const k = this.nameOf(p.name);
-          if (k === undefined || !readable.has(k) || this.hasAccessor(owner, k)) return false;
-          let of: ts.Node = p;
-          while (isAround(of.parent)) of = of.parent;
-          const g = of.parent;
-          if ((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)) return false;
-          if (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind >= K.FirstAssignment && g.operatorToken.kind <= K.LastAssignment) return false;
-          if ((ts.isPrefixUnaryExpression(g) || ts.isPostfixUnaryExpression(g)) && (g.operator === K.PlusPlusToken || g.operator === K.MinusMinusToken)) return false;
-          if (ts.isDeleteExpression(g) || ((ts.isForOfStatement(g) || ts.isForInStatement(g)) && g.initializer === of) || inPattern(of)) return false;
-          return true;
-        }
-        return true;
-      }
-      return !ts.forEachChild(node, (c) => !safeExpr(c, taintedSyms, ctor));
-    };
-    const closureMentions = (node: ts.Node, taintedSyms: ReadonlyMap<ts.Declaration, "this" | "closure">): "bad" | "tainted" | "clean" => {
-      let sawTainted = false, bad = false;
-      const walk = (x: ts.Node): void => {
-        if (bad || (ts.isTypeNode(x) && !ts.isExpressionWithTypeArguments(x))) return;
-        if (x.kind === K.ThisKeyword || x.kind === K.SuperKeyword || ts.isClassLike(x)) { bad = true; return; }
-        if (ts.isIdentifier(x) && !isNonValueName(x)) {
-          if (x.text === "arguments") { bad = true; return; }
-          const sym = this.symbol(x), decl = sym && key(sym);
-          if (decl && taintedSyms.has(decl)) sawTainted = true;
-        }
-        ts.forEachChild(x, walk);
-      };
-      walk(node);
-      return bad ? "bad" : sawTainted ? "tainted" : "clean";
-    };
-    const checkCallArgs = (args: readonly ts.Expression[], taintedSyms: ReadonlyMap<ts.Declaration, "this" | "closure">, ctor: ts.ConstructorDeclaration): Map<number, "this" | "closure"> | undefined => {
-      const next = new Map<number, "this" | "closure">();
-      for (const [j, a] of args.entries()) {
-        if (ts.isSpreadElement(a)) return undefined;
-        const ba = bare(a);
-        if (ts.isIdentifier(ba)) {
-          const sym = this.symbol(ba), decl = sym && key(sym);
-          if (decl && taintedSyms.has(decl)) { next.set(j, taintedSyms.get(decl)!); continue; }
-        }
-        if (ts.isArrowFunction(ba) || ts.isFunctionExpression(ba)) {
-          const res = closureMentions(ba, taintedSyms);
-          if (res === "bad") return undefined;
-          if (res === "tainted") next.set(j, "closure");
-          continue;
-        }
-        if (!safeExpr(a, taintedSyms, ctor)) return undefined;
-      }
-      return next;
-    };
-    const emptySyms = new Map<ts.Declaration, "this" | "closure">();
-    for (const m of target.members) {
-      if (ts.canHaveDecorators(m) && ts.getDecorators(m)?.length) return false;
-      if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {
-        if (modified(m, K.AccessorKeyword) || this.nameOf(m.name) === undefined) return false;
-        if (m.initializer && !safeExpr(m.initializer, emptySyms, undefined)) return false;
-      }
-    }
-    const ctor = target.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined);
-    if (!ctor) return superCls ? this.stowsOnly(superCls, tainted, owner, readable, depth + 1, nextVisiting) : true;
-    const taintedSyms = new Map<ts.Declaration, "this" | "closure">();
-    for (const [j, p] of ctor.parameters.entries()) {
-      if (p.dotDotDotToken) {
-        if ([...tainted.keys()].some((idx) => idx >= j)) return false;
-        continue;
-      }
-      if (ts.isParameterPropertyDeclaration(p, p.parent)) {
-        if (!ts.isIdentifier(p.name) || this.hasAccessor(target, p.name.text)) return false;
-      }
-      if (tainted.has(j)) {
-        if (!ts.isIdentifier(p.name) || p.initializer) return false;
-        const sym = this.checker.getSymbolAtLocation(p.name), decl = sym && key(sym);
-        if (!decl || this.assigned.get(decl)?.length) return false;
-        taintedSyms.set(decl, tainted.get(j)!);
-      } else if (p.initializer && !safeExpr(p.initializer, taintedSyms, ctor)) {
-        return false;
-      }
-    }
-    const ss = ctor.body!.statements;
-    let first = -1;
-    if (superCls !== undefined) {
-      first = ss.findIndex((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword);
-      if (first < 0) return false;
-      for (const s of ss.slice(0, first)) if (!safeExpr(s, taintedSyms, ctor)) return false;
-      const superCall = (ss[first] as ts.ExpressionStatement).expression as ts.CallExpression;
-      const superTainted = checkCallArgs(superCall.arguments, taintedSyms, ctor);
-      if (!superTainted || !this.stowsOnly(superCls, superTainted, owner, readable, depth + 1, nextVisiting)) return false;
-    }
-    for (const s of ss.slice(first + 1)) {
-      const e = ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;
-      const f = e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword ? this.nameOf(e.left.name) : undefined;
-      if (e && f !== undefined) {
-        if (this.hasAccessor(target, f)) return false;
-        const rhs = bare(e.right);
-        if (ts.isIdentifier(rhs)) {
-          const sym = this.symbol(rhs), decl = sym && key(sym);
-          if (decl && taintedSyms.has(decl)) continue;
-        }
-        if (ts.isNewExpression(rhs)) {
-          const nestedCls = this.strictClass(rhs.expression);
-          if (nestedCls) {
-            const nestedTainted = checkCallArgs(rhs.arguments ?? [], taintedSyms, ctor);
-            if (nestedTainted !== undefined && (nestedTainted.size === 0 || this.stowsOnly(nestedCls, nestedTainted, owner, readable, depth + 1, nextVisiting))) continue;
-          }
-        }
-        if (ts.isArrowFunction(rhs) || ts.isFunctionExpression(rhs)) continue;
-        if (!safeExpr(e.right, taintedSyms, ctor)) return false;
-      } else if (!safeExpr(s, taintedSyms, ctor)) {
-        return false;
-      }
-    }
-    return true;
+    return names;
   }
-
-  /** The properties that each instance of the class has got before any code can look at it: its fields and constructors, with
-   *  those above, store them one after the other as long as `this` goes nowhere (or is only stowed into own non-accessor fields
-   *  that are never read before initialization completes). `whole`: has it gone nowhere when the last of them ends? */
-  private born(n: ts.ClassLikeDeclaration): { names: ReadonlySet<string>; whole: boolean; stowed: ReadonlySet<string> } {
-    const known = this.bornOf.get(n);
-    if (known) return known;
-    const nothing = { names: new Set<string>(), whole: false, stowed: new Set<string>() };
-    this.bornOf.set(n, nothing);                            // (a class that extends itself)
-    const up = n.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression, above = up && (this.libraryName(up) === undefined ? this.classNamed(up) : undefined), over = above === undefined ? undefined : this.decls[above];
-    if (up && !over) return nothing;
-    const base = over ? this.born(over) : { names: new Set<string>(), whole: true, stowed: new Set<string>() };
-    interface State { names: Set<string>; stowed: Set<string>; whole: boolean }
-    const state: State = { names: new Set(base.names), stowed: new Set(base.stowed), whole: base.whole };
-    /** Does nothing in it take `this` anywhere, or ask it for something that it may not have yet (or that holds `this`)? */
-    const harmless = (e: ts.Node, st: State): boolean => {
-      if (e.kind === K.SuperKeyword || ts.isClassLike(e)) return false;
-      if (e.kind === K.ThisKeyword) {
-        const p = e.parent, k = ts.isPropertyAccessExpression(p) && p.expression === e ? this.nameOf(p.name) : undefined;
-        let of: ts.Node = p;
-        while (isAround(of.parent)) of = of.parent;
-        const g = of.parent;
-        if (k === undefined || this.hasAccessor(n, k) || isFunctionInside(e, n)) return false;
-        if (ts.isCallExpression(g) && g.expression === of && !ts.isOptionalChain(p) && !ts.isOptionalChain(g) && this.safeBornMethod(n, k, st.names, st.stowed)) return true;
-        return ts.isBinaryExpression(g) && g.left === p && g.operatorToken.kind === K.EqualsToken || (st.names.has(k) && !st.stowed.has(k) && !((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)));
-      }
-      return !ts.forEachChild(e, (c) => !harmless(c, st));
+  /** What the constructor of the class does, with those above, until what it makes goes somewhere. (`whole`: it never does. Then what
+   *  it has been given goes nowhere else than into its fields either.) `given`: which of its arguments are such things themselves,
+   *  or hold them. */
+  private constructing(n: ts.ClassLikeDeclaration, given: ReadonlyMap<number, Growing | null>, around: readonly ts.ClassLikeDeclaration[]): Constructed {
+    const up = extendedBy(n), above = up && this.libraryName(up) === undefined ? this.classNamed(up) : undefined, over = above === undefined ? undefined : this.decls[above];
+    if ((up && !over) || around.includes(n) || around.length > 8) return { of: n, names: new Set(), holding: new Set(), whole: false };
+    const ctor = n.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined), ss = ctor?.body!.statements ?? [], inside = [...around, n];
+    const params = new Map<ts.Declaration | undefined, Growing | null>();
+    const stands = (it: Growing | null): Stands => (e) => {
+      if (e.kind === K.ThisKeyword) return it;
+      // (`this.p` has the declaration of a parameter `p` that is a property)
+      if (!given.size || !ts.isIdentifier(e) || (ts.isPropertyAccessExpression(e.parent) && e.parent.name === e)) return undefined;
+      if (e.text === "arguments") return null;
+      const s = this.symbol(e);
+      return s && params.get(key(s));
     };
-    /** Does `e` only stow `this` (directly, in a closure, or via a stowing helper constructor) into the target field? */
-    const stows = (e: ts.Expression, st: State): boolean => {
-      const b = bare(e);
-      if (b.kind === K.ThisKeyword || ts.isArrowFunction(b) || ts.isFunctionExpression(b)) return true;
-      if (!ts.isNewExpression(b)) return false;
-      const target = this.strictClass(b.expression);
-      if (!target) return false;
-      const args = b.arguments ?? [], tainted = new Map<number, "this" | "closure">();
-      for (const [j, a] of args.entries()) {
-        if (ts.isSpreadElement(a)) return false;
-        const ba = bare(a);
-        if (ba.kind === K.ThisKeyword) { tainted.set(j, "this"); continue; }
-        if (harmless(a, st)) continue;
-        if (ts.isArrowFunction(ba) || ts.isFunctionExpression(ba)) { tainted.set(j, "closure"); continue; }
-        return false;
-      }
-      const readable = new Set([...st.names].filter((x) => !st.stowed.has(x)));
-      return this.stowsOnly(target, tainted, n, readable, 0, new Set([n]));
-    };
-    const store = (k: string | undefined, e: ts.Expression | undefined, defined: boolean, st: State): void => {
-      if (!defined && k !== undefined && this.hasAccessor(n, k)) st.whole = false;
-      if (!st.whole) return;
-      if (e !== undefined && !harmless(e, st)) {
-        if (k !== undefined && stows(e, st)) st.stowed.add(k);
-        else st.whole = false;
-      }
-      if (st.whole && k !== undefined) st.names.add(k);
-    };
-    const walkStmt = (s: ts.Statement, st: State): void => {
-      if (!st.whole) return;
-      if (ts.isBlock(s)) {
-        for (const inner of s.statements) { walkStmt(inner, st); if (!st.whole) break; }
-        return;
-      }
-      if (ts.isIfStatement(s)) {
-        if (!harmless(s.expression, st)) { st.whole = false; return; }
-        const tSt: State = { names: new Set(st.names), stowed: new Set(st.stowed), whole: true };
-        walkStmt(s.thenStatement, tSt);
-        if (s.elseStatement) {
-          const eSt: State = { names: new Set(st.names), stowed: new Set(st.stowed), whole: true };
-          walkStmt(s.elseStatement, eSt);
-          for (const k of tSt.stowed) st.stowed.add(k);
-          for (const k of eSt.stowed) st.stowed.add(k);
-          for (const k of tSt.names) if (eSt.names.has(k)) st.names.add(k);
-          st.whole = tSt.whole && eSt.whole;
-        } else {
-          for (const k of tSt.stowed) st.stowed.add(k);
-          st.whole = tSt.whole;
-        }
-        return;
-      }
-      const e = ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;
-      const k = e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword ? this.nameOf(e.left.name) : undefined;
-      if (e && k !== undefined) store(k, e.right, false, st);
-      else st.whole &&= harmless(s, st) && !leavesInside(s);
-    };
-    const ctor = n.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined), ss = [...ctor?.body!.statements ?? []];
+    let whole = true;
+    for (const [j, p] of ctor?.parameters.entries() ?? []) {
+      if ([...given.keys()].some((i) => i === j || (i > j && p.dotDotDotToken))) { if (ts.isIdentifier(p.name) && !p.dotDotDotToken) params.set(p, given.get(j)!); else whole = false; }
+      // (nothing is there yet where the parameters get their values, or above `super(...)`)
+      for (const e of [p.initializer, ts.isIdentifier(p.name) ? undefined : p.name]) if (e && !this.harmless(e, stands(null))) whole = false;
+    }
     const first = over && ctor ? ss.findIndex((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : -1;
-    const before = over && ctor ? first < 0 ? undefined : [...ctor.parameters, ...ss.slice(0, first), ...(ss[first] as ts.ExpressionStatement & { expression: ts.CallExpression }).expression.arguments] : [...ctor?.parameters ?? []];
-    // (what is handed to `super(...)` may be a function that looks at `this` later)
-    const none = (e: ts.Node): boolean => e.kind !== K.ThisKeyword && e.kind !== K.SuperKeyword && !ts.forEachChild(e, (c) => !none(c));
-    if (!before?.every(none)) state.whole = false;
+    if (!ss.slice(0, Math.max(first, 0)).every((s) => this.harmless(s, stands(null)))) whole = false;
+    const handed = !ctor ? given : first < 0 ? undefined : this.whatIsHanded(((ss[first] as ts.ExpressionStatement).expression as ts.CallExpression).arguments, stands(null), inside);
+    const base = over && this.constructing(over, handed ?? new Map(), inside);
+    // (`this` is nothing until `super(...)` is done: whatever that is given, all that the class above stores is there then)
+    const it: Constructed = { of: n, names: new Set(over && this.born(over)), holding: new Set(base?.holding), whole: whole && (!base || (base.whole && handed !== undefined)) };
+    /** `defined`: nothing runs a setter there. */
+    const store = (st: Constructed, k: string | undefined, e: ts.Expression | undefined, defined: boolean): void => {
+      if (k === undefined || (!defined && this.hasAccessor(n, k)) || this.isMethod(n, k)) st.whole = false;
+      if (e && st.whole && !this.harmless(e, stands(st))) if (this.onlyKeeps(e, stands(st), inside)) st.holding.add(k!); else st.whole = false;
+      if (st.whole) st.names.add(k!);
+    };
     // (a parameter that is a property is there, and undefined, before the fields get their values)
-    const given = (ctor?.parameters ?? []).flatMap((p) => (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) ? [p.name.text] : []));
-    for (const k of given) state.names.delete(k);
+    const properties = (ctor?.parameters ?? []).flatMap((p) => (ts.isParameterPropertyDeclaration(p, p.parent) ? [[(p.name as ts.Identifier).text, p] as const] : []));
+    for (const [k] of properties) it.names.delete(k);
     for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {
-      const k = this.nameOf(m.name);
+      const k = modified(m, K.AccessorKeyword) ? undefined : this.nameOf(m.name);
       // (a field without a value is there, and undefined, also where the class above has stored something under the name)
-      if (modified(m, K.AccessorKeyword) || k === undefined) state.whole = false; else if (m.initializer) store(k, m.initializer, true, state); else state.names.delete(k);
+      if (m.initializer || k === undefined) store(it, k, m.initializer, true); else it.names.delete(k);
     }
-    for (const k of given) store(k, undefined, false, state);
-    for (const s of ss.slice(first + 1)) walkStmt(s, state);
-    const is = { names: state.names, whole: state.whole, stowed: state.stowed };
-    this.bornOf.set(n, is);
-    return is;
+    for (const [k, p] of properties) { store(it, k, undefined, false); if (params.has(p)) it.holding.add(k); }
+    const walk = (s: ts.Statement, st: Constructed): void => {
+      if (!st.whole) return;
+      if (ts.isBlock(s)) { for (const x of s.statements) walk(x, st); return; }
+      if (ts.isIfStatement(s)) {
+        st.whole = this.harmless(s.expression, stands(st));
+        const [a, b] = [s.thenStatement, s.elseStatement].map((x) => { const own = { ...st, names: new Set(st.names), holding: new Set(st.holding) }; if (x) walk(x, own); return own; }) as [Constructed, Constructed];
+        st.names = new Set([...a.names].filter((k) => b.names.has(k)));
+        st.holding = new Set([...a.holding, ...b.holding]);
+        st.whole = a.whole && b.whole;
+        return;
+      }
+      const e = ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;
+      if (e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword) store(st, this.nameOf(e.left.name), e.right, false);
+      else st.whole = this.harmless(s, stands(st)) && !leavesInside(s);
+    };
+    for (const s of ss.slice(first + 1)) walk(s, it);
+    return it;
   }
-
-  /** May a constructor call `this[k](...)` without escaping `this` or reading any uninitialized/stowed/accessor field? */
-  private safeBornMethod(
-    n: ts.ClassLikeDeclaration,
-    k: string,
-    bornNames: ReadonlySet<string>,
-    stowedNames: ReadonlySet<string>,
-    depth = 0,
-    visiting: ReadonlySet<ts.MethodDeclaration> = new Set(),
-  ): boolean {
-    if (depth > 4 || !this.allowBornMethods || this.protoIndexed) return false;
-    if (this.relinks || this.proxies || this.strangers || this.libraryMode || this.deleted.has(k) || this.accessors.has(k) || this.everywhere.has(k)) return false;
-    if (bornNames.has(k) || stowedNames.has(k)) return false;
-    const clsId = this.classOf.get(n);
-    if (clsId === undefined || this.copies.has(clsId) || this.returnsAbove(clsId)) return false;
-    const chain = this.upFrom(clsId);
-    for (const q of chain) {
-      if (this.classes[q]!.library || this.belowFunctions.has(q) || this.belowUnread.has(q) || this.extending.has(q)) return false;
-      const d = this.decls[q];
-      if (!d || (ts.canHaveDecorators(d) && ts.getDecorators(d)?.length)) return false;
-      for (const m of d.members) if (m.name && ts.isComputedPropertyName(m.name)) return false;
+  /** Does the expression do nothing with what is being made but give something that holds it: that itself, a function, or an instance of
+   *  a class whose constructor does no more? */
+  private onlyKeeps(e: ts.Expression, stands: Stands, around: readonly ts.ClassLikeDeclaration[]): boolean {
+    e = bare(e);
+    if (stands(e) !== undefined || ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+    const c = ts.isNewExpression(e) ? this.strictClass(e.expression) : undefined, given = c && this.whatIsHanded((e as ts.NewExpression).arguments ?? [], stands, around);
+    return given !== undefined && this.constructing(c!, given, around).whole;
+  }
+  /** Which of the arguments are what is being made, or hold it. undefined: something else is done with it there. */
+  private whatIsHanded(args: readonly ts.Expression[], stands: Stands, around: readonly ts.ClassLikeDeclaration[]): ReadonlyMap<number, Growing | null> | undefined {
+    const out = new Map<number, Growing | null>();
+    for (const [j, a] of args.entries()) if (!this.harmless(a, stands)) { if (!this.onlyKeeps(a, stands, around)) return undefined; out.set(j, stands(bare(a)) ?? null); }
+    return out.size && args.some(ts.isSpreadElement) ? undefined : out;
+  }
+  /** Does nothing in it take what is being made anywhere, or ask that for something that it may not have yet, or that holds it?
+   *  (A function runs later, when a class below may have taken away again what is there now.) `asked`: the methods of one such thing that are being
+   *  looked at, where the expression stands in one of them. */
+  private harmless(e: ts.Node, stands: Stands, asked?: Set<ts.Node>): boolean {
+    if (ts.isClassLike(e) || e.kind === K.SuperKeyword) return false;
+    const it = stands(e);
+    if (it === undefined) { const within: Stands = isFunction(e) ? (n) => stands(n) && null : stands; return !ts.forEachChild(e, (c) => !this.harmless(c, within, asked)); }
+    const p = e.parent, k = ts.isPropertyAccessExpression(p) && p.expression === e ? this.nameOf(p.name) : undefined;
+    if (it === null || k === undefined || this.hasAccessor(it.of, k)) return false;
+    let of: ts.Node = p;
+    while (isAround(of.parent)) of = of.parent;
+    const g = of.parent;
+    if ((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)) return this.isMethod(it.of, k) && this.membersOf(it.of).get(k)!.every((m) => ts.isMethodDeclaration(m) && this.harmlessMethod(m, it, asked ?? new Set()));
+    return (it.names.has(k) && !it.holding.has(k)) || (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind === K.EqualsToken && !this.isMethod(it.of, k));
+  }
+  /** The same of what a method does when it is called for that. (Whether a class can have got another one is known at the end.) */
+  private harmlessMethod(m: ts.MethodDeclaration, it: Growing, asked: Set<ts.Node>): boolean {
+    if (!this.allowBornMethods || this.protoIndexed) return false;
+    this.usesMethods = true;
+    if (asked.has(m)) return true;                         // (what else it does is being looked at)
+    asked.add(m);
+    return [...m.parameters, m.body!].every((x) => this.harmless(x, (n) => (n.kind === K.ThisKeyword ? it : undefined), asked));
+  }
+  private isMethod(n: ts.ClassLikeDeclaration, k: string): boolean { return this.membersOf(n).get(k)?.some(ts.isMethodDeclaration) === true; }
+  /** What an instance of the class, or of one below it, may have under a name: the fields, and the methods. (Of those above the class
+   *  only the nearest.) */
+  private membersOf(n: ts.ClassLikeDeclaration): ReadonlyMap<string, readonly ts.Declaration[]> {
+    let out = this.membersOfClass.get(n);
+    if (out) return out;
+    this.membersOfClass.set(n, out = new Map());
+    const mine = this.copiesOf(this.classOf.get(n)!), above = new Set(mine.flatMap((c) => this.upFrom(c)).reverse().map((c) => this.decls[c]));
+    const below = [...this.classOf].flatMap(([d, id]) => (ts.isClassLike(d) && !above.has(d) && this.copiesOf(id).some((c) => mine.some((of) => this.isBelow(c, of))) ? [d] : []));
+    for (const d of [...above, ...below]) for (const m of d?.members ?? []) {
+      if (ts.isConstructorDeclaration(m)) for (const p of m.parameters) { if (ts.isParameterPropertyDeclaration(p, m)) push(out, (p.name as ts.Identifier).text, p); }
+      const k = m.name && !modified(m, K.StaticKeyword) && (ts.isPropertyDeclaration(m) || (ts.isMethodDeclaration(m) && m.body)) ? this.nameOf(m.name) : undefined;
+      if (k !== undefined) out.set(k, [...(out.get(k) ?? []).filter((x) => !(ts.isMethodDeclaration(x) && above.has(d) && mine.length === 1)), m]);
     }
-    const top = chain.at(-1)!, topDecl = this.decls[top];
-    if (topDecl && extendedBy(topDecl) !== undefined && this.classes[top]!.parent === null) return false;
-    // No subclass of `clsId` may declare a member/parameter-property named `k` or a computed member.
-    for (const [subDecl, subId] of this.classOf) {
-      if (!this.copiesOf(subId).some((c) => c !== clsId && this.isBelow(c, clsId)) || !ts.isClassLike(subDecl)) continue;
-      for (const m of subDecl.members) {
-        if (m.name && ts.isComputedPropertyName(m.name)) return false;
-        if (!modified(m, K.StaticKeyword) && m.name && this.nameOf(m.name) === k) return false;
-        if (ts.isConstructorDeclaration(m)) {
-          for (const p of m.parameters) if (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) && p.name.text === k) return false;
-        }
-      }
-    }
-    // Resolve `k` along `chain`: must be a non-static, non-async, non-generator method with a body, and never shadowed on `this`.
-    let method: ts.MethodDeclaration | undefined;
-    for (const q of chain) {
-      const d = this.decls[q]!;
-      for (const m of d.members) {
-        if (ts.isConstructorDeclaration(m)) {
-          for (const p of m.parameters) if (ts.isParameterPropertyDeclaration(p, p.parent) && ts.isIdentifier(p.name) && p.name.text === k) return false;
-        }
-        if (modified(m, K.StaticKeyword) || !m.name || this.nameOf(m.name) !== k) continue;
-        if (!ts.isMethodDeclaration(m) || !m.body || modified(m, K.AsyncKeyword) || m.asteriskToken) return false;
-        if (!method) method = m;
-      }
-    }
-    if (!method || !method.body || visiting.has(method)) return false;
-    const body = method.body;
-    // Ensure no own-property write `this.k = ...` or dynamic `this[...]` exists in constructors/initializers along `chain`.
-    const writesOnThis = (node: ts.Node): boolean => {
-      if (ts.isClassLike(node) || ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) return false;
-      if (node.kind === K.ThisKeyword) {
-        const p = node.parent;
-        if (ts.isElementAccessExpression(p) && p.expression === node) return true;
-        if (ts.isPropertyAccessExpression(p) && p.expression === node && this.nameOf(p.name) === k) {
-          let of: ts.Node = p;
-          while (isAround(of.parent)) of = of.parent;
-          const g = of.parent;
-          if ((ts.isBinaryExpression(g) && g.left === of && stores(g.operatorToken.kind)) ||
-            ts.isDeleteExpression(g) ||
-            ((ts.isPrefixUnaryExpression(g) || ts.isPostfixUnaryExpression(g)) && (g.operator === K.PlusPlusToken || g.operator === K.MinusMinusToken)) ||
-            ((ts.isForOfStatement(g) || ts.isForInStatement(g)) && g.initializer === of) ||
-            inPattern(of)) return true;
-        }
-      }
-      return ts.forEachChild(node, (c) => writesOnThis(c) || undefined) === true;
-    };
-    for (const q of chain) {
-      const d = this.decls[q]!;
-      for (const m of d.members) {
-        if (ts.isConstructorDeclaration(m) && m.body && writesOnThis(m.body)) return false;
-        if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && m.initializer && writesOnThis(m.initializer)) return false;
-      }
-    }
-    const nextVisiting = new Set(visiting);
-    nextVisiting.add(method);
-    const walkBody = (node: ts.Node): boolean => {
-      if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return true;
-      if (node.kind === K.SuperKeyword || ts.isClassLike(node) || ts.isWithStatement(node)) return false;
-      if (ts.isIdentifier(node) && node.text === "arguments") {
-        const p = node.parent;
-        if (!(ts.isPropertyAccessExpression(p) && p.name === node) && !(ts.isPropertyAssignment(p) && p.name === node)) return false;
-      }
-      if (node.kind === K.ThisKeyword) {
-        if (ts.findAncestor(node, isFunction) !== method) return false;
-        const p = node.parent;
-        if (!ts.isPropertyAccessExpression(p) || p.expression !== node || ts.isOptionalChain(p)) return false;
-        const prop = this.nameOf(p.name);
-        if (prop === undefined || this.hasAccessor(n, prop)) return false;
-        let outer: ts.Node = p;
-        while (isAround(outer.parent)) outer = outer.parent;
-        const parent = outer.parent;
-        if (ts.isDeleteExpression(parent)) return false;
-        if (ts.isCallExpression(parent) && parent.expression === outer) {
-          return !ts.isOptionalChain(parent) && this.safeBornMethod(n, prop, bornNames, stowedNames, depth + 1, nextVisiting);
-        }
-        if (ts.isTaggedTemplateExpression(parent)) return false;
-        return bornNames.has(prop) && !stowedNames.has(prop);
-      }
-      return !ts.forEachChild(node, (c) => !walkBody(c));
-    };
-    for (const p of method.parameters) if (!walkBody(p)) return false;
-    if (!walkBody(body)) return false;
-    this.bornUsedMethods.add(clsId);
-    return true;
+    return out;
   }
   /** What stands where a class extends the expression. Of a property (`N.C`) only what somebody has put there: where there is none
    *  yet it is undefined, and that throws. (Not null, which could be extended, and which is the same value here.) */
@@ -6445,7 +6105,7 @@ class Lowering {
       write(this.self);
       ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above } = outer);
     };
-    const init = cls.init = body("fields", n, this.classGoal(id)), above = this.above, { names: born } = this.born(n);
+    const init = cls.init = body("fields", n, this.classGoal(id)), above = this.above, born = this.born(n);
     cls.born = [...born].map(spell);
     let own: number | undefined;
     const inInit = (write: (self: number) => void): void => inBody(init, false, write), inClass = (write: (self: number) => void): void => inBody(own ??= body("static", n, undefined), true, write);
@@ -6610,12 +6270,12 @@ class Lowering {
    *  that completes `s` normally, or `undefined` if `s` may fall through without definitely assigning `q`.
    *  Returns `[]` if `s` never completes normally. (Caller must ensure no closure assigns `q`.) */
   private finalValues(s: ts.Statement, q: number, sets: readonly ts.Node[]): ts.Expression[] | undefined {
-    if (!exits(s).fall) return [];
+    if (leaves(s)) return [];
     const writes = (n: ts.Node): boolean => sets.some((a) => inside(a, n));
     if (ts.isBlock(s)) {
       let vals: ts.Expression[] | undefined;
       for (const st of s.statements) {
-        if (!exits(st).fall) return [];
+        if (leaves(st)) return [];
         const v = this.finalValues(st, q, sets);
         if (v !== undefined) vals = v;
         else if (vals !== undefined && writes(st)) vals = undefined;
@@ -6635,7 +6295,7 @@ class Lowering {
     }
     if (ts.isIfStatement(s)) {
       if (writes(s.expression)) return undefined;
-      const tFalls = exits(s.thenStatement).fall, eFalls = !s.elseStatement || exits(s.elseStatement).fall;
+      const tFalls = falls(s.thenStatement), eFalls = !s.elseStatement || falls(s.elseStatement);
       if (!tFalls && !eFalls) return [];
       if (!tFalls) return s.elseStatement ? this.finalValues(s.elseStatement, q, sets) : undefined;
       if (!eFalls) return this.finalValues(s.thenStatement, q, sets);
@@ -6649,7 +6309,7 @@ class Lowering {
   /** After `if (test) { x = rhs; }` (or the symmetric `else`), where the other branch leaves `x` alone so `facts` holds
    *  there, `x` in `rest` holds either what `facts` lets through or one of the assigned RHS values. */
   private refineAssigned(c: ts.IfStatement, rest: readonly ts.Statement[]): void {
-    const tFalls = exits(c.thenStatement).fall, eFalls = !c.elseStatement || exits(c.elseStatement).fall;
+    const tFalls = falls(c.thenStatement), eFalls = !c.elseStatement || falls(c.elseStatement);
     if (!tFalls || !eFalls) return;
     for (const dir of [false, true]) {
       const assignBranch = dir ? c.elseStatement : c.thenStatement;
@@ -6769,8 +6429,7 @@ class Lowering {
       if (rest.length && ts.isExpressionStatement(s)) this.refineWritten(s, rest);
       if (rest.length && ts.isIfStatement(s)) this.refineAssigned(s, rest);
       if (rest.length && ts.isWhileStatement(s)) {
-        const ex = exits(s.statement);
-        if (!ex.brk && ex.brkLabels.size === 0) {
+        if (![...ways(s.statement).keys()].some((k) => k.startsWith("break"))) {
           const bs = this.boundsOf(s.expression, false, [s.expression], rest);
           if (bs.length) this.bounds.push(...bs);
         }
@@ -6921,257 +6580,27 @@ class Lowering {
     }
   }
 
+  /** Is the variable assigned, and has it got something wherever the program reads it? Where it has not, or something else than an assignment names
+   *  it before (a function that reads it may be called at any time), what it holds first is undefined. */
   private definitelyAssigned(d: ts.VariableDeclaration, l: ts.VariableDeclarationList): boolean {
-    if ((l.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Let || d.initializer || !ts.isIdentifier(d.name)) return false;
-    if (this.generator !== undefined || this.waiting !== undefined) return false;
-    const stmt = l.parent;
-    if (!ts.isVariableStatement(stmt) || modified(stmt, K.ExportKeyword)) return false;
-    const scope = stmt.parent;
-    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return false;
-    const sym = this.checker.getSymbolAtLocation(d.name);
-    if (!sym || key(sym) !== d || !this.assigned.get(d)?.length) return false;
-    const stmtIdx = scope.statements.indexOf(stmt);
-    if (stmtIdx < 0) return false;
-
-    const readsOrCaptures = (n: ts.Node): boolean => {
-      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return false;
-      if (ts.isIdentifier(n)) {
-        const p = n.parent;
-        if (ts.isPropertyAccessExpression(p) && p.name === n) return false;
-        if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isAccessor(p)) && p.name === n) return false;
-        if ((ts.isBreakStatement(p) || ts.isContinueStatement(p) || ts.isLabeledStatement(p)) && p.label === n) return false;
-        return this.symbol(n) === sym;
-      }
-      return ts.forEachChild(n, (c) => readsOrCaptures(c) || undefined) === true;
+    if ((l.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Let || !ts.isIdentifier(d.name)) return false;
+    const stmt = l.parent, scope = stmt.parent, sym = this.checker.getSymbolAtLocation(d.name)!;
+    if (!ts.isVariableStatement(stmt) || modified(stmt, K.ExportKeyword) || !(ts.isBlock(scope) || ts.isSourceFile(scope))) return false;
+    const names = (n: ts.Node): boolean => (ts.isIdentifier(n) ? this.symbol(n) === sym : ts.forEachChild(n, names) === true);
+    // (a function declaration is there before what stands above it)
+    const early = (n: ts.Node): boolean => (ts.isFunctionDeclaration(n) ? names(n) : !isFunction(n) && ts.forEachChild(n, early) === true);
+    const at = scope.statements.indexOf(stmt), others = l.declarations.slice(l.declarations.indexOf(d) + 1);
+    if (early(scope) || [...scope.statements.slice(0, at), ...others].some(names)) return false;
+    let sure = true, some = false;
+    const look: Look = (n, before) => {
+      if (before) return true;
+      const e = bare((ts.isExpressionStatement(n) ? n.expression : n) as ts.Expression), gives = ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(bare(e.left)) && names(e.left) ? e.right : undefined;
+      if (names(gives ?? n)) sure = false;
+      some ||= gives !== undefined;
+      return gives !== undefined;
     };
-    // Later declarators in the same `let x, y = ...` list run before the next statement.
-    const declIdx = l.declarations.indexOf(d);
-    for (let i = declIdx + 1; i < l.declarations.length; i++) if (readsOrCaptures(l.declarations[i]!)) return false;
-    // Statements before `let x;` (and any hoisted function declaration anywhere in `scope`) may run before assignment.
-    for (let i = 0; i < stmtIdx; i++) if (readsOrCaptures(scope.statements[i]!)) return false;
-    const hasHoistedFnRef = (n: ts.Node): boolean => {
-      if (ts.isFunctionDeclaration(n) && n.body !== undefined) return readsOrCaptures(n.body) || n.parameters.some(readsOrCaptures);
-      if (isFunction(n) || ts.isClassLike(n)) return false;
-      return ts.forEachChild(n, (c) => hasHoistedFnRef(c) || undefined) === true;
-    };
-    if (hasHoistedFnRef(scope)) return false;
-
-    type DefState = {
-      ok: boolean;
-      fall: boolean;
-      fallDef: boolean;
-      brk: boolean;
-      brkDef: boolean;
-      cont: boolean;
-      brkLabels: Map<string, boolean>;
-      contLabels: ReadonlySet<string>;
-    };
-    const BAD: DefState = { ok: false, fall: true, fallDef: false, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() };
-    const norm = (def: boolean): DefState => ({ ok: true, fall: true, fallDef: def, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() });
-    const mergeLabels = (a: Map<string, boolean>, b: Map<string, boolean>): Map<string, boolean> => {
-      if (!a.size) return new Map(b);
-      if (!b.size) return new Map(a);
-      const out = new Map(a);
-      for (const [k, v] of b) out.set(k, (out.get(k) ?? true) && v);
-      return out;
-    };
-    const mergeDef = (a: DefState, b: DefState): DefState => {
-      if (!a.ok || !b.ok) return BAD;
-      return {
-        ok: true,
-        fall: a.fall || b.fall,
-        fallDef: (!a.fall || a.fallDef) && (!b.fall || b.fallDef),
-        brk: a.brk || b.brk,
-        brkDef: (!a.brk || a.brkDef) && (!b.brk || b.brkDef),
-        cont: a.cont || b.cont,
-        brkLabels: mergeLabels(a.brkLabels, b.brkLabels),
-        contLabels: unionSet(a.contLabels, b.contLabels),
-      };
-    };
-    const unwrapParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
-    const checkExpr = (e: ts.Expression, before: boolean): { ok: boolean; after: boolean } => {
-      if (before) return { ok: true, after: true };
-      const b = unwrapParens(e);
-      if (ts.isBinaryExpression(b) && b.operatorToken.kind === K.EqualsToken) {
-        const left = unwrapParens(b.left);
-        if (ts.isIdentifier(left) && this.symbol(left) === sym) {
-          const rhs = checkExpr(b.right, false);
-          return rhs.ok ? { ok: true, after: true } : { ok: false, after: false };
-        }
-      }
-      return readsOrCaptures(e) ? { ok: false, after: false } : { ok: true, after: false };
-    };
-    const checkList = (ss: readonly ts.Statement[], before: boolean): DefState => {
-      let cur = norm(before);
-      for (const s of ss) {
-        if (!cur.fall) break;
-        const st = checkStmt(s, cur.fallDef);
-        if (!st.ok) return BAD;
-        cur = {
-          ok: true,
-          fall: st.fall,
-          fallDef: st.fallDef,
-          brk: cur.brk || st.brk,
-          brkDef: (!cur.brk || cur.brkDef) && (!st.brk || st.brkDef),
-          cont: cur.cont || st.cont,
-          brkLabels: mergeLabels(cur.brkLabels, st.brkLabels),
-          contLabels: unionSet(cur.contLabels, st.contLabels),
-        };
-      }
-      return cur;
-    };
-    const checkStmt = (s: ts.Statement, before: boolean): DefState => {
-      if (before) {
-        const e = exits(s);
-        return {
-          ok: true,
-          fall: e.fall,
-          fallDef: true,
-          brk: e.brk,
-          brkDef: true,
-          cont: e.cont,
-          brkLabels: new Map([...e.brkLabels].map((k) => [k, true])),
-          contLabels: e.contLabels,
-        };
-      }
-      switch (s.kind) {
-        case K.ReturnStatement:
-        case K.ThrowStatement: {
-          const expr = (s as ts.ReturnStatement | ts.ThrowStatement).expression;
-          if (expr && readsOrCaptures(expr)) return BAD;
-          return { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set() };
-        }
-        case K.BreakStatement: {
-          const lbl = (s as ts.BreakStatement).label;
-          return lbl
-            ? { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map([[lbl.text, false]]), contLabels: new Set() }
-            : { ok: true, fall: false, fallDef: true, brk: true, brkDef: false, cont: false, brkLabels: new Map(), contLabels: new Set() };
-        }
-        case K.ContinueStatement: {
-          const lbl = (s as ts.ContinueStatement).label;
-          return lbl
-            ? { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: false, brkLabels: new Map(), contLabels: new Set([lbl.text]) }
-            : { ok: true, fall: false, fallDef: true, brk: false, brkDef: true, cont: true, brkLabels: new Map(), contLabels: new Set() };
-        }
-        case K.Block:
-          return checkList((s as ts.Block).statements, false);
-        case K.ExpressionStatement: {
-          const r = checkExpr((s as ts.ExpressionStatement).expression, false);
-          return r.ok ? norm(r.after) : BAD;
-        }
-        case K.IfStatement: {
-          const c = s as ts.IfStatement;
-          if (readsOrCaptures(c.expression)) return BAD;
-          return mergeDef(checkStmt(c.thenStatement, false), c.elseStatement ? checkStmt(c.elseStatement, false) : norm(false));
-        }
-        case K.SwitchStatement: {
-          const sw = s as ts.SwitchStatement;
-          if (readsOrCaptures(sw.expression)) return BAD;
-          const clauses = sw.caseBlock.clauses;
-          for (const c of clauses) if (ts.isCaseClause(c) && readsOrCaptures(c.expression)) return BAD;
-          const hasDefault = clauses.some(ts.isDefaultClause);
-          const cs = clauses.map((c) => checkList(c.statements, false));
-          if (cs.some((c) => !c.ok)) return BAD;
-          const anyBrk = cs.some((c) => c.brk);
-          const lastFalls = clauses.length === 0 || cs[cs.length - 1]!.fall;
-          let brkLabels = new Map<string, boolean>(), contLabels: ReadonlySet<string> = new Set(), anyCont = false;
-          for (const c of cs) {
-            anyCont ||= c.cont;
-            brkLabels = mergeLabels(brkLabels, c.brkLabels);
-            contLabels = unionSet(contLabels, c.contLabels);
-          }
-          const fall = !hasDefault || anyBrk || lastFalls;
-          const fallDef = hasDefault && (!anyBrk || cs.every((c) => !c.brk || c.brkDef)) && (!lastFalls || (clauses.length > 0 && cs[cs.length - 1]!.fallDef));
-          return { ok: true, fall, fallDef: !fall || fallDef, brk: false, brkDef: true, cont: anyCont, brkLabels, contLabels };
-        }
-        case K.TryStatement: {
-          const t = s as ts.TryStatement;
-          const tv = checkStmt(t.tryBlock, false);
-          const tc = t.catchClause ? mergeDef(tv, checkStmt(t.catchClause.block, false)) : tv;
-          if (!tc.ok) return BAD;
-          if (!t.finallyBlock) return tc;
-          const f = checkStmt(t.finallyBlock, false);
-          if (!f.ok) return BAD;
-          if (!f.fall) return f;
-          const brkLabels = new Map<string, boolean>();
-          for (const [k, v] of tc.brkLabels) brkLabels.set(k, v || f.fallDef);
-          for (const [k, v] of f.brkLabels) brkLabels.set(k, (brkLabels.get(k) ?? true) && v);
-          return {
-            ok: true,
-            fall: tc.fall,
-            fallDef: !tc.fall || tc.fallDef || f.fallDef,
-            brk: tc.brk || f.brk,
-            brkDef: (!tc.brk || tc.brkDef || f.fallDef) && (!f.brk || f.brkDef),
-            cont: tc.cont || f.cont,
-            brkLabels,
-            contLabels: unionSet(tc.contLabels, f.contLabels),
-          };
-        }
-        case K.ForStatement: {
-          const f = s as ts.ForStatement;
-          if ((f.initializer && readsOrCaptures(f.initializer)) || (f.condition && readsOrCaptures(f.condition)) || (f.incrementor && readsOrCaptures(f.incrementor))) return BAD;
-          const b = checkStmt(f.statement, false);
-          if (!b.ok) return BAD;
-          const endless = f.condition === undefined || isAlwaysTrue(f.condition);
-          const fall = !endless || b.brk;
-          return { ok: true, fall, fallDef: !fall || (endless && b.brkDef), brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
-        }
-        case K.WhileStatement: {
-          const w = s as ts.WhileStatement;
-          if (readsOrCaptures(w.expression)) return BAD;
-          const b = checkStmt(w.statement, false);
-          if (!b.ok) return BAD;
-          const endless = isAlwaysTrue(w.expression);
-          const fall = !endless || b.brk;
-          return { ok: true, fall, fallDef: !fall || (endless && b.brkDef), brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
-        }
-        case K.DoStatement: {
-          const d2 = s as ts.DoStatement;
-          const b = checkStmt(d2.statement, false);
-          if (!b.ok || readsOrCaptures(d2.expression)) return BAD;
-          const endless = isAlwaysTrue(d2.expression);
-          const fall = b.brk || (!endless && (b.fall || b.cont));
-          const fallDef = (!b.brk || b.brkDef) && (endless || (!b.cont && (!b.fall || b.fallDef)));
-          return { ok: true, fall, fallDef: !fall || fallDef, brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
-        }
-        case K.ForInStatement:
-        case K.ForOfStatement: {
-          const f = s as ts.ForInStatement | ts.ForOfStatement;
-          if (readsOrCaptures(f.initializer) || readsOrCaptures(f.expression)) return BAD;
-          const b = checkStmt(f.statement, false);
-          if (!b.ok) return BAD;
-          return { ok: true, fall: true, fallDef: false, brk: false, brkDef: true, cont: false, brkLabels: b.brkLabels, contLabels: b.contLabels };
-        }
-        case K.LabeledStatement: {
-          const lb = s as ts.LabeledStatement, name = lb.label.text, e = checkStmt(lb.statement, false);
-          if (!e.ok) return BAD;
-          const brokeHere = e.brkLabels.has(name), brokeDef = e.brkLabels.get(name) ?? true;
-          const contHere = e.contLabels.has(name) && !isEndlessLoop(lb.statement);
-          const fall = e.fall || brokeHere || contHere;
-          const fallDef = (!e.fall || e.fallDef) && (!brokeHere || brokeDef) && !contHere;
-          const brkLabels = new Map(e.brkLabels);
-          brkLabels.delete(name);
-          return { ok: true, fall, fallDef: !fall || fallDef, brk: e.brk, brkDef: e.brkDef, cont: e.cont, brkLabels, contLabels: dropLabel(e.contLabels, name) };
-        }
-        case K.EmptyStatement:
-        case K.DebuggerStatement:
-        case K.VariableStatement:
-        case K.FunctionDeclaration:
-        case K.ClassDeclaration:
-        case K.InterfaceDeclaration:
-        case K.TypeAliasDeclaration:
-        case K.EnumDeclaration:
-        case K.ImportDeclaration:
-        case K.ExportDeclaration:
-        case K.ModuleDeclaration:
-        case K.ImportEqualsDeclaration:
-        case K.NamespaceExportDeclaration:
-          return readsOrCaptures(s) ? BAD : norm(false);
-        default:
-          return BAD;
-      }
-    };
-    return checkList(scope.statements.slice(stmtIdx + 1), false).ok;
+    waysOfAll(scope.statements.slice(at + 1), false, look);
+    return sure && some;
   }
 
   private declarations(l: ts.VariableDeclarationList): void {
@@ -7261,7 +6690,7 @@ class Lowering {
       if (!before) begin = i;
       const own: Facts = ts.isCaseClause(c) ? this.tag(s.expression, c.expression, true) : cases.reduce<Facts>((l, x) => both(l, this.tag(s.expression, x.expression, false)), new Map()), facts = before ? either(before, own) : own;
       this.under(facts, [s.expression, ...cases.map((x) => x.expression)], clauses.slice(begin).flatMap((x) => [...x.statements]), () => this.block(c.statements, known), [...c.statements]);
-      before = exitsAll(c.statements).fall ? facts : undefined;
+      before = waysOfAll(c.statements).has("") ? facts : undefined;
     }
   }
 }

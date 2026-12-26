@@ -658,6 +658,8 @@ export function keysOf(i: AVal): string[] | undefined {
   return i[0] === "const" ? [i[2]] : undefined;
 }
 export const bag = (a: AVal): boolean => a[0] === "inst" || a[0] === "proto" || a[0] === "obj" || a[0] === "cls" || a[0] === "fn";
+/** Is all that stands under its own names told of it? Not of what comes from outside, of the library's own, nor of an array of numbers. */
+export const told = (a: AVal): boolean => bag(a) || a[0] === "arr" || a[0] === "typed";
 /** No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) */
 export const noThing = (a: AVal): boolean => a[0] === "undef" || a[0] === "null" || a[0] === "const" || a[0] === "prim";
 /** May `super` be read there, and called, for another thing? */

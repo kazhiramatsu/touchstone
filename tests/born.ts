@@ -1,0 +1,106 @@
+// What an instance is born with (`born` in src/lower.ts: the fields that have their values before any code can look at it), held
+// to random classes that hand their `this` on while they are made: to classes that only keep it, and to such that do not. What
+// can be seen, and when, is what Node shows.
+import ts from "typescript";
+import { load } from "../src/check.ts";
+import { lower } from "../src/lower.ts";
+import { Random } from "./programs.ts";
+
+/** At run time `look(x)` looks at `x` and at all that is found from there, `r(o.k)` reads, `c()` is a choice, and what is put on
+ *  `G` anybody finds. */
+const HEAD = `const c = () => Math.random() < 0.5, v = () => 1, r = (x) => 1, look = (x) => 1, G = { };\n`;
+
+/** Some classes that keep what they are given (H), and some whose instances are looked at (O). */
+function classes(r: Random, n: number): string {
+  const some = (all: readonly string[], most: number): string => Array.from({ length: r.below(most + 1) }, () => r.pick(all)).join(" ");
+  const own = ["a", "b", "d"].map((k) => `${k}${n}`), f = (): string => r.pick(own), m = (): string => r.pick([`m${n}`, `n${n}`]);
+  const helpers = Array.from({ length: 1 + r.below(3) }, (_, i) => `H${n}_${i}`), owners = Array.from({ length: 1 + r.below(3) }, (_, i) => `O${n}_${i}`);
+  // (one class above some of both, so that a constructor calls the same method of two things)
+  const shared = r.below(3) === 0 ? `K${n}` : undefined, method = (k: string): string => `${k}(${r.pick(["", "", "", `z = r(this.${f()})`, "z = 1", "z = look(this)"])}) { c(); ${some([`r(this.${f()});`, `r(this.${f()});`, `this.${m()}();`, "look(this);", "c();", "arguments;", `(() => r(this.${f()}))();`, `this.${f()} = 1;`, `r({ arguments: 1 });`, `super.${m()}?.();`, "(class { });", `delete this.${f()};`, `{ const { ${f()} } = this; }`], 2)} return 1; }`;
+  // ----- what keeps
+  const within = (i: number): string => {
+    const x = r.pick(["x", "x", "x", "y"]), other = helpers[r.below(i + 1)]!;
+    const store = r.pick([x, x, x, x, `(${x})`, "1", "v()", `() => look(${x})`, `() => 1`, `r(${x}.${f()})`, `new ${other}(${x})`, `new ${other}(1, ${x})`, `new ${other}(() => look(${x}))`, `[${x}]`, `{ ${x} }`, `c() && ${x}`, `${x}.${f()} = 1`]);
+    if (r.below(5) > 1) return `this.${r.pick(["p", "q"])} = ${store};`;
+    if (shared && r.below(3) === 0) return r.pick([`this.${f()} = 1;`, `[this.${m()}(), ${x}.${m()}()];`, `[${x}.${m()}(), this.${m()}()];`]);
+    return r.pick([`look(${x});`, `r(${x}.${f()});`, `${x}.${f()} = 1;`, `${x}.${m()}();`, `${x}();`, `G.p = ${x};`, `look(arguments[0]);`, "look(this);", "G.p = this;", `{ const z = ${x}; look(z); }`, `{ const z = { ${x} }; look(z); }`,
+      `if (c()) this.p = ${x};`, `if (c()) look(${x});`, `delete ${x}.${f()};`, `${x}?.${m()}();`, `[${x}.${f()}] = [1];`, `for (${x}.${f()} of [1]);`, `${x}.${f()}++;`, `${x} = 1;`, "return G;", "return;", `(() => look(${x}))();`, "c();", "r(1);"]);
+  };
+  const keeping = helpers.map((name, i) => {
+    const up = i > 0 && r.below(3) === 0 ? helpers[r.below(i)]! : r.below(2) ? shared : undefined, members: string[] = [];
+    if (r.below(4) === 0) members.push(r.pick([`p;`, `q = 1;`, `q = v();`, `q = look(this);`, `q = () => look(this);`, `set p(x) { look(x); }`, `set q(x) { look(this); }`, `["w" + v()] = 1;`, `accessor q = 1;`, `static q = 1;`]));
+    if (!up || r.below(3)) {
+      const first = r.pick(["x", "x", "x", "x", "x", "x = 1", "readonly p", "...x", "{ x }"]), params = [/^(?:readonly|\.\.\.)/.test(first) ? first : `${first}`, ...(first.startsWith("...") ? [] : [r.pick(["y", "y", "y = 1", "y = look(x)", "y = x", "readonly q", "...y"])])];
+      const text = Array.from({ length: 1 + r.below(3) }, () => within(i)).join(" ").replace(/\bx\b/g, first === "readonly p" ? "p" : "x").replace(/\by\b/g, params[1] === "readonly q" ? "q" : "y");
+      members.push(`constructor(${params.join(", ")}) { ${up ? `${r.below(6) ? "" : "c(); "}super(${r.pick(["", "x", "1, x", "() => look(x)", "() => look(this)", "y", "x, y", "...[x]"]).replace(/\bx\b/g, first === "readonly p" ? "p" : "x").replace(/\by\b/g, params[1] === "readonly q" ? "q" : params[1] ? "y" : "x")}); ` : ""}${text} }`);
+    }
+    return r.below(12) ? `class ${name}${up ? ` extends ${up}` : ""} { ${members.join(" ")} }` : `const ${name} = class${up ? ` extends ${up}` : ""} { ${members.join(" ")} };`;
+  });
+  // ----- what is looked at
+  const given = (): string => Array.from({ length: 1 + r.below(2) }, () => r.pick(["this", "this", "this", "(this)", "() => look(this)", `() => r(this.${f()})`, "1", "v()", `r(this.${f()})`, "...[this]", `new ${r.pick(helpers)}(this)`, "[this]"])).join(", ");
+  const value = (): string => r.pick(["v()", "v()", "1", "this", "(this)", "() => look(this)", "function () { look(this); }", `new ${r.pick(helpers)}(${given()})`, `new ${r.pick(helpers)}(${given()})`, `new ${r.pick(helpers)}(${given()})`, `r(this.${f()})`, `this.${m()}()`, "[this]", "c() ? this : 1", "look(this)"]);
+  const step = (depth: number): string => {
+    if (r.below(3)) return `this.${f()} = ${value()};`;
+    if (depth < 2 && r.below(2)) return r.pick([() => `if (c()) { ${steps(depth + 1)} } else { ${steps(depth + 1)} }`, () => `if (c()) ${step(depth + 1)}`, () => `{ ${steps(depth + 1)} }`, () => `if (r(this.${f()})) { ${steps(depth + 1)} }`, () => `for (let i = 0; i < 2; i++) { ${steps(depth + 1)} }`])();
+    return r.pick([`this.${m()}();`, `this.${m()}();`, `(this.${m()})();`, `this.${m()}?.();`, `r(this.${f()});`, "look(this);", "if (c()) return;", "if (c()) throw 1;", `this[${JSON.stringify(f())}] = 1;`, "c();", `this.${m()}\`\`;`, `super.${m()}?.();`, "G.p = this;", `this.${m()} = () => look(this);`]);
+  };
+  const steps = (depth: number): string => Array.from({ length: 1 + r.below(3) }, () => step(depth)).join(" ");
+  const looked = owners.map((name, i) => {
+    const up = i > 0 && r.below(2) ? owners[r.below(i)]! : r.below(2) ? shared : undefined, members: string[] = [];
+    for (const k of own) if (r.below(4) === 0) members.push(r.pick([`${k};`, `${k} = ${value()};`, `${k} = v();`, `static ${k} = 1;`]));
+    if (r.below(12) === 0) members.push(r.pick([`set ${f()}(x) { look(this); }`, `get ${f()}() { return 1; } set ${f()}(x) { }`, `["w" + v()]() { }`, `static { look(this); }`]));
+    for (const k of [`m${n}`, `n${n}`]) if (r.below(5) < 2) members.push(`${r.pick(["", "", "", "", "", "", "", "async ", "*", "static "])}${method(k)}`);
+    if (r.below(8)) {
+      const property = r.below(5) === 0 ? r.pick([`readonly ${f()} = 1`, `readonly ${f()} = 1`, `readonly m${n} = () => 1`]) : "z = 1";
+      members.push(`constructor(${property}) { ${up ? `${r.below(6) ? "" : `this.${m()}(); `}super(${r.pick(["", "", "v()", "() => look(this)", "z"]).replace("z", property === "z = 1" ? "z" : "")}); ` : ""}${steps(0)} }`);
+    }
+    return `class ${name}${up ? ` extends ${up}` : ""} { ${members.join(" ")} }`;
+  });
+  return [...(shared ? [`class ${shared} { ${method(`m${n}`)} ${method(`n${n}`)} }`] : []), ...keeping, ...looked, ...owners.map((o) => `look(new ${o}());`)].join("\n");
+}
+
+/** What Node shows: of which class an instance was seen without a field that it is born with, and which. */
+function seen(text: string, born: ReadonlyMap<string, readonly string[]>, r: Random): string | undefined {
+  // (a parameter that is a property, as TypeScript writes it. A field that is only declared holds NONE at first, so that it is told
+  // from one that was given undefined; what is deleted is followed elsewhere; and an async function runs at once like any other)
+  const js = ts.transpile(text, { target: ts.ScriptTarget.ES2022, useDefineForClassFields: true }).replace(/\br\((\w+)\.(\w+)\)/g, 'r($1, "$2")').replace(/^(\s+)([abdpq]\d*);$/gm, "$1$2 = NONE;")
+    .replace(/\bdelete (\w+)\.(\w+)/g, 'gone($1, "$2")').replace(/^(\s+)async /gm, "$1"), NONE = {}, deleted = new WeakMap<object, Set<string>>(), names = [...text.matchAll(/^(?:class|const) (\w+)/gm)].map(([, name]) => name!), of = new Map<object, string>();
+  let wrong: string | undefined, depth = 0, steps = 0;
+  const lacks = (o: object, ks?: readonly string[]): void => {
+    const name = of.get(Object.getPrototypeOf(o) as object), all = name === undefined ? [] : born.get(name) ?? [];
+    for (const k of ks?.filter((x) => all.includes(x)) ?? all) if (!deleted.get(o)?.has(k) && (Object.getOwnPropertyDescriptor(o, k) ?? { value: NONE }).value === NONE) wrong ??= `${name} is not born with ${k}`;
+  };
+  const look = (x: unknown): number => {
+    const all = new Set<unknown>([x]);
+    if (++steps > 1000) throw steps;
+    depth++;
+    try {
+      if (depth < 4) for (const o of all) {
+        if (o === null || (typeof o !== "object" && typeof o !== "function") || o === G || names.includes((o as Function).name)) continue;
+        if (typeof o === "function") { try { (o as () => void)(); } catch { } } else lacks(o);
+        for (const d of Object.values(Object.getOwnPropertyDescriptors(o))) all.add(d.value);
+      }
+    } finally { depth--; }
+    return 1;
+  };
+  const G = { set p(x: unknown) { look(x); }, set q(x: unknown) { look(x); } };
+  let made: [string, new () => object][] = [];
+  const gone = (o: object, k: string): boolean => { deleted.set(o, (deleted.get(o) ?? new Set()).add(k)); return Reflect.deleteProperty(o, k); };
+  const start = `const [c, v, r, look, G, tell, NONE, gone] = given;\n${js.replace(/^look\(new .*$/gm, "")}\ntell([${names.map((x) => `[${JSON.stringify(x)}, ${x}]`).join(", ")}]);`;
+  new Function("given", start)([() => { if (++steps > 1000) throw steps; return r.below(2) === 0; }, () => 1, (o: unknown, k?: string) => { if (k !== undefined && typeof o === "object" && o !== null) lacks(o, [k]); return 1; }, look, G, (all: typeof made) => { made = all; for (const [name, f] of all) of.set(f.prototype as object, name); }, NONE, gone]);
+  for (const [name, f] of made) if (name.startsWith("O")) for (let i = 0; i < 24 && wrong === undefined; i++) { depth = steps = 0; try { look(new f()); } catch { } }
+  return wrong;
+}
+
+/** So many fields are the instances born with, in all. Where that is less, the lowering has got more careful than it was; where
+ *  it is more, it sees more. Is it meant? */
+const BORN = 1595;
+export function wrongBorn(from = 1, many = 500): string[] {
+  const r = new Random(from), texts = Array.from({ length: many }, (_, n) => classes(r, n)), { program, source } = load("born.ts", HEAD + texts.join("\n")), made = lower(program, source), born = new Map<string, readonly string[]>(), wrong: string[] = [];
+  for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) || ts.isVariableDeclaration(n.parent)) born.set((ts.isClassDeclaration(n) ? n : n.parent as ts.VariableDeclaration).name!.getText(source), made.program.classes[id]!.born);
+  for (const t of texts) { const w = seen(t, born, r); if (w !== undefined) wrong.push(`${w}:\n${t}`); }
+  const all = [...born].reduce((s, [, ks]) => s + ks.length, 0);
+  if (from === 1 && all !== BORN) wrong.push(`the instances are born with ${all} fields, not ${BORN}`);
+  return wrong;
+}
+if (process.argv[1]?.endsWith("/born.ts")) { const w = wrongBorn(Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 500)); console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 6).join("\n\n")); }

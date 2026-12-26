@@ -5937,7 +5937,7 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       exact ih b elem w (mem_set (List.all_eq_true.mp hS b hb)) hnb
     | tuple elems rest =>
       simp only [hty, Bool.and_eq_true, List.all_eq_true] at hs ⊢
-      obtain ⟨⟨hsh, hany⟩, hfields⟩ := hs
+      obtain ⟨⟨⟨hsh, hany⟩, hfields⟩, hgone⟩ := hs
       have hshape : (∃ len a n j, v = .arr len a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true) := by
         cases a <;> simp only [Bool.false_eq_true] at hsh
         · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
@@ -5968,7 +5968,7 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
                 rw [cat_eq] at hb
                 have hbeq : a.sort.isArr = false := by simpa using hne
                 exact Or.inr (by simpa [hbeq] using hb)
-      refine ⟨hshape, fun i t w hi hf => ?_, fun k w hk hno hf => ?_⟩
+      refine ⟨hshape, fun i t w hi hf => ?_, fun k w hk hno hf => ?_, fun harr i t hi hr => ?_⟩
       · obtain ⟨b, hnb, hmem⟩ := field_mem (names_index i) hf
         rcases hmem with ⟨S, hS, hb⟩ | hb
         · have h := hfields (toString i, S) hS
@@ -6001,6 +6001,18 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
           cases hrest : rest with
           | none => rw [hrest] at h; cases h.2
           | some r => rw [hrest] at h; exact ih b r w (mem_set h.2) hnb
+      · have h := hgone (t, i) (List.mem_zipIdx_iff_getElem?.mpr (by simpa using hi))
+        have hl : lacks p c a i = true := by
+          unfold lacks
+          rw [hnv.sort, harr, Bool.true_and]
+          cases hra : readAll p c a (toString i) with
+          | none => rfl
+          | some S =>
+            obtain ⟨b, hb, hnb⟩ := covered hc hr a hnv S hra
+            have hbs := hnb.sort; cases b <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hbs
+            exact List.contains_iff_mem.mpr hb
+        simp only [hl, Bool.not_true, Bool.false_or] at h
+        exact ih .undef t .undef (mem_set h) names_undef
     | obj props idx =>
       simp only [hty, Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at hs ⊢
       obtain ⟨⟨⟨⟨hnu, hnn⟩, hsub⟩, hprops⟩, hidx⟩ := hs
@@ -6047,7 +6059,10 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       · cases idx with
         | none => trivial
         | some it =>
-          intro k w hf
+          simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hidx
+          obtain ⟨⟨hthing, htold⟩, hidx⟩ := hidx
+          rw [hnv.sort] at hthing htold
+          refine ⟨hthing, htold, fun k w hf => ?_⟩
           have hcov := covered hc hf
           have hf' := hcov.2
           rw [← hnv.name (keeps_ne_prim hcov.1)] at hf'

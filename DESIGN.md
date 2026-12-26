@@ -1445,9 +1445,16 @@ if it is for every depth. `lowerType` writes the types of TypeScript in it, and 
   (`looseTy`) and what all of it would be (`Lowered.whole`). If the first is proved and the second is not, the answer is "in part":
   a text with a pattern, an unnamed symbol, a type of the library's that nobody can tell by its making, a type that goes on
   without an end (`interface N<T> { next: N<N<T>> }`, past three times; and past two hundred where several name each other).
+- **What a tuple's type names has to be there.** An array that may lack an element (`[] as any` for a `[number, number]`, or one that
+  is popped) has undefined under that index, and is asked for that. Until 2026-12-26 only what was there was asked, and such an
+  array was wrongly "proved"; the read of the element was open, so nothing behind it was.
+- **An index signature asks for a thing.** `"s"` and `1` are no `{ [k: string]: T }`, though they keep nothing that speaks against it; of
+  an object from outside, of the library's own, or of an array of numbers nobody knows what stands under its names, so it is one only
+  where T is `any`. (Before, each of these was wrongly "proved" too.)
 - **A function type asks for a function.** What the function is given and gives is asked where it is called: for what comes
   of the call there is a goal at each call whose signature says more than the function does (`answer`). To call every function
   once for each of its types instead showed calls that no program makes, and spoiled what the function stored.
+- **`-1` is a constant** like `1`, and so are `~5` and `-2n`. (`-0` is only some number: its text would be that of `0`.)
 - **`typeof x` is one of eight texts**, so `typeof x === "strng"` lets nothing through.
 - **Only a test for a value makes a function one whose calls are told apart** (`tells`). With null and undefined apart nearly every
   function tests for something, and tsc-ts had more contexts than there was room for.
@@ -1458,6 +1465,10 @@ if it is for every depth. `lowerType` writes the types of TypeScript in it, and 
 with values that are of the parameters' types and nothing more is known of (`typed` in the rules), reads every property and
 goes on with what it finds, stores what its type allows, puts into arrays, maps and sets, extends each class, also with methods
 of its own that keep to the types above them, and gives functions for functions. A stranger's function calls what it was given.
+Strangers store in the elements of a tuple as well, behind its named ones too, and under any name where there is an index
+signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
+`[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
+elements that its type names. (`pair.reverse()`, which TypeScript lets through, breaks that promise.)
 What this does not do, and so assumes: that one object is handed over under two types that do not agree. TypeScript lets a
 `string[]` be a `(string | number)[]`, and whoever keeps both may break any promise that a library makes about it. That is a
 limit of the types and not of the search. A method that is found in an object from outside is code that nobody has read.
@@ -1572,21 +1583,21 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
 - **Definite assignment (`definitelyAssigned`) and straight-line write/init refinement (`refineWritten`, `refineInitialized`).** For an
   uninitialized local `let x: T;` (never `var`, exported, generator, or `async`), `definitelyAssigned` checks syntactically that every
   control-flow path assigns `x` before any read or closure capture (ignoring TypeScript's `!` and definite-assignment checks) and omits
-  the initial `undefined`. After a straight-line `x = rhs;` (`refineWritten`) or initialized `let x = rhs;` with later reassignments
+  the initial `undefined`. (A variable that nobody assigns at all keeps it.) After a straight-line `x = rhs;` (`refineWritten`) or initialized `let x = rhs;` with later reassignments
   (`refineInitialized`), `x` is narrowed to `rhs` until the next assignment (`holds`).
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
 
-- **Constructor `born` fields after stowing `this` and across `if`/`else` (`born`, `stowsOnly`, `strictClass`).** In `born()`,
-  storing `this` into a non-accessor field directly (`this.self = this`), via an arrow/function expression (`cb = () => ...`), or
-  via `new Helper(..., this, ...)` continues tracking subsequent fields as born when `strictClass` resolves `Helper` to a single
-  unreassigned class and `stowsOnly` (recursively up to depth 8, cycle-checked, checking superclasses, field initializers,
-  parameter properties, setters, `arguments`, and `return <expr>`) verifies that `Helper` only stows the tainted arguments into
-  its own non-accessor fields (and only reads already-born, non-stowed, non-accessor fields of the owner) without escaping `Helper`'s
-  `this` or any tainted argument. Stowed field names propagate to subclasses (`bornOf.stowed`) and any subsequent read of a stowed
-  field ends `whole`. Exhaustive `if`/`else` branches in constructors also intersect the fields definitely assigned before any escape
-  on both branches.
+- **Which fields each instance has before any code can look at it (`born`).** `constructing` goes through a constructor as it runs: the one
+  above, the fields, the statements, each branch of an `if` by itself. A field that is stored counts as long as what is being
+  made (`Growing`) goes nowhere. It may be stored in one of its own fields, by itself, inside a function, or handed to a `new` of a
+  class that is known (`strictClass`) and whose constructor, looked at in the same way with what it is given, only stores it as
+  well (`onlyKeeps`). Such a field is `holding`: it may be given on, and not read. Everything else that names the thing has to be
+  `harmless`: a read of a field that is there, a store, or a call of a method that does no more itself (`harmlessMethod`; that no class
+  can have got another method under the name is asked at the end, and otherwise all of it is done again without). This was
+  three analyses that each asked part of it in its own words; two hundred of their conditions could be changed without a test
+  seeing it, and most decided nothing.
 - **In-bounds array writes without holes (`setIndex` `inBounds`, `matchWriteBound`, `boundedWrites`).** Writing `xs[i] = v` where
   lowering proves `0 <= i <= xs.length` (`0`, `xs.length`, `xs.length - k`, loop `i < xs.length` / `i <= xs.length`, or `minLen`
   including dense literals and break-free `while` exit bounds) and `settle()` verifies that no interfering effect changed the array
@@ -1609,15 +1620,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
     when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
     place so deep helper calls do not trip the 64-guard fallback limit.
-- **`Map`/`Set` stored-`undefined` cause tracing, safe constructor helper calls, strict-mode property write narrowing, and guarded accessor summaries (`slotOrigin`, `safeBornMethod`, `refineWritten`, `guardedBy`).**
+- **`Map`/`Set` stored-`undefined` cause tracing, strict-mode property write narrowing, and guarded accessor summaries (`slotOrigin`, `refineWritten`, `guardedBy`).**
   - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
     recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so
     `route()` and `passed()` trace `for (const [k, v] of m)` / `m.keys()` / `m.values()` / `for (const x of s)` loops back to the
     upstream `undefined` cause without altering the certificate.
-  - Constructor `born()` allows `this.m(...)` via `safeBornMethod()` when `protoSafe()` holds (rolled back at end of lowering if not,
-    and re-checked against reachable `index` on classes in `mistaken()` via `bornProtoCheck`/`protoIndexed` when `"prototype"` is unmade),
-    no subclass/ancestor overrides, shadows, or computes `m`, and `m`'s parameter defaults and body (depth <= 4, cycle-checked) never
-    escape `this` and only read already-born, non-stowed, non-accessor fields (or recursively safe `this.m2(...)`, never optional calls).
   - In syntactically guaranteed strict scopes (`isStrictScope`: inside a `class`, an actual ES module with `import`/`export`, or a
     `"use strict"` directive), `refineWritten()` narrows straight-line 1-level `this.p = rhs` / `x.p = rhs` writes (excluding accessors,
     `everywhere`, indexed names, `"stack"`, `"prototype"`, `functionMembers`, `arrayMembers`, and `objectMembers`) using `holds(b, [s], rest)`
@@ -1636,12 +1643,32 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     and places receiving non-numbers or unexpected `undefined`/`null` remain `open`. Keeping `whole: false` preserves soundness in
     `--library` mode (`contract()`), where external TypeScript callers may pass any `number` to a numeric enum parameter.
 
+### Random programs held to Node
+
+The mutation run of 2026-12-26 (since 39a4755) left 1,912 faults that no test sees, 1,713 of them in `src/lower.ts`: conditions of the
+narrowings above, for each of which one would have to think of the program that needs it. So the tests that see them now make their
+programs at random, run them, and compare: a place that has got a wrong value has to be open, and one that was reached may not be "never
+reached". Each also says how many of the places that got nothing wrong are proved, for one seed: a fault that only makes the answer
+less precise shows there.
+
+| | what is made | what it is held to |
+|---|---|---|
+| `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
+| `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks | what stands at the place |
+| `tests/types.ts` | types and values | whether the value is of the type |
+| `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
+
+They found four wrong answers: what strangers store in tuples and under index signatures, the tuples without their elements and the
+texts for index signatures (above), and two faults of the rewriting while it was being written. `tests/unseen.ts` asks of the faults that
+a mutation run has left which of them given programs show.
+
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-25): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 39 seconds with
-2.6 GB. For all its types (`--tested-casts`) it has 198,726 goals: 153,129 proved, 3,933 in part, 8,353 never reached, 29,566 open from 4,328 causes, and
-3,745 tested, in 43 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,466 lines, its rules, tables and the form of programs 2,429, the proof 6,121.
+Where it stands (2026-12-26): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 39 seconds with
+2.6 GB. For all its types (`--tested-casts`) it has 198,726 goals: 153,137 proved, 3,929 in part, 8,353 never reached, 29,562 open from 4,324 causes, and
+3,745 tested, in 43 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,472 lines, its rules, tables and the form of programs 2,439, the proof 6,142.
 
 ## Others
 

@@ -229,7 +229,7 @@ Large programs are possible where their casts are taken for tests. A TypeScript 
 asked for its classes (`--classes`) nothing is open (125,681 goals), and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
 everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`) it has 198,726 goals in 43 seconds with 2.4 GB:
-153,129 proved, 3,933 in part, 8,353 never reached, 29,566 open from 4,328 causes, and 3,745 tested (down from 40,020 open from 8,002 causes).
+153,137 proved, 3,929 in part, 8,353 never reached, 29,562 open from 4,324 causes, and 3,745 tested (down from 40,020 open from 8,002 causes).
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

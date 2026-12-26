@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, upper } from "./tables.ts";
+import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -602,6 +602,8 @@ class Prover {
         for (const b of bs) { const S = readSet(b, k); if (!S) return undefined; out.push(...S); }
         return out;
       };
+      /** May the array have nothing under this index? */
+      const lacks = (a: AVal, i: number): boolean => a[0] === "arr" && readAll(a, String(i))?.some((w) => w[0] === "undef") !== false;
       const allowedStep = (ok: (b: AVal, t: number) => boolean, tid: number, a: AVal): boolean => {
         const t = this.t.tyOf(tid), v = idOf(a);
         switch (t[0]) {
@@ -628,7 +630,7 @@ class Prover {
           }
           case "tuple": {
             const shape = a[0] === "arr" || (a[0] === "typed" && this.t.subTy(a[1], tid));
-            if (!shape) return false;
+            if (!shape || !t[1].every((et, i) => !lacks(a, i) || ok(["undef"], et))) return false;
             if (v < 0) return true;
             const any = a[0] === "arr" ? elemsOf(v) : [...elemsOf(v), ...numberedOf(v)];
             if (!any.every((w) => t[1].every((et) => ok(cert.vals[w]!, et)) && (t[2] !== null && ok(cert.vals[w]!, t[2])))) return false;
@@ -657,8 +659,10 @@ class Prover {
               });
             });
             if (!propsOk) return false;
-            if (t[2] === null || v < 0) return true;
+            if (t[2] === null) return true;
             const it = t[2];
+            if (noThing(a) || (!told(a) && this.t.tyOf(it)[0] !== "any")) return false;
+            if (v < 0) return true;
             return elemsOf(v).every((w) => ok(cert.vals[w]!, it)) && fieldsOf(v).every(([, S]) => S.every((w) => ok(cert.vals[w]!, it)));
           }
           case "fn":
@@ -678,8 +682,8 @@ class Prover {
             return ws.map((w): [AVal, number] => [cert.vals[w]!, t[1]]);
           }
           case "tuple": {
-            if (v < 0) return [];
-            const out: [AVal, number][] = [];
+            const out = t[1].flatMap((et, i): [AVal, number][] => (lacks(a, i) ? [[["undef"], et]] : []));
+            if (v < 0) return out;
             const any = a[0] === "arr" ? elemsOf(v) : [...elemsOf(v), ...numberedOf(v)];
             for (const w of any) { for (const et of t[1]) out.push([cert.vals[w]!, et]); if (t[2] !== null) out.push([cert.vals[w]!, t[2]]); }
             for (const [k, S] of fieldsOf(v)) {

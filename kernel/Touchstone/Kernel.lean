@@ -1243,6 +1243,10 @@ def isProtoOf (cs : List ClassId) : AVal → Bool
   | .proto q => cs.contains q
   | _ => false
 
+/-- May the array have nothing under this index? -/
+def lacks (p : Program) (c : Cert) (a : AVal) (i : Nat) : Bool :=
+  a.sort.isArr && match readAll p c a (toString i) with | some S => S.contains .undef | none => true
+
 /-- One step of checking whether `a` satisfies declared type `tid`, assuming `ok` holds for nested `(b, t)` pairs. -/
 def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVal)))
     (ok : AVal → TypeId → Bool) (tid : TypeId) (a : AVal) : Bool :=
@@ -1277,10 +1281,11 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       (match a with | .arr _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
       (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)).all (fun w =>
         elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
-      (c.fieldsOf a).all fun (k, S) =>
+      ((c.fieldsOf a).all fun (k, S) =>
         (elems.zipIdx.all fun (t, i) => k != toString i || S.all (ok · t)) &&
         (!isIndex k || elems.zipIdx.any (fun e => k == toString e.2) ||
-          match rest with | some r => S.all (ok · r) | none => S.isEmpty)
+          match rest with | some r => S.all (ok · r) | none => S.isEmpty)) &&
+      elems.zipIdx.all fun (t, i) => !lacks p c a i || ok .undef t
   | .obj props idx =>
       a != .undef && a != .null &&
       (match a with | .typed tid' => subTy p tid' tid | _ => true) &&
@@ -1296,7 +1301,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
         | none => false) &&
       match idx with
       | none => true
-      | some it => everyValue c a (·.all (ok · it))
+      | some it => !a.sort.noThing && (a.sort.told || p.tyOf it = .any) && everyValue c a (·.all (ok · it))
   | .fn _ _ _ _ =>
       match a with
       | .fn _ _ => true
@@ -1321,7 +1326,8 @@ def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
           let matched := elems.zipIdx.filter (fun e => k == toString e.2)
           if matched.isEmpty then match rest with | some r => S.map (·, r) | none => []
           else matched.flatMap fun (t, _) => S.map (·, t)
-      anyPairs ++ fieldPairs
+      let gonePairs := elems.zipIdx.filterMap fun (t, i) => if lacks p c a i then some (.undef, t) else none
+      anyPairs ++ fieldPairs ++ gonePairs
   | .obj props idx =>
       let propPairs := props.flatMap fun (k, _, pt) =>
         let r := ((readAll p c a k).getD []).map (·, pt)

@@ -65,6 +65,10 @@ def bag : VSort → Bool
   | .inst _ | .proto _ | .obj _ | .cls _ | .fn _ => true
   | _ => false
 
+/-- Is all that stands under its own names told of it? Not of an object from outside, of the library's own, nor of an array of
+numbers: these answer for themselves. -/
+def told (s : VSort) : Bool := s.bag || s.isArr || s.isTyped
+
 /-- No object: undefined, null or a primitive. (What comes from outside may be one, or be an object.) -/
 def noThing : VSort → Bool
   | .undef | .null | .prim _ => true
