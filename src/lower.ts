@@ -127,7 +127,7 @@ interface FlowSlice {
 }
 /** What a test let through of a variable: `copy` holds it, for reads that end before the position `until`. For a property: it
  *  was read at `from`, in one of `tests`, and then runs what stands behind that and in `region`. */
-interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean; flow?: true; slices?: readonly FlowSlice[] }
+interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean; flow?: true; slices?: readonly FlowSlice[]; fromStore?: true }
 /** A single lazy narrowing predicate applied on top of a `FlowEntry`. */
 interface FlowGuard {
   readonly split: number;
@@ -150,6 +150,7 @@ interface FlowLeaf {
   readonly guards: readonly FlowGuard[];
   readonly skip?: readonly ts.Node[];
   readonly parent?: FlowEntry;
+  readonly fromStore?: true;
   place?: number;
 }
 /** Lazy union of 2..16 non-reducible reaching value leaves. */
@@ -162,9 +163,25 @@ interface FlowUnion {
 type FlowEntry = FlowLeaf | FlowUnion;
 type FlowEnv = Map<number, FlowEntry>;
 type FlowWays = Map<string, FlowEnv>;
+/** Per-class analysis of a pure getter (and optional round-trip setter) for a property name. */
+interface PureGetterClass {
+  readonly ids: readonly number[];
+  readonly readNames: readonly string[];
+  readonly reads: readonly { chain: readonly string[]; prop: string }[];
+  readonly roundTrip: boolean;
+  readonly helperMethod?: string;
+}
+interface AccessorPurity {
+  readonly impure: readonly number[];
+  readonly nonRoundTrip: readonly number[];
+  readonly pure: readonly PureGetterClass[];
+  readonly pureIds: readonly number[];
+  readonly pureReadNames: readonly string[];
+  readonly hasRoundTripHelper: boolean;
+}
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
  *  instead, which gives it at `to`. */
-interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; of?: number; raw: (to: number) => Instr }
+interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -802,6 +819,8 @@ class Lowering {
    *  that works them out. */
   private readonly classAccessors = new Map<string, ts.ClassLikeDeclaration[]>();
   private readonly looseAccessors = new Names();
+  /** Memoized purity & round-trip setter analysis for class accessors keyed by property name. */
+  private readonly accessorPurityCache = new Map<string, AccessorPurity>();
   /** The places that get what of a value is an instance of the library's, when all of its classes are there. */
   private readonly theirs: { fn: number; node: ts.Node; v: number; d: number }[] = [];
   /** What puts something under a name that is worked out; and what Node shows. */
@@ -2882,13 +2901,421 @@ class Lowering {
     return d;
   }
   private pathKey(b: number, name: string): string { return `${this.fn} ${b} ${name}`; }
+  /** Analyzes all class accessors for property name `k`: which classes have pure read-only getters (and optional
+   *  round-trip setters), and which classes must always fall back via `runsAccessor`. */
+  private accessorPurity(k: string): AccessorPurity {
+    const hit = this.accessorPurityCache.get(k);
+    if (hit) return hit;
+    const classes = this.classAccessors.get(k);
+    if (!classes?.length) {
+      const empty: AccessorPurity = { impure: [], nonRoundTrip: [], pure: [], pureIds: [], pureReadNames: [], hasRoundTripHelper: false };
+      this.accessorPurityCache.set(k, empty);
+      return empty;
+    }
+    const unique = [...new Set(classes)];
+    if (this.looseAccessors.has(k)) {
+      const all = unique.flatMap((c) => this.copiesOf(this.classOf.get(c)!));
+      const res: AccessorPurity = { impure: all, nonRoundTrip: all, pure: [], pureIds: [], pureReadNames: [], hasRoundTripHelper: false };
+      this.accessorPurityCache.set(k, res);
+      return res;
+    }
+    const impure: number[] = [], nonRoundTrip: number[] = [], pure: PureGetterClass[] = [], pureIds: number[] = [];
+    const readNameSet = new Set<string>();
+    let hasRoundTripHelper = false;
+    for (const cls of unique) {
+      const ids = this.copiesOf(this.classOf.get(cls)!);
+      const getDecl = cls.members.find((m): m is ts.GetAccessorDeclaration => ts.isGetAccessorDeclaration(m) && !modified(m, K.StaticKeyword) && m.name !== undefined && this.nameOf(m.name) === k);
+      const setDecl = cls.members.find((m): m is ts.SetAccessorDeclaration => ts.isSetAccessorDeclaration(m) && !modified(m, K.StaticKeyword) && m.name !== undefined && this.nameOf(m.name) === k);
+      const bodyInfo = getDecl?.body ? this.inspectPureGetterBody(getDecl.body) : undefined;
+      if (!bodyInfo) {
+        impure.push(...ids);
+        nonRoundTrip.push(...ids);
+        continue;
+      }
+      const rt = setDecl?.body ? this.inspectRoundTrip(cls, getDecl!.body!, setDecl) : undefined;
+      if (!rt) nonRoundTrip.push(...ids);
+      else if (rt.helperMethod !== undefined) hasRoundTripHelper = true;
+      for (const rn of bodyInfo.readNames) readNameSet.add(rn);
+      pureIds.push(...ids);
+      pure.push({ ids, readNames: bodyInfo.readNames, reads: bodyInfo.reads, roundTrip: rt !== undefined, ...(rt?.helperMethod !== undefined ? { helperMethod: rt.helperMethod } : {}) });
+    }
+    const res: AccessorPurity = { impure, nonRoundTrip, pure, pureIds, pureReadNames: [...readNameSet], hasRoundTripHelper };
+    this.accessorPurityCache.set(k, res);
+    return res;
+  }
+  /** Checks whether a getter body only reads fields rooted at `this`, immutable locals/constants, and non-coercing
+   *  control flow (`===`, `!==`, `!`, `typeof`, `&&`, `||`, `??`, `?:`). Returns all read property names and chains. */
+  private inspectPureGetterBody(body: ts.Block): { readNames: string[]; reads: { chain: readonly string[]; prop: string }[] } | undefined {
+    type Val = { readonly chain: readonly string[] } | "pure";
+    const locals = new Map<ts.Declaration, Val>();
+    const readNameSet = new Set<string>();
+    const reads: { chain: readonly string[]; prop: string }[] = [];
+    const seenRead = new Set<string>();
+    const propName = (e: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined =>
+      ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : this.named(e.argumentExpression);
+    const evalExpr = (e: ts.Expression): Val | undefined => {
+      e = bare(e);
+      if (e.kind === K.ThisKeyword) return { chain: [] };
+      if (ts.isNumericLiteral(e) || ts.isBigIntLiteral(e) || ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) ||
+        e.kind === K.TrueKeyword || e.kind === K.FalseKeyword || e.kind === K.NullKeyword) return "pure";
+      if (ts.isIdentifier(e)) {
+        const s = this.symbol(e), d = s && key(s);
+        if (d && locals.has(d)) return locals.get(d)!;
+        if (s && this.inProgram(s)) {
+          if (d && !(this.assigned.get(d)?.length) && (ts.isEnumDeclaration(d) || (ts.isVariableDeclaration(d) && (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) !== 0))) return "pure";
+          return undefined;
+        }
+        return e.text === "undefined" ? "pure" : undefined;
+      }
+      if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
+        if (this.enumMember(e) !== undefined) return "pure";
+        const p = propName(e);
+        if (p === undefined || p === "__proto__" || isIndexed(p) || this.looseAccessors.has(p)) return undefined;
+        const recv = evalExpr(e.expression);
+        if (!recv || recv === "pure") return undefined;
+        readNameSet.add(p);
+        const rk = `${recv.chain.join("\0")}\x01${p}`;
+        if (!seenRead.has(rk)) { seenRead.add(rk); reads.push({ chain: recv.chain, prop: p }); }
+        return { chain: [...recv.chain, p] };
+      }
+      if (ts.isPrefixUnaryExpression(e)) return e.operator === K.ExclamationToken && evalExpr(e.operand) !== undefined ? "pure" : undefined;
+      if (ts.isTypeOfExpression(e)) return evalExpr(e.expression) !== undefined ? "pure" : undefined;
+      if (ts.isBinaryExpression(e)) {
+        const op = e.operatorToken.kind;
+        if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken || op === K.AmpersandAmpersandToken || op === K.BarBarToken || op === K.QuestionQuestionToken) {
+          return evalExpr(e.left) !== undefined && evalExpr(e.right) !== undefined ? "pure" : undefined;
+        }
+        return undefined;
+      }
+      if (ts.isConditionalExpression(e)) {
+        return evalExpr(e.condition) !== undefined && evalExpr(e.whenTrue) !== undefined && evalExpr(e.whenFalse) !== undefined ? "pure" : undefined;
+      }
+      return undefined;
+    };
+    const walkStmt = (s: ts.Statement): boolean => {
+      if (ts.isEmptyStatement(s)) return true;
+      if (ts.isBlock(s)) return s.statements.every(walkStmt);
+      if (ts.isReturnStatement(s)) return s.expression === undefined || evalExpr(s.expression) !== undefined;
+      if (ts.isIfStatement(s)) {
+        return evalExpr(s.expression) !== undefined && walkStmt(s.thenStatement) && (!s.elseStatement || walkStmt(s.elseStatement));
+      }
+      if (ts.isVariableStatement(s)) {
+        for (const d of s.declarationList.declarations) {
+          if (!ts.isIdentifier(d.name) || this.assigned.get(d)?.length) return false;
+          const v: Val | undefined = d.initializer ? evalExpr(d.initializer) : "pure";
+          if (!v) return false;
+          locals.set(d, v);
+        }
+        return true;
+      }
+      return false;
+    };
+    return body.statements.every(walkStmt) ? { readNames: [...readNameSet], reads } : undefined;
+  }
+  /** Checks whether a matching `(get k, set k)` pair on `cls` guarantees that a strict-mode store `o.k = v`
+   *  followed immediately by reading `o.k` returns `v` (supporting direct fields and lazy 2-level holder fields). */
+  private inspectRoundTrip(cls: ts.ClassLikeDeclaration, getBody: ts.Block, setDecl: ts.SetAccessorDeclaration): { helperMethod?: string } | undefined {
+    const setBody = setDecl.body;
+    if (!setBody || setDecl.parameters.length !== 1) return undefined;
+    const param = setDecl.parameters[0]!;
+    if (!ts.isIdentifier(param.name) || param.initializer || param.dotDotDotToken || this.assigned.get(param)?.length) return undefined;
+    const isThis = (e: ts.Expression): boolean => bare(e).kind === K.ThisKeyword;
+    const isDeclRef = (e: ts.Expression, d: ts.Declaration): boolean => {
+      const b = bare(e);
+      if (!ts.isIdentifier(b)) return false;
+      const s = this.symbol(b);
+      return s !== undefined && key(s) === d;
+    };
+    const safeProp = (e: ts.Expression): { obj: ts.Expression; name: string } | undefined => {
+      const b = bare(e);
+      if (ts.isPropertyAccessExpression(b) && !ts.isOptionalChain(b)) {
+        const name = this.nameOf(b.name);
+        return name !== undefined && name !== "__proto__" && !isIndexed(name) && !this.looseAccessors.has(name) ? { obj: b.expression, name } : undefined;
+      }
+      if (ts.isElementAccessExpression(b) && !ts.isOptionalChain(b)) {
+        const name = this.named(b.argumentExpression);
+        return name !== undefined && name !== "__proto__" && !isIndexed(name) && !this.looseAccessors.has(name) ? { obj: b.expression, name } : undefined;
+      }
+      return undefined;
+    };
+    const constKey = (e: ts.Expression): string | undefined => {
+      const b = bare(e);
+      if (b.kind === K.NullKeyword) return "null";
+      if (b.kind === K.TrueKeyword) return "true";
+      if (b.kind === K.FalseKeyword) return "false";
+      if (ts.isIdentifier(b) && b.text === "undefined" && !this.symbol(b)?.valueDeclaration) return "undef";
+      if (ts.isStringLiteral(b) || ts.isNoSubstitutionTemplateLiteral(b)) return `str:${b.text}`;
+      if (ts.isNumericLiteral(b)) { const n = Number(b.text); return Number.isNaN(n) ? undefined : `num:${n}`; }
+      return undefined;
+    };
+    const isUndefTest = (e: ts.Expression, matchTarget: (x: ts.Expression) => boolean): "eq" | "ne" | undefined => {
+      const b = bare(e);
+      if (!ts.isBinaryExpression(b)) return undefined;
+      const op = b.operatorToken.kind;
+      if (op !== K.EqualsEqualsEqualsToken && op !== K.ExclamationEqualsEqualsToken) return undefined;
+      const eq = op === K.EqualsEqualsEqualsToken ? "eq" : "ne";
+      if (matchTarget(b.left) && constKey(b.right) === "undef") return eq;
+      if (matchTarget(b.right) && constKey(b.left) === "undef") return eq;
+      return undefined;
+    };
+    const isConstTest = (e: ts.Expression, matchTarget: (x: ts.Expression) => boolean, valKey: string): "eq" | "ne" | undefined => {
+      const b = bare(e);
+      if (!ts.isBinaryExpression(b)) return undefined;
+      const op = b.operatorToken.kind;
+      if (op !== K.EqualsEqualsEqualsToken && op !== K.ExclamationEqualsEqualsToken) return undefined;
+      const eq = op === K.EqualsEqualsEqualsToken ? "eq" : "ne";
+      if (matchTarget(b.left) && constKey(b.right) === valKey) return eq;
+      if (matchTarget(b.right) && constKey(b.left) === valKey) return eq;
+      return undefined;
+    };
+    const isPlainNew = (e: ts.Expression): boolean => {
+      const b = bare(e);
+      if (!ts.isNewExpression(b) || (b.arguments && b.arguments.length > 0)) return false;
+      const hId = this.classNamed(b.expression);
+      return hId !== undefined && this.strictClass(b.expression) !== undefined && !this.belowUnread.has(hId);
+    };
+    const unwrapStmts = (s: ts.Statement): readonly ts.Statement[] => ts.isBlock(s) ? s.statements : [s];
+    const isAssignTo = (s: ts.Statement, matchLhs: (lhs: ts.Expression) => boolean, matchRhs: (rhs: ts.Expression) => boolean): boolean => {
+      if (!ts.isExpressionStatement(s)) return false;
+      const b = bare(s.expression);
+      return ts.isBinaryExpression(b) && b.operatorToken.kind === K.EqualsToken && matchLhs(b.left) && matchRhs(b.right);
+    };
+    // 1. Parse getter shape: direct1 (`this.f1`), direct2 (`this.f1.f2`), or lazy2 (`this.f1 === undefined ? def : this.f1.f2`).
+    type GetShape =
+      | { kind: "direct1"; f1: string }
+      | { kind: "direct2"; f1: string; f2: string }
+      | { kind: "lazy2"; f1: string; f2: string; def: string };
+    const parseGetter = (): GetShape | undefined => {
+      const gs = getBody.statements;
+      let idx = 0, aliasDecl: ts.VariableDeclaration | undefined, aliasF1: string | undefined;
+      if (gs.length >= 2 && ts.isVariableStatement(gs[0]!) && gs[0]!.declarationList.declarations.length === 1) {
+        const d = gs[0]!.declarationList.declarations[0]!;
+        const p = ts.isIdentifier(d.name) && d.initializer && !this.assigned.get(d)?.length ? safeProp(d.initializer) : undefined;
+        if (p && isThis(p.obj)) { aliasDecl = d; aliasF1 = p.name; idx = 1; }
+      }
+      const isHolder = (e: ts.Expression, f1?: string): string | undefined => {
+        if (aliasDecl && isDeclRef(e, aliasDecl)) return f1 === undefined || f1 === aliasF1 ? aliasF1 : undefined;
+        const p = safeProp(e);
+        if (p && isThis(p.obj)) return f1 === undefined || f1 === p.name ? p.name : undefined;
+        return undefined;
+      };
+      const rem = gs.slice(idx);
+      if (rem.length === 1 && ts.isReturnStatement(rem[0]!) && rem[0]!.expression) {
+        const re = bare(rem[0]!.expression);
+        // Optional chain `this.f1?.f2`
+        if (ts.isPropertyAccessExpression(re) && ts.isOptionalChain(re) && !ts.isOptionalChain(re.expression)) {
+          const f2 = this.nameOf(re.name), f1 = isHolder(re.expression);
+          if (f1 && f2 && f2 !== "__proto__" && !isIndexed(f2) && !this.looseAccessors.has(f2)) {
+            return { kind: "lazy2", f1, f2, def: "undef" };
+          }
+        }
+        // Conditional `r === undefined ? def : r.f2` or `r !== undefined ? r.f2 : def`
+        if (ts.isConditionalExpression(re)) {
+          let f1Found: string | undefined;
+          const dir = isUndefTest(re.condition, (x) => (f1Found = isHolder(x)) !== undefined);
+          if (dir && f1Found) {
+            const defExpr = dir === "eq" ? re.whenTrue : re.whenFalse;
+            const fieldExpr = dir === "eq" ? re.whenFalse : re.whenTrue;
+            const def = constKey(defExpr), fp = safeProp(fieldExpr);
+            if (def !== undefined && fp && isHolder(fp.obj, f1Found) !== undefined) return { kind: "lazy2", f1: f1Found, f2: fp.name, def };
+          }
+        }
+        // Direct 1-hop or 2-hop
+        const p = safeProp(re);
+        if (p) {
+          if (isThis(p.obj) && !aliasDecl) return { kind: "direct1", f1: p.name };
+          const f1 = isHolder(p.obj);
+          if (f1) return { kind: "direct2", f1, f2: p.name };
+        }
+      }
+      if (rem.length === 2 && ts.isIfStatement(rem[0]!) && !rem[0]!.elseStatement && ts.isReturnStatement(rem[1]!) && rem[1]!.expression) {
+        const thenStmts = unwrapStmts(rem[0]!.thenStatement);
+        if (thenStmts.length === 1 && ts.isReturnStatement(thenStmts[0]!) && thenStmts[0]!.expression) {
+          let f1Found: string | undefined;
+          const dir = isUndefTest(rem[0]!.expression, (x) => (f1Found = isHolder(x)) !== undefined);
+          if (dir && f1Found) {
+            const defExpr = dir === "eq" ? thenStmts[0]!.expression : rem[1]!.expression;
+            const fieldExpr = dir === "eq" ? rem[1]!.expression : thenStmts[0]!.expression;
+            const def = constKey(defExpr), fp = safeProp(fieldExpr);
+            if (def !== undefined && fp && isHolder(fp.obj, f1Found) !== undefined) return { kind: "lazy2", f1: f1Found, f2: fp.name, def };
+          }
+        }
+      }
+      return undefined;
+    };
+    const shape = parseGetter();
+    if (!shape) return undefined;
+    const isTargetProp = (e: ts.Expression, targetMatch: (x: ts.Expression) => boolean, name: string): boolean => {
+      const p = safeProp(e);
+      return p !== undefined && p.name === name && targetMatch(p.obj);
+    };
+    const matchLazyHolderBody = (body: ts.Block, targetMatch: (x: ts.Expression) => boolean, f1: string): boolean => {
+      const bs = body.statements;
+      // Pattern 1: `let g = target.f1; if (g === undefined) { g = new H(); target.f1 = g; } return g;`
+      if (bs.length === 3 && ts.isVariableStatement(bs[0]!) && bs[0]!.declarationList.declarations.length === 1 &&
+        ts.isIfStatement(bs[1]!) && !bs[1]!.elseStatement && ts.isReturnStatement(bs[2]!) && bs[2]!.expression) {
+        const d = bs[0]!.declarationList.declarations[0]!;
+        if (ts.isIdentifier(d.name) && d.initializer && isTargetProp(d.initializer, targetMatch, f1) &&
+          isUndefTest(bs[1]!.expression, (x) => isDeclRef(x, d)) === "eq" && isDeclRef(bs[2]!.expression, d)) {
+          const ts2 = unwrapStmts(bs[1]!.thenStatement);
+          if (ts2.length === 2 &&
+            isAssignTo(ts2[0]!, (l) => isDeclRef(l, d), isPlainNew) &&
+            isAssignTo(ts2[1]!, (l) => isTargetProp(l, targetMatch, f1), (r) => isDeclRef(r, d))) return true;
+        }
+      }
+      // Pattern 2: `if (target.f1 === undefined) target.f1 = new H(); return target.f1;`
+      if (bs.length === 2 && ts.isIfStatement(bs[0]!) && !bs[0]!.elseStatement && ts.isReturnStatement(bs[1]!) && bs[1]!.expression) {
+        const ts1 = unwrapStmts(bs[0]!.thenStatement);
+        if (ts1.length === 1 &&
+          isUndefTest(bs[0]!.expression, (x) => isTargetProp(x, targetMatch, f1)) === "eq" &&
+          isAssignTo(ts1[0]!, (l) => isTargetProp(l, targetMatch, f1), isPlainNew) &&
+          isTargetProp(bs[1]!.expression, targetMatch, f1)) return true;
+      }
+      // Pattern 3: `return (target.f1 ??= new H());`
+      if (bs.length === 1 && ts.isReturnStatement(bs[0]!) && bs[0]!.expression) {
+        const b = bare(bs[0]!.expression);
+        if (ts.isBinaryExpression(b) && b.operatorToken.kind === K.QuestionQuestionEqualsToken &&
+          isTargetProp(b.left, targetMatch, f1) && isPlainNew(b.right)) return true;
+      }
+      return false;
+    };
+    const ss = setBody.statements;
+    if (shape.kind === "direct1") {
+      return ss.length === 1 && isAssignTo(ss[0]!, (l) => isTargetProp(l, isThis, shape.f1), (r) => isDeclRef(r, param)) ? {} : undefined;
+    }
+    if (shape.kind === "direct2") {
+      return ss.length === 1 && isAssignTo(ss[0]!, (l) => { const p = safeProp(l); return p !== undefined && p.name === shape.f2 && isTargetProp(p.obj, isThis, shape.f1); }, (r) => isDeclRef(r, param)) ? {} : undefined;
+    }
+    // `lazy2`: peel optional early-return / guard skipping when `v === def && this.f1 === undefined`.
+    let core: readonly ts.Statement[] = ss;
+    if (core.length >= 2 && ts.isIfStatement(core[0]!) && !core[0]!.elseStatement) {
+      const thenStmts = unwrapStmts(core[0]!.thenStatement);
+      const cond = bare(core[0]!.expression);
+      if (thenStmts.length === 1 && ts.isReturnStatement(thenStmts[0]!) && !thenStmts[0]!.expression &&
+        ts.isBinaryExpression(cond) && cond.operatorToken.kind === K.AmpersandAmpersandToken) {
+        const ok = (isConstTest(cond.left, (x) => isDeclRef(x, param), shape.def) === "eq" && isUndefTest(cond.right, (x) => isTargetProp(x, isThis, shape.f1)) === "eq") ||
+          (isConstTest(cond.right, (x) => isDeclRef(x, param), shape.def) === "eq" && isUndefTest(cond.left, (x) => isTargetProp(x, isThis, shape.f1)) === "eq");
+        if (ok) core = core.slice(1);
+      }
+    } else if (core.length === 1 && ts.isIfStatement(core[0]!) && !core[0]!.elseStatement) {
+      const cond = bare(core[0]!.expression);
+      if (ts.isBinaryExpression(cond) && cond.operatorToken.kind === K.BarBarToken) {
+        const ok = (isConstTest(cond.left, (x) => isDeclRef(x, param), shape.def) === "ne" && isUndefTest(cond.right, (x) => isTargetProp(x, isThis, shape.f1)) === "ne") ||
+          (isConstTest(cond.right, (x) => isDeclRef(x, param), shape.def) === "ne" && isUndefTest(cond.left, (x) => isTargetProp(x, isThis, shape.f1)) === "ne");
+        if (ok) core = unwrapStmts(core[0]!.thenStatement);
+      }
+    }
+    // Inline Pattern A: `if (this.f1 === undefined) this.f1 = new H(); this.f1.f2 = v;`
+    if (core.length === 2 && ts.isIfStatement(core[0]!) && !core[0]!.elseStatement) {
+      const ts1 = unwrapStmts(core[0]!.thenStatement);
+      if (ts1.length === 1 &&
+        isUndefTest(core[0]!.expression, (x) => isTargetProp(x, isThis, shape.f1)) === "eq" &&
+        isAssignTo(ts1[0]!, (l) => isTargetProp(l, isThis, shape.f1), isPlainNew) &&
+        isAssignTo(core[1]!, (l) => { const p = safeProp(l); return p !== undefined && p.name === shape.f2 && isTargetProp(p.obj, isThis, shape.f1); }, (r) => isDeclRef(r, param))) return {};
+    }
+    // Single-statement patterns: `(this.f1 ??= new H()).f2 = v;` or `helper(this).f2 = v;` or `this.helper().f2 = v;`
+    if (core.length === 1 && ts.isExpressionStatement(core[0]!)) {
+      const b = bare(core[0]!.expression);
+      if (ts.isBinaryExpression(b) && b.operatorToken.kind === K.EqualsToken && isDeclRef(b.right, param)) {
+        const lp = safeProp(b.left);
+        if (lp && lp.name === shape.f2) {
+          const obj = bare(lp.obj);
+          if (ts.isBinaryExpression(obj) && obj.operatorToken.kind === K.QuestionQuestionEqualsToken &&
+            isTargetProp(obj.left, isThis, shape.f1) && isPlainNew(obj.right)) return {};
+          if (ts.isCallExpression(obj) && !ts.isOptionalChain(obj)) {
+            // Standalone function helper: `extra(this).f2 = v;`
+            const fn = this.calledByName(obj, 1);
+            if (fn?.body && obj.arguments.length === 1 && isThis(obj.arguments[0]!) && this.isStrictScope(fn)) {
+              const hp = fn.parameters[0];
+              if (hp && ts.isIdentifier(hp.name) && !hp.initializer && !hp.dotDotDotToken && !this.assigned.get(hp)?.length &&
+                matchLazyHolderBody(fn.body, (x) => isDeclRef(x, hp), shape.f1)) return {};
+            }
+            // Private/unoverridden method helper: `this.rareOrNew().f2 = v;`
+            if (obj.arguments.length === 0) {
+              const mp = safeProp(obj.expression);
+              if (mp && isThis(mp.obj)) {
+                const ms = this.membersOf(cls).get(mp.name);
+                if (ms && ms.length === 1 && ts.isMethodDeclaration(ms[0]!) && ms[0]!.body && !this.hasAccessor(cls, mp.name) &&
+                  matchLazyHolderBody(ms[0]!.body, isThis, shape.f1)) return { helperMethod: mp.name };
+              }
+            }
+          }
+        }
+      }
+    }
+    return undefined;
+  }
   /** Those of what stands at the place whose property may be another each time that it is read: what comes from outside, the
-   *  instances of a class that has an accessor of the name, and an array of numbers, which another thread may share. */
-  private unsteady(o: number, name: string, e: ts.Node): number[] {
+   *  instances of a class that has an accessor of the name, and an array of numbers, which another thread may share. When
+   *  `allowPureGetter` is true (paired with `getterDeps` in `againAt`), pure class getters are excluded and instead guarded
+   *  for intermediate receiver hops, backing-field accessors, and helper method shadowing. */
+  private unsteady(o: number, name: string, e: ts.Node, allowPureGetter = false, fromStore = false): number[] {
     const part = (test: Test): number => { const q = this.temp(e); this.emit(["assume", q, o, test, true], e); return q; };
+    const out = [part(["made", "outside"]), ...(this.strangers ? [part(["has", GONE])] : []), ...(isIndexed(name) ? [part(["made", "numbers"])] : [])];
     const classes = this.classAccessors.get(name);
-    // (code that nobody has read may have put an accessor there)
-    return [part(["made", "outside"]), ...(this.strangers ? [part(["has", GONE])] : []), ...(isIndexed(name) ? [part(["made", "numbers"])] : []), ...(classes ? [this.runsAccessor(o, name, classes.flatMap((c) => this.copiesOf(this.classOf.get(c)!)), true, e)] : [])];
+    if (!classes) return out;
+    if (!allowPureGetter) {
+      out.push(this.runsAccessor(o, name, classes.flatMap((c) => this.copiesOf(this.classOf.get(c)!)), true, e));
+      return out;
+    }
+    const info = this.accessorPurity(name);
+    const bad = fromStore ? info.nonRoundTrip : info.impure;
+    if (bad.length) out.push(this.runsAccessor(o, name, bad, true, e));
+    for (const pg of info.pure) {
+      if (fromStore && !pg.roundTrip) continue;
+      const inst = this.runsAccessor(o, name, pg.ids, true, e);
+      // When narrowed directly from a store (without a prior read), still invoke the getter into a discarded temp
+      // so the getter's body and goals remain reachable with `this = inst`.
+      if (fromStore) this.emit(["get", this.temp(e), inst, name], e);
+      const hopCache = new Map<string, number>([["", inst]]);
+      const getHop = (chain: readonly string[]): number => {
+        const ck = chain.join("\0");
+        let h = hopCache.get(ck);
+        if (h === undefined) {
+          const prev = getHop(chain.slice(0, -1));
+          h = this.temp(e);
+          this.emit(["get", h, prev, chain.at(-1)!], e);
+          hopCache.set(ck, h);
+        }
+        return h;
+      };
+      const fallbacks: number[] = [];
+      const checkedChains = new Set<string>();
+      for (const { chain, prop } of pg.reads) {
+        const tmp = getHop(chain);
+        if (chain.length > 0) {
+          const ck = chain.join("\0");
+          if (!checkedChains.has(ck)) {
+            checkedChains.add(ck);
+            const uOut = this.temp(e);
+            this.emit(["assume", uOut, tmp, ["made", "outside"], true], e);
+            fallbacks.push(uOut);
+            if (this.strangers) {
+              const uGone = this.temp(e);
+              this.emit(["assume", uGone, tmp, ["has", GONE], true], e);
+              fallbacks.push(uGone);
+            }
+          }
+        }
+        const propAcc = this.classAccessors.get(prop);
+        if (propAcc) {
+          const accIds = [...new Set(propAcc)].flatMap((c) => this.copiesOf(this.classOf.get(c)!));
+          fallbacks.push(this.runsAccessor(tmp, prop, accIds, true, e));
+          if (fromStore) fallbacks.push(this.runsAccessor(tmp, prop, accIds, false, e));
+        }
+      }
+      if (fromStore && pg.helperMethod !== undefined) {
+        const ownH = this.temp(e);
+        this.emit(["own", ownH, inst, pg.helperMethod], e);
+        fallbacks.push(ownH);
+      }
+      if (fallbacks.length) {
+        const trig = this.temp(e);
+        for (const fb of fallbacks) this.emit(["assume", trig, inst, ["there", fb], true], e);
+        out.push(trig);
+      }
+    }
+    return out;
   }
   /** Of what stands at the place, what runs a getter, or a setter, that one of the classes has under the name: the instances
    *  of those. A class's prototype has it too, and runs it for itself: where one is among them, all that stands there. */
@@ -2902,8 +3329,8 @@ class Lowering {
   /** Reads a property of which a test has said something, and as it is where that may be another since. */
   private emitNarrowed({ q, by }: { q: number; by: Refined }, d: number, o: number, name: string, e: ts.Expression, raw: (to: number, of: number) => Instr): void {
     this.emit(["copy", d, by.copy], e);
-    for (const of of this.unsteady(o, name, e)) this.emit(raw(d, of), e);
-    this.againAt(q, e, by, d, (to) => raw(to, o), o);
+    for (const of of this.unsteady(o, name, e, true, by.fromStore === true)) this.emit(raw(d, of), e);
+    this.againAt(q, e, by, d, (to) => raw(to, o), o, true);
   }
   /** What a test or flow-sensitive assignment has let through of the property that the expression reads, where it is still that:
    *  undefined where nothing is known. */
@@ -3308,8 +3735,8 @@ class Lowering {
         this.emit(["copy", d, by.copy], at);
         const part = this.partOfPlace.get(q)!;
         const baseRead = this.read(part[0], at);
-        for (const of of this.unsteady(baseRead, part[1], at)) this.emit(["get", d, of, part[1]], at);
-        this.againAt(q, at, by, d, (to) => ["get", to, baseRead, part[1]], baseRead);
+        for (const of of this.unsteady(baseRead, part[1], at, true, by.fromStore === true)) this.emit(["get", d, of, part[1]], at);
+        this.againAt(q, at, by, d, (to) => ["get", to, baseRead, part[1]], baseRead, true);
         return d;
       }
     }
@@ -3317,11 +3744,32 @@ class Lowering {
     if (!r || !this.pathOf.has(q)) return r?.copy ?? q;
     const d = this.temp(at);
     this.emit(["copy", d, r.copy], at);
-    this.againAt(q, at, r, d, (to) => ["copy", to, q]);
+    this.againAt(q, at, r, d, (to) => ["copy", to, q], undefined, true);
     return d;
   }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
-  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number): void { this.again.push({ fn: this.fn, at, names: this.pathOf.get(q)!.names, refined, to, ...(of !== undefined ? { of } : {}), raw }); }
+  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number, allowPureGetter = false): void {
+    const pathNames = this.pathOf.get(q)!.names;
+    if (allowPureGetter) {
+      if (pathNames.length === 1 && of !== undefined) {
+        const info = this.accessorPurity(pathNames[0]!);
+        if (info.pureIds.length > 0 && (info.pureReadNames.length > 0 || (refined.fromStore === true && info.hasRoundTripHelper))) {
+          this.again.push({
+            fn: this.fn, at, names: pathNames, refined, to, of, raw,
+            getterDeps: { name: pathNames[0]!, classes: info.pureIds, names: info.pureReadNames, needsProtoSafe: refined.fromStore === true && info.hasRoundTripHelper },
+          });
+          return;
+        }
+      } else {
+        const extra = [...new Set(pathNames.flatMap((n) => this.accessorPurity(n).pureReadNames))];
+        if (extra.length > 0) {
+          this.again.push({ fn: this.fn, at, names: [...new Set([...pathNames, ...extra])], refined, to, raw });
+          return;
+        }
+      }
+    }
+    this.again.push({ fn: this.fn, at, names: pathNames, refined, to, ...(of !== undefined ? { of } : {}), raw });
+  }
 
   // ----- unified flow-sensitive reaching-values analysis -----
 
@@ -3365,6 +3813,10 @@ class Lowering {
       this.partOfPlace.set(q, [b, k]);
     }
     return q;
+  }
+  private entryFromStore(fe: FlowEntry): boolean {
+    if (fe.kind === "union") return fe.leaves.some((l) => this.entryFromStore(l));
+    return fe.fromStore === true || (fe.parent !== undefined && this.entryFromStore(fe.parent));
   }
   private entryFrom(fe: FlowEntry): number {
     if (fe.kind === "union") return Math.min(...fe.leaves.map((l) => this.entryFrom(l)));
@@ -3445,14 +3897,14 @@ class Lowering {
       if (isProp) {
         const part = this.partOfPlace.get(q)!;
         const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, n) : part[0];
-        const mid = this.temp(n), slices = this.entrySlices(fe.parent);
+        const mid = this.temp(n), slices = this.entrySlices(fe.parent), parentStore = this.entryFromStore(fe.parent);
         this.emit(["copy", mid, cur], n);
-        for (const of of this.unsteady(basePlace, part[1], n)) this.emit(["get", mid, of, part[1]], n);
+        for (const of of this.unsteady(basePlace, part[1], n, true, parentStore)) this.emit(["get", mid, of, part[1]], n);
         this.againAt(q, n, {
           place: q, copy: cur, until: Infinity, from: Math.max(...slices.map((s) => s.from)),
           tests: this.entryOrigins(fe.parent), region: [this.flowRoot!],
-          chosen: false, tells: false, flow: true, slices,
-        }, mid, (to) => ["get", to, basePlace, part[1]], basePlace);
+          chosen: false, tells: false, flow: true, slices, ...(parentStore ? { fromStore: true as const } : {}),
+        }, mid, (to) => ["get", to, basePlace, part[1]], basePlace, true);
         cur = mid;
       }
     } else if (isProp && fe.base === q) {
@@ -3474,11 +3926,11 @@ class Lowering {
     return (fe.place = copy);
   }
   private flowToRefined(q: number, fe: FlowEntry, at: ts.Node): Refined {
-    const slices = this.entrySlices(fe);
+    const slices = this.entrySlices(fe), fromStore = this.entryFromStore(fe);
     return {
       place: q, copy: this.materializeFlow(q, fe, at), until: Infinity, from: Math.max(...slices.map((s) => s.from)),
       tests: this.entryOrigins(fe), region: [this.flowRoot!],
-      chosen: false, tells: false, flow: true, slices,
+      chosen: false, tells: false, flow: true, slices, ...(fromStore ? { fromStore: true as const } : {}),
     };
   }
   private cloneEnv(env: FlowEnv): FlowEnv { return new Map(env); }
@@ -3521,14 +3973,14 @@ class Lowering {
       this.flow.set(q, {
         kind: "leaf", base: v, ...(baseRef ? { baseRef } : {}),
         baseFrom: assignNode.end, baseOrigins: [assignNode],
-        guards: [], place: v,
+        guards: [], fromStore: true, place: v,
       });
     }
     this.recordFlowThrow();
   }
   private sameFlowRoot(a: FlowLeaf, b: FlowLeaf): boolean {
     return a.base === b.base && a.baseEntry === b.baseEntry && a.baseRef === b.baseRef &&
-      a.baseFrom === b.baseFrom && a.baseOrigins === b.baseOrigins;
+      a.baseFrom === b.baseFrom && a.baseOrigins === b.baseOrigins && a.fromStore === b.fromStore;
   }
   private commonGuardPrefix(a: readonly FlowGuard[], b: readonly FlowGuard[]): number {
     const n = Math.min(a.length, b.length);
@@ -3612,10 +4064,11 @@ class Lowering {
     const origins = [...new Set(leaves.flatMap((l) => this.entryOrigins(l)))];
     const from = Math.min(...leaves.map((l) => this.entryFrom(l)));
     const baseRef = leaves.every((l) => l.baseRef === leaves[0]!.baseRef) ? leaves[0]!.baseRef : undefined;
+    const anyStore = leaves.some((l) => this.entryFromStore(l));
     return {
       kind: "leaf", base: phi, ...(baseRef ? { baseRef } : {}),
       baseFrom: from, baseOrigins: origins,
-      guards: [], place: phi,
+      guards: [], ...(anyStore ? { fromStore: true as const } : {}), place: phi,
     };
   }
   /** Joins two reaching-value maps at a control-flow merge (`null` = unreachable / bottom). */
@@ -4933,10 +5386,19 @@ class Lowering {
       this.emit(["assume", to, x, ["there", any], true], at);
     };
     const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed));
-    for (const { fn, at, names, refined, to, of, raw } of this.again) {
+    for (const { fn, at, names, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
       const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
+      let pureGuardPlace: number | undefined;
+      const pureGuard: Guard | undefined = getterDeps && of !== undefined ? () => {
+        if (pureGuardPlace === undefined) this.writing(fn, () => { pureGuardPlace = this.runsAccessor(of, getterDeps.name, getterDeps.classes, true, at); });
+        return pureGuardPlace!;
+      } : undefined;
+      if (getterDeps?.needsProtoSafe && pureGuard) {
+        if (!this.protoSafe()) guards.add(pureGuard());
+        else if (this.unmade.has("prototype")) guards.add(this.andGuard(this.protoGuardFn, pureGuard)());
+      }
       for (const e of this.effects(fn)) {
         if (changed) continue;
         if (refined.slices) {
@@ -4976,6 +5438,27 @@ class Lowering {
           }
           if (w.edgeGuard) guards.add(w.edgeGuard());
           else { changed = true; break; }
+        }
+        // Check pure-getter backing-field dependencies guarded by `runsAccessor(of, k, pureClasses)` (no `of` aliasing separation).
+        if (!changed && getterDeps && pureGuard && getterDeps.names.length > 0) {
+          if (all.names.some((k) => matchName(k, getterDeps.names))) {
+            guards.add(pureGuard());
+          } else {
+            for (const gn of all.guardedNames) if (matchName(gn.name, getterDeps.names)) guards.add(this.andGuard(gn.guard, pureGuard)());
+            for (const w of all.writes) {
+              if (!matchName(w.name, getterDeps.names)) continue;
+              if (w.freshInFn && (w.fn !== fn || this.isFreshAfter(fn, w.target, refined))) {
+                if (w.freshGuards?.length) {
+                  for (const fg of w.freshGuards) {
+                    const fgShared: Guard = w.fn === fn ? fg : () => this.shared(w.fn, fg);
+                    guards.add(this.andGuard(w.edgeGuard ? this.andGuard(w.edgeGuard, fgShared) : fgShared, pureGuard)());
+                  }
+                }
+                continue;
+              }
+              guards.add(w.edgeGuard ? this.andGuard(w.edgeGuard, pureGuard)() : pureGuard());
+            }
+          }
         }
         if (!changed) for (const g of all.guards) guards.add(g());
       }
