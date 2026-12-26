@@ -1,4 +1,4 @@
-// Runs the programs that checker.test.ts asks about under Node, several at once, and keeps what they show, as checker.setup.ts
+// Runs the programs that asked.ts asks about under Node, several at once, and keeps what they show, as checker.setup.ts
 // does one after the other.    node tests/keep.ts
 import { held, keep } from "./held.ts";
 import { shared } from "./share.ts";

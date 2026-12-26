@@ -145,7 +145,7 @@ changes nothing, and from a certificate that the kernel accepts no value can be 
 
 The faults in `tests/mutants.py` are ones that somebody thought of. `npm run mutate` makes every small change to the
 text instead (`@mizchi/mutator`) and asks for each whether a test fails. Its runner is Vitest, so
-`tests/checker.test.ts` asks there what `tests/run.ts` asks here (`tests/held.ts` has both); what a program shows under
+`tests/asked.ts` asks there what `tests/run.ts` asks here (`tests/held.ts` has both); what a program shows under
 Node is kept in a file, by places in its text: thousands of changed checkers cannot each run every program again.
 
 In the first run (2026-12-20) 598 of 2,049 changes went unnoticed. None of them showed a wrong answer, but most a test
@@ -156,8 +156,11 @@ more than twenty deep was asked for nothing, without a word. 26 are left that no
 `mutator.accepted.json` has their reasons. mutator counts a run that is out of time as a fault that a test has seen: in the
 run of 2026-12-24 1,764 of some 2,150 were, and it was green all the same. The version then in use (0.5.9) took the loading of
 the test file for a part of the time that a run may take, and after each run that was late it loaded everything anew. 0.5.14
-does not, and `tests/ran.ts` fails a run of which more than a quarter is late. `tests/parts.ts` tests what no program
-brings out: a kernel that answers otherwise, a place that the lowering forgets to write.
+does not, and `tests/ran.ts` fails a run of which more than a quarter is late. In the run of 2026-12-26 no fault was tried:
+one of the tests failed without any, which each of the twenty machines found out after some fifty minutes. The checks at every
+push now run the tests under Vitest too, and they stand in four files (`tests/checker.*.test.ts`), which run side by side.
+`tests/parts.ts` tests what no program brings out: a kernel that answers otherwise, a place that the lowering forgets to
+write.
 
 A run shows what happens in it and no more. After 941 fixtures and 1,900 random programs had passed, reading the
 lowering and the rules line by line brought up some fifty ways to a wrong "proved" or to a place that nobody asks about.

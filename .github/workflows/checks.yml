@@ -72,6 +72,8 @@ jobs:
       matrix:
         include:
           - { name: the tests, run: "npx tsc -p . && node tests/run.ts && node tests/library.ts && node tests/library.ts --functions && node tests/forms.ts && node tests/tables.ts" }
+          # (a test that fails there without a fault stops every part of mutation.yml)
+          - { name: "the tests under Vitest", run: "node tests/keep.ts && npx vitest run" }
           - { name: "random programs", run: "node tests/fuzz.ts 400 $SEED" }
           - { name: "random IR (1)", run: "node tests/properties.ts 60 $SEED 750" }
           - { name: "random IR (2)", run: "node tests/properties.ts 60 $((SEED + 100000)) 750" }

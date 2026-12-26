@@ -1,6 +1,6 @@
 // What the checker is held to on each program of tests/, and on those that library.ts and forms.ts write.
 //
-// run.ts runs the programs under Node for it. checker.test.ts asks the same of a checker with a fault in it, thousands of
+// run.ts runs the programs under Node for it. asked.ts asks the same of a checker with a fault in it, thousands of
 // times, and takes what a run showed from a file (`kept`): it starts no program.
 import ts from "typescript";
 import { createHash } from "node:crypto";
