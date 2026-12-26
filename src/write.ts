@@ -186,8 +186,10 @@ export function withTests(r: Result): Written {
       const nullish = [...(u ? ["x === undefined"] : []), ...(nu ? ["x === null"] : [])];
       // (what may be given to it is anything: `answer` in src/lower.ts asks nothing of a call that stands there)
       const param = "T | {} | undefined | null", gives = `T${u ? " | undefined" : ""}${nu ? " | null" : ""}`;
-      const text = early ? `function ${f}<T>(x: ${param}): ${gives} { ${nullish.length ? `if (${nullish.join(" || ")}) return x as any; ` : ""}try { if (${of}) return x as any; } catch { } ${no} }`
-        : `function ${f}<T>(x: ${param}): ${gives} { if (${[...nullish, of].filter((t) => t).join(" || ")}) return x as any; ${no} }`;
+      // (a type that no value has asks for no class: then nothing is let through)
+      const letIn = (asked: string): string => (asked && `if (${asked}) return x as any; `);
+      const text = early ? `function ${f}<T>(x: ${param}): ${gives} { ${letIn(nullish.join(" || "))}try { ${letIn(of)}} catch { } ${no} }`
+        : `function ${f}<T>(x: ${param}): ${gives} { ${letIn([...nullish, of].filter((t) => t).join(" || "))}${no} }`;
       const pos = inner ? inner.by.end : file.end;
       put.push({ at: pos, kind: 1, start: pos, end: pos, outerEnd: pos, text: `\n${text}\n` });
     }

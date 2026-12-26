@@ -789,6 +789,7 @@ MUTANTS = [
     ("what TypeScript keeps of an import is known by its module alone", U, 'left[0] && same(s, left[0])', 'left[0] && (s.moduleSpecifier as ts.StringLiteral | undefined)?.text === (left[0].moduleSpecifier as ts.StringLiteral).text'),
     ("a test before its class is written as any other", W, 'const early = all.some((c) => !after(place.node, c, calls))', 'const early = false'),
     ("a function declaration runs where it stands", W, '      return by !== undefined && by.every((r) => inside(r, m) || after(r, c, calls, seen));', '      void by;'),
+    ("a test is written that asks nothing", W, '(asked && `if (${asked}) return x as any; `)', '`if (${asked}) return x as any; `'),
     ("a test is written beside a TypeError of the program's", W, '    if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError");\n', ''),
     ("`catch` calls no `then` that the promise has of its own", B, "[[\"catch\"], [1, (o, self, [g], d) => o.emit([\"callm\", d, self, \"then\", [undef(o), g!]])]],", "[[\"catch\"], [1, (o, self, [g], d) => chained(o, self, undef(o), g!, d)]],"),
     ("`finally` calls no `then` that the promise has of its own", B, "      o.emit([\"callm\", d, withFn, \"then\", [thenF, catchF]]);\n", "      chained(o, withFn, thenF, catchF, d);\n"),

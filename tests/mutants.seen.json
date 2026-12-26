@@ -723,6 +723,7 @@
  "a test is written for a class that each call makes again": "rules/tests_that_are_written.ts",
  "a test is written for a class that runs code as it is made": "rules/tests_that_cannot_be_written.ts",
  "a test is written for a class whose name is assigned": "rules/tests_that_cannot_be_written.ts",
+ "a test is written that asks nothing": "rules/cast_to_a_class_that_is_not_there.ts",
  "a test is written where a pattern stores": "rules/asked_in_patterns.ts",
  "a test may ask by a call": "tests/confirm.ts",
  "a test may do anything at its end": "tests/confirm.ts",
