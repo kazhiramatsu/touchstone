@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Cert, Program } from "./ir.ts";
 
-const KERNEL = process.env["TOUCHSTONE_KERNEL"] ?? fileURLToPath(new URL("../kernel/.lake/build/bin/touchstone-kernel", import.meta.url));
+export const KERNEL = process.env["TOUCHSTONE_KERNEL"] ?? fileURLToPath(new URL("../kernel/.lake/build/bin/touchstone-kernel", import.meta.url));
 
 export type Goal = [place: number, ty: number];
 
@@ -51,10 +51,13 @@ function run(command: string, input: Part[]): string {
   }
 }
 
+const inputs = (program: Program, goals: Goal[], cert: Cert): Part[] => [...parts(program, PROGRAM), ["goals", goals], ...parts(cert, CERT)];
+/** All that the kernel is sent for an answer. (The tests keep its answers by this.) */
+export const sent = (...asked: Parameters<typeof ask>): Iterable<string> => lines(inputs(...asked));
 export function ask(program: Program, goals: Goal[], cert: Cert): Verdict {
   // Verify on every run (in a single kernel invocation) that the kernel read back the exact program it was sent.
   const verifyEcho = !process.env["TOUCHSTONE_NO_ECHO"];
-  const raw = run(verifyEcho ? "check-echo" : "check", [...parts(program, PROGRAM), ["goals", goals], ...parts(cert, CERT)]);
+  const raw = run(verifyEcho ? "check-echo" : "check", inputs(program, goals, cert));
   const nl = raw.indexOf("\n"), first = nl < 0 ? raw : raw.slice(0, nl), second = nl < 0 ? "" : raw.slice(nl + 1).trim();
   if (verifyEcho && JSON.stringify(JSON.parse(second), sorted) !== JSON.stringify(program, sorted)) throw new Error("the kernel read another program than it was sent");
   const a = JSON.parse(first) as { accepted: boolean; proved?: boolean[]; refused?: [number, number][]; wellFormed?: boolean };

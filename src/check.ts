@@ -169,7 +169,7 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
   return { file: source, lowered: lower(program, source, meant) };
 }
 
-export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant): Result => untilTrue((more) => answer(source, lower(program, source, { ...meant, ...more }), limit));
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant, kernel = ask): Result => untilTrue((more) => answer(source, lower(program, source, { ...meant, ...more }), limit, kernel));
 /** The answer for the program as it is written when nothing is taken for granted that is not so. */
 function untilTrue(answer: (meant: Meant) => Result): Result {
   let r = answer({});

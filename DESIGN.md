@@ -159,6 +159,8 @@ the test file for a part of the time that a run may take, and after each run tha
 does not, and `tests/ran.ts` fails a run of which more than a quarter is late. In the run of 2026-12-26 no fault was tried:
 one of the tests failed without any, which each of the twenty machines found out after some fifty minutes. The checks at every
 push now run the tests under Vitest too, and they stand in four files (`tests/checker.*.test.ts`), which run side by side.
+To start the kernel took nearly half of a test's time, and a fault leaves most of what it is sent as it was: its answers are
+kept as well (`tests/kept.ts`), but where the checks at every push ask the tests themselves.
 `tests/parts.ts` tests what no program brings out: a kernel that answers otherwise, a place that the lowering forgets to
 write.
 

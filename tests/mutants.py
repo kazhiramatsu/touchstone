@@ -1864,7 +1864,8 @@ jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
 # (tests/sparing.ts says why)
 NODE = ["node", "--max-semi-space-size=8"]
-env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"), TOUCHSTONE_JOBS="1")
+# (most of what a checker with a fault sends the kernel is what the one without sends: tests/kept.ts)
+env = dict(os.environ, TOUCHSTONE_KERNEL=str(HERE / "kernel/.lake/build/bin/touchstone-kernel"), TOUCHSTONE_JOBS="1", TOUCHSTONE_ANSWERS="read")
 HINTS = HERE / "tests/mutants.seen.json"
 hints = json.loads(HINTS.read_text()) if HINTS.exists() else {}
 known = {m[0] for m in MUTANTS}
@@ -1952,7 +1953,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # (what the programs do under Node is written down once: it is not the checker's affair)
     subprocess.run(["node", "tests/keep.ts"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, check=True)
     # (a test that fails anyway would see every fault)
-    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, capture_output=True).returncode:
+    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs), "TOUCHSTONE_ANSWERS": "keep"}, capture_output=True).returncode:
         sys.exit("the tests fail without a fault too")
     threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
     for t in threads:

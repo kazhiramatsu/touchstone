@@ -8,14 +8,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatTy } from "../src/ir.ts";
-import { checkSource, isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
+import { isTest, load, position, type GoalResult, type Result } from "../src/check.ts";
 import { keep as sum, undone, worse } from "../src/confirm.ts";
 import { RECORDER, compare, record, type Recording } from "../src/observe.ts";
 import { causes, json, report } from "../src/report.ts";
 import { withTests as write, type Written } from "../src/write.ts";
 import { formPrograms } from "./forms.ts";
 import { libraryPrograms } from "./library.ts";
-import { keeper } from "./kept.ts";
+import { checkKept as checkSource, keeper } from "./kept.ts";
 import { kept, lies, revived, silent, type Kept } from "./lies.ts";
 
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));

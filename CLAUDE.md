@@ -239,7 +239,7 @@ names, with those that a changed test has seen (`--by`). The hosted run takes ga
 `~/dev/garnet`'s checkout, on another branch, has not: take them from there (`git -C ~/dev/garnet fetch origin main` and
 `git -C ~/dev/garnet archive origin/main tests/conformance/exhaustive | tar x -C DIR`), as 4ca5e97 was red on one of them.
 The tests share their work among processes (`tests/share.ts`), and what a program has shown under Node is kept as long as it
-would be recorded in the same way (`tests/kept.ts`).
+would be recorded in the same way (`tests/kept.ts`). So are the kernel's answers, by the kernel and all that it was sent.
 
 Everything else runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about a quarter of an hour), with a
 new seed for what is random. Push, go on with something else, and read it later: `gh run list --workflow checks.yml`, `gh run

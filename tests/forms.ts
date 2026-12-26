@@ -4,7 +4,8 @@
 // wrong has to be reported, and at each place something has to go wrong: a place that the program misses tests nothing.
 // A new kind of place, or a new way for a type to name a class, gets a line here.
 import { fileURLToPath } from "node:url";
-import { checkSource, load, position } from "../src/check.ts";
+import { load, position } from "../src/check.ts";
+import { checkKept as checkSource } from "./kept.ts";
 import { lies, silent } from "./lies.ts";
 import { shared } from "./share.ts";
 

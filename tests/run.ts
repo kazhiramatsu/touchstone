@@ -25,7 +25,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkSource, load } from "../src/check.ts";
+import { load } from "../src/check.ts";
 import { SYMBOLS, TO_STRING_TAG } from "../src/ir.ts";
 import { standing } from "../src/node.ts";
 import { record } from "../src/observe.ts";
@@ -33,7 +33,7 @@ import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED,
 import * as tables from "../src/tables.ts";
 import { confirms } from "./confirm.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
-import { forget } from "./kept.ts";
+import { checkKept as checkSource, forget } from "./kept.ts";
 import { parts } from "./parts.ts";
 import { WORKER, shared } from "./share.ts";
 import { answer } from "./tables.ts";

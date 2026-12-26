@@ -30,8 +30,8 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - run: cd kernel && lake build
-      # (what the programs show under Node is the same for every fault)
-      - run: TOUCHSTONE_JOBS=4 node tests/keep.ts
+      # (what the programs show under Node is the same for every fault, and most of what the kernel answers)
+      - run: TOUCHSTONE_JOBS=4 node tests/keep.ts --judge
       - run: tar czf before.tgz kernel/.lake/build/bin/touchstone-kernel node_modules/.cache/touchstone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: before, path: before.tgz, retention-days: 3 }

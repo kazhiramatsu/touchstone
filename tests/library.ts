@@ -5,8 +5,8 @@
 // translation leaves out is a value that the certificate does not have. A new entry is tried without anything being
 // written for it. With `--functions` the objects are functions that have been given all this.
 import { fileURLToPath } from "node:url";
-import { checkSource, load } from "../src/check.ts";
-import { keeper } from "./kept.ts";
+import { load } from "../src/check.ts";
+import { checkKept as checkSource, keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 import { ASYNC_ITERATOR, ITERATOR, SYMBOLS, TO_PRIMITIVE } from "../src/ir.ts";
 import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR, HELPER, arrayCalls, borrowed, libraryCalls, libraryClasses, libraryConstants, libraryNews, numericCalls, patternCalls, outsideCalls, stringCalls } from "../src/library.ts";
