@@ -1549,16 +1549,28 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
      that no numeric array index `idx > arr.length` can reach the store:
      1. Constant `0` (`xs[0] = v`) always emits `inBounds = true`, since `0 <= xs.length` holds for every array regardless of side effects.
      2. For non-zero indices in direct assignments (`=`, `+=`, `??=`, ...) and `++`/`--` (never destructuring targets where `storeAt` is
-        absent), `matchWriteBound` accepts `arr[arr.length] = v`, `arr[arr.length - k] = v` (`k >= 1`), any live read bound (`lt` / `minLen`,
-        including dense array literal declarations and break-free `while` loop exit negations `while (arr.length <= idx) ...`), constant
-        `k <= minLen`, `le` (`const n = arr.length` / `Math.min`), or `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`;
-        `matchBound` for reads ignores `writeLe`).
-     3. Property receivers `base.prop` emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`, and `settle()` verifies `boundedWrites`
-        against every effect on `storeAt` itself (`e.node === at`, catching `xs[i]++` `valueOf()` coercion) or `between(e.node, b, storeAt)`
-        across the bound chain (covering RHS evaluation `xs[i] = f()` and `xs[xs.length] = f()`), skipping only the target's own `setIndex`
-        (`e.selfSet === target`). On invalidation, `settle()` emits an unbounded `setIndex` (directly if `changed` or `> 64` guards, or with
-        receiver gated by `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only
-        when the receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
+        absent), `matchWriteBound` accepts `arr[arr.length] = v`, `arr[arr.length - k] = v` (`k >= 1`), `arr[arr.indexOf(...)]` /
+        `lastIndexOf` / `findIndex` / `findLastIndex` (inline or via `declBounds`, checking effects from `call.pos` and guarding that `arr`
+        is a real program `Array` with no own overriding method), any live read bound (`lt` / `minLen`, including dense array literal
+        declarations and break-free `while` loop exit negations `while (arr.length <= idx) ...`), constant `k <= minLen`, `le`
+        (`const n = arr.length` / `Math.min`, filling loops `for (let i = start; i < limit; i++) arr.push(x)`, or monotonically decreasing
+        `let end = arr.length`), `decLt` (backwards loop variables `let i = arr.length - k` with monotone decrements `i--`/`i -= k`),
+        `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`; `matchBound` for reads ignores `writeLe`), and any of those
+        transferred across a zero-arg `ys = xs.slice()` copy (`copyOf`, including lazy copy-on-write `let ys = undefined; ... ys = xs.slice()`)
+        or `lenLe` (`xs.length <= ys.length`), where `noGrow` rejects intervening `INDEX` growth of `xs` while allowing direct writes on
+        the freshly copied `ys`.
+     3. Property receivers `base.prop` (and `base["prop"]` / `base.#prop`) emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`,
+        and `settle()` verifies `boundedWrites` (and `boundedLengths` for `.length = n`, `["length"] = n`, `.length -= k`, `.length--`
+        truncations, which lower real program arrays with numeric `n <= arr.length` to `shrink` and fall back to `set "length"` for
+        non-arrays, outside arrays, non-numbers, or invalidated bounds) against every effect on `storeAt` itself or `between(e.node, b, storeAt)`
+        across the full bound chain (`parent` and `also`), skipping only the target's own store (`e.selfSet === target`). Fresh unescaped
+        local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
+        `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
+        For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding
+        parameters, `this.again` targets, and `this.bounded` targets) so pure callbacks do not force `any: true`. On invalidation,
+        `settle()` emits an unbounded `setIndex` or `set "length"` (directly if `changed` or `> 64` guards, or with receiver gated by
+        `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only when the
+        receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
 
 ### Narrowing false opens for whole types
 

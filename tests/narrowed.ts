@@ -74,7 +74,7 @@ function ${name}(u: any, w: any): void { ${x} = u; const o = new ${C}(), d = new
 
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [44, 138], indices: [43, 72], calls: [51, 263] }, MANY = { values: 30, indices: 60, calls: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls };
+const PROVED = { values: [44, 138], indices: [43, 72], calls: [54, 263] }, MANY = { values: 30, indices: 60, calls: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
