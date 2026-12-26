@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { arrayMembers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
+import { arrayCoercers, arrayMembers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
 import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
@@ -124,7 +124,7 @@ interface Asking { at: number; given: ReadonlyMap<ts.Declaration, { e: ts.Expres
 interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean }
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
  *  instead, which gives it at `to`. */
-interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; raw: (to: number) => Instr }
+interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; of?: number; raw: (to: number) => Instr }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -149,8 +149,12 @@ type Guard = () => number;
  *  (`INDEX`: of an element), what the functions do that it `calls`, where something stands at a guard, any thing again, and
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`); and any thing where
  *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. */
-interface Effect { node: ts.Node; any: boolean; names: readonly string[]; guards: readonly Guard[]; calls: readonly number[]; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
-interface Summary { any: boolean; names: string[]; guards: Guard[] }
+interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
+interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
+interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
+interface FreshInfo { fresh: boolean; allocs: ReadonlySet<Instr | "SELF">; guards: readonly Guard[] }
+interface Effect { node: ts.Node; any: boolean; names: readonly string[]; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
+interface Summary { any: boolean; names: string[]; guardedNames: { name: string; guard: Guard }[]; writes: WriteSite[]; guards: Guard[] }
 /** What the library runs of the program's though there is no code that nobody knows: where it makes a text of what is `stored` into
  *  one of its things (`url.hash = x`), and where that is `asked` for something and asks itself for something else, which has got an
  *  accessor (`re.flags` for `re.global`). There is hardly ever such a thing: one place has all of each, whoever it is that does it. */
@@ -681,8 +685,33 @@ class Lowering {
   private readonly boundedWrites: BoundedWrite[] = [];
   /** Bounds-checked array `.length = n` truncations to verify for intervening length/property mutations in `settle()`. */
   private readonly boundedLengths: BoundedLength[] = [];
-  /** Lazily built map from IR place to its unique target `FnId` (or `-1` if not uniquely a single function literal). */
-  private singleFnCache: Map<number, number> | undefined;
+  /** True while computing the `wild` heuristic set (avoids re-entering `methodDispatchFor` before `wild` is complete). */
+  private buildingWild = false;
+  /** True while emitting instructions from `src/library.ts` via `out().emit`. */
+  private inLibEmit = false;
+  /** Library-emitted `call` instructions (e.g. `byItsSymbol`, `replaces`, `ownly`, `serialized`). */
+  private readonly libCallInstrs = new Set<Instr>();
+  /** `assume` instructions emitted by `instead()` for constructor-returned objects. */
+  private readonly insteadInstrs = new Set<Instr>();
+  /** Settle-time precomputed program maps (built once before `settle()` emits fallback instructions). */
+  private settleState: {
+    allWriters: Map<number, { fn: number; instr: Instr; node: ts.Node }[]>;
+    fnCache: Map<number, ResolvedFns | null>;
+    freshLiteralDefines: Set<Instr>;
+    fnClass: Map<number, number>;
+    ctorSelfFresh: Set<number>;
+    returnsFresh: Set<number>;
+    freshInfoCache: Map<string, FreshInfo>;
+    preExistingCache: Map<number, boolean>;
+  } | undefined;
+  /** Lazily computed map from `FnId` to the parameter indices that can flow into a `paramCall`. */
+  private calledParamsMap: Map<number, Set<number>> | undefined;
+  /** Per-function collapsed direct guard (guards + theirs + accessed + rare), computed lazily at most once per `FnId`. */
+  private readonly fnOwnGuards = new Map<number, Guard | null>();
+  /** Memoized `summary()` for parameter-instantiated calls, keyed by `fn:envKey`. */
+  private readonly fnSummaries = new Map<string, Summary>();
+  /** Memoized class-disjointness guards for `(targetPlace, fn, cls, truth)`. */
+  private readonly clsGuards = new Map<string, Guard>();
   /** Cached fresh unescaped local array info, keyed by declaration. */
   private readonly freshArrCache = new Map<ts.Declaration, { alloc: { from: number; tests: readonly ts.Node[]; region: readonly ts.Node[] }; guards: readonly Guard[]; alwaysEscaped: boolean; escapes: ts.Node[] } | null>();
   /** Region for each local `const` array declaration that may be checked as a fresh unescaped array. */
@@ -1513,7 +1542,10 @@ class Lowering {
     const mine = this.temp(n), v = this.temp(n);
     this.emit(["assume", mine, f, ["made", "outside"], false], n);
     this.emit(["get", v, mine, RETURNS], n);
-    this.emit(["assume", d, v, ["has", "toString"], true], n);
+    const ins: Instr = ["assume", d, v, ["has", "toString"], true];
+    this.emit(ins, n);
+    const last = this.fns[this.fn]!.code.at(-1);
+    if (last && last[0] === "assume" && last[1] === d && last[2] === v) this.insteadInstrs.add(last);
   }
   /** The same for what stands above the class: of a function the class itself has it (`superFunction`). */
   private insteadOf(d: number, c: number, above: number, n: ts.Node): void {
@@ -1705,7 +1737,14 @@ class Lowering {
   private emit(i: Instr, node: ts.Node): void {
     if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {
       const q = this.guarded(i[2], node);
-      if (q !== i[2]) { if (i[0] === "new" && this.refined.some((r) => r.tells && this.places[r.place]!.home === this.fn)) this.choosing.add(this.fn); i = i.with(2, q) as unknown as Instr; }
+      if (q !== i[2]) {
+        if (i[0] === "new") {
+          const lib = this.libraryPlaceNames.get(i[2]);
+          if (lib !== undefined) this.libraryPlaceNames.set(q, lib);
+          if (this.refined.some((r) => r.tells && this.places[r.place]!.home === this.fn)) this.choosing.add(this.fn);
+        }
+        i = i.with(2, q) as unknown as Instr;
+      }
     }
     // (what has no private member of the name takes none by a store: that is an error. An array of numbers would get one by a definition)
     if (i[0] === "set" && /^\ue001\d/.test(i[2])) { const of = this.temp(node); this.emit(["assume", of, i[1], ["made", "numbers"], false], node); i = i.with(1, of) as unknown as Instr; }
@@ -1741,8 +1780,10 @@ class Lowering {
     }
   }
   private write(i: Instr, node: ts.Node): void {
-    this.fns[this.fn]!.code.push(spelled(i));
+    const s = spelled(i);
+    this.fns[this.fn]!.code.push(s);
     this.at[this.fn]!.push(node);
+    if (this.inLibEmit && !this.everywhere.size && s[0] === "call") this.libCallInstrs.add(s);
   }
   private commonAt(k: string): Common {
     let all = this.commons.get(k);
@@ -1964,7 +2005,9 @@ class Lowering {
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret, fn.self), "nothing"), emit: (i) => {
       if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.set(n, "arr");
-      this.emit(i, n);
+      const prev = this.inLibEmit;
+      this.inLibEmit = true;
+      try { this.emit(i, n); } finally { this.inLibEmit = prev; }
     } };
   }
   /** The place of every promise that is made, which holds undefined too where none is. */
@@ -2788,7 +2831,7 @@ class Lowering {
   private emitNarrowed({ q, by }: { q: number; by: Refined }, d: number, o: number, name: string, e: ts.Expression, raw: (to: number, of: number) => Instr): void {
     this.emit(["copy", d, by.copy], e);
     for (const of of this.unsteady(o, name, e)) this.emit(raw(d, of), e);
-    this.againAt(q, e, by, d, (to) => raw(to, o));
+    this.againAt(q, e, by, d, (to) => raw(to, o), o);
   }
   /** What a test has let through of the property that the expression reads, where it is still that: undefined where nothing is
    *  known. */
@@ -3174,7 +3217,7 @@ class Lowering {
     return d;
   }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
-  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"]): void { this.again.push({ fn: this.fn, at, names: this.pathOf.get(q)!.names, refined, to, raw }); }
+  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number): void { this.again.push({ fn: this.fn, at, names: this.pathOf.get(q)!.names, refined, to, ...(of !== undefined ? { of } : {}), raw }); }
 
   // ----- array bounds-checked indexing -----
 
@@ -4038,42 +4081,283 @@ class Lowering {
     if (info.escapes.some((esc) => this.between(esc, info!.alloc, at))) return undefined;
     return { alloc: info.alloc, guards: info.guards };
   }
-  /** Lazily resolves an IR place to its single `FnId` if it can only ever hold one function literal across the whole program. */
-  private resolveSingleFn(q: number): number | undefined {
-    if (!this.singleFnCache) {
-      const writers = new Map<number, Instr | null>();
-      const forbid = (p: number): void => { writers.set(p, null); };
-      forbid(this.gone);
-      forbid(this.keeps);
-      for (const fn of this.fns) {
-        forbid(fn.self);
-        for (const p of fn.params) forbid(p);
-        if (fn.rest !== null) forbid(fn.rest);
-        for (const i of fn.code) {
-          const d = instrTarget(i);
-          if (d !== undefined) writers.set(d, writers.has(d) ? null : i);
+  /** Initializes settle-time lookup tables in one pass before `settle()` emits any fallback instructions. */
+  private initSettleState(): NonNullable<Lowering["settleState"]> {
+    if (this.settleState) return this.settleState;
+    const allWriters = new Map<number, { fn: number; instr: Instr; node: ts.Node }[]>();
+    for (let f = 0; f < this.fns.length; f++) {
+      const code = this.fns[f]!.code, at = this.at[f]!;
+      for (let n = 0; n < code.length; n++) {
+        const i = code[n]!, node = at[n]!;
+        const d = instrTarget(i);
+        if (d !== undefined) push(allWriters, d, { fn: f, instr: i, node });
+      }
+    }
+    const freshLiteralDefines = new Set<Instr>();
+    for (let f = 0; f < this.fns.length; f++) {
+      const code = this.fns[f]!.code, at = this.at[f]!;
+      for (let n = 0; n < code.length; n++) {
+        const i = code[n]!, node = at[n]!;
+        if (i[0] !== "define") continue;
+        const ws = allWriters.get(i[1]);
+        if (ws && ws.length === 1 && ws[0]!.fn === f && (ws[0]!.instr[0] === "obj" || ws[0]!.instr[0] === "arr") && (ws[0]!.node === node || inside(node, ws[0]!.node))) {
+          freshLiteralDefines.add(i);
         }
       }
-      const cache = new Map<number, number>();
-      const resolve = (p: number, seen: Set<number>): number => {
-        const hit = cache.get(p);
-        if (hit !== undefined) return hit;
-        if (seen.has(p)) return -1;
-        seen.add(p);
-        const w = writers.get(p);
-        let res = -1;
-        if (w) {
-          if (w[0] === "fn") res = w[2];
-          else if (w[0] === "copy" || w[0] === "assume") res = resolve(w[2], seen);
-        }
-        cache.set(p, res);
-        return res;
-      };
-      for (const [p, w] of writers) if (w) resolve(p, new Set());
-      this.singleFnCache = cache;
     }
-    const id = this.singleFnCache.get(q);
-    return id !== undefined && id >= 0 ? id : undefined;
+    const fnClass = new Map<number, number>();
+    const ctorSelfFresh = new Set<number>();
+    for (let c = 0; c < this.classes.length; c++) {
+      const cls = this.classes[c]!;
+      if (cls.library) continue;
+      if (!this.returning.has(c) && !this.belowFunctions.has(c) && !this.belowUnread.has(c) && this.ctorCalls(c, true) !== undefined) {
+        if (cls.init !== null) ctorSelfFresh.add(cls.init);
+        if (cls.ctor !== null) ctorSelfFresh.add(cls.ctor);
+      }
+      if (!cls.once || this.copiesOf(c).length !== 1) continue;
+      if (cls.ctor !== null) fnClass.set(cls.ctor, c);
+      if (cls.init !== null) fnClass.set(cls.init, c);
+      for (const m of cls.members) {
+        if (m[1] === "method") fnClass.set(m[2], c);
+        else {
+          if (m[2] !== null) fnClass.set(m[2], c);
+          if (m[3] !== null) fnClass.set(m[3], c);
+        }
+      }
+    }
+    const returnsFresh = new Set<number>();
+    const state: NonNullable<Lowering["settleState"]> = {
+      allWriters, fnCache: new Map(), freshLiteralDefines,
+      fnClass, ctorSelfFresh, returnsFresh, freshInfoCache: new Map(), preExistingCache: new Map(),
+    };
+    this.settleState = state;
+    // Least fixed point for functions whose return value is always freshly allocated during the call.
+    const candidates: number[] = [];
+    for (let f = 1; f < this.fns.length; f++) {
+      const ws = allWriters.get(this.fns[f]!.ret);
+      if (ws && ws.length > 0 && ws.every((w) => w.fn === f)) candidates.push(f);
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const f of candidates) {
+        if (returnsFresh.has(f)) continue;
+        if (this.freshPlaceInfo(f, this.fns[f]!.ret, false, false).fresh) { returnsFresh.add(f); changed = true; }
+      }
+    }
+    return state;
+  }
+  /** True when `new` instruction `i` at `node` always allocates a brand-new object distinct from all pre-existing objects. */
+  private isFreshNew(i: Extract<Instr, ["new", ...unknown[]]>, node: ts.Node): boolean {
+    if (this.libraryPlaceNames.has(i[2])) return true;
+    const clsDecl = ts.isNewExpression(node) ? this.strictClass(node.expression) : undefined;
+    const c = clsDecl !== undefined ? this.classOf.get(clsDecl) : undefined;
+    return c !== undefined && !this.returning.has(c) && !this.belowFunctions.has(c) && !this.belowUnread.has(c) && this.ctorCalls(c, true) !== undefined;
+  }
+  /** Resolves an IR place to the exact finite set of program functions and/or parameters that can reach it, or `undefined` if unknown. */
+  private resolveFns(q: number): ResolvedFns | undefined {
+    const state = this.initSettleState();
+    const hit = state.fnCache.get(q);
+    if (hit !== undefined) return hit ?? undefined;
+    const seen = new Set<number>(), work: number[] = [q];
+    const fns = new Set<number>(), params = new Map<string, { fn: number; idx: number }>();
+    while (work.length) {
+      const p = work.pop()!;
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (p === this.gone || p === this.keeps) { state.fnCache.set(q, null); return undefined; }
+      const home = this.places[p]!.home, hfn = this.fns[home]!;
+      if (p === hfn.self || p === hfn.rest) { state.fnCache.set(q, null); return undefined; }
+      const pIdx = hfn.params.indexOf(p);
+      if (pIdx >= 0) params.set(`${home}:${pIdx}`, { fn: home, idx: pIdx });
+      for (const { instr } of state.allWriters.get(p) ?? []) {
+        if (instr[0] === "fn") fns.add(instr[2]);
+        else if (instr[0] === "copy" || instr[0] === "assume") work.push(instr[2]);
+        else if (instr[0] === "undef" || instr[0] === "null" || instr[0] === "prim" || instr[0] === "const") continue;
+        else { state.fnCache.set(q, null); return undefined; }
+      }
+      if (fns.size > 8 || params.size > 4) { state.fnCache.set(q, null); return undefined; }
+    }
+    const res: ResolvedFns = { fns: [...fns], params: [...params.values()] };
+    state.fnCache.set(q, res);
+    return res;
+  }
+  /** Computes whether every object in `q` (in function `fn`) is freshly allocated during this execution of `fn`,
+   *  together with its allocation sites and any `callm` method-dispatch guards needed when `allowCallm` is true. */
+  private freshPlaceInfo(fn: number, q: number, allowCallm: boolean, useCache = true): FreshInfo {
+    const state = this.initSettleState();
+    const cacheKey = `${q}:${allowCallm ? 1 : 0}`;
+    if (useCache) {
+      const hit = state.freshInfoCache.get(cacheKey);
+      if (hit !== undefined) return hit;
+    }
+    const seen = new Set<number>(), work: number[] = [q];
+    const allocs = new Set<Instr | "SELF">(), guards: Guard[] = [];
+    let ok = true;
+    while (work.length && ok) {
+      const p = work.pop()!;
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (p === this.gone || p === this.keeps || this.places[p]!.home !== fn) { ok = false; break; }
+      const hfn = this.fns[fn]!;
+      if (p === hfn.self) {
+        if (!state.ctorSelfFresh.has(fn)) { ok = false; break; }
+        allocs.add("SELF");
+      } else if (hfn.params.includes(p) || p === hfn.rest) {
+        ok = false; break;
+      }
+      const ws = state.allWriters.get(p) ?? [];
+      const freshNewNodes = ws.length > 1 ? new Set(ws.filter((w) => w.fn === fn && w.instr[0] === "new" && this.isFreshNew(w.instr, w.node)).map((w) => w.node)) : undefined;
+      for (const { fn: wf, instr, node } of ws) {
+        if (wf !== fn) { ok = false; break; }
+        if (freshNewNodes?.has(node) && this.insteadInstrs.has(instr)) continue;
+        switch (instr[0]) {
+          case "undef": case "null": case "prim": case "const": break;
+          case "obj": case "arr": case "nums": allocs.add(instr); break;
+          case "new": if (!this.isFreshNew(instr, node)) ok = false; else allocs.add(instr); break;
+          case "copy": case "assume": work.push(instr[2]); break;
+          case "call": {
+            const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g);
+            if (id !== undefined) { if (!state.returnsFresh.has(id)) ok = false; else allocs.add(instr); }
+            else {
+              const res = this.resolveFns(instr[2]);
+              if (!res || res.params.length > 0 || !res.fns.every((fid) => state.returnsFresh.has(fid))) ok = false;
+              else allocs.add(instr);
+            }
+            break;
+          }
+          case "callm": {
+            if (!allowCallm) { ok = false; break; }
+            const prog = this.methodDispatchFor(instr[3], node);
+            if (!prog || !prog.good.every((m) => state.returnsFresh.has(m.fn))) { ok = false; break; }
+            allocs.add(instr);
+            const guardOf = (t: number, ...tests: [Test, boolean][]): Guard => {
+              let g: number | undefined;
+              return () => {
+                if (g === undefined) this.writing(fn, () => { g = tests.reduce((s, [test, truth]) => { const d = this.temp(node); this.emit(["assume", d, s, test, truth], node); return d; }, t); });
+                return g!;
+              };
+            };
+            const ownOf = (t: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(fn, () => this.emit(["own", g = this.temp(node), t, k], node)); return g!; }; };
+            const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]];
+            const inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
+            const handled = prog.good.map((m) => inst(m.cls, false));
+            guards.push(guardOf(instr[2], ...object, ...handled), ownOf(instr[2], instr[3]));
+            for (const c of prog.badSubs) guards.push(guardOf(instr[2], inst(c, true)));
+            if (this.unmade.has("prototype")) guards.push(this.protoGuardFn);
+            break;
+          }
+          default: ok = false; break;
+        }
+        if (!ok) break;
+      }
+    }
+    const info: FreshInfo = ok ? { fresh: true, allocs, guards } : { fresh: false, allocs: new Set(), guards: [] };
+    if (useCache) state.freshInfoCache.set(cacheKey, info);
+    return info;
+  }
+  /** True when every object in `q` (in function `fn`) existed before this execution of `fn` began
+   *  (strictly unmodified parameters, rest parameter, or non-constructor `this`). */
+  private preExistingInFn(fn: number, q: number): boolean {
+    const state = this.initSettleState();
+    const hit = state.preExistingCache.get(q);
+    if (hit !== undefined) return hit;
+    const seen = new Set<number>(), work: number[] = [q], hfn = this.fns[fn]!;
+    let ok = true;
+    while (work.length && ok) {
+      const p = work.pop()!;
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (p === this.gone || p === this.keeps || this.places[p]!.home !== fn) { ok = false; break; }
+      const ws = state.allWriters.get(p) ?? [];
+      const isPreParam = hfn.params.includes(p) || p === hfn.rest || (p === hfn.self && !state.ctorSelfFresh.has(fn));
+      if (isPreParam) {
+        if (ws.length > 0) { ok = false; break; }
+        continue;
+      }
+      if (!ws.length) { ok = false; break; }
+      for (const { fn: wf, instr } of ws) {
+        if (wf !== fn) { ok = false; break; }
+        if (instr[0] === "copy" || instr[0] === "assume") work.push(instr[2]);
+        else if (instr[0] === "undef" || instr[0] === "null" || instr[0] === "prim" || instr[0] === "const") continue;
+        else { ok = false; break; }
+      }
+    }
+    state.preExistingCache.set(q, ok);
+    return ok;
+  }
+  /** True when `wTarget` and `of` are both freshly allocated in `fn` from disjoint allocation instructions. */
+  private disjointFresh(fn: number, wTarget: number, of: number): boolean {
+    const wInfo = this.freshPlaceInfo(fn, wTarget, true);
+    if (!wInfo.fresh) return false;
+    const oInfo = this.freshPlaceInfo(fn, of, false);
+    if (!oInfo.fresh) return false;
+    for (const a of wInfo.allocs) if (oInfo.allocs.has(a)) return false;
+    return true;
+  }
+  /** True when every fresh allocation of `q` in `fn` occurs strictly inside `refined.region` after `refined.from`. */
+  private isFreshAfter(fn: number, q: number, refined: Refined): boolean {
+    const state = this.initSettleState();
+    const seen = new Set<number>(), work: number[] = [q];
+    while (work.length) {
+      const p = work.pop()!;
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (p === this.fns[fn]!.self) return false;
+      for (const { instr, node } of state.allWriters.get(p) ?? []) {
+        if (instr[0] === "copy" || instr[0] === "assume") work.push(instr[2]);
+        else if (instr[0] === "obj" || instr[0] === "arr" || instr[0] === "nums" || instr[0] === "new" || instr[0] === "call" || instr[0] === "callm") {
+          if (node.pos < refined.from || !refined.region.some((r) => inside(node, r))) return false;
+        }
+      }
+    }
+    return true;
+  }
+  /** Heuristic single-class hint from TypeScript's type of `expr` (never trusted: only chooses which `["inst", C]` guard to emit). */
+  private hintClassOf(expr: ts.Expression): number | undefined {
+    const t = this.typeOf(expr);
+    if (t.isUnion()) return undefined;
+    const s = t.getSymbol(), c = s && this.classIds.get(key(s));
+    return c !== undefined && this.copiesOf(c).length === 1 ? c : undefined;
+  }
+  /** True when `classPlace(c)` is guaranteed inhabited (unconditional `cls` instruction in `fn 0`, single-copy, non-library). */
+  private guaranteedClass(c: number): boolean {
+    if (this.classes[c]!.library || this.copiesOf(c).length !== 1) return false;
+    const d = this.classValues.get(c);
+    return d !== undefined && (this.initSettleState().allWriters.get(d)?.some((w) => w.fn === 0 && w.instr[0] === "cls" && w.instr[2] === c) ?? false);
+  }
+  /** Lazy guard testing `assume q, ["inst", classPlace(c)], truth`, memoized per `(fn, q, c, truth)`. */
+  private classInstGuard(fn: number, q: number, c: number, truth: boolean, node: ts.Node): Guard {
+    const k = `${fn}:${q}:${c}:${truth ? 1 : 0}`;
+    let g = this.clsGuards.get(k);
+    if (!g) {
+      let place: number | undefined;
+      g = () => {
+        if (place === undefined) this.writing(fn, () => {
+          place = this.temp(node);
+          this.emit(["assume", place, q, ["inst", this.classPlace(c, node)], truth], node);
+        });
+        return place!;
+      };
+      this.clsGuards.set(k, g);
+    }
+    return g;
+  }
+  /** Conjunction of two lazy guards (inhabited only if both are inhabited). */
+  private andGuard(g1: Guard, g2: Guard): Guard {
+    let place: number | undefined;
+    return () => {
+      if (place === undefined) {
+        const q1 = g1(), q2 = g2();
+        const h1 = this.places[q1]!.home, h2 = this.places[q2]!.home;
+        const s1 = h1 === 0 ? q1 : this.shared(h1, g1);
+        const s2 = h2 === 0 ? q2 : this.shared(h2, g2);
+        const n = this.places[q1]!.node;
+        place = this.place("", "value", n, undefined, 0);
+        this.writing(0, () => this.emit(["assume", place!, s2, ["there", s1], true], n));
+      }
+      return place;
+    };
   }
 
   // ----- what may have changed a property -----
@@ -4085,6 +4369,7 @@ class Lowering {
 
   /** Gives the properties that may have changed as they are, when everything has been written. */
   private settle(): void {
+    this.initSettleState();
     const emitGuarded = (to: number, at: ts.Node, guards: ReadonlySet<number>, raw: (d: number) => Instr): void => {
       if (guards.size > 64) { this.emit(raw(to), at); return; }
       const x = this.temp(at);
@@ -4094,13 +4379,46 @@ class Lowering {
       for (const g of guards) this.emit(["copy", any, g], at);
       this.emit(["assume", to, x, ["there", any], true], at);
     };
-    for (const { fn, at, names, refined, to, raw } of this.again) {
+    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed));
+    for (const { fn, at, names, refined, to, of, raw } of this.again) {
       const guards = new Set<number>();
       let changed = false;
+      const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       for (const e of this.effects(fn)) {
         if (changed || !this.between(e.node, refined, at)) continue;
         const all = this.summary(e);
-        changed = all.any || all.names.some((k) => names.includes(k) || (k === INDEX && names.some(isIndexed)));
+        if (all.any || all.names.some((k) => matchName(k, names))) { changed = true; continue; }
+        for (const gn of all.guardedNames) if (matchName(gn.name, names)) guards.add(gn.guard());
+        for (const w of all.writes) {
+          if (!matchName(w.name, names)) continue;
+          // Writes to freshly allocated objects in callees (or disjoint/after/vs-preexisting in the same fn) cannot alias `of`.
+          if (w.freshInFn && (w.fn !== fn || this.isFreshAfter(fn, w.target, refined) || (of !== undefined && (this.preExistingInFn(fn, of) || this.disjointFresh(fn, w.target, of))))) {
+            if (w.freshGuards?.length) {
+              for (const fg of w.freshGuards) {
+                const fgShared: Guard = w.fn === fn ? fg : () => this.shared(w.fn, fg);
+                guards.add(w.edgeGuard ? this.andGuard(w.edgeGuard, fgShared)() : fgShared());
+              }
+            }
+            continue;
+          }
+          // Try separating `w.target` and `of` via a guaranteed-evaluated class `C` (sound by Law of Excluded Middle).
+          if (names.length === 1 && of !== undefined) {
+            const cw = w.hintCls !== undefined && this.guaranteedClass(w.hintCls) && (oHint === undefined || !this.isBelow(oHint, w.hintCls)) ? w.hintCls : undefined;
+            const co = cw === undefined && oHint !== undefined && this.guaranteedClass(oHint) && (w.hintCls === undefined || !this.isBelow(w.hintCls, oHint)) ? oHint : undefined;
+            const sep = cw ?? co;
+            if (sep !== undefined) {
+              const isW = cw !== undefined;
+              const gwRaw = this.classInstGuard(w.fn, w.target, sep, !isW, w.node);
+              const gw: Guard = w.fn === fn ? gwRaw : () => this.shared(w.fn, gwRaw);
+              const go = this.classInstGuard(fn, of, sep, isW, at);
+              if (w.edgeGuard) { guards.add(this.andGuard(w.edgeGuard, gw)()); guards.add(this.andGuard(w.edgeGuard, go)()); }
+              else { guards.add(gw()); guards.add(go()); }
+              continue;
+            }
+          }
+          if (w.edgeGuard) guards.add(w.edgeGuard());
+          else { changed = true; break; }
+        }
         if (!changed) for (const g of all.guards) guards.add(g());
       }
       if (!changed && !guards.size) continue;
@@ -4135,6 +4453,7 @@ class Lowering {
         }
         return { changed: false, guards };
       }
+      const matchProp = (k: string): boolean => k === "length" || props.includes(k);
       for (const e of this.effects(fn)) {
         if (changed) break;
         if (selfSet !== undefined && e.selfSet === selfSet) continue;
@@ -4143,11 +4462,31 @@ class Lowering {
         if (!hit) for (const b of chain) if (this.between(e.node, b, at)) { hit = true; break; }
         if (!hit) continue;
         const all = this.summary(e);
-        changed = all.any || all.names.some((k) => k === "length" || props.includes(k));
-        if (!changed && noGrowBounds.length && all.names.includes(INDEX)) {
+        changed = all.any || all.names.some(matchProp);
+        if (!changed) {
+          for (const gn of all.guardedNames) if (matchProp(gn.name)) guards.add(gn.guard());
+          for (const w of all.writes) {
+            if (!matchProp(w.name)) continue;
+            if (w.freshInFn && w.fn !== fn) {
+              if (w.freshGuards?.length) {
+                for (const fg of w.freshGuards) {
+                  const fgShared: Guard = () => this.shared(w.fn, fg);
+                  guards.add(w.edgeGuard ? this.andGuard(w.edgeGuard, fgShared)() : fgShared());
+                }
+              }
+              continue;
+            }
+            if (w.edgeGuard) guards.add(w.edgeGuard());
+            else { changed = true; break; }
+          }
+        }
+        if (!changed && noGrowBounds.length && (all.names.includes(INDEX) || all.guardedNames.some((gn) => gn.name === INDEX))) {
           for (const ng of noGrowBounds) {
             if (hitSelf || this.between(e.node, ng, at)) {
-              if (e.elemTarget === undefined || e.elemTarget !== ng.noGrow!.skipDst) { changed = true; break; }
+              if (e.elemTarget === undefined || e.elemTarget !== ng.noGrow!.skipDst) {
+                if (all.names.includes(INDEX)) { changed = true; break; }
+                for (const gn of all.guardedNames) if (gn.name === INDEX) guards.add(gn.guard());
+              }
             }
           }
         }
@@ -4287,6 +4626,7 @@ class Lowering {
     };
   }
   private effect(i: Instr, node: ts.Node, f: number): Effect | undefined {
+    const state = this.initSettleState();
     const is = (e: Partial<Effect>): Effect => ({ node, any: false, names: [], guards: [], calls: [], ...e });
     /** A place for what something stands at `q` of, if the test lets it through. */
     const guard = (q: number, ...tests: [Test, boolean][]): Guard => {
@@ -4296,16 +4636,34 @@ class Lowering {
         return g!;
       };
     };
-    /** What stands at `q`, where it may be the text "stack". */
-    const stack = (q: number): Guard => {
+    const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.emit(["own", g = this.temp(node), q, k], node)); return g!; }; };
+    const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
+    const numbered = this.numbered ??= this.accessors.some(isNumberKey);
+    /** Coercion guard: for an array of primitives (with no numbered getters, own methods, proxies, relinks, strangers, or
+     *  patched coercers), coercing the array only runs user code if a direct or nested element is a non-array object. */
+    const coerces = (q: number): Guard => {
+      if (numbered || this.replaces || this.relinks || this.strangers || arrayCoercers.some((k) => this.everywhere.has(k))) return guard(q, ...object);
       let g: number | undefined;
       return () => {
-        if (g === undefined) this.writing(f, () => { const k = this.temp(node); this.emit(["const", k, "str", "stack"], node); this.emit(["assume", g = this.temp(node), q, ["same", k], true], node); });
+        if (g === undefined) this.writing(f, () => {
+          const hasToStr = this.temp(node), own = this.temp(node), bad = this.temp(node);
+          // Filter out primitives and `outside` BEFORE checking `["arr"] true`, so `elem` never pulls `this.gone` from `outside`.
+          this.emit(["assume", hasToStr, q, ["has", "toString"], true], node);
+          this.emit(["assume", own, hasToStr, ["made", "outside"], false], node);
+          this.emit(["assume", bad, own, ["arr"], false], node);
+          const arrs = this.temp(node), els = this.temp(node), elHas = this.temp(node), elOwn = this.temp(node), nested = this.temp(node);
+          this.emit(["assume", arrs, own, ["arr"], true], node);
+          this.emit(["elem", els, arrs], node);
+          this.emit(["assume", elHas, els, ["has", "toString"], true], node);
+          this.emit(["assume", elOwn, elHas, ["made", "outside"], false], node);
+          this.emit(["assume", nested, elOwn, ["arr"], true], node);
+          this.emit(["elem", els, nested], node);
+          this.emit(["assume", bad, elOwn, ["arr"], false], node);
+          g = bad;
+        });
         return g!;
       };
     };
-    const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.emit(["own", g = this.temp(node), q, k], node)); return g!; }; };
-    const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
     /** Value coercion guard for `setIndex`: only TypedArrays (`made numbers`) coerce stored values when the index is a number. */
     const guardNums = (o: number, val: number): Guard => {
       let g: number | undefined;
@@ -4320,6 +4678,18 @@ class Lowering {
         return g!;
       };
     };
+    /** Receiver-tracked write site for `set`, `define`, and `update`. */
+    const writeSite = (target: number, name: string): WriteSite => {
+      const freshInfo = this.freshPlaceInfo(f, target, !this.buildingWild);
+      let hintCls: number | undefined;
+      if (target === this.fns[f]!.self) hintCls = state.fnClass.get(f);
+      else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) hintCls = this.hintClassOf(node.expression);
+      else if (ts.isBinaryExpression(node)) {
+        const lhs = bare(node.left);
+        if (ts.isPropertyAccessExpression(lhs) || ts.isElementAccessExpression(lhs)) hintCls = this.hintClassOf(lhs.expression);
+      }
+      return { name, target, fn: f, node, freshInFn: freshInfo.fresh, ...(freshInfo.guards.length ? { freshGuards: freshInfo.guards } : {}), ...(hintCls !== undefined ? { hintCls } : {}) };
+    };
     /** What reading the name of something, or storing it, runs where that is an instance of a class with an accessor there, or
      *  the prototype of one. */
     const accessor = (o: number, k: string, which: (m: ts.ClassElement) => boolean): Partial<Effect> => this.looseAccessors.has(k) ? { any: true } :
@@ -4327,17 +4697,16 @@ class Lowering {
         classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).flatMap((m) => this.copiesOf(this.classOf.get(c)!).map((id) => ({ id, calls: this.fnOf.get(m) })))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
-    const numbered = this.numbered ??= this.accessors.some(isNumberKey);
     switch (i[0]) {
-      case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "typed": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target": 
+      case "prim": case "const": case "undef": case "null": case "op": case "bitwise": case "fn": case "cls": case "obj": case "arr": case "nums": case "outside": case "typed": case "copy": case "assume": case "own": case "accessor": case "protoOf": case "home": case "target":
       // (a literal and a class get theirs as they are made: what the library gives an object later it defines as well. What a
       //  delete takes away the narrowing asks of `deletes`)
       case "getter": case "setter": case "throw": case "catch": case "norule": case "delete": return undefined;
       // (one that has been made for this call, or for this literal)
       // (what is gone through may be an array with a getter)
       case "elem": case "spread": return numbered ? is({ any: true }) : undefined;
-      case "values": return this.accessors.size ? is({ any: true }) : undefined;
-      case "assign": return ts.isCallExpression(node) || this.accessors.size ? is({ any: true }) : undefined;
+      case "values": return undefined;
+      case "assign": return this.accessors.size || this.proxies ? is({ guards: [guard(i[2], ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] }) : undefined;
       case "putElem": {
         const recv = ts.isCallExpression(node) && (ts.isPropertyAccessExpression(bare(node.expression)) || ts.isElementAccessExpression(bare(node.expression)))
           ? this.plainPlace((bare(node.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression) : undefined;
@@ -4345,16 +4714,45 @@ class Lowering {
       }
       case "shrink": return is({ names: ["length"], selfSet: node });
       case "lib": return is({ names: [INDEX, "length"] });
-      case "coerce": return is({ guards: [guard(i[1], ...object)] });
+      case "coerce": return is({ guards: [coerces(i[1])] });
       // (the first line of an error's stack is made when somebody asks for that, by whatever name; reading a property of `null` always throws before any accessor runs)
       case "get": return ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword ? undefined : i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));
       case "getSuper": return this.accessors.has(i[4]) ? is({ any: true }) : undefined;
-      case "index": return numbered ? is({ any: true }) : is({ guards: [this.accessors.size ? guard(i[3], noNumber) : guard(i[3], ...object), stack(i[3])] });
-      case "define": case "preset": return is({ names: [i[2]] });
-      case "update": return is({ names: [i[3]] });
+      case "index": {
+        if (numbered) return is({ guards: [guard(i[2], ...(this.everywhere.size ? [] : [[["has", "toString"], true] as [Test, boolean]])), guard(i[3], ...object)] });
+        const keyObj = guard(i[3], ...object);
+        let accPlace: number | undefined;
+        const accGuard: Guard = () => {
+          if (accPlace === undefined) this.writing(f, () => {
+            let nonNum = this.temp(node);
+            this.emit(["assume", nonNum, i[3], noNumber[0], noNumber[1]], node);
+            if (!this.accessors.has("undefined")) {
+              const nonUndef = this.temp(node);
+              this.emit(["assume", nonUndef, nonNum, ["typeof", "undefined"], false], node);
+              nonNum = nonUndef;
+            }
+            this.emit(["assume", accPlace = this.temp(node), nonNum, ["there", i[2]], true], node);
+          });
+          return accPlace!;
+        };
+        let stackPlace: number | undefined;
+        const stackGuard: Guard = () => {
+          if (stackPlace === undefined) this.writing(f, () => {
+            const k = this.temp(node), eq = this.temp(node);
+            this.emit(["const", k, "str", "stack"], node);
+            this.emit(["assume", eq, i[3], ["same", k], true], node);
+            this.emit(["assume", stackPlace = this.temp(node), eq, ["there", i[2]], true], node);
+          });
+          return stackPlace!;
+        };
+        return is({ guards: [keyObj, ...(this.accessors.size ? [accGuard] : []), stackGuard] });
+      }
+      case "define": return state.freshLiteralDefines.has(i) ? undefined : is({ writes: [writeSite(i[1], i[2])] });
+      case "preset": return is({ names: [i[2]] });
+      case "update": return is({ writes: [writeSite(i[2], i[3])] });
       case "set": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
-        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [i[2], INDEX] : [i[2]], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
+        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [INDEX] : [], writes: [writeSite(i[1], i[2])], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
       }
       case "setIndex": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
@@ -4362,46 +4760,110 @@ class Lowering {
         return numbered ? is({ any: true, selfSet: node }) : is({ names: [INDEX], guards: [kg, guardNums(i[1], i[3])], selfSet: node, ...(recv !== undefined ? { elemTarget: recv, keyGuard: kg } : {}) });
       }
       case "call": {
+        const args = i[4], hasMore = i[5] !== undefined;
         const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g);
-        if (id !== undefined) return is({ calls: [id] });
-        // Array/library callback invocations (e.g. `xs.findIndex((x) => ...)`) emit `call` at the method-call node.
-        const cb = ts.isCallExpression(node) && (ts.isPropertyAccessExpression(bare(node.expression)) || ts.isElementAccessExpression(bare(node.expression))) ? this.resolveSingleFn(i[2]) : undefined;
-        return cb === undefined ? is({ any: true }) : is({ calls: [cb] });
+        if (id !== undefined) return is({ calls: [{ fn: id, args, hasMore }] });
+        const resolved = this.resolveFns(i[2]);
+        if (resolved && resolved.params.every((p) => p.fn === f)) {
+          const calls: CallEdge[] = resolved.fns.map((fnId) => ({ fn: fnId, args, hasMore }));
+          const paramCalls = resolved.params.map((p) => p.idx);
+          if (!calls.length && !paramCalls.length) return undefined;
+          const paramFallback = paramCalls.length && this.libCallInstrs.has(i) ? guard(i[2], [["typeof", "function"], true]) : undefined;
+          return is({ calls, ...(paramCalls.length ? { paramCalls } : {}), ...(paramFallback ? { paramFallback } : {}) });
+        }
+        // Library-emitted internal calls (e.g. `byItsSymbol`, `replaces`, `ownly`, `serialized`) are dead when callee is empty.
+        if (this.libCallInstrs.has(i)) return is({ guards: [guard(i[2], [["typeof", "function"], true])] });
+        // Method calls lowered as `get f, o, k; call d, f, o, ...args` because another class declares an accessor named `k`.
+        let cur = i[2];
+        for (let hops = 0; hops < 8; hops++) {
+          const ws = state.allWriters.get(cur);
+          if (!ws || ws.length !== 1 || ws[0]!.fn !== f) break;
+          const wi = ws[0]!.instr;
+          if (wi[0] === "assume") { cur = wi[2]; continue; }
+          if (wi[0] === "get" && wi[2] === i[3]) {
+            if (this.buildingWild) return !this.looseAccessors.has(wi[3]) ? undefined : is({ any: true });
+            const k = wi[3], prog = this.methodDispatchFor(k, node);
+            if (prog) {
+              const inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
+              const handled = prog.good.map((m) => inst(m.cls, false));
+              const badGuards = prog.badSubs.map((c) => guard(i[3], inst(c, true)));
+              const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
+              return is({
+                names: SIZED.has(k) ? ["size"] : [],
+                calls: prog.good.map((m) => ({ fn: m.fn, args, hasMore, ...(prog.good.length > 1 ? { guard: guard(i[3], inst(m.cls, true)) } : {}) })),
+                guards: [guard(i[3], ...object, ...handled), own(i[3], k), ...badGuards, ...protoGuard],
+              });
+            }
+          }
+          break;
+        }
+        return is({ any: true });
       }
       case "new": {
         const lib = this.libraryPlaceNames.get(i[2]);
         if (lib !== undefined) {
           if (lib === EACH || lib === HELPER || lib === GENERATOR || lib === ASYNC_GENERATOR || lib === "TextEncoder") return undefined;
-          if ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[3].length === 0 && i[4] === undefined) return undefined;
+          if ((lib === "Map" || lib === "Set" || lib === "WeakMap" || lib === "WeakSet") && i[4] === undefined) {
+            if (i[3].length === 0) return undefined;
+            if (i[3].length === 1) {
+              const isMap = lib === "Map" || lib === "WeakMap";
+              const adder = isMap ? "set" : "add";
+              if (!this.relinks && !this.prototypeAt && !this.everywhere.has(ITERATOR) && !this.everywhere.has("next") && !this.everywhere.has(adder) && !this.accessors.has(ITERATOR)) {
+                const from = i[3][0]!;
+                const id = (k: string): number | undefined => this.libraryIds.get(k);
+                const helper = id(HELPER), generator = id(GENERATOR);
+                const inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
+                const noSub = (c: number | undefined): c is number => c !== undefined && !this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator);
+                const exclusions: [Test, boolean][] = [];
+                if (!numbered && (!isMap || !this.strangers)) exclusions.push([["arr"], false]);
+                const mapId = id("Map"), setId = id("Set"), eachId = id(EACH);
+                if (noSub(mapId) && !(isMap && [...this.everywhere].some(isNumberKey))) exclusions.push(inst(mapId, false));
+                if (noSub(setId) && (!isMap || (!numbered && !this.strangers))) exclusions.push(inst(setId, false));
+                const allowEach = !this.borrowedArrays && !numbered && (!isMap || !this.strangers) && noSub(eachId);
+                if (allowEach) exclusions.push(inst(eachId, false));
+                if (!isMap || !this.strangers) exclusions.push([["made", "numbers"], false]);
+                return is({
+                  guards: [
+                    guard(from, [["has", "toString"], true], ...exclusions),
+                    own(from, ITERATOR),
+                    ...(allowEach ? [own(from, "next")] : []),
+                    ...(allowEach ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(from, inst(c, true))])) : []),
+                  ],
+                });
+              }
+            }
+          }
           if (lib === "Date" && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
           if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {
             if (i[3].length === 0) return undefined;
-            if (i[3].length === 1) return is({ guards: [guard(i[3][0]!, ...object)] });
+            if (i[3].length === 1) return is({ guards: [coerces(i[3][0]!)] });
+            if (i[3].length === 2) return is({ guards: [coerces(i[3][0]!), ...(this.accessors.has("cause") || this.proxies ? [guard(i[3][1]!, ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] : [])] });
           }
           return is({ any: true });
         }
         const clsDecl = ts.isNewExpression(node) ? this.strictClass(node.expression) : undefined;
         const id = clsDecl && this.classOf.get(clsDecl), calls = id !== undefined ? this.ctorCalls(id, true) : undefined;
-        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls }) : undefined;
+        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls: calls.map((fnId) => ({ fn: fnId, args: i[3], hasMore: i[4] !== undefined })) }) : undefined;
       }
       case "super": {
         const calls = this.ctorCalls(i[2], false);
-        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls }) : undefined;
+        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls: calls.map((fnId) => ({ fn: fnId, args: i[3], hasMore: i[4] !== undefined })) }) : undefined;
       }
       // (a collection of the library's keeps and gives things, and calls nobody, unless a class below writes its own method. What
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
-        const kept = KEEPING.has(i[3]) ? ["Map", "Set", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
-        const prog = kept.length === 0 ? this.methodDispatchFor(i[3], node) : undefined;
+        const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
+        const prog = this.methodDispatchFor(i[3], node, kept.length > 0);
         if (prog) {
-          const handled = prog.good.map((m) => inst(m.cls, false));
-          const badGuards = prog.badSubs.map((c) => guard(i[2], inst(c, true)));
+          const handled = [...kept, ...prog.good.map((m) => inst(m.cls, false))];
+          const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
           const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
+          const args = i[4], hasMore = i[5] !== undefined;
           return is({
             names: SIZED.has(i[3]) ? ["size"] : [],
-            calls: prog.good.map((m) => m.fn),
+            calls: prog.good.map((m) => ({ fn: m.fn, args, hasMore, ...(prog.good.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
         }
@@ -4412,40 +4874,261 @@ class Lowering {
       default: return is({ any: true });
     }
   }
-  /** The same with all that the functions do which it calls. */
+  /** Lazily computes, for every `FnId`, the exact set of parameter indices that can flow into a `paramCall`. */
+  private calledParamsOf(fn: number): ReadonlySet<number> | undefined {
+    if (!this.calledParamsMap) {
+      const map = new Map<number, Set<number>>();
+      const add = (f: number, idx: number): boolean => {
+        let s = map.get(f);
+        if (!s) map.set(f, s = new Set());
+        if (s.has(idx)) return false;
+        s.add(idx);
+        return true;
+      };
+      const edges: { caller: number; callee: number; args: readonly number[] }[] = [];
+      for (let f = 0; f < this.fns.length; f++) {
+        for (const e of this.effects(f)) {
+          if (e.paramCalls) for (const idx of e.paramCalls) add(f, idx);
+          for (const c of e.calls) if (!c.hasMore && c.args && c.args.length) edges.push({ caller: f, callee: c.fn, args: c.args });
+        }
+      }
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const { caller, callee, args } of edges) {
+          const needed = map.get(callee);
+          if (!needed) continue;
+          for (const j of needed) {
+            if (j >= args.length) continue;
+            const res = this.resolveFns(args[j]!);
+            if (!res) continue;
+            for (const p of res.params) if (p.fn === caller && add(caller, p.idx)) changed = true;
+          }
+        }
+      }
+      this.calledParamsMap = map;
+    }
+    return this.calledParamsMap.get(fn);
+  }
+  /** Single lazily-materialized module-level guard combining all direct guards/theirs/accessed/rare of function `f`. */
+  private fnOwnGuard(f: number): Guard | undefined {
+    const hit = this.fnOwnGuards.get(f);
+    if (hit !== undefined) return hit ?? undefined;
+    const gs: Guard[] = [], theirs: Guard[] = [], rares = new Set<Rare>();
+    for (const e of this.effects(f)) {
+      for (const g of e.guards) gs.push(() => this.shared(f, g));
+      if (e.theirs) theirs.push(e.theirs);
+      const { guard, rare } = this.accessed(e);
+      if (guard) gs.push(() => this.shared(f, guard));
+      for (const w of [...(e.rare ?? []), ...rare]) rares.add(w);
+    }
+    if (theirs.length) gs.push(() => this.theirsIn(f, theirs));
+    for (const w of rares) gs.push(() => { const q = this.rare.get(w) ?? this.place("", "value", this.file, undefined, 0); this.rare.set(w, q); return q; });
+    if (!gs.length) { this.fnOwnGuards.set(f, null); return undefined; }
+    if (gs.length === 1) { this.fnOwnGuards.set(f, gs[0]!); return gs[0]!; }
+    let collapsed: number | undefined;
+    const combined: Guard = () => {
+      if (collapsed === undefined) {
+        collapsed = this.place("", "value", this.file, undefined, 0);
+        this.writing(0, () => { for (const g of gs) { const q = g(); this.emit(["copy", collapsed!, q], this.places[q]!.node); } });
+      }
+      return collapsed;
+    };
+    this.fnOwnGuards.set(f, combined);
+    return combined;
+  }
+  /** The same with all that the functions do which it calls (instantiating parameter-held callbacks at call sites). */
   private summary(e: Effect): Summary {
     const known = this.summaries.get(e);
     if (known) return known;
-    const met = new Set<number>(), names: string[] = [], guards: Guard[] = [], theirs = new Map<number, Guard[]>(), local = new Set<Guard>();
-    /** (Where it may be anything there is nothing more to say: that would be all that a large part of the program does.) */
-    const any = (e: Effect, f: number | undefined): boolean => {
-      if (e.any) return true;
-      names.push(...e.names);
-      // (what stands at a place of another function is there for that one alone: the module has a place for it)
-      for (const g of e.guards) { if (f === undefined) local.add(g); guards.push(f === undefined ? g : () => this.shared(f, g)); }
-      if (e.theirs && f === undefined) local.add(e.theirs);
-      if (e.theirs) { if (f === undefined) guards.push(e.theirs); else push(theirs, f, e.theirs); }
-      const { names: more, guard, rare } = this.accessed(e);
-      for (const which of [...(e.rare ?? []), ...rare]) guards.push(() => { const q = this.rare.get(which) ?? this.place("", "value", this.file, undefined, 0); this.rare.set(which, q); return q; });
-      for (const c of e.calls) if (!met.has(c)) { met.add(c); if (this.effects(c).some((x) => any(x, c))) return true; }
-      names.push(...more);
-      if (guard) { if (f === undefined) local.add(guard); guards.push(f === undefined ? guard : () => this.shared(f, guard)); }
-      return false;
+    const EMPTY_ENV: ReadonlyMap<number, readonly number[] | undefined> = new Map();
+    const envKey = (env: ReadonlyMap<number, readonly number[] | undefined>): string => {
+      if (!env.size) return "";
+      return [...env].sort((a, b) => a[0] - b[0]).map(([k, v]) => `${k}=${v === undefined ? "?" : v.join(",")}`).join(";");
     };
-    const out: Summary = any(e, undefined) ? { any: true, names: [], guards: [] } : { any: false, names, guards };
-    // (one for all that a function does: it may ask for much)
-    for (const [f, gs] of theirs) guards.push(() => this.theirsIn(f, gs));
-    const remote = guards.filter((g) => !local.has(g));
-    if (!out.any && remote.length > 4) {
-      let collapsed: number | undefined;
-      out.guards = [...guards.filter((g) => local.has(g)), () => {
-        if (collapsed === undefined) {
-          collapsed = this.place("", "value", this.file, undefined, 0);
-          this.writing(0, () => { for (const g of remote) { const q = g(); this.emit(["copy", collapsed!, q], this.places[q]!.node); } });
+    const buildCalleeEnv = (
+      callee: number, args: readonly number[] | undefined, hasMore: boolean | undefined,
+      callerFn: number | undefined, callerEnv: ReadonlyMap<number, readonly number[] | undefined>,
+    ): ReadonlyMap<number, readonly number[] | undefined> => {
+      const needed = this.calledParamsOf(callee);
+      if (!needed || !needed.size || hasMore || args === undefined) return EMPTY_ENV;
+      const out = new Map<number, readonly number[] | undefined>();
+      for (const idx of needed) {
+        if (idx >= args.length) { out.set(idx, []); continue; }
+        const res = this.resolveFns(args[idx]!);
+        if (!res) continue;
+        const fns = new Set<number>(res.fns);
+        let ok = true;
+        for (const p of res.params) {
+          if (callerFn === undefined || p.fn !== callerFn) { ok = false; break; }
+          const bound = callerEnv.get(p.idx);
+          if (bound === undefined) { ok = false; break; }
+          for (const fid of bound) fns.add(fid);
         }
-        return collapsed;
-      }];
-    }
+        if (ok && fns.size <= 8) out.set(idx, [...fns]);
+      }
+      return out.size ? out : EMPTY_ENV;
+    };
+    const activeFnKeys = new Set<string>();
+    const collectFn = (rootFn: number, rootEnv: ReadonlyMap<number, readonly number[] | undefined>, initD: number, guardDepth: number): Summary => {
+      const rootKey = `${rootFn}|${envKey(rootEnv)}|${guardDepth}`;
+      const memoHit = this.fnSummaries.get(rootKey);
+      if (memoHit) return memoHit;
+      activeFnKeys.add(rootKey);
+      const met = new Set<string>([`${rootFn}|${envKey(rootEnv)}`]), fnGuardsAdded = new Set<number>();
+      const nameSet = new Set<string>(), guardedNames: { name: string; guard: Guard }[] = [];
+      const writeMap = new Map<string, WriteSite>(), writeCountByName = new Map<string, number>();
+      const guardSet = new Set<Guard>();
+      const addWrite = (w: WriteSite): void => {
+        if (nameSet.has(w.name)) return;
+        const wk = `${w.name}|${w.target}|${w.fn}|${w.edgeGuard ? 1 : 0}`;
+        if (writeMap.has(wk)) return;
+        const cnt = (writeCountByName.get(w.name) ?? 0) + 1;
+        if (cnt > 8 || writeMap.size >= 48) {
+          if (!w.edgeGuard) {
+            nameSet.add(w.name);
+            for (const [k, existing] of writeMap) if (existing.name === w.name) writeMap.delete(k);
+          } else {
+            guardedNames.push({ name: w.name, guard: w.edgeGuard });
+          }
+          return;
+        }
+        writeCountByName.set(w.name, cnt);
+        writeMap.set(wk, w);
+      };
+      const visitFn = (f: number, env: ReadonlyMap<number, readonly number[] | undefined>, d: number): boolean => {
+        if (!fnGuardsAdded.has(f)) {
+          fnGuardsAdded.add(f);
+          const ownG = this.fnOwnGuard(f);
+          if (ownG) guardSet.add(ownG);
+        }
+        for (const eff of this.effects(f)) {
+          if (eff.any) return true;
+          for (const k of eff.names) nameSet.add(k);
+          if (eff.writes) for (const w of eff.writes) if (!w.freshInFn || w.freshGuards?.length) addWrite(w);
+          const { names: more } = this.accessed(eff);
+          for (const k of more) nameSet.add(k);
+          if (eff.paramCalls) {
+            for (const idx of eff.paramCalls) {
+              const bound = env.get(idx);
+              if (bound === undefined) {
+                if (eff.paramFallback) { guardSet.add(() => this.shared(f, eff.paramFallback!)); break; }
+                return true;
+              }
+              for (const cbFn of bound) {
+                const key = `${cbFn}|`;
+                if (!met.has(key)) { met.add(key); if (visitFn(cbFn, EMPTY_ENV, d + 1)) return true; }
+              }
+            }
+          }
+          for (const edge of eff.calls) {
+            const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);
+            const nextD = d + (calleeEnv.size ? 1 : 0);
+            const baseKey = `${edge.fn}|${envKey(calleeEnv)}`;
+            if (edge.guard && guardDepth === 0 && eff.calls.length <= 4 && !activeFnKeys.has(`${baseKey}|1`) && !activeFnKeys.has(`${baseKey}|0`) && !met.has(baseKey)) {
+              const egShared: Guard = () => this.shared(f, edge.guard!);
+              if (nextD > 12) { guardSet.add(egShared); continue; }
+              const sub = collectFn(edge.fn, calleeEnv, nextD, 1);
+              if (sub.any) { guardSet.add(egShared); continue; }
+              for (const k of sub.names) guardedNames.push({ name: k, guard: egShared });
+              for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(egShared, gn.guard) });
+              for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(egShared, w.edgeGuard) : egShared });
+              for (const sg of sub.guards) guardSet.add(this.andGuard(egShared, sg));
+              continue;
+            }
+            if (nextD > 12) return true;
+            if (!met.has(baseKey)) { met.add(baseKey); if (visitFn(edge.fn, calleeEnv, nextD)) return true; }
+          }
+        }
+        return false;
+      };
+      const isAny = visitFn(rootFn, rootEnv, initD);
+      activeFnKeys.delete(rootKey);
+      let finalGuards: Guard[] = [];
+      if (!isAny) {
+        const gs = [...guardSet];
+        if (gs.length <= 1) finalGuards = gs;
+        else {
+          let collapsed: number | undefined;
+          finalGuards = [() => {
+            if (collapsed === undefined) {
+              collapsed = this.place("", "value", this.file, undefined, 0);
+              this.writing(0, () => { for (const g of gs) { const q = g(); this.emit(["copy", collapsed!, q], this.places[q]!.node); } });
+            }
+            return collapsed;
+          }];
+        }
+      }
+      const out: Summary = isAny ? { any: true, names: [], guardedNames: [], writes: [], guards: [] } : { any: false, names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards };
+      this.fnSummaries.set(rootKey, out);
+      return out;
+    };
+    const collectTop = (eff: Effect): Summary => {
+      if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };
+      const nameSet = new Set<string>(eff.names);
+      const guardedNames: { name: string; guard: Guard }[] = [];
+      const writeMap = new Map<string, WriteSite>(), writeCountByName = new Map<string, number>();
+      const guardSet = new Set<Guard>();
+      if (eff.paramCalls?.length && eff.paramFallback) guardSet.add(eff.paramFallback);
+      const addWrite = (w: WriteSite): void => {
+        if (nameSet.has(w.name)) return;
+        const wk = `${w.name}|${w.target}|${w.fn}|${w.edgeGuard ? 1 : 0}`;
+        if (writeMap.has(wk)) return;
+        const cnt = (writeCountByName.get(w.name) ?? 0) + 1;
+        if (cnt > 8 || writeMap.size >= 48) {
+          if (!w.edgeGuard) {
+            nameSet.add(w.name);
+            for (const [k, existing] of writeMap) if (existing.name === w.name) writeMap.delete(k);
+          } else {
+            guardedNames.push({ name: w.name, guard: w.edgeGuard });
+          }
+          return;
+        }
+        writeCountByName.set(w.name, cnt);
+        writeMap.set(wk, w);
+      };
+      if (eff.writes) for (const w of eff.writes) addWrite(w);
+      for (const g of eff.guards) guardSet.add(g);
+      if (eff.theirs) guardSet.add(eff.theirs);
+      const { names: more, guard, rare } = this.accessed(eff);
+      for (const k of more) nameSet.add(k);
+      if (guard) guardSet.add(guard);
+      for (const which of [...(eff.rare ?? []), ...rare]) guardSet.add(() => { const q = this.rare.get(which) ?? this.place("", "value", this.file, undefined, 0); this.rare.set(which, q); return q; });
+      for (const edge of eff.calls) {
+        const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, undefined, EMPTY_ENV);
+        const sub = collectFn(edge.fn, calleeEnv, calleeEnv.size ? 1 : 0, edge.guard ? 1 : 0);
+        if (edge.guard) {
+          const eg = edge.guard;
+          if (sub.any) { guardSet.add(eg); continue; }
+          for (const k of sub.names) guardedNames.push({ name: k, guard: eg });
+          for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(eg, gn.guard) });
+          for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(eg, w.edgeGuard) : eg });
+          for (const sg of sub.guards) guardSet.add(this.andGuard(eg, sg));
+        } else {
+          if (sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };
+          for (const k of sub.names) nameSet.add(k);
+          for (const gn of sub.guardedNames) guardedNames.push(gn);
+          for (const w of sub.writes) addWrite(w);
+          for (const sg of sub.guards) guardSet.add(sg);
+        }
+      }
+      const gs = [...guardSet];
+      let finalGuards = gs;
+      if (gs.length > 2) {
+        let collapsed: number | undefined;
+        finalGuards = [() => {
+          if (collapsed === undefined) {
+            const qs = gs.map((g) => g());
+            const home = qs.map((q) => this.places[q]!.home).find((h) => h !== 0) ?? 0;
+            collapsed = this.place("", "value", eff.node, undefined, home);
+            this.writing(home, () => { for (const q of qs) this.emit(["copy", collapsed!, q], this.places[q]!.node); });
+          }
+          return collapsed;
+        }];
+      }
+      return { any: false, names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards };
+    };
+    const out = collectTop(e);
     this.summaries.set(e, out);
     return out;
   }
@@ -4494,30 +5177,50 @@ class Lowering {
   private get wild(): ReadonlySet<number> {
     if (this.wildOnes) return this.wildOnes;
     const all = this.wildOnes = new Set<number>(), callers = new Map<number, number[]>();
-    this.fns.forEach(({ code }, f) => {
-      if (this.deletes.get(f)?.some((d) => d.name === undefined)) all.add(f);
-      code.forEach((i, n) => {
-        const e = i[0] === "callm" ? undefined : this.effect(i, this.at[f]![n]!, f);
-        if (e?.any) all.add(f);
-        for (const c of e?.calls ?? []) push(callers, c, f);
+    this.buildingWild = true;
+    try {
+      this.fns.forEach(({ code }, f) => {
+        if (this.deletes.get(f)?.some((d) => d.name === undefined)) all.add(f);
+        code.forEach((i, n) => {
+          const e = i[0] === "callm" ? undefined : this.effect(i, this.at[f]![n]!, f);
+          if (e?.any || (e?.paramCalls?.length && !e.paramFallback)) all.add(f);
+          for (const c of e?.calls ?? []) push(callers, c.fn, f);
+        });
       });
-    });
+    } finally {
+      this.buildingWild = false;
+    }
     for (const f of all) for (const by of callers.get(f) ?? []) all.add(by);      // (which grows while it is gone through)
     return all;
   }
   /** The methods that the call may run of what is an instance of one of the program's classes: `good`, of these classes; and `badSubs`, the
    *  classes below them of whose methods nothing is said. (Whether it is such an instance, and none of the latter, the effect asks.) The
    *  type of the receiver says which classes to take, if it names some. */
-  private methodDispatchFor(k: string, node: ts.Node): { good: { cls: number; fn: number }[]; badSubs: number[] } | undefined {
-    if (!this.protoSafe() || this.accessors.has(k)) return undefined;
+  private methodDispatchFor(k: string, node: ts.Node, requireHint = false): { good: { cls: number; fn: number }[]; badSubs: number[] } | undefined {
+    if (!this.protoSafe() || this.looseAccessors.has(k)) return undefined;
     this.methods ??= Map.groupBy(this.classes.flatMap((c, cls) => (c.library ? [] : c.members.flatMap(([name, what, fn]) => (what === "method" ? [{ name, cls, fn }] : [])))), (m) => m.name);
     const all = this.methods.get(k) ?? [];
+    const accClasses = (this.classAccessors.get(k) ?? []).flatMap((c) => this.copiesOf(this.classOf.get(c)!));
+    const accSet = new Set(accClasses);
     const callee = ts.isCallExpression(node) || ts.isTaggedTemplateExpression(node) ? bare(calleeOf(node)) : undefined, t = callee && (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) ? this.typeOf(callee.expression) : undefined;
     const hinted = (t?.isUnion() ? t.types : t ? [t] : []).flatMap((u) => { const s = u.getSymbol(), c = s && this.classIds.get(key(s)); return c === undefined ? [] : this.copiesOf(c); });
-    const found = hinted.flatMap((h) => { const by = this.upFrom(h).map((q) => all.find((m) => m.cls === q)).find((m) => m); return [...(by ? [{ cls: h, fn: by.fn }] : []), ...all.filter((m) => m.cls !== h && this.isBelow(m.cls, h))]; });
+    if (requireHint && !hinted.length) return undefined;
+    const resolveFor = (h: number): { cls: number; fn: number } | undefined => {
+      for (const q of this.upFrom(h)) {
+        if (accSet.has(q)) return undefined;
+        const m = all.find((x) => x.cls === q);
+        if (m) return { cls: h, fn: m.fn };
+      }
+      return undefined;
+    };
+    const found = hinted.flatMap((h) => { const by = resolveFor(h); return [...(by ? [by] : []), ...all.filter((m) => m.cls !== h && this.isBelow(m.cls, h))]; });
     const good = [...new Map((hinted.length ? found : all).filter((m) => !this.wild.has(m.fn)).map((m) => [m.cls, m])).values()];
     if (!good.length || good.length > (hinted.length ? 16 : 4)) return undefined;
-    return { good, badSubs: all.filter((m) => !good.some((g) => g.cls === m.cls) && good.some((g) => this.isBelow(m.cls, g.cls))).map((m) => m.cls) };
+    const badSubs = [...new Set([
+      ...all.filter((m) => !good.some((g) => g.cls === m.cls) && good.some((g) => this.isBelow(m.cls, g.cls))).map((m) => m.cls),
+      ...accClasses.filter((a) => good.some((g) => this.isBelow(a, g.cls))),
+    ])];
+    return { good, badSubs };
   }
   /** What the accessors do that the instruction may call: the names under which they store something, and a guard for the
    *  instances of those that may do anything. (One for all of them: there may be many, and many that read the name.) */
@@ -4569,8 +5272,10 @@ class Lowering {
     this.guardedStoring.set(f, undefined);
     const met = new Set([f]), names: string[] = [], rare = new Set<Rare>(), gs: Guard[] = [];
     for (const g of met) for (const e of this.effects(g)) {
-      if (e.any) return undefined;
+      if (e.any || (e.paramCalls?.length && !e.paramFallback)) return undefined;
+      if (e.paramCalls?.length && e.paramFallback) gs.push(() => this.shared(g, e.paramFallback!));
       names.push(...e.names);
+      if (e.writes) for (const w of e.writes) if (!w.freshInFn || w.freshGuards?.length) names.push(w.name);
       if (e.rare) for (const w of e.rare) rare.add(w);
       for (const cg of e.guards) gs.push(() => this.shared(g, cg));
       if (e.theirs) gs.push(() => this.shared(g, e.theirs!));
@@ -4581,7 +5286,7 @@ class Lowering {
         else nestedAny.push(id);
       }
       if (nestedAny.length) { const ng = e.may!.of([...new Set(nestedAny)]); gs.push(() => this.shared(g, ng)); }
-      for (const c of e.calls) met.add(c);
+      for (const c of e.calls) met.add(c.fn);
     }
     if (!gs.length) return undefined;
     let combined: number | undefined;
@@ -4604,10 +5309,11 @@ class Lowering {
     let only = true;
     for (const g of met) for (const e of this.effects(g)) {              // (which grows while it is gone through)
       const may = e.may?.classes ?? [];
-      only &&= !e.any && !e.guards.length && !e.theirs && may.every((m) => m.calls !== undefined);
+      only &&= !e.any && !e.paramCalls?.length && !e.guards.length && !e.theirs && may.every((m) => m.calls !== undefined);
       names.push(...e.names);
+      if (e.writes) for (const w of e.writes) if (!w.freshInFn || w.freshGuards?.length) names.push(w.name);
       for (const w of e.rare ?? []) rare.add(w);
-      for (const c of [...e.calls, ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);
+      for (const c of [...e.calls.map((x) => x.fn), ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);
     }
     const all = only ? { names, rare } : undefined;
     this.storing.set(f, all);
@@ -4621,7 +5327,13 @@ class Lowering {
   }
   private shared(f: number, g: Guard): number {
     let d = this.sharedBy.get(g);
-    if (d === undefined) { const q = g(); d = this.place("", "value", this.places[q]!.node, undefined, 0); this.writing(f, () => this.emit(["copy", d!, q], this.places[q]!.node)); this.sharedBy.set(g, d); }
+    if (d === undefined) {
+      const q = g();
+      if (this.places[q]!.home === 0) { this.sharedBy.set(g, q); return q; }
+      d = this.place("", "value", this.places[q]!.node, undefined, 0);
+      this.writing(f, () => this.emit(["copy", d!, q], this.places[q]!.node));
+      this.sharedBy.set(g, d);
+    }
     return d;
   }
 

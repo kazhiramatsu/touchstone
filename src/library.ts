@@ -1116,9 +1116,9 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   encodeURIComponent: toString, decodeURIComponent: toString, encodeURI: toString, decodeURI: toString, atob: toString, btoa: toString,
   setTimeout: timer, setInterval: timer, clearTimeout: forgets, clearInterval: forgets,
   queueMicrotask: (o, [f], d) => { if (f !== undefined) later(o, f, []); o.emit(["undef", d]); return true; },
-  // (an array of numbers is shared by threads, and each of these gives what it has had there)
-  ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k) => [`Atomics.${k}`, toNumber])),
-  "Atomics.wait": toString, "Atomics.isLockFree": toBoolean,
+  // (an array of numbers is shared by threads, and each of these gives what it has had there; the typed array itself is never coerced)
+  ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k): [string, LibraryCall] => [`Atomics.${k}`, (o, args, d) => all(o, args.slice(1), d, "num")])),
+  "Atomics.wait": (o, args, d) => all(o, args.slice(1), d, "str"), "Atomics.isLockFree": toBoolean,
   ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["new", d, o.classOf(k), (k === "AggregateError" ? [0, 1, 2] : [0, 1]).map((i) => args[i] ?? undef(o))]); return true; }])),
   ...Object.fromEntries(NUMBERS.flatMap((k): [string, LibraryCall][] => [
     [`${k}.from`, (o, [from, f, self], d) => {
@@ -1166,8 +1166,17 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
-  // (from a number, from what can be iterated or has elements under their indices, or over a buffer)
-  ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => { if (from !== undefined) numbers(o, from); coerce(o, args); o.emit(["nums", d]); return true; }])),
+  // (from a number, from what can be iterated or has elements under their indices, or over a buffer; primitives only undergo ToIndex)
+  ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => {
+    if (from !== undefined) {
+      const obj = o.temp();
+      for (const t of ["object", "function"]) o.emit(["assume", obj, from, ["typeof", t], true]);
+      numbers(o, obj);
+    }
+    coerce(o, args);
+    o.emit(["nums", d]);
+    return true;
+  }])),
 } satisfies Record<string, LibraryCall>));
 
 /** What stands under a name: a primitive of a kind, something from outside, or what is made once and is the same thing
@@ -1491,8 +1500,11 @@ const folds: ArrayCall = (o, a, args, d) => {
   o.emit(["copy", d, r]);
 };
 const asks = (o: Out, a: number, args: number[]): void => {
-  o.emit(["coerce", a]);                       // (without a comparator, or with undefined for one, by their texts)
-  if (args[0] === undefined) return;
+  if (args[0] === undefined) { o.emit(["coerce", a]); return; }
+  // (with undefined as comparator, elements are still coerced to strings; with a function comparator they are not)
+  const none = o.temp();
+  o.emit(["assume", none, args[0], ["typeof", "undefined"], true]);
+  o.emit(["coerce", where(o, a, none)]);
   const x = element(o, a), r = o.temp();
   o.emit(["call", r, args[0], undef(o), [x, x]]);
   o.emit(["coerce", r]);                       // (what a comparator gives becomes a number)
