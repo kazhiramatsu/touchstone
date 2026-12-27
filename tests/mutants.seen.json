@@ -1453,7 +1453,7 @@
  "the class whose instance it is to be does not go to a constructor from outside": "rules/constructed_by_a_class_from_outside.ts",
  "the constructor of a class does not know what is above the others of it": "rules/extends_one_of_several.ts",
  "the constructor of a prototype is not counted, whatever a descriptor says": "rules/counted_from_the_beginning.ts",
- "the end of a `for` comes before its body": "rules/changed_in_between.ts",
+ "the end of a `for` comes before its body": "rules/runs_behind_what_stands_after_it.ts",
  "the end of a round of a `for` runs before its body": "rules/runs_behind_what_stands_after_it.ts",
  "the entry's `then` is lost with its export": "joined/exported_then/entry.ts",
  "the executor is not called": "rules/handed_on_by_the_library.ts",
