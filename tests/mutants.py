@@ -1423,7 +1423,7 @@ MUTANTS = [
     ("something may stand on a function of the library's though the program puts nothing there", L, 'if (!this.puts || (k !== undefined && !isTheirName(k) && !NODE_THEIR_NAMES.has(k))) return d;', 'if (k !== undefined && !isTheirName(k) && !NODE_THEIR_NAMES.has(k)) return d;'),
     ("only what is named by a path is a function of the library's", L, '(k !== undefined && !isTheirName(k) && !NODE_THEIR_NAMES.has(k))', 'k !== undefined'),
     ("a method of the library's classes has no name of the library's", B, '[...[...libraryClasses.values()].flatMap((c) => c.methods.flatMap(([ks]) => ks)), ...[...borrowed.keys()', '[...[...borrowed.keys()'),
-    ("one of the library's functions that do more has nothing put on it", L, 'k === undefined ? ["typeof", "function"] : ["made", "library"]', '["made", "library"]'),
+    ("one of the library's functions that do more has nothing put on it", L, 'this.emit(["assume", f, its, ["typeof", "function"], true], e); }', 'this.emit(["assume", f, its, ["made", "library"], true], e); }'),
     ("what stands under a name of the library's is something from outside", L, 'this.emit(["assume", all, this.nobodys, ["there", f], true], e);', 'this.emit(["copy", all, this.nobodys], e);'),
     ("what may stand on a function of the library's is all that has gone out", L, '        this.emit(["assume", only, any, ["made", "outside"], true], n);\n', '        this.emit(["copy", only, any], n);\n'),
     ("a program is written again but once", C, '  while (r.again) r = answer(r.again);\n', '  if (r.again) r = answer(r.again);\n'),
@@ -2556,9 +2556,9 @@ MUTANTS = [
     ('a process never asks itself for anything', N, 'for (const k of CHILD_ASKS) {', 'for (const k of [] as string[]) {'),
     ('a module that exports a class without a name is not joined', U, 'ts.isExportAssignment(s) || ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name));', 'ts.isExportAssignment(s));'),
     ("a class of the library's that callers make is looked for before there is one", L, '(["Map", "Set", "Promise"].includes(k) ? o.classOf(k) : this.libraryPlaces.get(k))', 'this.libraryPlaces.get(k)'),
-    ('what a caller has got hold of never comes back', L, 'const out = this.gone, kept = this.libraryMode ? this.handedBack : this.keeps;', 'const out = this.gone, kept = this.keeps;'),
+    ('what a caller has got hold of never comes back', L, 'const out = this.gone, kept = this.libraryMode ? this.back : this.keeps;', 'const out = this.gone, kept = this.keeps;'),
     ('what the library keeps comes back to no module that is asked about callers', L, '      if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);\n', ''),
-    ('nobody catches what a caller has got hold of', L, '    if (i[0] === "catch" && this.libraryMode) this.emit(["copy", i[1], this.handedBack], node);\n', ''),
+    ('nobody catches what a caller has got hold of', L, '    if (i[0] === "catch" && this.libraryMode) this.emit(["copy", i[1], this.back], node);\n', ''),
     ('only what has a type that tells of something is handed back', L, '{ this.emit(["copy", this.handedBack, q], node); goes(q, t, node); };', '{ if (t.flags & ts.TypeFlags.Object) this.emit(["copy", this.handedBack, q], node); goes(q, t, node); };'),
     ('callers catch nothing that is thrown to them', L, '      this.emit(["copy", all, thrown], this.file);\n', ''),
     ('callers find nothing in what they have', L, '      this.emit(["values", all, all], this.file);\n', ''),
@@ -2573,6 +2573,9 @@ MUTANTS = [
     ('a copy of theirs that is thrown is asked for its text', L, '[["made", "literal"], ["made", "outside"], ["arr"]] as Test[]', '[["made", "outside"], ["arr"]] as Test[]'),
     ('what is theirs and is thrown is asked for its text', L, '[["made", "literal"], ["made", "outside"], ["arr"]] as Test[]', '[["made", "literal"], ["arr"]] as Test[]'),
     ('a list with copies of theirs that is thrown is asked for its text', L, '[["made", "literal"], ["made", "outside"], ["arr"]] as Test[]', '[["made", "literal"], ["made", "outside"]] as Test[]'),
+    ("a thing of the callers' may be a function of the library's", L, 'this.emit(["assume", its, d, ["made", "typed"], false], e); this.emit(["assume", f, its, ["typeof", "function"], true], e);', 'this.emit(["copy", its, d], e); this.emit(["assume", f, its, ["typeof", "function"], true], e);'),
+    ("callers hand back the library's own things", L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["copy", this.back, all], this.file);'),
+    ('callers hand nothing back', L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["undef", this.back], this.file);'),
 ]
 
 

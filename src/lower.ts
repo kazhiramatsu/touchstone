@@ -986,6 +986,7 @@ class Lowering {
   private readonly looks = new Map<number, { node: ts.Node; of: number | undefined }[]>();
   private oursAt: number | undefined;
   private handedBackAt: number | undefined;
+  private backAt: number | undefined;
   private readonly theirsOf = new Map<number, number>();
   /** For each of these that somebody asks about, the place where something stands when it may happen; what the program stores in the
    *  functions that somebody asks about, and into what; and what it gives its things and the library's for them to find: an
@@ -1146,7 +1147,7 @@ class Lowering {
       this.places[id] = { ...q, goal: cs?.length ? this.unionTy([this.internTy(["cls", cs], cs.map((c) => this.classes[c]!.name).join(" | ")), this.internTy(["undef"], "undefined"), this.internTy(["null"], "null")]) : undefined };
     }
     const whole = this.onlyClasses ? new Map<number, number>() : this.whole();
-    const out = this.gone, kept = this.libraryMode ? this.handedBack : this.keeps;
+    const out = this.gone, kept = this.libraryMode ? this.back : this.keeps;
     this.writing(0, () => {
       this.emit(["undef", out], this.file);
       this.emit(["undef", this.keeps], this.file);
@@ -1387,6 +1388,8 @@ class Lowering {
       this.write(["catch", thrown], this.file);
       this.emit(["copy", all, thrown], this.file);
       this.emit(["values", all, all], this.file);
+      // (The library's own things they have in any case, as code from outside has.)
+      this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);
     });
   }
   /** The type with others in place of some of the types in it, or itself where none of these is in it. Nothing is looked for in what stands for
@@ -1517,11 +1520,11 @@ class Lowering {
   }
   /** What whoever calls the module has got hold of without being given it: what is exported, and what that gives. */
   private get callable(): number { return this.callableAt ??= this.place("", "value", this.file, undefined, 0); }
-  /** What may come wherever something from outside does (`kept` for the kernel). What whoever calls the module has got hold of may: they hand it
-   *  back where a type says nothing. They do no more with it than its type lets them, unlike what is `gone`. */
-  private get handedBack(): number {
-    return this.handedBackAt ??= this.place("", "value", this.file, undefined, 0);
-  }
+  /** All that whoever calls the module has got hold of. */
+  private get handedBack(): number { return this.handedBackAt ??= this.place("", "value", this.file, undefined, 0); }
+  /** What of that may come wherever something from outside does (`kept` for the kernel): they hand it back where a type says nothing.
+   *  They do no more with it than its type lets them, unlike what is `gone`. */
+  private get back(): number { return this.backAt ??= this.place("", "value", this.file, undefined, 0); }
   /** What the program has made and the library, or code from outside, has got hold of: it may call that whenever it runs itself. (Where
    *  the program makes proxies all that they have got hold of: a proxy is something from outside too, and so may its target be.) */
   private get ours(): number {
@@ -2068,7 +2071,7 @@ class Lowering {
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
     // (what a function of theirs throws may be whatever they have got hold of)
-    if (i[0] === "catch" && this.libraryMode) this.emit(["copy", i[1], this.handedBack], node);
+    if (i[0] === "catch" && this.libraryMode) this.emit(["copy", i[1], this.back], node);
     if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
     // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
     //  be the very key that one of the library's has here, even through a function or Object.fromEntries)
@@ -7792,7 +7795,9 @@ class Lowering {
     const all = this.temp(e), f = this.temp(e);
     this.emit(["copy", all, d], e);
     // (by its path it is known to be the library's, whatever it does: some are like functions of the program's. `Math.PI` is none)
-    this.emit(["assume", f, d, k === undefined ? ["typeof", "function"] : ["made", "library"], true], e);
+    // (nor is a thing of which only a type is known, though it may be a function)
+    if (k === undefined) { const its = this.temp(e); this.emit(["assume", its, d, ["made", "typed"], false], e); this.emit(["assume", f, its, ["typeof", "function"], true], e); }
+    else this.emit(["assume", f, d, ["made", "library"], true], e);
     this.emit(["assume", all, this.nobodys, ["there", f], true], e);
     return all;
   }
