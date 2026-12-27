@@ -1769,6 +1769,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - `exec`, `match` without `g` and `matchAll` give a new array with `index`, `input`, `groups` and (with `d`) `indices`, and a group that need not find
     anything may be undefined in it; `match` with `g` gives texts or null. An array carries the names it is born with (`ShapeId` in `Instr.arr`, `VSort.arr`, `Value.arr` and `AVal.arr`): a read of one is
     never undefined until it is deleted, or the array gets out.
+  - What is asked before a pattern is used holds afterwards (`effect`): making one runs what its arguments run, and `exec` and `test` do what is written out for them, unless
+    something of the program's stands under these names.
   - A function that is given to `replace` is told the match, its groups, where it stands, the whole text and, if a group has a name, the groups by their names.
   - `RegExpExecArray`, `RegExpMatchArray` and `RegExpIndicesArray` say `string` of every element, which is more than is so: a value with a group that found nothing is
     proved in part, and what is read from it is asked where it is read.
@@ -1776,6 +1778,14 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
+- **What stands under a name that was listed.** After `for (const k of Object.keys(o))` the object has k itself, so `o[k]` is one of the values that it keeps, and not what all
+  objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of a function that a method of that list is given, and of `for (const k in o)` where `o` is an
+  object of a literal's. Who is told the list as well may change it, and gets no such answer. What the program deletes something of is read as before: its places are
+  collected (`lessened`), and `===` tells one object that a literal has made from another (`maySame`: each has one name).
+- **`Object.create(p, Object.getOwnPropertyDescriptors(x))`** copies what x has itself: the values under any name, and an accessor only under the names under which the program gives
+  accessors (`copied`). That nothing but objects of the program's comes there is taken for granted at first, and asked of the certificate (`Meant.strays`).
+- **`JSON.parse` with a function** stores what that gives where the value stood, and deletes the property where it is undefined. That may be a thing of the program's, which the function
+  has put there by its `this`.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.

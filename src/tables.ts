@@ -723,6 +723,7 @@ export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
   if (pa || pb || a[0] === "undef" || b[0] === "undef" || a[0] === "null" || b[0] === "null") return !truth;
   return true;
 }
-/** The same where an array is no other array. */
+const isLiteral = (a: AVal): boolean => a[0] === "obj" || a[0] === "arr";
+/** The same where an object or an array that the program has made is no other one. */
 export const maySame = (a: AVal, b: AVal, truth: boolean): boolean =>
-  mayEq(a, b, truth) && (!truth || a[0] !== "arr" || b[0] !== "arr" || (a[1] === b[1] && a[2] === b[2] && a[3] === b[3]));
+  mayEq(a, b, truth) && (!truth || !isLiteral(a) || !isLiteral(b) || (a.length === b.length && a.every((x, i) => x === b[i])));

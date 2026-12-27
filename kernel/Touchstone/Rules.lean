@@ -363,8 +363,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeSame {a n d s q b v e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.same q) b) →
       May p (p.holds a s v) → May p (p.holds a q e) → v.mayEq e b = true →
-      -- (an array that is made has one name, so what equals it has the same)
-      (b = true → v.sort.isArr = true → e.sort.isArr = true → v = e) → May p (p.holds a d v)
+      -- (an object or an array that is made has one name, so what equals it has the same)
+      (b = true → v.sort.isLiteral = true → e.sort.isLiteral = true → v = e) → May p (p.holds a d v)
   | assumeValue {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.value t) b) →
       May p (p.holds a s v) → v.mayNumber t b = true → May p (p.holds a d v)
   | assumeThere {a n d s q b v e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.there q) b) →

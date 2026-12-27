@@ -49,6 +49,12 @@ def isArr : VSort → Bool
   | .arr _ _ => true
   | _ => false
 
+/-- Is it an object or an array of the program's making? Of the names here one is its own: what is stored in it, or deleted from it,
+would else not be found again. -/
+def isLiteral : VSort → Bool
+  | .obj _ | .arr _ _ => true
+  | _ => false
+
 def isTyped : VSort → Bool
   | .typed _ => true
   | _ => false

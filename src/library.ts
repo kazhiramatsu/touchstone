@@ -43,6 +43,8 @@ export interface Out {
   readonly binds: boolean;
   /** Was the program seen to give something an accessor by a descriptor under a name that is worked out? */
   readonly describes: boolean;
+  /** Is this `Object.create(above, Object.getOwnPropertyDescriptors(from))`? And the names under which something has an accessor of its own. */
+  copied(): { from: number; names: readonly string[] } | undefined;
   /** Those of the names that no text spells which is made as the program runs under which it may store something: it has them
    *  written out, or out of a list. */
   readonly unmade: ReadonlySet<string>;
@@ -1137,7 +1139,17 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       o.emit(["obj", d, o.shape([BARE])]);
       o.relink(d, undefined);
     } else { o.emit(["obj", d]); below(o, d, from); }
-    if (all !== undefined) defined(o, d, prim(o, "str"), undefined, owned(o, all));
+    const copied = all === undefined ? undefined : o.copied();
+    if (copied) {
+      // (the values under any name, and the accessors each under its own)
+      const plain = o.temp(), its = o.temp();
+      o.emit(["obj", plain]);
+      o.emit(["values", its, copied.from]);
+      o.emit(["define", plain, "value", its]);
+      o.emit(["define", plain, "enumerable", prim(o, "bool")]);
+      defined(o, d, prim(o, "str"), undefined, plain);
+      for (const k of copied.names) defined(o, d, prim(o, "str"), k, descriptor(o, copied.from, undefined, k));
+    } else if (all !== undefined) defined(o, d, prim(o, "str"), undefined, owned(o, all));
     return true;
   },
   // (of a primitive it changes nothing, and gives that back)
