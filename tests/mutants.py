@@ -2297,6 +2297,11 @@ MUTANTS = [
     ('`Object()` gives nothing', B, '  o.emit(["copy", d, where(o, fresh, none)]);\n', ''),
     ('nothing from outside is an instance of a class of the library\'s without a rule', L, 'init: null, ctor: null, once: true, outside: true, born: [], library: true }) - 1;\n      this.writing(0, () => this.emit(["cls", q!, id, null], this.file));', 'init: null, ctor: null, once: true, born: [], library: true }) - 1;\n      this.writing(0, () => this.emit(["cls", q!, id, null], this.file));'),
     ('nothing of the program\'s inherits from `String`', L, ' && !(UNREAD.has(lib) && this.belowUnread.size)', ''),
+    ('a pattern that is made of an object asks it for nothing', L, 'if ((lib === "Date" || lib === "RegExp") && i[4] === undefined) return', 'if (lib === "RegExp") return undefined;\n          if (lib === "Date" && i[4] === undefined) return'),
+    ('a method of a pattern\'s runs nothing of the program\'s', L, 'calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs', 'calls: prog.good.map((m) => ({ fn: m.fn, args, hasMore, ...(runs'),
+    ('who calls `exec` calls that of a pattern', L, 'const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);', 'const prog = its.length ? { good: [], badSubs: [] } : this.methodDispatchFor(i[3], node, kept.length > 0);'),
+    ('a symbol that is made there is none', L, '(i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other', '(i[0] === "prim" || i[0] === "const"))) other'),
+    ('what is defined under a name that is worked out changes nothing', L, 'case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });', 'case "defineIndex": return undefined;'),
 ]
 
 

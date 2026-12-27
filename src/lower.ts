@@ -278,6 +278,8 @@ class Names {
 }
 /** The methods of `Map` and `Set` that change the size. */
 const SIZED = new Set(["set", "add", "delete", "clear"]);
+/** The methods of a pattern that ask nothing of the program but by what they are given. */
+const PATTERNS_OWN = new Set(["exec", "test"]);
 /** Those that call nothing, with an iterator's. */
 const KEEPING = new Set(["get", "set", "has", "add", "delete", "clear", "keys", "values", "entries", ITERATOR, "next", "return"]);
 
@@ -2063,9 +2065,14 @@ class Lowering {
   /** A symbol under which the program puts something may be the one under which Node asks what it shows how to do that: it is put
    *  under that one, too. (Now that all of it is known: most programs do no such thing, or have nothing shown.) */
   private showThemselves(): void {
-    const worked = this.worked.splice(0), place = (): number => this.place("", "value", this.file, undefined, 0);
-    this.sayThemselves(worked);
-    if (!worked.length || !this.shown.length) return;
+    const every = this.worked.splice(0), place = (): number => this.place("", "value", this.file, undefined, 0);
+    this.sayThemselves(every);
+    if (!every.length || !this.shown.length) return;
+    // (what is only ever a text, or a number, is no symbol)
+    const other = new Set<number>();
+    for (const { code } of this.fns) for (const i of code) { const d = instrTarget(i); if (d !== undefined && !((i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other.add(d); }
+    const worked = every.filter(({ i }) => other.has(i[2] as number));
+    if (!worked.length) return;
     const symbols = place(), arrays = place();
     for (const { fn, node, i } of worked) this.writing(fn, () => {
       const test = (q: number, t: Test, truth: boolean): number => { const d = this.temp(node); this.emit(["assume", d, q, t, truth], node); return d; };
@@ -5683,7 +5690,7 @@ class Lowering {
       const code = this.fns[f]!.code, at = this.at[f]!;
       for (let n = 0; n < code.length; n++) {
         const i = code[n]!, node = at[n]!;
-        if (i[0] !== "define") continue;
+        if (i[0] !== "define" && i[0] !== "defineIndex") continue;
         const ws = allWriters.get(i[1]);
         if (ws && ws.length === 1 && ws[0]!.fn === f && (ws[0]!.instr[0] === "obj" || ws[0]!.instr[0] === "arr") && (ws[0]!.node === node || inside(node, ws[0]!.node))) {
           freshLiteralDefines.add(i);
@@ -6431,6 +6438,8 @@ class Lowering {
         return is({ guards: [keyObj, ...(this.accessors.size ? [accGuard] : []), stackGuard] });
       }
       case "define": return state.freshLiteralDefines.has(i) ? undefined : is({ writes: [writeSite(i[1], i[2])], elems: [{ fn: f, q: i[1] }] });
+      // (an object that is only being made nobody has seen. What becomes of its name is asked for by itself: "coerce")
+      case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });
       case "preset": return is({ names: [i[2]] });
       case "update": return is({ writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });
       case "set": {
@@ -6525,7 +6534,7 @@ class Lowering {
               }
             }
           }
-          if (lib === "Date" && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
+          if ((lib === "Date" || lib === "RegExp") && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
           if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {
             if (i[3].length === 0) return undefined;
             if (i[3].length === 1) return is({ guards: [coerces(i[3][0]!)] });
@@ -6547,15 +6556,18 @@ class Lowering {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
-        const prog = this.methodDispatchFor(i[3], node, kept.length > 0);
+        // (what a pattern does by its own methods is written out, and it has none below it)
+        const pattern = PATTERNS_OWN.has(i[3]) && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe() ? id("RegExp") : undefined;
+        const its = pattern === undefined ? [] : this.classes[pattern]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls: pattern, fn: m[2] }] : []));
+        const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);
         if (prog) {
-          const handled = [...kept, ...prog.good.map((m) => inst(m.cls, false))];
+          const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
           const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
           const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
           const args = i[4], hasMore = i[5] !== undefined;
           return is({
             names: SIZED.has(i[3]) ? ["size"] : [],
-            calls: prog.good.map((m) => ({ fn: m.fn, args, hasMore, ...(prog.good.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
+            calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
         }
