@@ -2118,6 +2118,10 @@ MUTANTS = [
     ('whatever a function begins with makes it strict', L, 'if (st.expression.text === "use strict") return true;', 'return true;'),
     ('what `&&=` assigns is there', L, 'gives = ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(bare(e.left))', 'gives = ts.isBinaryExpression(e) && ts.isIdentifier(bare(e.left))'),
     ('a `var` has its number from the beginning', L, 'n.initializer && ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.BlockScoped) !== 0) {\n        if (!(ts.isVariableStatement(n.parent.parent)', 'n.initializer && ts.isVariableDeclarationList(n.parent)) {\n        if (!(ts.isVariableStatement(n.parent.parent)'),
+    ('a Date of what a spread gives runs nothing', L, 'if (lib === "Date" && i[4] === undefined) return', 'if (lib === "Date") return'),
+    ('an error of what a spread gives runs nothing', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && lib !== "AggregateError") {'),
+    ('what an error of several says is no text', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && i[4] === undefined) {'),
+    ('a Map that is cleared beside a method of the program\'s keeps its size', L, 'names: SIZED.has(i[3]) ? ["size"] : [],\n            calls: prog.good', 'names: [],\n            calls: prog.good'),
 ]
 
 
