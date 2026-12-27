@@ -8558,7 +8558,20 @@ class Lowering {
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
       // which has no rule for it)
       const written = (methods: ReadonlyMap<string, ArrayCall>): ArrayCall | undefined => (k !== undefined && (more === undefined || fixed.length >= (alike.get(k) ?? Infinity)) ? methods.get(k) : undefined);
-      const outside = this.strangers ? undefined : written(outsideCalls);
+      const outside = this.strangers ? undefined : written(outsideCalls), theirs = this.libraryMode ? written(arrayCalls) : undefined;
+      if (theirs) {
+        // (an array that whoever calls hands over, and which keeps to its type, has its methods from the library: what these give, and what
+        //  they call a function with, is what stands in it. What may be no array goes on as something from outside)
+        const own = this.temp(e), from = this.temp(e), a = this.temp(e), other = this.temp(e), r = this.temp(e), there = (q: number): number => where(this.out(e), q, a);
+        this.emit(["assume", from, o, ["made", "outside"], true], e);
+        this.emit(["assume", a, from, ["arr"], true], e);
+        theirs(this.out(e), a, this.oneByOne(args, e, true)[0].map(there), r);
+        this.emit(["copy", d, there(r)], e);
+        this.emit(["assume", other, from, ["arr"], false], e);
+        this.emit(["assume", own, o, ["made", "outside"], false], e);
+        this.emit(["copy", own, other], e);
+        o = own;
+      }
       const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], outside], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
       for (const [test, method] of kinds) {
         // (something from outside may be an array and may be a string. If it is not asked here it is not asked as one of

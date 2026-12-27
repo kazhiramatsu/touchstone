@@ -1267,7 +1267,7 @@ MUTANTS = [
     ("no text of JSON has a name that no program makes", L, 'listing.has(n.text) || readsJson(n)) for', 'listing.has(n.text)) for'),
     ("a thing of the library's as a value is something from outside like any other", L, '    const d = this.libraryOwn(e);\n    if (kind ===', '    const d = this.stranger(e);\n    if (kind ==='),
     ("a use of a function that does more than any code may has a rule", L, '    if (UNLIKE.test(path)) return this.refuse(e, what);\n', ''),
-    ("what comes from outside is asked for what the library has under the name", L, 'const outside = this.strangers ? undefined : written(outsideCalls);', 'const outside = written(outsideCalls);'),
+    ("what comes from outside is asked for what the library has under the name", L, 'const outside = this.strangers ? undefined : written(outsideCalls),', 'const outside = written(outsideCalls),'),
     ("reading a property of something from outside runs nobody's code", L, '    case "get": case "own": case "accessor": case "protoOf": case "update": case "elem": case "values": case "callm": return [i[2]];\n', '    case "get": return [];\n    case "own": case "accessor": case "protoOf": case "update": case "elem": case "values": case "callm": return [i[2]];\n'),
     ("asking for the prototype of a proxy runs nobody's code", L, '    case "get": case "own": case "accessor": case "protoOf": case "update": case "elem": case "values": case "callm": return [i[2]];\n', '    case "protoOf": return [];\n    case "get": case "own": case "accessor": case "update": case "elem": case "values": case "callm": return [i[2]];\n'),
     ("an element of something from outside is read without its code", L, '    case "get": case "own": case "accessor": case "protoOf": case "update": case "elem": case "values": case "callm": return [i[2]];\n', '    case "elem": return [];\n    case "get": case "own": case "accessor": case "protoOf": case "update": case "values": case "callm": return [i[2]];\n'),
@@ -2341,6 +2341,9 @@ MUTANTS = [
     ("a number comes of bigints too", P, "return !(isBig(w) || joins &&", "return !(joins &&"),
     ("the bits of a bigint make a number", P, "    if (isBig(a) || isBig(b)) return;\n", ""),
     ("a bigint that an object has gives a number under `|=`", P, "(isBig(this.vals[u]!) || isBig(b) ? -1 : this.val(bitwise(op, this.vals[u]!, b)))", "this.val(bitwise(op, this.vals[u]!, b))"),
+    # (as a library)
+    ("an array that is handed over has its methods from somewhere", L, "theirs = this.libraryMode ? written(arrayCalls) : undefined;", "theirs = undefined;"),
+    ("what may be no array has an array's methods alone", L, '        this.emit(["copy", own, other], e);\n        o = own;\n', "        o = own;\n"),
 ]
 
 
