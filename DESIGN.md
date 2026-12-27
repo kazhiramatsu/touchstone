@@ -499,6 +499,15 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   that the name is there, so the lowering reads the name of `o` and stores what comes: undefined where an object of a literal lacks it, and
   undefined for all that no literal has made, whose names may be its class's, an array's or somebody else's. A name is left out where
   `defineProperty` may have hidden it from a spread, and with `Object.assign` where a setter above the object may take the value.
+- **What is spread before a name that is written out is gone there** (2026-12-28): `{ ...state, kind: "busy" }` has no other `kind`. The
+  copy leaves the name out, which it can for `{ a, ...rest } = o` anyway; that the name is read all the same, and an accessor runs, is a
+  step of its own. Nobody sees the object before it is whole, so nobody can tell.
+- **What comes with a type may have more than the type tells of** (`--library`, 2026-12-28). `{ ...src, x: 1n }` with a `src` that a caller
+  hands over had anything under every name, for that `src` may have a property that nobody has told of. Now the copy has what the type says
+  under each name that it tells of, and under all others what it says of all names, or anything. The certificate keeps this apart
+  (`other`, and in `apart` the names that it does not stand under), and a reader of a name that is not listed there gets it: so
+  `{ y: 1n, ...src }` is still not proved to have a bigint `y`, and `const m: { more?: bigint } = { ...src }` stays open. What the caller's
+  object only inherits a copy would not have. That it has everything itself is one more promise, and the report says so.
 
 ## The library, Node, and names that nobody knows
 

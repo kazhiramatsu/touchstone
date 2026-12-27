@@ -7807,12 +7807,14 @@ class Lowering {
     });
   }
   /** An object has these names from its beginning on, for what is spread into it has them, as its type says. That is read there: an object
-   *  that lacks one gives undefined, and anything but an object of the program's may lack them all, or have them from its class. */
+   *  that lacks one gives undefined, and anything but an object of the program's may lack them all, or have them from its class. (What
+   *  a caller hands over has itself what its type says: the answer says that it takes that for granted.) */
   private keepsNames(d: number, of: number, names: readonly string[], n: ts.Node): void {
     if (!names.length) return;
-    const literal = this.temp(n), other = this.temp(n);
+    const literal = this.temp(n), rest = this.libraryMode ? this.temp(n) : undefined, other = this.temp(n);
     this.emit(["assume", literal, of, ["made", "literal"], true], n);
-    this.emit(["assume", other, of, ["made", "literal"], false], n);
+    this.emit(["assume", rest ?? other, of, ["made", "literal"], false], n);
+    if (rest !== undefined) this.emit(["assume", other, rest, ["made", "typed"], false], n);
     const none = where(this.out(n, true), this.undef(n), other);
     for (const k of names) {
       const v = this.temp(n);
@@ -7828,13 +7830,16 @@ class Lowering {
     // (a getter has the name from the beginning on as well. What only a setter has reads as undefined)
     // (a name that has only a setter there gives undefined: the rule for accessors says so)
     const born = new Set<string>();
-    for (const p of e.properties) {
-      if (ts.isSpreadAssignment(p)) continue;
+    // (whatever is spread before such a name: what that has there is read, and is gone before anybody sees the object)
+    const hidden = new Map<ts.SpreadAssignment, string[]>();
+    e.properties.forEach((p, i) => {
+      if (ts.isSpreadAssignment(p)) return;
       const k = this.nameOf(p.name);
-      if (k === undefined || ts.isPrivateIdentifier(p.name)) continue;
-      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) continue;
+      if (k === undefined || ts.isPrivateIdentifier(p.name)) return;
+      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) return;
       born.add(k);
-    }
+      for (const q of e.properties.slice(0, i)) if (ts.isSpreadAssignment(q)) push(hidden, q, k);
+    });
     // (and what is spread into it has the names that its type says, or says at its place that it has not)
     const given: [k: string, from: ts.Expression][] = [], giving = (from: ts.Expression, set = false): void => { for (const k of this.namesOf(this.typeOf(from))) if (!born.has(k) && !(set && this.settable.has(k))) given.push([k, from]); };
     e.properties.forEach((p) => { if (ts.isSpreadAssignment(p)) giving(p.expression); });
@@ -7850,7 +7855,14 @@ class Lowering {
     this.emit(sh === 0 ? ["obj", d] : ["obj", d, sh], e);
     for (const p of e.properties) {
       this.take(p);
-      if (ts.isSpreadAssignment(p)) { const of = this.receiver(p.expression, "{ ... }"); copying(this.out(p, true), of); this.emit(["assign", d, of, []], p); this.keepsNames(d, of, sources.get(p.expression) ?? [], p); continue; }
+      if (ts.isSpreadAssignment(p)) {
+        const of = this.receiver(p.expression, "{ ... }"), but = hidden.get(p) ?? [];
+        copying(this.out(p, true), of);
+        for (const k of but) this.emit(["get", this.temp(p), of, k], p);
+        this.emit(["assign", d, of, but], p);
+        this.keepsNames(d, of, sources.get(p.expression) ?? [], p);
+        continue;
+      }
       const key = this.key(p.name);
       if (key === undefined && ts.isComputedPropertyName(p.name)) {
         this.take(p.name);

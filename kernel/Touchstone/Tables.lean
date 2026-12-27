@@ -652,6 +652,31 @@ def propReadFrom (p : Program) : Nat → TypeId → Key → PropRead
 
 def propRead (p : Program) (tid : TypeId) (k : Key) : PropRead := propReadFrom p (p.types.size + 1) tid k
 
+def declaredFrom (p : Program) : Nat → TypeId → List Key
+  | 0, _ => []
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .obj props _ => props.map (·.1)
+    | .cls _ (some sh) => declaredFrom p fuel sh
+    | .inter ts => ts.flatMap (declaredFrom p fuel)
+    | _ => []
+
+/-- The names that the type tells of one by one. -/
+def declared (p : Program) (tid : TypeId) : List Key :=
+  (declaredFrom p (p.types.size + 1) tid).filter fun k => readOf p (.typed tid) k == .typedRead
+
+def indexFrom (p : Program) : Nat → TypeId → Option TypeId
+  | 0, _ => none
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .obj _ idx => idx
+    | .cls _ (some sh) => indexFrom p fuel sh
+    | .inter ts => ts.findSome? (indexFrom p fuel)
+    | _ => none
+
+/-- What it says of every other name, if it says something. -/
+def indexed (p : Program) (tid : TypeId) : Option TypeId := indexFrom p (p.types.size + 1) tid
+
 def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
   | 0, _ => none
   | fuel + 1, tid =>

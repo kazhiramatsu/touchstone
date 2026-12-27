@@ -878,8 +878,22 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .nums → May p (comes w) → v.sort.isObj = true →
       May p (field v k w)
   | assignPlain {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → u.sort.isOutside = true → May p (comes w) → v.sort.isObj = true →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .outside → May p (comes w) → v.sort.isObj = true →
       May p (field v k w)
+  /-- of what comes with a type, what that says under the names that it tells of, and under any other what it says of all, or whatever
+  there is -/
+  | assignKnown {a n o s but v u tid k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .typed tid → k ∉ but → k ∈ declared p tid →
+      May p (read u k w) → v.sort.isObj = true → May p (field v k w)
+  | assignOther {a n o s but v u tid k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .typed tid → k ∉ but → k ∉ declared p tid →
+      indexed p tid = none → May p (comes w) → v.sort.isObj = true → May p (field v k w)
+  | assignIndexed {a n o s but v u tid t h k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .typed tid → k ∉ but → k ∉ declared p tid →
+      indexed p tid = some t → h ∈ (inhabitOf p t).2 → w.matchesInhabit h → v.sort.isObj = true → May p (field v k w)
+  | assignIndexedAny {a n o s but v u tid t k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .typed tid → k ∉ but → k ∉ declared p tid →
+      indexed p tid = some t → (inhabitOf p t).1 = true → May p (comes w) → v.sort.isObj = true → May p (field v k w)
   | assignShared {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .shared → w.foreign = true ∨ w.sort = .shared →
       v.sort.isObj = true → May p (field v k w)

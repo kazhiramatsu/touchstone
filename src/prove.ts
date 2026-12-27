@@ -8,7 +8,7 @@
 // truth.
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
-import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
+import { ANY_NAME, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
 import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
@@ -248,6 +248,8 @@ class Prover {
   private readonly elems = new Map<number, Holder>();
   /** The properties an object may have lost by deletion, setter replacement, or escape (`null`: any property). */
   private readonly deleted = new Map<number, Set<string | null>>();
+  /** The names under which an object has none of what it may have under others: those that the first type of what was put into it tells of. */
+  private readonly without = new Map<number, ReadonlySet<string>>();
   /** Steps that read a born property of a value while it was not yet deleted. */
   private readonly bornWaiters = new Map<number, Set<number>>();
   /** What the program has made the prototype of a thing; that, with all that is found from there; and what a thing finds so,
@@ -428,6 +430,7 @@ class Prover {
       evals: [...this.evals].map(([c, h]) => [c, this.values.all(h)]),
       deleted: [...this.deleted].map(([v, ks]): [number, (string | null)[]] => [v, ks.has(null) ? [null] : [...ks]]),
       shrunk: set(this.shrunk),
+      apart: [...this.without].map(([v, ks]): [number, string[]] => [v, [...ks]]),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
     const linked = new Map(cert.links.map(([v]) => [this.vals[v]!.join(" "), this.links.get(v)!]));
@@ -464,6 +467,7 @@ class Prover {
       finds: Map<number, number[]>;
       evals: Map<number, number[]>;
       deleted: Map<number, (string | null)[]>;
+      apart: Map<number, ReadonlySet<string>>;
       shrunk: Set<number>;
       comes: number[];
       foreign: number[];
@@ -486,7 +490,7 @@ class Prover {
       const links = new Map<number, number[]>(cert.links.map(([v, s]) => [v, cert.sets[s]!]));
       const finds = new Map<number, number[]>(cert.finds.map(([v, s]) => [v, cert.sets[s]!]));
       const evals = new Map<number, number[]>(cert.evals);
-      const deleted = new Map<number, (string | null)[]>(cert.deleted);
+      const deleted = new Map<number, (string | null)[]>(cert.deleted), apart = new Map(cert.apart.map(([v, ks]) => [v, new Set(ks)]));
       const shrunk = new Set<number>(cert.sets[cert.shrunk]!);
       const valIds = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i]));
       const idOf = (v: AVal): number => valIds.get(v.join("\u0000")) ?? -1;
@@ -495,7 +499,7 @@ class Prover {
       const foreignIds = this.outside.filter((i) => i >= 0);
       const sharedIds = sharedId >= 0 ? [...foreignIds, sharedId] : foreignIds;
       const comes = [...foreignIds, ...gone, ...keptVals];
-      idx = { everywhere, fields, elems, getters, links, finds, evals, deleted, shrunk, comes, foreign: foreignIds, shared: sharedIds, undefId, nullId, numId, sharedId, outsideId };
+      idx = { everywhere, fields, elems, getters, links, finds, evals, deleted, apart, shrunk, comes, foreign: foreignIds, shared: sharedIds, undefId, nullId, numId, sharedId, outsideId };
       return idx;
     };
     // (whether a value satisfies a type is decided once: many places ask it of the same ones)
@@ -525,7 +529,7 @@ class Prover {
         const base = lookup(fieldsOf(v), k);
         if (unspelled(a, k)) return base;
         if (a[0] === "arr" && !arrayKeeps(k)) return [...base, ...lookup(fieldsOf(v), TAKEN)];
-        return [...base, ...looseOf(v, namesElement(k))];
+        return [...base, ...looseOf(v, namesElement(k)), ...(a[0] === "obj" && !ix.apart.get(v)?.has(k) ? lookup(fieldsOf(v), OTHER) : [])];
       };
       const isDel = (v: number, k: string): boolean => { const ds = ix.deleted.get(v); return ds !== undefined && (ds.includes(null) || ds.includes(k)); };
       const isShr = (v: number): boolean => ix.shrunk.has(v);
@@ -1043,7 +1047,20 @@ class Prover {
     const a = this.vals[v]!;
     if (a[0] !== "arr" && unspelled(a, k)) return [this.fieldOf(v, k)];
     if (a[0] === "arr") return namesElement(k) ? this.at(v, k) : [this.fieldOf(v, k), ...(unspelled(a, k) ? [] : [this.fieldOf(v, arrayKeeps(k) ? ANY_NAME : TAKEN)])];
-    return [this.fieldOf(v, k), ...this.anywhere(v), ...(namesElement(k) ? [this.fieldOf(v, NUMBERED)] : [])];
+    const without = this.without.get(v);
+    return [this.fieldOf(v, k), ...this.anywhere(v), ...(namesElement(k) ? [this.fieldOf(v, NUMBERED)] : []), ...(without && !without.has(k) ? [this.fieldOf(v, OTHER)] : [])];
+  }
+  /** What the object may have under every name but these: where it keeps that, and what of it is listed there all the same. Whatever has
+   *  been read of it under another may be this too, the first time. */
+  private othersOf(v: number, but: ReadonlySet<string>): Holder[] {
+    let without = this.without.get(v);
+    if (!without) {
+      const read = [...this.field.get(v) ?? []];
+      this.without.set(v, (without = but));
+      const h = this.fieldOf(v, OTHER);
+      for (const [k, f] of read) if (f !== h && k !== NUMBERED && !but.has(k)) this.flow(h, f);
+    }
+    return [this.fieldOf(v, OTHER), ...[...without].filter((k) => !but.has(k)).map((k) => this.fieldOf(v, k))];
   }
   /** What a thing has been given under names that nobody knows: of the instances and the classes only few ever are. */
   private anywhere(v: number): Holder[] { const a = this.vals[v]![0], h = a === "obj" || a === "arr" ? this.elemsOf(v) : this.elems.get(v); return h ? [h] : []; }
@@ -1169,7 +1186,7 @@ class Prover {
   private keptAt(v: number, k: string): Holder { return this.vals[v]![0] === "arr" && namesElement(k) ? this.slot(v, k) : this.fieldOf(v, k); }
   /** All that the thing has, and what it has under the names of elements. */
   private every(v: number): Holder { return this.gathered(this.alls, v, () => true); }
-  private numbered(v: number): Holder { return this.gathered(this.numbers, v, (k) => k === NUMBERED || namesElement(k)); }
+  private numbered(v: number): Holder { return this.gathered(this.numbers, v, (k) => k === NUMBERED || k === OTHER || namesElement(k)); }
   private gathered(of: Map<number, Holder>, v: number, takes: (k: string) => boolean): Holder {
     let h = of.get(v);
     if (!h) {
@@ -1626,14 +1643,19 @@ class Prover {
   private assign(t: number, u: number, but: readonly string[], from: Holder): void {
     const a = this.vals[u]!, any = this.elemsOf(t), key = `${u} into ${t} but ${but.join()}`, into = (k: string): Holder => (k === ANY_NAME || k === TAKEN ? any : this.fieldOf(t, k));
     if (a[0] === "outside" || a[0] === "shared") this.answer(u, any);
-    if (a[0] === "typed") this.comes(any);
     if ((a[0] === "const" || a[0] === "prim") && a[1] === "str") this.put(any, this.val(["prim", "str"]));
     // (and what code from outside has put there under another name)
     if (a[0] === "nums") this.comes(any);
     if (!this.copied.has(key)) {
       this.copied.add(key);
       this.anywhereTo(u, any);
-      this.follow(u, (k, h) => { if (!but.includes(k)) this.flow(h, into(k)); });
+      this.follow(u, (k, h) => { if (k === OTHER) for (const to of this.othersOf(t, new Set([...this.without.get(u)!, ...but]))) this.flow(h, to); else if (!but.includes(k)) this.flow(h, into(k)); });
+      if (a[0] === "typed") {
+        const told = this.t.declared(a[1]), i = this.t.indexed(a[1]);
+        const { hasAny, vals } = i === undefined ? { hasAny: true, vals: [] } : this.t.inhabitOf(i);
+        for (const to of this.othersOf(t, new Set([...told, ...but]))) { if (hasAny) this.comes(to); for (const w of vals) this.put(to, this.val(w)); }
+        for (const k of told) if (!but.includes(k)) this.reading(u, k, (w) => this.put(this.fieldOf(t, k), w), (h) => this.flow(h, this.fieldOf(t, k)), () => { });
+      }
     }
     // (what has accessors of its own)
     if (!bag(a)) return;

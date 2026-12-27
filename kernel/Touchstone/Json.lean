@@ -330,7 +330,10 @@ def cert (h : IO.FS.Handle) : IO Cert := do
     | [a, ks] => some do pure (m.insert (← val a) (← list optKey ks))
     | _ => none) {}
   let shrunk ← one h "shrunk" set
-  pure { ctxs, enter, outer, site, place, fields, elems, anys, getters, setters, links, finds, thrown, coerced, evals, deleted, shrunk }
+  let apart ← rows "apart" (fun m r => match r with
+    | [a, ks] => some do pure (m.insert (← val a) (← list (·.getStr?) ks))
+    | _ => none) {}
+  pure { ctxs, enter, outer, site, place, fields, elems, anys, apart, getters, setters, links, finds, thrown, coerced, evals, deleted, shrunk }
 
 -- the program as it was understood
 

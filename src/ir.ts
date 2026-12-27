@@ -251,6 +251,8 @@ export interface Cert {
   deleted: [v: number, ks: (string | null)[]][];
   /** The arrays whose length may have been reduced (`pop`, `shift`, `splice`, `.length = 0`). */
   shrunk: number;
+  /** The names under which an object has none of what it may have under others (`OTHER`). */
+  apart: [v: number, ks: string[]][];
 }
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */
@@ -286,6 +288,8 @@ export const ANY_NAME = "\ue001*";
 /** And where what the program has stored on an array under a text of which nothing is known, for the names that an array has from the
  *  library. (Under any other it is among those: `arrayKeeps`.) */
 export const TAKEN = "\ue001+";
+/** And where an object keeps what it may have under every name but those that `apart` lists. */
+export const OTHER = "\ue001-";
 
 /** A text as the kernel is given it. Lean's strings hold no lone surrogate: two texts that differ in one would be read as
  *  one text. Those are spelled out behind U+E000, which spells itself out too, so different texts stay different. */

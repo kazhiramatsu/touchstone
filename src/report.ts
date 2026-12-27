@@ -57,7 +57,7 @@ export function report(name: string, r: Result): string {
   }
   if (r.lowered.stops.size) out.push("", "  the rest is so until something of another kind than its type says stands at one of these places: what comes of that is not told (--first)");
   if (r.lowered.onlyClasses) out.push("", "  only of classes, and undefined and null go through as any of them");
-  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read");
+  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)");
   return named(r, out.join("\n"));
 }
 
@@ -85,7 +85,7 @@ export function premisesReport(name: string, r: Result, all: readonly Premise[])
   }
   if (holds.length) out.push("", `  only with what the types say: ${list(holds)}`);
   if (never.length) out.push("", `  never called: ${list(never)}`);
-  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read");
+  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)");
   return named(r, out.join("\n"));
 }
 export function premisesOf(path: string, r: Result, all: readonly Premise[]): object {

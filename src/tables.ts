@@ -327,6 +327,26 @@ export class Tables {
     return go(this.p.types.length + 1, tid);
   }
 
+  /** The names that the type tells of one by one. */
+  declared(tid: number): readonly string[] {
+    const go = (fuel: number, id: number): readonly string[] => {
+      const t = this.tyOf(id);
+      return fuel === 0 ? [] : t[0] === "obj" ? t[1].map(([k]) => k) : t[0] === "cls" && t[2] !== undefined ? go(fuel - 1, t[2])
+        : t[0] === "inter" ? t[1].flatMap((u) => go(fuel - 1, u)) : [];
+    };
+    return go(this.p.types.length + 1, tid).filter((k) => this.read(["typed", tid], k) === "typedRead");
+  }
+  /** What it says of every other name, if it says something. */
+  indexed(tid: number): number | undefined {
+    const go = (fuel: number, id: number): number | undefined => {
+      const t = this.tyOf(id);
+      if (fuel === 0) return undefined;
+      if (t[0] === "inter") { for (const u of t[1]) { const i = go(fuel - 1, u); if (i !== undefined) return i; } return undefined; }
+      return t[0] === "obj" ? t[2] ?? undefined : t[0] === "cls" && t[2] !== undefined ? go(fuel - 1, t[2]) : undefined;
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
   callRet(tid: number): number | undefined {
     const go = (fuel: number, id: number): number | undefined => {
       if (fuel === 0) return undefined;

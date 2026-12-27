@@ -209,6 +209,8 @@ structure Cert where
   /-- all that reading an object under any name gives, but for what its getters do and what it finds: of those where many
   instructions ask for that, which is gone through once -/
   anys : Std.HashMap AVal (List AVal)
+  /-- the names under which an object has none of what it may have under others (`other`) -/
+  apart : Std.HashMap AVal (List Key) := {}
   /-- the accessors that an object or a class has itself -/
   getters : Std.HashMap AVal (List (Key × List AVal))
   setters : Std.HashMap AVal (List (Key × List AVal))
@@ -257,6 +259,9 @@ def anyName : Key := "\uE001*"
 /-- And what an array has under a text of which nothing is known where that is a name that it has from the library, too: only
 the program puts anything there. -/
 def taken : Key := "\uE001+"
+/-- And what an object may have under every name but those that `apart` lists: what comes with a type may have more than its
+type tells of. -/
+def other : Key := "\uE001-"
 /-- Those of a list that may be under any name of the kind. -/
 def loose (l : List (Key × List AVal)) (num : Bool) : List AVal :=
   cat ((l.lookup anyName).getD []) (if num then (l.lookup numbered).getD [] else [])
@@ -279,13 +284,17 @@ def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
   if a.sort.isArr then (if num then c.elemsOf a else ((c.fieldsOf a).lookup anyName).getD [])
   else cat (c.elemsOf a) (if num then c.numberedOf a else [])
 def takenOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup taken).getD []
+def apartOf (c : Cert) (a : AVal) : List Key := c.apart.getD a []
+def othersOf (c : Cert) (a : AVal) : List AVal := if a.sort.isObj then ((c.fieldsOf a).lookup other).getD [] else []
+/-- Of those the ones that it may hold under this name. -/
+def otherAt (c : Cert) (a : AVal) (k : Key) : List AVal := if (c.apartOf a).contains k then [] else c.othersOf a
 /-- What it may hold under the name, with what it may hold under any. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
-  cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
-    if a.sort.isArr ∧ arrayKeeps k = false then c.takenOf a else c.looseOf a (namesElement k))
+  cat (cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
+    if a.sort.isArr ∧ arrayKeeps k = false then c.takenOf a else c.looseOf a (namesElement k))) (c.otherAt a k)
 /-- Those by themselves. -/
 def fieldParts (c : Cert) (a : AVal) (k : Key) : List (List AVal) :=
-  ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
+  c.otherAt a k :: ((c.fieldsOf a).lookup k).getD [] :: if unspelled a k then [] else
     if a.sort.isArr then [if arrayKeeps k then c.looseOf a (namesElement k) else c.takenOf a] else [c.elemsOf a, if namesElement k then c.numberedOf a else []]
 def evalsOf (c : Cert) (q : ClassId) : List Ctx := c.evals.getD q []
 def deletedOf (c : Cert) (a : AVal) : List (Option Key) := c.deleted.getD a []
@@ -379,7 +388,7 @@ def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
   f (c.elemsOf a) && (c.fieldsOf a).all fun e => !namesElement e.1 || f e.2
 /-- Every indexed element (including `numberedOf` for non-arrays like `typed`). -/
 def everyIndex (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
-  everyElem c a f && (a.sort.isArr || f (c.numberedOf a))
+  everyElem c a f && (a.sort.isArr || f (c.numberedOf a)) && (!a.sort.isObj || f (c.othersOf a))
 
 /-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
 def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
@@ -425,7 +434,7 @@ def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
     (match a with
       | .inst q _ => memberNames p q ++ p.bornNames q
       | .proto q => memberNames p q
-      | .obj sh _ => p.shapeNames sh
+      | .obj sh s => p.shapeNames sh ++ c.apartOf (.obj sh s)
       | .fn f _ => ownStatics p f
       | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
@@ -825,7 +834,7 @@ def kindOf : AVal → PKind
 def anyIn (p : Program) (c : Cert) (a : AVal) (w : PKind) (D : List AVal) : Bool :=
   let named := ((namesOf p c a).filter (maySpell w)).map (readParts p c a)
   D.contains .undef && named.all (·.isSome) &&
-  (distinct (named.flatMap (·.getD []) ++ (lookedUp p a).flatMap fun b => [c.elemsOf b, c.numberedOf b])).all (sub · D)
+  (distinct (named.flatMap (·.getD []) ++ (lookedUp p a).flatMap fun b => [c.elemsOf b, c.numberedOf b, c.othersOf b])).all (sub · D)
 
 /-- The certificate's sets of all that is there have all of it. -/
 def anysOk (p : Program) (c : Cert) : Bool := c.anys.toList.all fun e => e.1.sort.bag && anyIn p c e.1 .str e.2
@@ -963,11 +972,23 @@ def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) 
   | .nothing | .generators => true
   | .library | .unknown => false
 
-/-- Where the object keeps what it is given under the name, or under any. -/
-def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal := if k = Cert.anyName ∨ k = Cert.taken then c.elemsOf t else c.fieldOf t k
+/-- Where the object keeps what it is given under the name, or under any. (What it may have under others it may not have under a
+number that is listed.) -/
+def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal :=
+  if k = Cert.anyName ∨ k = Cert.taken then c.elemsOf t else if k = Cert.numbered then cat (c.elemsOf t) (c.numberedOf t) else c.fieldOf t k
 
-/-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
-def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
+/-- The object `t` may have these under every name but the ones listed. -/
+def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=
+  sub S (c.elemsOf t) || t.sort.isObj && sub S (c.othersOf t) && (c.apartOf t).all fun k => ks.contains k || sub S (c.fieldOf t k)
+
+/-- What comes with this type gives the object `t` what the type says under the names that it tells of, and under others what it says
+of all, or anything. -/
+def typedInto (p : Program) (c : Cert) (t u : AVal) (tid : TypeId) (but : List Key) : Bool :=
+  othersOk c t (match indexed p tid with | some i => inhabit p c i | none => c.comes p) (declared p tid ++ but) &&
+  (declared p tid).all fun k => but.contains k || match readAll p c u k with | some S => sub S (c.fieldOf t k) | none => false
+
+/-- What `u` has under a name that is said, under any and by its accessors, the object `t` has too. -/
+def copiedOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   sub (c.elemsOf u) (c.elemsOf t) &&
   (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered && e.1 != Cert.taken || sub e.2 (keptAt c t e.1)) &&
   (c.gettersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || e.2.all fun
@@ -978,8 +999,13 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
     | _ => true) &&
   (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&
   (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) &&
-  (!u.sort.isOutside && u.sort != .shared || sub (if u.sort.isTyped then c.comes p else answer p c u) (c.elemsOf t)) &&
+  (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&
   (u.sort != .nums || sub (c.comes p) (c.elemsOf t))
+
+/-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
+def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
+  copiedOk p c x n t u but && othersOk c t (c.othersOf u) (c.apartOf u ++ but) &&
+  match u.sort with | .typed tid => typedInto p c t u tid but | _ => true
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
