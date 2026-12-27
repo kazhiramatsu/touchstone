@@ -1,13 +1,13 @@
 // open: 9:22, 14:102, 15:105, 16:126, 17:118, 18:99, 19:100, 20:98, 21:101
 // One of the library's things may ask itself for something else than it is asked for: `flags` of a pattern asks for `global` and seven
-// more, and the program may have given it an accessor of that name.
+// more, and the program may have given it a prototype with an accessor of that name.
 class A { a = 1; }
 class B { b = 2; }
 class H { p: any = undefined; }
 const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const re: any = /a/, k: string = ["now", "flags"][Number(1)]!;
-Object.defineProperty(re, "global", { get(): boolean { does(); return true; } });
+Object.setPrototypeOf(re, { __proto__: /b/, get global(): boolean { does(); return true; } });
 const asks = (): any => re.flags;
 class K { get g(): any { return re.flags; } }
 const it = new K();

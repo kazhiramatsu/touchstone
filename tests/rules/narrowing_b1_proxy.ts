@@ -1,4 +1,4 @@
-// open: 10:9, 10:23, 10:39, 13:11, 20:9, 20:23, 20:34, 23:11, 30:9, 33:11, 40:9, 40:23, 40:61, 41:9, 43:5, 44:11, 51:9, 51:27, 51:61, 52:9, 55:11, 62:9, 64:11, 64:23, 66:11, 73:9, 73:26, 73:46, 76:11
+// open: 10:9, 10:23, 10:39, 13:11, 20:9, 20:23, 20:34, 23:11, 33:11, 40:9, 40:23, 40:61, 41:9, 43:5, 44:11, 51:9, 51:27, 51:61, 52:9, 55:11, 66:11, 73:9, 73:26, 73:46, 76:11
 // Proxy traps in `JSON.stringify` and `new Set`, and getter properties in `JSON.stringify`, must invalidate narrowing.
 class T { constructor(readonly v: number) {} }
 class Box { item: T | undefined = new T(1); }

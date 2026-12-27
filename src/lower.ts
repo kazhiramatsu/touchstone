@@ -10,7 +10,7 @@ import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREA
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -233,6 +233,8 @@ interface Common { value: number; getter: number; setter: number }
 const THEIR_OWN = ["shared", "theirs", "library"] as const;
 interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
 /** And here stands what has become the prototype of something from outside. */
+/** The library's classes of which every instance is something from outside here: none has a rule, and none may be extended but `String` (`UNREAD`). */
+const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "URL", "URLSearchParams", "Blob", "File", "Headers", "Request", "Response", "FormData", "AbortController", "AbortSignal", "WeakRef", "FinalizationRegistry"]);
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
@@ -709,6 +711,7 @@ class Lowering {
   private readonly libraryPlaces = new Map<string, number>();
   private readonly libraryPlaceNames = new Map<number, string>();
   private readonly libraryIds = new Map<string, number>();
+  private readonly standIns = new Map<string, number>();
   private poolBuf: number | undefined;
   /** The library's classes that the program names anywhere. */
   private readonly libraryNames = new Set<string>();
@@ -1571,6 +1574,7 @@ class Lowering {
       if (ts.isObjectLiteralElement(n) && n.name && ["get", "set"].includes(this.nameOf(n.name) ?? "get") || ts.isStringLiteralLike(n) && ["get", "set"].includes(n.text)) described = true;
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
+      if (ts.isRegularExpressionLiteral(n)) this.libraryNames.add("RegExp");
       if (ts.isIdentifier(n)) {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)
@@ -1663,6 +1667,8 @@ class Lowering {
       }
       this.symbolsListed(lib);
     }
+    // (a pattern that is asked for its `flags` asks itself for each of them)
+    if (FLAGS.some((k) => this.accessors.has(k))) loose("flags", false);
     // (and what the program stores somewhere under one, a proxy's trap may store under it somewhere else)
     if (this.proxies) for (const k of this.symbols) this.aliased.add(k);
     // (a proxy's trap is told by which of its symbols the library asks. What stands under these may be asked for so)
@@ -2203,6 +2209,17 @@ class Lowering {
       }
       this.mark(q, this.libraryIds.get(name)!, n);
     });
+    return q;
+  }
+  /** A class that stands for one of the library's without a rule where a test asks for its instances. The program makes none of it:
+   *  what comes from outside may be one, and what inherits from there. */
+  private standIn(name: string): number {
+    let q = this.standIns.get(name);
+    if (q === undefined) {
+      this.standIns.set(name, q = this.place(name, "value", this.file, undefined, 0));
+      const id = this.classes.push({ name, parent: null, members: [], init: null, ctor: null, once: true, outside: true, born: [], library: true }) - 1;
+      this.writing(0, () => this.emit(["cls", q!, id, null], this.file));
+    }
     return q;
   }
   /** A function of the library's, written as one of the program's; with `rest` it takes any number of arguments. */
@@ -3719,7 +3736,11 @@ class Lowering {
     const number = this.number(c, truth);
     if (number) return number;
     // (one with a `[Symbol.hasInstance]` says of anything what it likes)
-    if (op === K.InstanceOfKeyword) { const e = this.symbols.has(HAS_INSTANCE) ? undefined : this.classAt(c.right); return e === undefined ? new Map() : one(c.left, ["inst", e], truth); }
+    if (op === K.InstanceOfKeyword) {
+      if (this.symbols.has(HAS_INSTANCE)) return new Map();
+      const lib = this.libraryPath(bare(c.right)) ?? "", e = THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
+      return e === undefined ? new Map() : one(c.left, ["inst", e], truth);
+    }
     if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
@@ -7275,7 +7296,7 @@ class Lowering {
       case K.TrueKeyword: return this.constant("bool", "true", e);
       case K.FalseKeyword: return this.constant("bool", "false", e);
       case K.NullKeyword: return this.nullVal(e);
-      case K.RegularExpressionLiteral: { const d = this.temp(e); opaque(this.out(e), d); return d; }
+      case K.RegularExpressionLiteral: { const d = this.temp(e); this.emit(["new", d, this.libraryClass("RegExp"), []], e); return d; }
       case K.TemplateExpression: {
         const t = e as ts.TemplateExpression;
         this.take(t.head);
@@ -7321,11 +7342,16 @@ class Lowering {
         const c = e as ts.NewExpression;
         const lib = this.libraryPath(bare(c.expression));
         if (lib !== undefined && !isKnownClass(lib)) {
-          const f = libraryNews.get(lib) ?? nodeNews.get(lib);
+          const f = libraryNews.get(lib), its = nodeNews.get(lib);
           this.takeAll(c.expression);
           const d = this.temp(e);
           const [args, more] = this.oneByOne(this.given(c), e);
-          if (f) f(this.out(e), args, d, this.saidOf(c), more); else this.asUnwritten(lib, args, d, e, `new ${lib}`);
+          if (f) { f(this.out(e), args, d, this.saidOf(c), more); return d; }
+          // (whatever it is, `new` gives an object)
+          const u = this.temp(e), some = this.temp(e);
+          if (its) its(this.out(e), args, u, this.saidOf(c), more); else this.asUnwritten(lib, args, u, e, `new ${lib}`);
+          for (const t of ["object", "function"]) this.emit(["assume", some, u, ["typeof", t], true], e);
+          this.emit(["assume", d, some, ["has", "toString"], true], e);
           return d;
         }
         const f = this.expr(c.expression);
@@ -8399,7 +8425,12 @@ class Lowering {
         }
       }
       // (a pattern made here has never been in the hands of the program)
-      const pattern = k === undefined ? undefined : patternCalls.get(k), baseInfo = this.freshPatternInfo(of.expression);
+      const pattern = k === undefined ? undefined : patternCalls.get(k), baseInfo = this.freshPatternInfo(of.expression), its = k === "exec" ? this.patternOf(of.expression) : undefined;
+      if (its !== undefined && more === undefined) {
+        execWritten(this.out(e), o, this.oneByOne(args, e)[0], d, its);
+        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
+        return d;
+      }
       if (pattern && baseInfo !== undefined) {
         const each = this.oneByOne(args, e)[0];
         if (k === "exec") patternExec(this.out(e), each, d, baseInfo);
@@ -8425,18 +8456,22 @@ class Lowering {
           const each = this.oneByOne(args, e, true)[0], by = argumentsOf(e)[0];
           const freshArg = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) ? this.freshPatternInfo(by) : undefined;
           const litArg = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) && ts.isStringLiteralLike(bare(by)) ? (bare(by) as ts.StringLiteralLike).text : undefined;
+          const its = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) ? this.patternOf(by) : undefined;
           if (test[0] === "typeof" && test[1] === "string" && (k === "match" || k === "matchAll" || k === "search")) {
             if (freshArg !== undefined) {
               if (k === "match") matchWithPattern(this.out(e), freshArg, r);
               else if (k === "matchAll") matchAllWithPattern(this.out(e), freshArg, r);
               else this.emit(["prim", r, "num"], e);
-            } else if (k === "match") matchAny(this.out(e), a, each.map(there), r, litArg !== undefined ? analyzeRegex(litArg, "") : undefined);
-            else if (k === "matchAll") matchAllAny(this.out(e), a, each.map(there), r, litArg !== undefined ? analyzeRegex(litArg, "g") : undefined);
+            } else if (k === "match") matchAny(this.out(e), a, each.map(there), r, litArg !== undefined ? analyzeRegex(litArg, "") : undefined, its);
+            else if (k === "matchAll") matchAllAny(this.out(e), a, each.map(there), r, litArg !== undefined ? analyzeRegex(litArg, "g") : undefined, its);
             else searchAny(this.out(e), a, each.map(there), r);
           } else {
-            // (between the finds of a pattern without a group there are texts alone, as between those of a text)
-            if (k === "split" && each.length && freshArg?.groups === 0) each[0] = this.prim("str", e);
-            method(this.out(e), a, each.map(there), r);
+            // (between the finds of a pattern whose groups all find something there are texts alone, as between those of a text)
+            if (k === "split" && each.length && freshArg && freshArg.groups === freshArg.sure.size) each[0] = this.prim("str", e);
+            if ((k === "replace" || k === "replaceAll") && freshArg && test[1] === "string") replaceAny(this.out(e), a, each.map(there), r, freshArg);
+            else if (its && k === "replace") replaceAny(this.out(e), a, each.map(there), r, undefined, its);
+            else if (its && k === "split") splitAny(this.out(e), a, each.map(there), r, its);
+            else method(this.out(e), a, each.map(there), r);
           }
           // (its result apart: what the library makes for the method it goes on writing to)
           if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);
@@ -8464,6 +8499,12 @@ class Lowering {
     return d;
   }
 
+  /** How the pattern was written that a constant holds from its beginning. (One with an accessor under the name of a flag says of itself what it likes.) */
+  private patternOf(e: ts.Expression): PatternInfo | undefined {
+    const b = bare(e), s = ts.isIdentifier(b) ? this.symbol(b) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+    if (!d || !ts.isVariableDeclaration(d) || !d.initializer || !ts.isIdentifier(d.name) || !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) || ts.isForOfStatement(d.parent.parent)) return undefined;
+    return ["flags", ...FLAGS].some((k) => this.accessors.has(k)) ? undefined : this.freshPatternInfo(d.initializer);
+  }
   /** Pattern info when `e` constructs a brand-new built-in `RegExp` inline (a regex literal or `new RegExp(...)`).
    *  Returns undefined for variables or `RegExp(...)` calls without `new` (which can return an existing object with own `.exec`). */
   private freshPatternInfo(e: ts.Expression): PatternInfo | undefined {
@@ -9415,7 +9456,7 @@ class Lowering {
               only.push(one);
               continue;
             }
-            if (by === PROMISE || by === "ArrayBuffer" || by === "SharedArrayBuffer" || nodeClasses.has(by)) { this.refuse(t.expression, `a class below ${by}`); continue; }
+            if (by === PROMISE || by === "RegExp" || by === "ArrayBuffer" || by === "SharedArrayBuffer" || nodeClasses.has(by)) { this.refuse(t.expression, `a class below ${by}`); continue; }
             if (this.basedOn(by) === undefined) this.libraryClass(by);
             parents.push(this.basedOn(by) ?? this.libraryIds.get(by)!);
             const one = bases.every((k) => k === by || k === FUNCTION) ? own : this.temp(t);
@@ -9444,7 +9485,7 @@ class Lowering {
         }
         // (what a promise's methods give is made by the constructor that the promise has, and its `then` may be another's)
         if (lib === PROMISE) { this.refuse(t.expression, "a class below Promise"); continue; }
-        if (lib === "ArrayBuffer" || lib === "SharedArrayBuffer") { this.refuse(t.expression, "a class below ArrayBuffer or SharedArrayBuffer"); continue; }
+        if (lib === "RegExp" || lib === "ArrayBuffer" || lib === "SharedArrayBuffer") { this.refuse(t.expression, `a class below ${lib}`); continue; }
         if (lib !== undefined && nodeClasses.has(lib)) { this.refuse(t.expression, `a class below ${lib}`); continue; }
         // (the first of the circle would have to be there before it is made: where nothing else stands there nobody ever makes one)
         if (this.isBelow(p, id)) {

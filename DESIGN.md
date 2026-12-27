@@ -1757,11 +1757,28 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `hasNumericEnum` and nested `looseBy` wrappers such as `IteratorResult<[string, SyntaxKind]>` via transitive `whole()` expansion),
     and places receiving non-numbers or unexpected `undefined`/`null` remain `open`. Keeping `whole: false` preserves soundness in
     `--library` mode (`contract()`), where external TypeScript callers may pass any `number` to a numeric enum parameter.
-- **Fresh `RegExp` results (`analyzeRegex`, `execArray`, `matchWithPattern`, `matchAllWithPattern`, `freshPatternInfo`, `arr` shapes).**
-  - `Instr.arr`, `VSort.arr`, `Value.arr`, and `AVal.arr` carry an optional `ShapeId` (`0` by default) for named born properties alongside initial dense length, verified by `proved_sound` in `kernel/Touchstone/Sound.lean`. Reads of a born named property stay non-undefined until deleted, shrunk, or escaped.
-  - Inline regex literals and `new RegExp(...)` (excluding bare `RegExp(...)` calls and variables, which may hold an object with an own `.exec` or `[Symbol.match]`) analyze syntactic group counts, named groups, `g` and `d` flags (`analyzeRegex`, falling back to unknown under the `v` flag or unknown flags with `[`).
-  - `exec`, non-global `match`, and `matchAll` yield fresh mutable arrays with born `index`, `input`, `groups` (null-prototype object when named groups exist), and (with `d`) `indices`, marking capturing-group indices `1..g` as `string | undefined` (and elements `string` only when the pattern is known groupless). Global `match` returns a fresh non-empty `string[] | null` without `index`/`input`/`groups`/`indices`.
-  - `RegExpExecArray`, `RegExpMatchArray`, and `RegExpIndicesArray` lower via `looseBy` (`whole: false`, enforcing exact `string` elements and required `0`/`index`/`input` in `all`, while permitting `undefined` for unmatched capturing groups in `least`), and `RegExpStringIterator` lowers as `EACH`.
+- **Patterns.** `RegExp` is one of the library's classes (`libraryClasses`), so a pattern that stands in a variable, a field or an array is the
+  program's thing and not something from outside: nothing gets out by it, and nothing that has got out comes back. A class below it is refused, and so is an
+  accessor that an instance is given by its own descriptor.
+  - Whoever uses a pattern calls its `exec`, which may be the program's, asks for its `flags` and its `lastIndex`, and makes texts of what it is given
+    (`executed`, `copiedPattern`). A getter under the name of a flag is run by whoever asks for `flags`, so where the program has one the getter `flags` is read as the
+    program's too.
+  - How a pattern was written is known where it stands, and of one that a `const` holds from its beginning (`patternOf`): how many groups it has, which of
+    them every match has (`sure`: no other way leads around them, and they may not be left out), their names, and the flags `g` and `d` (`analyzeRegex`; unknown under
+    the flag `v`). `compile` writes it anew, and a property `flags` of its own says something else: from there on it is any pattern (`asWritten`).
+  - `exec`, `match` without `g` and `matchAll` give a new array with `index`, `input`, `groups` and (with `d`) `indices`, and a group that need not find
+    anything may be undefined in it; `match` with `g` gives texts or null. An array carries the names it is born with (`ShapeId` in `Instr.arr`, `VSort.arr`, `Value.arr` and `AVal.arr`): a read of one is
+    never undefined until it is deleted, or the array gets out.
+  - A function that is given to `replace` is told the match, its groups, where it stands, the whole text and, if a group has a name, the groups by their names.
+  - `RegExpExecArray`, `RegExpMatchArray` and `RegExpIndicesArray` say `string` of every element, which is more than is so: a value with a group that found nothing is
+    proved in part, and what is read from it is asked where it is read.
+- **Instances of the library's classes without a rule** (`THEIRS_ALONE`: `String`, `Number`, `BigInt`, `URL`, `Headers`, `AbortController` and more). The program
+  makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
+  for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
+  new object for null and undefined.
+- **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
+  the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
+  that may carry anything.
 - **`TypedArray` / `DataView` `.buffer` and `BufferSource` types (`ArrayBuffer`, `SharedArrayBuffer`, sited `nums`).**
   - `ArrayBuffer` and `SharedArrayBuffer` are modeled as `libraryClasses` (refusing subclasses via `extends`, and refusing `slice()` on buffers with an own `constructor` or relinked prototype via `ownConstructor` because `slice` consults `Symbol.species`), with `slice`, `resize`, `grow`, `transfer`, and `transferToFixedLength`.
   - `AVal.nums` carries an allocation site (`["nums", site]`) with a born `"buffer"` field and an own `"parent"` field (`readOf .nums "buffer" = .born`, `readOf .nums "parent" = .own`, `storeOf .nums "parent" = .field`, `definesOn .nums k = (k = "buffer" || k = "parent" || k = "\uE001slice")`), verified by `proved_sound` in `kernel/Touchstone/Sound.lean`. Escaping a `nums` value escapes its non-plain `.buffer` and `.parent` (`goneOut`), `getAny` includes own fields on `nums`, `storeAny` flows computed string/bool stores into `"parent"`, and `Object.defineProperty` on `"buffer"` mirrors into `"parent"` while `"parent"` writes directly so Node's `Buffer.prototype.parent` getter (`return this.buffer`) and plain TypedArray `.parent` properties remain sound.

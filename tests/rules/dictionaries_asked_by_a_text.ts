@@ -1,4 +1,4 @@
-// open: 6:11, 16:20, 16:27, 25:27, 44:7, 44:22, 44:50, 44:67, 44:94, 44:112, 45:38, 47:7, 47:43, 48:7, 48:52, 48:52, 52:7, 52:11, 52:25, 52:26, 53:7, 53:40, 53:40, 54:7, 54:12, 55:7, 55:38, 55:38, 60:7, 60:13, 61:36, 62:7, 62:17, 63:7, 63:44, 63:68, 63:102, 63:103
+// open: 6:11, 16:20, 16:27, 25:27, 44:7, 44:22, 44:50, 44:67, 44:94, 44:112, 45:38, 47:7, 47:43, 48:7, 48:52, 48:52, 52:7, 52:11, 52:25, 52:26, 53:7, 53:40, 53:40, 54:7, 54:12, 55:7, 55:38, 55:38, 60:7, 60:13, 61:36, 62:7, 62:17, 63:7, 63:44, 63:68, 63:103, 63:104
 // in part: 31:7, 33:7, 38:7, 61:7
 // What `o[k]` gives, where k is a text that is made as the program runs: what the object keeps, and what every object has (`toString` and
 // five more), but not what has ever gone out. Seen in hono: the routes of a method are looked up in an object, and a method that is called
@@ -26,7 +26,7 @@ const copy = { ...bare }, again: A | undefined = copy[word("toString")];
 seen.push(typeof again);
 
 // What it keeps from outside is there, and what an accessor of its own gives.
-const pattern: any = /x/;
+const pattern: any = new AbortController();
 const theirs: Record<string, any> = { a: pattern };
 const kept: Function | undefined = theirs[word("a")];
 const got: Record<string, any> = { get x(): any { return pattern; } };
@@ -60,6 +60,6 @@ class Keeps { p: any = pattern; }
 const its = new Keeps() as unknown as Record<string, A>;
 const held: Function | undefined = its[word("p")];
 const letters = "abc" as unknown as Record<string, string>;
-const cut: string | Function | undefined = letters[word("slice")], flags: A | Function | undefined = (pattern as Record<string, A>)[word("flags")];
-seen.push(typeof held, typeof cut, typeof flags);
+const cut: string | Function | undefined = letters[word("slice")], signal: A | Function | undefined = (pattern as Record<string, A>)[word("signal")];
+seen.push(typeof held, typeof cut, typeof signal);
 console.log(seen.length);

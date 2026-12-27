@@ -1,4 +1,4 @@
-// open: 
+// open: 9:59
 // (so does the library's accessor for an object of the program's that inherits it, and that has an accessor itself)
 class A { a = 1; }
 class B { b = 2; }

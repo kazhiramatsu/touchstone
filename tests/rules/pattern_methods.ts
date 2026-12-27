@@ -19,4 +19,3 @@ const search: A = "abc".search(x) as any;
 const all: A = "abc".matchAll(x) as any;
 console.log(tested, found, result.length, re.lastIndex, kept, match, search, all);
 console.log("abc".replaceAll({ [s.match]: true, get flags() { return new class { toString() { return "g"; } }(); } } as any, "d"));
-// in part: 5:7, 6:19, 7:18, 8:1, 9:16, 20:43

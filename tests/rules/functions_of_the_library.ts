@@ -14,4 +14,3 @@ const see = (x: any): void => { out += x instanceof A ? "a" : x instanceof B ? "
 // a primitive that is given properties comes back in a wrapper, and what comes from outside is asked by the name alone
 { const w: any = Object.assign("ab" as any, { }), x: A = w; out += typeof x; const r: any = JSON.parse("[1, 2]").slice(1); out += new RegExp(r).source; setTimeout(() => { }, 0, r); }
 console.log("", out);
-// in part: 15:131

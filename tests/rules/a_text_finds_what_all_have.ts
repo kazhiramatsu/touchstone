@@ -3,7 +3,7 @@
 // So is what the program has put on the prototype of all objects.
 const word = (n: string): string => [...n].join("");
 const seen: unknown[] = [];
-const pattern: any = /x/g;
+const pattern: any = new AbortController();
 Object.defineProperty(Object.prototype, "pattern", { value: pattern, enumerable: false });
 const o: Record<string, number> = { a: 1 };
 const all: number | Function | undefined = o[word("pattern")];

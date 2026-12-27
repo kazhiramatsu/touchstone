@@ -21,4 +21,3 @@ class Pattern extends B {
 const p: A = RegExp({ [match]: true, constructor: RegExp, b: new B() } as any) as any;
 const pattern: any = new Pattern(); pattern[match] = true;
 console.log((p as any).b, new RegExp(pattern).test("b"));
-// in part: 13:7, 14:13, 23:27

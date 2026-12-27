@@ -229,8 +229,11 @@ export function instance(o: Out, x: number, e: number): void {
 /** What Node asks an object that it prints for (it might be a URL), and besides that one that nobody catches. An accessor can
  *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
 export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
+/** What a pattern is asked for its flags by, and what the class keeps of the last match. */
+export const FLAGS = ["hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky"];
+const LEGACY = ["input", "$_", "lastMatch", "$&", "lastParen", "$+", "leftContext", "$`", "rightContext", "$'", ...Array.from({ length: 9 }, (_, i) => `$${i + 1}`)];
 /** What Node shows of an object of these classes besides what it has itself. */
-export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
+export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["RegExp", ["source", "flags"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
  *  its name, which may be the program's. `hidden`: it shows what stands on the prototypes too. */
@@ -260,7 +263,7 @@ export function show(o: Out, vs: number[], hidden = false): void {
   // (Node shows these too, even where a class below has something else there. For a coder it makes an object that holds them, and
   //  asks whose instance that is)
   for (const [c, ks] of views) {
-    const v = o.temp(), it = o.temp(), made = c !== "DataView" && c !== "ArrayBuffer" && c !== "SharedArrayBuffer" ? makers : undefined;
+    const v = o.temp(), it = o.temp(), made = c !== "DataView" && c !== "ArrayBuffer" && c !== "SharedArrayBuffer" && c !== "RegExp" ? makers : undefined;
     o.emit(["assume", v, all, ["inst", o.classOf(c)], true]);
     if (made !== undefined) o.emit(["obj", it]);
     for (const k of ks) { const x = read(o, v, k); o.emit(["copy", all, x]); if (made !== undefined) o.emit(["define", it, k, x]); }
@@ -826,7 +829,7 @@ const array: LibraryCall = (o, args, d, said, more) => {
   return true;
 };
 
-export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView", "ArrayBuffer", "SharedArrayBuffer"];
+export const CLONED_CLASSES = ["Map", "Set", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer"];
 /** The classes of what is thrown. */
 export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError"];
 /** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
@@ -1220,26 +1223,31 @@ const wrapped = (convert: boolean): LibraryCall => (o, [v], d) => {
   o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
   return true;
 };
-/** A pattern may be asked for its text, or, where it has the library's match symbol, for its source and flags.
- *  Called without new, RegExp can give back that very object after asking for its constructor. */
-const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
-  coerce(o, [pattern, flags]);
+/** `RegExp(x)` without `new` gives back what it is given, where that is a pattern: it asks for the constructor. */
+const regexp: LibraryCall = (o, [pattern, flags], d) => {
+  o.emit(["new", d, o.classOf("RegExp"), [pattern ?? undef(o), flags ?? undef(o)]]);
   if (pattern !== undefined) {
     const object = o.temp();
     for (const t of ["object", "function"]) o.emit(["assume", object, pattern, ["typeof", t], true]);
-    coerce(o, [read(o, object, "source"), read(o, object, "flags")]);
-    if (called) {
-      read(o, object, "constructor");
-      o.emit(["copy", d, object]);
-    }
+    read(o, object, "constructor");
+    o.emit(["copy", d, object]);
   }
-  o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
   return true;
 };
 
+/** `Object(x)`, with `new` or without it: an object stays what it is, any other value gets a wrapper, and undefined and null give a new object. */
+const asObject: LibraryCall = (o, [x], d) => {
+  const v = x ?? undef(o), none = o.temp(), fresh = o.temp();
+  o.emit(["copy", d, boxed(o, v)]);
+  o.emit(["assume", none, v, ["typeof", "undefined"], true]);
+  o.emit(["assume", none, v, ["same", nullVal(o)], true]);
+  o.emit(["obj", fresh]);
+  o.emit(["copy", d, where(o, fresh, none)]);
+  return true;
+};
 /** Constructors that can be called without `new` too. Only by name: as a function in the IR, Array would say
  *  that no array is an instance of it. */
-export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
+export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp], ["Object", asObject]]);
 
 /** Fresh `ArrayBuffer` and `SharedArrayBuffer` instances (optionally gated on `gate` being inhabited). */
 function freshBuffer(o: Out, name: "ArrayBuffer" | "SharedArrayBuffer", gate?: number): number {
@@ -1280,7 +1288,7 @@ export function numsFrom(o: Out, d: number, from: number | undefined, pooled?: n
 
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
-  Array: array, RegExp: regexp(false), Proxy: proxied,
+  Array: array, Object: asObject, Proxy: proxied,
   Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer; primitives only undergo ToIndex)
@@ -1305,6 +1313,7 @@ export const libraryConstants = new Map<string, Constant>(Object.entries({
   NaN: "num", Infinity: "num", "performance.timeOrigin": "num",
   ...Object.fromEntries([...SYMBOLS.keys()].map((k): [string, Constant] => [`Symbol.${k}`, "sym"])),
   ...Object.fromEntries(NUMBERS.map((k): [string, Constant] => [`${k}.BYTES_PER_ELEMENT`, "num"])),
+  ...Object.fromEntries(LEGACY.map((k): [string, Constant] => [`RegExp.${k}`, "str"])),
   "Math.PI": "num", "Math.E": "num", "Math.LN2": "num", "Math.LN10": "num", "Math.LOG2E": "num", "Math.LOG10E": "num",
   "Math.SQRT2": "num", "Math.SQRT1_2": "num",
   "Number.MAX_SAFE_INTEGER": "num", "Number.MIN_SAFE_INTEGER": "num", "Number.MAX_VALUE": "num", "Number.MIN_VALUE": "num",
@@ -1831,51 +1840,65 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   toSorted: (o, a, args, d) => { asks(o, a, args); makeNums(o, d, freshArrayBuffer(o, a)); },
 } satisfies Record<string, ArrayCall>));
 
-/** What is syntactically known about a fresh RegExp's pattern and flags. */
+/** What is known of a pattern that is written out. */
 export interface PatternInfo {
-  /** Exact capturing group count if known (0 = groupless), or undefined if unknown. */
+  /** How many groups it has. */
   groups: number | undefined;
-  /** Whether the pattern has named capturing groups (undefined if unknown). */
-  named: boolean | undefined;
-  /** Whether the `g` flag is set (undefined if unknown). */
+  /** Which of them have a text in every match: no other way leads around them. */
+  sure: ReadonlySet<number>;
+  /** Which groups have a name (one name may be that of several). */
+  names: ReadonlyMap<string, readonly number[]> | undefined;
+  /** Has it the flags `g` and `d`? */
   global: boolean | undefined;
-  /** Whether the `d` flag is set (undefined if unknown). */
   indices: boolean | undefined;
 }
-export const UNKNOWN_PATTERN: PatternInfo = { groups: undefined, named: undefined, global: undefined, indices: undefined };
-const PLAIN_EXEC: PatternInfo = { groups: undefined, named: undefined, global: false, indices: false };
-const GROUPLESS_EXEC: PatternInfo = { groups: 0, named: false, global: false, indices: false };
-const PLAIN_ALL: PatternInfo = { groups: undefined, named: undefined, global: true, indices: false };
-const GROUPLESS_ALL: PatternInfo = { groups: 0, named: false, global: true, indices: false };
+const NOTHING: ReadonlySet<number> = new Set();
+export const UNKNOWN_PATTERN: PatternInfo = { groups: undefined, sure: NOTHING, names: undefined, global: undefined, indices: undefined };
+const PLAIN_EXEC: PatternInfo = { ...UNKNOWN_PATTERN, global: false };
+const GROUPLESS_EXEC: PatternInfo = { groups: 0, sure: NOTHING, names: new Map(), global: false, indices: false };
+const PLAIN_ALL: PatternInfo = { ...UNKNOWN_PATTERN, global: true };
+const GROUPLESS_ALL: PatternInfo = { ...GROUPLESS_EXEC, global: true };
 const MAX_GROUPS = 20;
 
-/** Syntactically counts capturing groups and named groups of a pattern whose source (and optionally flags) are known.
- *  Under the `v` flag (unicodeSets) character classes can nest, so any pattern that may have `v` with `[` is treated as unknown. */
+/** Counts the groups of a pattern, and finds those that every match has. With the flag `v` classes stand inside of each other, which is not
+ *  read here. */
 export function analyzeRegex(source: string | undefined, flags: string | undefined): PatternInfo {
-  const global = flags === undefined ? undefined : flags.includes("g");
-  const indices = flags === undefined ? undefined : flags.includes("d");
-  if (source === undefined || flags?.includes("v") || (flags === undefined && source.includes("["))) {
-    return { groups: undefined, named: undefined, global, indices };
-  }
-  let inClass = false, groups = 0, named = false;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i]!;
-    if (ch === "\\") { i++; continue; }
-    if (inClass) { if (ch === "]") inClass = false; continue; }
-    if (ch === "[") { inClass = true; continue; }
-    if (ch === "(") {
-      if (source[i + 1] !== "?") groups++;
-      else if (source[i + 2] === "<" && source[i + 3] !== "=" && source[i + 3] !== "!") { groups++; named = true; }
+  const global = flags?.includes("g"), indices = flags?.includes("d");
+  if (source === undefined || flags?.includes("v") || (flags === undefined && source.includes("["))) return { ...UNKNOWN_PATTERN, global, indices };
+  const names = new Map<string, number[]>();
+  let groups = 0, at = 0;
+  /** What stands up to the end of the group: the groups in there that have a text whenever it matches. */
+  const several = (): number[] => {
+    let ways = 1;
+    const found: number[] = [];
+    while (at < source.length && source[at] !== ")") {
+      const ch = source[at++];
+      if (ch === "|") { ways++; continue; }
+      if (ch === "\\") { at++; continue; }
+      if (ch === "[") { while (at < source.length && source[at] !== "]") at += source[at] === "\\" ? 2 : 1; at++; continue; }
+      if (ch !== "(") continue;
+      const named = /^\?<([^=!][^>]*)>/.exec(source.slice(at)), not = /^\?<?!/.test(source.slice(at)), own = source[at] !== "?" || named ? ++groups : undefined;
+      if (named) names.set(named[1]!, [...names.get(named[1]!) ?? [], own!]);
+      const inside = several();
+      at++;
+      // (what may be left out, and what must not match, gives nothing)
+      if (!not && !/^(?:[*?]|\{0*[,}])/.test(source.slice(at))) found.push(...inside, ...(own === undefined ? [] : [own]));
     }
-  }
-  return { groups, named, global, indices };
+    return ways === 1 ? found : [];
+  };
+  const sure = new Set(several());
+  return { groups, sure, names, global, indices };
 }
 
-function groupsObject(o: Out, val: number): number {
-  const g = o.temp();
-  o.emit(["obj", g]);
-  o.emit(["defineIndex", g, prim(o, "str"), val]);
-  return g;
+/** The object of the groups that have a name, or undefined where none has. `val`: what is there of a group, and `may` of one that need not be. */
+function groupsOf(o: Out, info: PatternInfo, val: number, may: number): number {
+  const names = info.names, g = o.temp();
+  if (names?.size === 0) return undef(o);
+  const known = names !== undefined && ![...names.keys()].some((k) => k.includes("\\") || k === "__proto__");
+  o.emit(known ? ["obj", g, o.shape([...names.keys()])] : ["obj", g]);
+  if (known) for (const [k, all] of names) o.emit(["define", g, k, all.some((n) => info.sure.has(n)) ? val : may]);
+  else o.emit(["defineIndex", g, prim(o, "str"), may]);
+  return names === undefined ? copied(o, g, undef(o)) : g;
 }
 
 function indicesArray(o: Out, info: PatternInfo): number {
@@ -1884,10 +1907,9 @@ function indicesArray(o: Out, info: PatternInfo): number {
   const r = o.temp();
   o.emit(["arr", r, exact ? info.groups! + 1 : 1, o.shape(["groups"])]);
   o.emit(["define", r, "0", span]);
-  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), spanOrUndef]);
+  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), info.sure.has(i) ? span : spanOrUndef]);
   else { o.emit(["putElem", r, span]); o.emit(["putElem", r, undef(o)]); }
-  const grp = info.named === false ? undef(o) : info.named === true ? groupsObject(o, spanOrUndef) : copied(o, groupsObject(o, spanOrUndef), undef(o));
-  o.emit(["define", r, "groups", grp]);
+  o.emit(["define", r, "groups", groupsOf(o, info, span, spanOrUndef)]);
   return r;
 }
 
@@ -1899,12 +1921,11 @@ export function execArray(o: Out, info: PatternInfo): number {
   const r = o.temp();
   o.emit(["arr", r, exact ? info.groups! + 1 : 1, sh]);
   o.emit(["define", r, "0", str]);
-  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), strOrUndef]);
+  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), info.sure.has(i) ? str : strOrUndef]);
   else { o.emit(["putElem", r, str]); o.emit(["putElem", r, undef(o)]); }
   o.emit(["define", r, "index", prim(o, "num")]);
   o.emit(["define", r, "input", str]);
-  const grp = info.named === false ? undef(o) : info.named === true ? groupsObject(o, strOrUndef) : copied(o, groupsObject(o, strOrUndef), undef(o));
-  o.emit(["define", r, "groups", grp]);
+  o.emit(["define", r, "groups", groupsOf(o, info, str, strOrUndef)]);
   if (info.indices !== false) o.emit(["define", r, "indices", indicesArray(o, info)]);
   return r;
 }
@@ -1933,46 +1954,114 @@ export const matchAllWithPattern = (o: Out, info: PatternInfo, d: number): void 
   through(o, execArray(o, info), d);
 };
 
-/** `s.match(what)` when `what` is not a freshly constructed inline RegExp. */
-export const matchAny = (o: Out, s: number, args: number[], d: number, litInfo?: PatternInfo): void => {
+/** What a text's method is given to look for: the program's patterns, where it makes any; what comes from outside; and all else, which is taken
+ *  for a text. */
+function soughtBy(o: Out, what: number): { re: number | undefined; ext: number; text: number } {
+  const ext = o.temp(), text = o.temp();
+  o.emit(["assume", ext, what, ["made", "outside"], true]);
+  if (!o.names("RegExp")) { o.emit(["assume", text, what, ["made", "outside"], false]); return { re: undefined, ext, text }; }
+  const re = o.temp(), rest = o.temp(), is = o.classOf("RegExp");
+  o.emit(["assume", re, what, ["inst", is], true]);
+  o.emit(["assume", rest, what, ["inst", is], false]);
+  o.emit(["assume", text, rest, ["made", "outside"], false]);
+  return { re, ext, text };
+}
+/** Says of a pattern that it may have become another one than was written where it was made. */
+const CHANGED = "\ue001changed";
+/** Something stands at the first place where the pattern is still the one that was written, and at the other where it may be another one: one
+ *  written anew, or one that says itself what its flags are. (Whoever uses it asks for them by name, and the program can store anything there.) */
+function asWritten(o: Out, re: number, info: PatternInfo): [still: number | undefined, other: number] {
+  if (info === UNKNOWN_PATTERN) return [undefined, re];
+  const changed = read(o, re, CHANGED), other = o.temp(), still = o.temp(), flags = o.temp();
+  o.emit(["own", flags, re, "flags"]);
+  o.emit(["copy", other, where(o, re, flags)]);
+  o.emit(["assume", other, changed, ["truthy"], true]);
+  o.emit(["assume", still, changed, ["truthy"], false]);
+  return [still, other];
+}
+/** What a match with the pattern is. */
+function matchOf(o: Out, re: number, info: PatternInfo, any: PatternInfo = UNKNOWN_PATTERN): number {
+  const [still, other] = asWritten(o, re, info), m = where(o, execArray(o, any), other);
+  return still === undefined ? m : copied(o, m, where(o, execArray(o, info), still));
+}
+/** What the library's own `exec` finds, and what it does with the pattern's `lastIndex`. */
+function matched(o: Out, re: number, info: PatternInfo): number {
+  o.emit(["coerce", read(o, re, "lastIndex")]);
+  o.emit(["set", re, "lastIndex", prim(o, "num")]);
+  return matchOf(o, re, info);
+}
+/** Whoever uses a pattern calls its `exec`, which may be one that the program has given it: `mine`. Where that is no function it is the
+ *  library's own. Gives the match. (`info`: of how the pattern was written, where that is known.) */
+export function executed(o: Out, re: number, info: PatternInfo = UNKNOWN_PATTERN, text = prim(o, "str")): { m: number; mine: number } {
+  const f = read(o, re, "exec"), fn = o.temp(), not = o.temp(), theirs = o.temp(), mine = o.temp(), r = o.temp(), m = o.temp();
+  o.emit(["coerce", read(o, re, "flags")]);
+  o.emit(["assume", fn, f, ["typeof", "function"], true]);
+  o.emit(["assume", not, f, ["typeof", "function"], false]);
+  o.emit(["assume", theirs, fn, ["made", "library"], true]);
+  o.emit(["assume", mine, fn, ["made", "library"], false]);
+  o.emit(["call", r, mine, re, [text]]);
+  for (const t of ["object", "function"]) o.emit(["assume", m, r, ["typeof", t], true]);
+  o.emit(["copy", m, where(o, matched(o, re, info), copied(o, theirs, not))]);
+  return { m, mine };
+}
+/** `re.exec(text)`, where it is known how the pattern was written. */
+export function execWritten(o: Out, re: number, args: number[], d: number, info: PatternInfo): void {
+  coerce(o, [args[0]]);
+  o.emit(["copy", d, executed(o, re, info, args[0] ?? undef(o)).m]);
+  o.emit(["null", d]);
+}
+/** `split` and `matchAll` make another pattern of it, by the constructor that it has. */
+function copiedPattern(o: Out, re: number): void {
+  ownConstructor(o, re, "a pattern");
+  read(o, re, "constructor");
+  o.emit(["coerce", read(o, re, "flags")]);
+  o.emit(["coerce", read(o, re, "lastIndex")]);
+}
+
+/** `s.match(what)`, where the pattern is not made there. (`info`: of a text that is, and `of`: how the pattern was written.) */
+export const matchAny = (o: Out, s: number, args: number[], d: number, info: PatternInfo = PLAIN_EXEC, of: PatternInfo = UNKNOWN_PATTERN): void => {
   const [what] = args;
   if (what === undefined) { o.emit(["copy", d, execArray(o, GROUPLESS_EXEC)]); o.emit(["null", d]); return; }
   byItsSymbol(o, s, what, undefined, d);
-  o.emit(["coerce", what]);
-  const ext = o.temp(), nonExt = o.temp();
-  o.emit(["assume", ext, what, ["made", "outside"], true]);
+  const { re, ext, text } = soughtBy(o, what);
+  o.emit(["coerce", text]);
   o.emit(["copy", d, where(o, foreign(o), ext)]);
-  o.emit(["assume", nonExt, what, ["made", "outside"], false]);
-  o.emit(["copy", d, where(o, execArray(o, litInfo ?? PLAIN_EXEC), nonExt)]);
-  o.emit(["copy", d, where(o, nullVal(o), nonExt)]);
+  o.emit(["copy", d, where(o, execArray(o, info), text)]);
+  if (re !== undefined) {
+    const { m, mine } = executed(o, re, of), [still, other] = asWritten(o, re, of), some = copied(o, other, ...(still !== undefined && of.global !== false ? [still] : []));
+    o.emit(["copy", d, still !== undefined && of.global === true ? where(o, m, copied(o, other, mine)) : m]);
+    o.emit(["copy", d, where(o, globalMatchArray(o), some)]);
+  }
+  o.emit(["null", d]);
 };
 
-/** `s.matchAll(what)` when `what` is not a freshly constructed inline RegExp. */
-export const matchAllAny = (o: Out, s: number, args: number[], d: number, litInfo?: PatternInfo): void => {
+/** `s.matchAll(what)`, where the pattern is not made there. */
+export const matchAllAny = (o: Out, s: number, args: number[], d: number, info: PatternInfo = PLAIN_ALL, of: PatternInfo = UNKNOWN_PATTERN): void => {
   const [what] = args;
   if (what === undefined) { through(o, execArray(o, GROUPLESS_ALL), d); return; }
   byItsSymbol(o, s, what, undefined, d);
-  o.emit(["coerce", read(o, what, "flags")]);
-  o.emit(["coerce", what]);
-  const ext = o.temp(), nonExt = o.temp(), it = o.temp();
-  o.emit(["assume", ext, what, ["made", "outside"], true]);
+  const { re, ext, text } = soughtBy(o, what);
+  o.emit(["coerce", text]);
+  o.emit(["coerce", read(o, text, "flags")]);
   o.emit(["copy", d, where(o, foreign(o), ext)]);
-  o.emit(["assume", nonExt, what, ["made", "outside"], false]);
-  through(o, execArray(o, litInfo ?? PLAIN_ALL), it);
-  o.emit(["copy", d, where(o, it, nonExt)]);
+  for (const [v, m] of [[text, execArray(o, info)], ...(re === undefined ? [] : [[re, matchOf(o, re, of, PLAIN_ALL)] as const])] as const) {
+    const it = o.temp();
+    through(o, m, it);
+    o.emit(["copy", d, where(o, it, v)]);
+  }
+  if (re !== undefined) copiedPattern(o, re);
 };
 
-/** `s.search(what)` when `what` is not a freshly constructed inline RegExp. */
+/** `s.search(what)`, where the pattern is not made there. */
 export const searchAny = (o: Out, s: number, args: number[], d: number): void => {
   const [what] = args;
-  if (what !== undefined) {
-    byItsSymbol(o, s, what, undefined, d);
-    o.emit(["coerce", what]);
-    const ext = o.temp();
-    o.emit(["assume", ext, what, ["made", "outside"], true]);
-    o.emit(["copy", d, where(o, foreign(o), ext)]);
-  }
   o.emit(["prim", d, "num"]);
+  if (what === undefined) return;
+  byItsSymbol(o, s, what, undefined, d);
+  const { re, ext, text } = soughtBy(o, what);
+  o.emit(["coerce", text]);
+  o.emit(["copy", d, where(o, foreign(o), ext)]);
+  if (re !== undefined) o.emit(["copy", d, read(o, executed(o, re).m, "index")]);
 };
 
 /** A fresh pattern has the library's exec and test. Its lastIndex starts at zero. */
@@ -1997,20 +2086,63 @@ function byItsSymbol(o: Out, s: number, what: number, other: number | undefined,
   o.emit(["call", r, m, mine, [s, other ?? undef(o)]]);
   o.emit(["copy", d, r]);
 }
-const replaces: ArrayCall = (o, s, [what, by], d) => {
-  if (what !== undefined) byItsSymbol(o, s, what, by, d);
-  coerce(o, [what]);
+/** `replace` and `replaceAll`. (`info`: of a pattern that is made there, and `of`: how one that is not was written.) */
+export const replaceAny = (o: Out, s: number, [what, by]: number[], d: number, info?: PatternInfo, of: PatternInfo = UNKNOWN_PATTERN): void => {
+  o.emit(["prim", d, "str"]);
+  const is = info === undefined && what !== undefined ? soughtBy(o, what) : undefined, f = o.temp();
+  if (is) { byItsSymbol(o, s, what!, by, d); o.emit(["coerce", is.text]); }
+  const run = is?.re === undefined ? undefined : executed(o, is.re, of), match = run?.m;
+  if (match !== undefined) for (const x of [read(o, match, "length"), read(o, match, "index"), at(o, match)]) o.emit(["coerce", x]);
   if (by !== undefined) {
-    const f = o.temp(), text = o.temp(), r = o.temp(), more = made(o);
-    o.emit(["assume", f, by, ["typeof", "function"], true]);
-    // (the match, its groups, where it stands, the whole text, and the groups by their names)
-    for (const x of [prim(o, "str"), undef(o), prim(o, "num"), foreign(o)]) o.emit(["putElem", more, x]);
-    o.emit(["call", r, f, undef(o), [prim(o, "str")], more]);
-    o.emit(["coerce", r]);
+    const text = o.temp();
     o.emit(["assume", text, by, ["typeof", "function"], false]);
     o.emit(["coerce", text]);
+    o.emit(["assume", f, by, ["typeof", "function"], true]);
+    /** The function is told the match, its groups, where it stands, the whole text, and the groups by their names, if any has one. */
+    const calls = (there: number | undefined, groups: readonly number[] | undefined, named: number | undefined): void => {
+      const r = o.temp(), g = there === undefined ? f : where(o, f, there), str = prim(o, "str"), num = prim(o, "num");
+      if (groups) o.emit(["call", r, g, undef(o), [str, ...groups, num, str, ...(named === undefined ? [] : [named])]]);
+      else {
+        const more = made(o);
+        for (const x of [str, undef(o), num, named!]) o.emit(["putElem", more, x]);
+        o.emit(["call", r, g, undef(o), [str], more]);
+      }
+      o.emit(["coerce", r]);
+    };
+    const told = (there: number | undefined, info: PatternInfo): void => {
+      const str = prim(o, "str"), may = copied(o, str, undef(o)), exact = info.groups !== undefined && info.groups <= MAX_GROUPS;
+      calls(there, exact ? Array.from({ length: info.groups! }, (_, i) => (info.sure.has(i + 1) ? str : may)) : undefined, exact && !info.names?.size ? undefined : groupsOf(o, info, str, may));
+    };
+    if (info) told(undefined, info);
+    else {
+      calls(is?.text, [], undefined);
+      if (is) calls(is.ext, undefined, foreign(o));
+    }
+    if (match !== undefined) {
+      const groups = read(o, match, "groups"), [still, other] = asWritten(o, is!.re!, of);
+      if (still !== undefined) told(still, of);
+      calls(copied(o, other, run!.mine), undefined, groups);
+      // (a text names them, `$<name>`)
+      const names = where(o, groups, text), x = o.temp();
+      o.emit(["values", x, names]);
+      o.emit(["coerce", x]);
+    }
   }
-  o.emit(["prim", d, "str"]);
+};
+/** What the match has under any number, as it stands there. */
+const at = (o: Out, match: number): number => { const x = o.temp(); o.emit(["index", x, match, prim(o, "num")]); return x; };
+/** `split`: between the parts stands what the groups have found, or undefined. */
+export const splitAny = (o: Out, s: number, args: number[], d: number, of: PatternInfo = UNKNOWN_PATTERN): void => {
+  const [what] = args, r = listOf(o, prim(o, "str"));
+  o.emit(["copy", d, r]);
+  coerce(o, args.slice(1, 2));
+  if (what === undefined) return;
+  byItsSymbol(o, s, what, args[1], d);
+  const { re, ext, text } = soughtBy(o, what);
+  o.emit(["coerce", text]);
+  const [still, other] = re === undefined ? [undefined, undefined] : asWritten(o, re, of);
+  for (const v of [other, ext, of.groups === of.sure.size ? undefined : still]) if (v !== undefined) o.emit(["putElem", r, where(o, undef(o), v)]);
+  if (re !== undefined) copiedPattern(o, re);
 };
 /** A position, a count, a text to look for or to put beside this one: each can run the program on its way to
  *  a primitive. A character or a code point can be missing. */
@@ -2039,11 +2171,11 @@ export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   indexOf: converted("num", 2), lastIndexOf: converted("num", 2),
   includes: converted("bool", 2), startsWith: converted("bool", 2), endsWith: converted("bool", 2),
   // (a group that is not there is undefined among the parts)
-  split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); if (args[0] !== undefined) { const obj = o.temp(), u = o.temp(); o.emit(["assume", obj, args[0], ["typeof", "object"], true]); o.emit(["assume", u, undef(o), ["there", obj], true]); o.emit(["putElem", r, u]); } o.emit(["copy", d, r]); },
-  match: (o, s, args, d) => matchAny(o, s, args, d), matchAll: (o, s, args, d) => matchAllAny(o, s, args, d), search: searchAny, replace: replaces,
+  split: (o, s, args, d) => splitAny(o, s, args, d),
+  match: (o, s, args, d) => matchAny(o, s, args, d), matchAll: (o, s, args, d) => matchAllAny(o, s, args, d), search: searchAny, replace: replaceAny,
   replaceAll: (o, s, args, d) => {
     if (args[0] !== undefined) o.emit(["coerce", read(o, args[0], "flags")]);
-    replaces(o, s, args, d);
+    replaceAny(o, s, args, d);
   },
 } satisfies Record<string, ArrayCall>));
 
@@ -2205,6 +2337,14 @@ const viewMethods = (names: string[], kind: PKind): LibraryClass["methods"] => n
  *  `Iterator`, and an object that is no function. */
 const constructors: LibraryFunction = [0, (o, self) => { const c = o.temp(); theirOwn(o, c); o.emit(["set", self, "constructor", c]); }];
 
+/** What a pattern is made of: a text, or another pattern, which is asked for its text and its flags. */
+function givenPattern(o: Out, pattern: number, flags: number): void {
+  const object = o.temp();
+  coerce(o, [pattern, flags]);
+  for (const t of ["object", "function"]) o.emit(["assume", object, pattern, ["typeof", t], true]);
+  coerce(o, [read(o, object, "source"), read(o, object, "flags")]);
+}
+
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
   ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"], texts: ["name", "message"],
@@ -2235,6 +2375,16 @@ export const libraryClasses = new Map<string, LibraryClass>([
     }]],
     [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["null", d]); }]],
   ] }],
+  // (what the program has given it for an `exec` whoever uses it calls. Its flags are asked for one by one)
+  ["RegExp", { outside: true, born: ["lastIndex", CHANGED], statics: ["escape", ...LEGACY], fields: [0, (o, self) => { has(o, self, "lastIndex", prim(o, "num")); has(o, self, CHANGED, boolVal(o, false)); }],
+    ctor: [2, (o, _self, [pattern, flags]) => givenPattern(o, pattern!, flags!)],
+    getters: [["source", gives("str")], ["flags", [0, (o, self, _args, d) => { for (const k of FLAGS) read(o, self, k); o.emit(["prim", d, "str"]); }]], ...FLAGS.map((k): [string, LibraryFunction] => [k, gives("bool")])],
+    methods: [
+      [["exec"], [1, (o, self, [text], d) => { o.emit(["coerce", text!]); o.emit(["copy", d, matched(o, self, UNKNOWN_PATTERN)]); o.emit(["null", d]); }]],
+      [["test"], [1, (o, self, [text], d) => { o.emit(["coerce", text!]); executed(o, self); o.emit(["prim", d, "bool"]); }]],
+      [["toString"], [0, (o, self, _args, d) => { for (const k of ["source", "flags"]) o.emit(["coerce", read(o, self, k)]); o.emit(["prim", d, "str"]); }]],
+      [["compile"], [2, (o, self, [pattern, flags], d) => { givenPattern(o, pattern!, flags!); o.emit(["set", self, "lastIndex", prim(o, "num")]); o.emit(["set", self, CHANGED, boolVal(o, true)]); o.emit(["copy", d, self]); }]],
+    ] }],
   // (only a buffer can stand behind a view, and the offset and length become numbers)
   ["DataView", { tagged: true, outside: true, born: [BUFFER],
     ctor: [3, (o, self, [buffer, offset, length]) => { coerce(o, [offset, length]); o.emit(["define", self, BUFFER, buffer === undefined ? undef(o) : bufferOf(o, buffer)]); }],
@@ -2400,7 +2550,7 @@ for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
 // (the operations on collections ask for their internal slots, even on a subclass that
 //  replaces a method. In particular a store on a collection from outside still has no rule.
 //  A promise can choose another constructor or call another `then`, so is left out)
-for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "ArrayBuffer", "SharedArrayBuffer", "TextEncoder", "TextDecoder"]) {
+for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer", "TextEncoder", "TextDecoder"]) {
   for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
     for (const k of keys) borrow(name, k, (o, a, args, d) => {
       const self = o.temp();

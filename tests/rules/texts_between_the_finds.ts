@@ -1,5 +1,4 @@
-// open: 13:12, 13:17, 14:12, 14:17, 16:12, 16:17, 17:9, 23:9
-// in part: 8:7, 15:7
+// open: 12:12, 12:17, 13:12, 13:17, 15:12, 15:17, 16:9, 22:9
 // Between the finds of a pattern that is written there and has no group are texts alone. What a group has found stands among
 // them, and undefined where it has found nothing. A pattern is an object, whatever else comes from outside, and so are the
 // bytes that the library makes for a number.

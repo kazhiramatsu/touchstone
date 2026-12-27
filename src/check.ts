@@ -183,10 +183,12 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
 export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
-  const theirs = (v: AVal): boolean => isOutside(v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
+  // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
+  const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
+  const theirs = (v: AVal): boolean => (v[0] === "typed" ? out : isOutside(v)) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), isOutside) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
-  const now = { meets: meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
+  const now = { meets: out, puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));

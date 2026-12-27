@@ -105,7 +105,7 @@ const REFUSED = ["union", "intersection", "difference", "symmetricDifference", "
 const receivers: Record<string, string> = {
   Array: "[K, K]", Object: "K", String: '"abc"', Number: "3", Boolean: "true", BigInt: "4n", Symbol: 'Symbol("s")',
   DataView: "new DataView(new ArrayBuffer(32))", Date: "new Date(0)", TextEncoder: "new TextEncoder()", TextDecoder: "new TextDecoder()",
-  Headers: "new Headers()", Map: "new Map([[K, K]])", Set: "new Set([K])", WeakMap: "new WeakMap([[K, K]])", WeakSet: "new WeakSet([K])",
+  Headers: "new Headers()", RegExp: "/a(b)?/g", Map: "new Map([[K, K]])", Set: "new Set([K])", WeakMap: "new WeakMap([[K, K]])", WeakSet: "new WeakSet([K])",
 };
 for (const name of new Set([...borrowed.keys()].map((p) => p.split(".")[0]!))) program(`borrowed from ${name}`, (m) => {
   for (const path of borrowed.keys()) {
@@ -183,6 +183,10 @@ for (const [name, { ctor, methods }] of libraryClasses) {
     for (const as of [["new ArrayBuffer(32)", "K", "K"], ["new SharedArrayBuffer(32)", "K"], ["K"]]) for (const args of ways(m, as))
       m.line(`const c = new DataView(${args}); console.log(c instanceof DataView, c.byteOffset, c.byteLength, c.buffer.byteLength);`);
   });
+  else if (name === "RegExp") program("new RegExp", (m) => {
+    for (const how of ["new ", ""]) for (const as of [[], ["K"], ["K", "K"], ['"a"', '"g"'], ["/x/"], ["/x/g", "K"], ["undefined", "undefined"]]) for (const args of ways(m, as))
+      m.line(`const r: any = ${how}RegExp(${args}); console.log(typeof r, String(r), typeof r.source, r.flags, r.lastIndex, r.constructor === RegExp); r.lastIndex = ${m.object()}; r.exec("a"); console.log(typeof r.lastIndex, Object.keys(r)); console.log(r);`);
+  });
   else if (name === "ArrayBuffer" || name === "SharedArrayBuffer") program(`new ${name}`, (m) => {
     for (const as of [["8"], ["8", "ASKED(maxByteLength: 16)"], ["K"]]) for (const args of ways(m, as))
       m.line(`const c = new ${name}(${args}); console.log(c instanceof ${name}, c.byteLength, c.maxByteLength);`);
@@ -206,7 +210,7 @@ else if (["Blob", "Headers", "Request", "Response"].includes(c)) program(`new ${
   const args = c === "Blob" ? ['["a", new Uint8Array(2)]', 'ASKED(type: "text/plain")'] : c === "Headers" ? ['ASKED(name: "text")'] : c === "Request" ? ['"https://example.invalid/"'] : ["new Uint8Array(3)"];
   for (const a of ways(m, args)) m.line(`const r: any = new ${c}(${a}); console.log(typeof r, r.size, r.url, r.status);`);
 });
-else if (["String", "Number", "Boolean", "RegExp"].includes(c)) program(`new ${c}`, (m) => {
+else if (["String", "Number", "Boolean"].includes(c)) program(`new ${c}`, (m) => {
   for (const as of [[], ["K"], ["K", "K"], ['"a"', '"g"'], ["/x/"]]) for (const args of ways(m, as))
     m.line(`const r: any = new ${c}(${args}); console.log(typeof r, typeof r.valueOf(), r.constructor === ${c});`);
 });

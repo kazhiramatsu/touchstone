@@ -1,4 +1,4 @@
-// open: 15:11, 27:11, 34:9, 37:11, 53:11
+// open: 15:11, 27:11, 37:11, 53:11
 // Subclasses of Map/Set overriding set/add and `new Error` options `{ get cause() }` must invalidate narrowing.
 class T { constructor(readonly v: number) {} }
 class Box { item: T | undefined = new T(1); }

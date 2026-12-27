@@ -4,7 +4,7 @@
 const word = (n: string): string => [...n].join("");
 const seen: unknown[] = [];
 const o: Record<string, number> = { a: 1 };
-Object.setPrototypeOf(o, { b: /x/ });
+Object.setPrototypeOf(o, { b: new AbortController() });
 const its: number | Function | undefined = o[word("b")];
 seen.push(typeof its);
 console.log(seen.length);
