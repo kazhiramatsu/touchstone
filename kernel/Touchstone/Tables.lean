@@ -857,6 +857,7 @@ def VSort.isOneOf (cs : List ClassId) : VSort → Bool
 
 def isMade (p : Program) (v : VSort) : Made → Bool
   | .outside => v = .outside || v = .shared || v.isTyped
+  | .typed => v.isTyped
   | .shared => v = .shared
   | .literal => v.isObj
   | .function => match v with | .fn _ => true | _ => false

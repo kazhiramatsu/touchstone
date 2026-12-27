@@ -52,6 +52,8 @@ inductive Made where
   | maker
   /-- one of the library's own things, into which others look -/
   | shared
+  /-- what code from outside hands over that keeps to its types -/
+  | typed
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, `x >= n`, and `(x | 0) === x`: is it a

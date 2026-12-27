@@ -221,6 +221,7 @@ type Guard = () => number;
  *  (`INDEX`: of an element), what the functions do that it `calls`, where something stands at a guard, any thing again, and
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`); and any thing where
  *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. */
+interface LookedAt { q: number; read: boolean }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
@@ -270,6 +271,8 @@ function looksInto(i: Instr, made: boolean): readonly number[] {
     case "relink": case "spread": case "assign": return made ? [i[2]] : [i[1], i[2]];
   }
 }
+/** These read what they look into, and change nothing of it. */
+const READING: ReadonlySet<Instr[0]> = new Set(["get", "own", "accessor", "protoOf", "elem", "values", "index", "coerce", "spread", "assign", "getSuper"]);
 /** What all objects have to be asked for themselves. */
 const LOOKING = ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "toLocaleString", "valueOf"];
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
@@ -3584,7 +3587,10 @@ class Lowering {
    *  `allowPureGetter` is true (paired with `getterDeps` in `againAt`), pure class getters are excluded and instead guarded
    *  for intermediate receiver hops, backing-field accessors, and helper method shadowing. */
   private unsteady(o: number, name: string, e: ts.Node, allowPureGetter = false, fromStore = false): number[] {
-    const part = (test: Test): number => { const q = this.temp(e); this.emit(["assume", q, o, test, true], e); return q; };
+    const part = (test: Test, of = other): number => { const q = this.temp(e); this.emit(["assume", q, of, test, true], e); return q; };
+    // (what whoever calls the module hands over stays as it is while nobody stores there and no code of theirs is called: so it is promised)
+    let other = o;
+    if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);
     const out = [part(["made", "outside"]), ...(this.strangers ? [part(["has", GONE])] : []), ...(isIndexed(name) ? [part(["made", "numbers"])] : [])];
     const classes = this.classAccessors.get(name);
     if (!classes) return out;
@@ -6345,7 +6351,8 @@ class Lowering {
       this.effectsOf.set(f, all = []);
       const { code } = this.fns[f]!, at = this.at[f]!;
       // (what is asked for something at each node, and where the library is called, which may call what it keeps)
-      const asked = new Map<ts.Node, number[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined): void => { if (q !== undefined) push(asked, node, q); };
+      // (and what is only read there: what whoever calls the module hands over does nothing then, for so it is promised)
+      const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false): void => { if (q !== undefined) push(asked, node, { q, read }); };
       const rare = new Map<ts.Node, Set<Rare>>(), rarely = (which: Rare, node: ts.Node): void => { rare.set(node, (rare.get(node) ?? new Set()).add(which)); };
       code.forEach((i, n) => {
         const node = at[n]!, e = this.effect(i, node, f);
@@ -6354,7 +6361,7 @@ class Lowering {
         // (`instanceof` hands something to code from outside where that has the class, and calls nobody else)
         if (i[0] === "lib" && !ts.isBinaryExpression(node)) called.add(node);
         const looked = looksInto(i, !ts.isCallExpression(node));
-        if (this.strangers) for (const q of looked) ask(node, q);
+        if (this.strangers) for (const q of looked) ask(node, q, this.libraryMode && READING.has(i[0]));
         else if (this.meets) {
           if (i[0] === "set" && !isIndexed(i[2]) && !this.plainly.has(node)) { this.stores.push({ fn: f, node, by: i[3], to: i[1] }); rarely("stored", node); }
           if (looked.length && this.foundThere.length) rarely("asked", node);
@@ -6376,13 +6383,15 @@ class Lowering {
     return all;
   }
   /** Something stands there where code from outside may run for what is asked at the node, and calls what the program has made. */
-  private runsTheirs(f: number, node: ts.Node, asked: readonly number[], called: boolean): Guard {
+  private runsTheirs(f: number, node: ts.Node, asked: readonly LookedAt[], called: boolean): Guard {
     let g: number | undefined;
     if (!asked.length) return () => this.ours;
     return () => {
       if (g === undefined) this.writing(f, () => {
         const s = this.temp(node), at = this.temp(node);
-        for (const q of asked) {
+        for (const { q: at, read } of asked) {
+          const q = read ? this.temp(node) : at;
+          if (read) this.emit(["assume", q, at, ["made", "typed"], false], node);
           this.emit(["assume", s, q, ["made", "outside"], true], node);
           if (this.strangers) this.emit(["assume", s, q, ["has", GONE], true], node);
         }

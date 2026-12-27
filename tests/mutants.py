@@ -1279,7 +1279,7 @@ MUTANTS = [
     ("storing under a name that is worked out runs nobody's code", L, '    case "setIndex": return [i[1], i[2]];\n', '    case "setIndex": return [i[2]];\n'),
     ("what is copied into a literal is read without anybody's code", L, '    case "relink": case "spread": case "assign": return made ? [i[2]] : [i[1], i[2]];\n', '    case "relink": case "spread": case "assign": return made ? [] : [i[1], i[2]];\n'),
     ("what is made with the library's `new` calls nothing that it keeps", L, '        if (i[0] === "lib" && !ts.isBinaryExpression(node)) called.add(node);\n', ''),
-    ("nothing but a call asks something from outside for anything", L, '        if (this.strangers) for (const q of looked) ask(node, q);\n', '        if (false) for (const q of looked) ask(node, q);\n'),
+    ("nothing but a call asks something from outside for anything", L, '        if (this.strangers) for (const q of looked) ask(node, q, this.libraryMode && READING.has(i[0]));\n', '        if (false) for (const q of looked) ask(node, q);\n'),
     ("no operator asks something from outside for anything", L, '        if (of !== undefined) { if (this.strangers) ask(node, of); continue; }\n', '        if (of !== undefined) continue;\n'),
     ("the call of a function of the program's may call anything", L, '        if (g && this.fnOf.has(g)) continue;\n', ''),
     ("what the library is called for calls nothing that it keeps", L, '        if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.add(node);\n', ''),
@@ -2361,6 +2361,8 @@ MUTANTS = [
     ("of an intersection the first type that has the name says what stands there", L, '      if (!this.sharesNames(t)) {', '      if (true) {'),
     ("what is there under any name says what stands under each", L, '      && (t.types.some((u) => this.checker.getIndexInfosOfType(u).length) || t.types', '      && (t.types'),
     ("whoever calls the module calls nothing back that was not given to them", L, '...(this.libraryMode ? [this.callable] : [])', ''),
+    ("what a caller hands over is another each time that it is read", L, '    if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);\n', ''),
+    ("what a caller hands over calls back when it is read", L, 'ask(node, q, this.libraryMode && READING.has(i[0]));', 'ask(node, q);'),
 ]
 
 

@@ -1548,6 +1548,11 @@ elements that its type names. (`pair.reverse()`, which TypeScript lets through, 
 What this does not do, and so assumes: that one object is handed over under two types that do not agree. TypeScript lets a
 `string[]` be a `(string | number)[]`, and whoever keeps both may break any promise that a library makes about it. That is a
 limit of the types and not of the search. A method that is found in an object from outside is code that nobody has read.
+And (since 2026-12-28) that what they hand over does nothing by being read: a getter there that gives undefined every other time keeps to
+its type too, and behind `if (c.next)` nothing was known of `c.next` for that reason, which is how everybody writes. So what a test has
+found of a property of theirs holds until the program stores under the name, or something of theirs is called, which may do whatever
+the caller can: change the object, and call what the module exports. The last had been forgotten (`if (v.x) { c.cb(); v.x.length }` was
+wrongly "proved" where an exported function changes `v.x`). The report says under which promises it holds.
 
 **What cannot be had.** Three things are not for a later version:
 

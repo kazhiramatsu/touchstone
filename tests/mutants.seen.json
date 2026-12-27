@@ -2269,5 +2269,7 @@
  "`defineProperty` as a value lists nothing": "rules/a_method_that_is_listed_by_value.ts",
  "of an intersection the first type that has the name says what stands there": "rules/as_a_library_and_types_put_together.ts",
  "what is there under any name says what stands under each": "rules/as_a_library_and_types_put_together.ts",
- "whoever calls the module calls nothing back that was not given to them": "rules/as_a_library_and_who_calls_back.ts"
+ "whoever calls the module calls nothing back that was not given to them": "rules/as_a_library_and_who_calls_back.ts",
+ "what a caller hands over is another each time that it is read": "rules/as_a_library_and_a_property_tested.ts",
+ "what a caller hands over calls back when it is read": "rules/as_a_library_and_a_property_tested.ts"
 }

@@ -1,14 +1,14 @@
-// open: 9:14, 9:43, 15:14, 15:48, 15:49, 18:14, 18:50, 18:51, 18:103, 25:14, 25:53
+// open: 15:14, 15:48, 15:49, 18:14, 18:50, 18:51, 18:103, 25:14, 25:53
 // as a library
-// Hostile external `typed` inputs: getter TOCTOU, undeclared extra properties, self-corruption, and structural subtyping.
+// External `typed` inputs: a property that is read twice, undeclared extra properties, self-corruption, and structural subtyping.
 interface Opt { x?: number; }
 interface Point { x: number; }
 interface Point3D { x: number; y: number; }
 
-// getter TOCTOU: checking p.x !== undefined then re-reading p.x is unsound against hostile getters/proxies
+// (a getter that gives another value each time would keep to the type as well: that there is none is what `--library` takes for granted)
 export const toctou: (p: Opt) => number = (p: Opt): number => (p.x !== undefined ? p.x : 0);
 
-// binding p.x to a local variable once is sound
+// (and here it would not matter)
 export const safeLocal: (p: Opt) => number = (p: Opt): number => { const v = p.x; return v !== undefined ? v : 0; };
 
 // undeclared extra property on external typed input can be anything (`comes`)

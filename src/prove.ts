@@ -1729,7 +1729,7 @@ class Prover {
       case "maker": return makes === "objects" || (a[0] === "cls" && !theirs);
       case "theirs": return a[0] === "proto" && theirs;
       case "outside": return a[0] === "outside" || a[0] === "shared" || a[0] === "typed";
-      default: return a[0] === { literal: "obj", function: "fn", numbers: "nums", prototype: "proto", shared: "shared" }[by];
+      default: return a[0] === { literal: "obj", function: "fn", numbers: "nums", prototype: "proto", shared: "shared", typed: "typed" }[by];
     }
   }
   /** May the test of the value come out so? (What is asked of two values, and of a number itself, `step` goes through.) */

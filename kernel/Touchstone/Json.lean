@@ -106,6 +106,7 @@ def test (j : Json) : M Test := do
   | [.str "made", .str "theirs"] => pure (.made .theirs)
   | [.str "made", .str "library"] => pure (.made .library)
   | [.str "made", .str "maker"] => pure (.made .maker)
+  | [.str "made", .str "typed"] => pure (.made .typed)
   | _ => throw s!"not a test: {j.compress}"
 
 /-- The places of the arguments, and behind them that of the array whose elements follow, where there is one. -/
@@ -210,7 +211,7 @@ def propEntry (j : Json) : M (Key × Bool × TypeId) := do
   | _ => throw s!"not an object type property: {j.compress}"
 
 def madeNames : List (String × Made) :=
-  [("outside", .outside), ("shared", .shared), ("literal", .literal), ("function", .function), ("numbers", .numbers), ("prototype", .prototype), ("theirs", .theirs), ("library", .library), ("maker", .maker)]
+  [("outside", .outside), ("shared", .shared), ("literal", .literal), ("function", .function), ("numbers", .numbers), ("prototype", .prototype), ("theirs", .theirs), ("library", .library), ("maker", .maker), ("typed", .typed)]
 
 def made (j : Json) : M Made := do
   let s ← j.getStr?
@@ -370,7 +371,7 @@ def ofTest : Test → Json
   | .truthy => row "truthy" []
   | .made m => row "made" [.str (match m with
       | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
-      | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker"
+      | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker" | .typed => "typed"
       | .shared => "shared")]
 
 def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat

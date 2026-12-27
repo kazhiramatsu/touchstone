@@ -10,7 +10,7 @@ export type Answer = [truth: boolean, ...Numeric];
 export type Bitwise = "or" | "and" | "xor";
 export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
 export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made];
-export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared";
+export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared" | "typed";
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
