@@ -1,6 +1,6 @@
 // Ordinary programs, many of them: how many the checker can answer for, and whether an answer is ever wrong.
 //
-//     node tests/fixtures.ts DIR|FILE...        (garnet's: ~/dev/garnet/tests/conformance/exhaustive/*)
+//     node tests/fixtures.ts [--first] DIR|FILE...        (garnet's: ~/dev/garnet/tests/conformance/exhaustive/*)
 //
 // A program it answers for runs under Node with its values recorded. A value that the accepted certificate does not have
 // is a wrong answer, and the only thing here that fails.
@@ -11,7 +11,7 @@ import { observe } from "../src/observe.ts";
 import { keeper } from "./kept.ts";
 import { shared } from "./share.ts";
 
-const files = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
+const files = process.argv.slice(2).filter((p) => p !== "--first").flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).filter((f) => f.endsWith(".ts")).sort().map((f) => join(p, f)) : [p]));
 const count = { proved: 0, open: 0, "in part": 0, "cannot tell": 0, wrong: 0, "did not run": 0, "stopped the checker": 0, "changed by recording": 0, "otherwise in Node": 0 };
 const why = new Map<string, number>(), faults: string[] = [];
 let goals = 0, proved = 0, values = 0;
@@ -19,7 +19,7 @@ interface Made { is?: keyof typeof count; also?: (keyof typeof count)[]; says: s
 await shared(files.length, (k): Made => {
   const f = files[k]!, name = `${basename(dirname(f))}/${basename(f)}`;
   try {
-    const { program, source } = load(f), r = checkSource(program, source), fault = r.fault === undefined ? {} : { fault: `${name}: ${r.fault}` };
+    const { program, source } = load(f), r = checkSource(program, source, Infinity, { first: process.argv.includes("--first") }), fault = r.fault === undefined ? {} : { fault: `${name}: ${r.fault}` };
     if (r.status === "cannot tell") return { is: "cannot tell", says: [], ...fault, why: [...new Set(r.gaps.map((g) => g.why.replace(/(of|the function|the class|an instance of) [A-Z][A-Za-z0-9_$]*\b/g, "$1 ...")))] };
     const o = observe(r, undefined, keeper), all = { ...fault, goals: r.goals.length, proved: r.goals.filter((g) => g.verdict !== "open").length, values: o.values };
     if (o.failed) return { ...all, is: "did not run", says: [`did not run  ${name}: ${o.failed.slice(0, 110)}`] };

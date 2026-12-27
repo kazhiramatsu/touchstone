@@ -18,7 +18,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts"
 # (Six places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
@@ -402,7 +402,7 @@ MUTANTS = [
     ('`Object.assign` makes properties where there is a setter', B, 'if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
     ('`Object.assign` gives a primitive back as it is', B, '    o.emit(["copy", d, wrapper]);\n', '    o.emit(["copy", d, alone]);\n'),
     ('`Object.values` runs no accessor', B, 'o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },\n  "Object.entries"', '{ const x = o.temp(); o.emit(["values", x, v]); o.emit(["copy", d, listOf(o, x)]); } return true; },\n  "Object.entries"'),
-    ("an object with any prototype is an object without one", B, 'if (said[0] === null || from === undefined) o.relink(d, undefined); else below(o, d, from);', 'o.relink(d, undefined);'),
+    ("an object with any prototype is an object without one", B, '} else { o.emit(["obj", d]); below(o, d, from); }', '} else { o.emit(["obj", d]); o.relink(d, undefined); }'),
     ("what a reviver takes from its holder is still there", B, '      o.emit(["undef", v]);\n      o.emit(["assume", inner, v, ["typeof", "object"], true]);', '      o.emit(["assume", inner, v, ["typeof", "object"], true]);'),
     ("what a reviver puts in its holder is not gone through", B, '      o.emit(["copy", v, owned(o, holder)]);\n', ''),
     ("a tag is asked for its callee as a call is", L, 'c = bare(calleeOf(e)), g = this.functionOfName(c)', 'c = bare((e as ts.CallExpression).expression), g = this.functionOfName(c)'),
@@ -415,7 +415,7 @@ MUTANTS = [
     ("nothing of the library's classes comes from outside", L, 'once: true, outside: outside === true, born: [], library: true,', 'once: true, outside: false, born: [], library: true,'),
     ("`new` alone calls a class of the library's", T, 'a[0] === "typed" || (a[0] === "cls" && this.p.classes[a[1]]!.outside); }', 'a[0] === "typed"; }'),
     ("a library's function as a value gives nothing", L, 'if (!call!(into, args, fn.ret, [], more)) into.emit', 'if (!call!(into, args, into.temp(), [], more)) into.emit'),
-    ("a library's function as a value asks its arguments nothing", L, 'const [args, more] = this.oneByOne([[], fn.rest!], this.file);', 'const [args, more] = [[this.undef(this.file)], undefined];'),
+    ("a library's function as a value asks its arguments nothing", L, 'const [args, more] = this.oneByOne([[], fn.rest!], this.file);\n      if (entry)', 'const [args, more] = [[this.undef(this.file)], undefined];\n      if (entry)'),
     ('what comes from outside is asked as an array', L, 'if (!method && !(test[0] === "made" && test[1] === "outside" && kinds.some(([, m]) => m))) continue;', 'if (!method) continue;'),
     ('a name that two modules have stays as it is', U, 'const name = free ? text : fresh(text);', 'const name = text === "default" ? fresh(text) : text;'),
     ("an inner name may be what a module's comes to be called", U, 'const meets = [...(by.get(s) ?? [])].some(', 'const meets = false && [...(by.get(s) ?? [])].some('),
@@ -528,7 +528,7 @@ MUTANTS = [
     # casts that are tests
     ("a cast that is a test lets its classes' likes through", L, '    for (const c of cs) this.emit(["assume", d, q, ["inst", this.classPlace(c, e)], true], e);\n    if (ty', '    this.emit(["copy", d, q], e);\n    if (ty'),
     ("what a generic function gives is no test", L, "const d = this.call(c), goal = this.tested ?", "const d = this.call(c), goal = false ?"),
-    ("a cast that may throw is proved", C, "verdict: past.length ? \"open\" : \"tested\"", "verdict: past.length ? \"open\" : \"proved\""),
+    ("a cast that may throw is proved", C, "verdict: past.length || back.length ? \"open\" : \"tested\"", "verdict: past.length || back.length ? \"open\" : \"proved\""),
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
     # and in what the library and Node do with what they are given
@@ -1419,7 +1419,7 @@ MUTANTS = [
     ("nor by a pattern", L, 'this.alsoPut(its, typeof key === "string" ? key : undefined, node)', 'its'),
     ("nor by a property", L, 'this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return this.alsoPut(d, k, e);', 'this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return d;'),
     ("nor in what is above", L, ' : this.undef(e);\n    return this.alsoPut(d, k, e);', ' : this.undef(e);\n    return d;'),
-    ("nor by a name that is worked out", L, 'this.emit(raw(d, o), e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return this.alsoPut(d, k, e);', 'this.emit(raw(d, o), e);\n    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n    return d;'),
+    ("nor by a name that is worked out", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", asked], e);\n    return this.alsoPut(asked, k, e);', 'if (ts.isOptionalChain(e)) this.emit(["undef", asked], e);\n    return asked;'),
     ("nor by `Reflect.get`", B, '    o.emit(["copy", d, o.alsoPut(x, k)]);', '    o.emit(["copy", d, x]);'),
     ("nor in a descriptor", B, 'o.emit(["define", d, "value", o.alsoPut(value, k)]);', 'o.emit(["define", d, "value", value]);'),
     ("something may stand on a function of the library's though the program puts nothing there", L, 'if (!this.puts || (k !== undefined && !isTheirName(k))) return d;', 'if (k !== undefined && !isTheirName(k)) return d;'),
@@ -2143,6 +2143,24 @@ MUTANTS = [
     ('an array has no `push` for a text', L, '    give(this.handedOut(OF_ARRAYS), theirs, array);\n', ''),
     ('what every object has does nothing where a text has named it', L, 'borrowed.get(`Object.prototype.${k}`)!.method(o, self, args, d);\n      // (`toLocale', 'void borrowed;\n      // (`toLocale'),
     ('`toLocaleString` under a text calls nothing', L, '      o.emit(["call", d, own, self, []]);\n      o.emit(["assume", other', '      o.emit(["assume", other'),
+    ('nothing stops at a place with a type', V, 'const all = ways(p.types, its.goal);', 'const all = undefined as readonly Way[] | undefined;'),
+    ('undefined does not get past a type', V, '["assume", q, first, ["typeof", "undefined"], true], ', ''),
+    ('null does not get past a type', V, ', ["assume", q, first, ["same", none], true]);', ');'),
+    ('what does not get past a type is told by nobody', V, 'filter((h) => !there.has(h.id))', 'filter((h) => !there.has(h.id) && false)'),
+    ('a class of another function is asked for', V, 'if (g === home[q!]) return true;', 'return true;'),
+    ('what a call hands over as `this` is told nowhere', V, 'its.kind === "this" || fns[f]!.self === q || ', ''),
+    ('an argument is not asked for before it goes on', V, '    fn.params = fn.params.map((x) => (x === q ? first : x));\n', ''),
+    ('nor the rest of them', V, '    if (fn.rest === q) fn.rest = first;\n', ''),
+    ('what another function assigns is not asked for', V, 'for (const [g, n] of writes.get(q) ?? []) {', 'for (const [g, n] of writes.get(q) ?? []) if (g === f) {'),
+    ('a primitive has no property to get past a type', V, ', ...prims.map((p): Way => [["typeof", TYPEOF[p]]])]', ']'),
+    ('a name that may be missing has to be there', V, 'ty[1].filter(([, may]) => !may)', 'ty[1].filter(() => true)'),
+    ('a symbol\'s name is asked for as a text', V, ' && !/[\\ue000\\ue001]/.test(k)', ''),
+    ('a function does for a dictionary', V, '      if (ty[2] !== null && !need.length) return [[["typeof", "object"]]];\n', ''),
+    ('any object does for an instance', V, 'case "cls": return ty[1].map((c): Way => [["inst", c]]);', 'case "cls": return [[["typeof", "object"]]];'),
+    ('what does not get past a type is proved all the same', C, ' && !back.length && (!none.length', ' && (!none.length'),
+    ('under Node nothing stops', O, 'function stop(q) { stopped = q; write(); }', 'function stop(q) { }'),
+    ('under Node what is read is not asked first', O, '  if (!fits(v, before[q])) { stop(q); return v; }\n', ''),
+    ('under Node what comes is not asked', O, '  if (!fits(v, after[q])) stop(q);\n', ''),
 ]
 
 

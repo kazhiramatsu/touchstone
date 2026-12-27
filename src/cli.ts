@@ -16,6 +16,8 @@ const USAGE = `touchstone check FILE...     what each typed place in the program
   --library                  assume exported functions, classes, and APIs are called externally with typed arguments
   --classes                  ask only which class it is of what is typed by classes: undefined and null go through as any of
                              them, and nothing else is asked for
+  --first                    what is plainly none of what a type allows goes no further than the place that says so: names the places at
+                             one of which the first wrong value of a run stands, and nothing of what comes of it
   --project=PATH             use a specific tsconfig.json (default: auto-discover when FILE is included)
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
@@ -72,7 +74,8 @@ const apart = (r: Result, o: Observation): boolean => o.apart && !o.changed && r
 function told(r: Result, o: Observation): void {
   if (o.failed) { console.log(`  under Node: ${o.failed}`); return; }
   console.log(`  under Node: ${o.values} values seen, ${o.misses.length === 0 ? "all of them expected" : `${o.misses.length} not expected${r.status === "cannot tell" ? " (as it says, it cannot tell)" : ": a fault of touchstone"}`}`);
-  if (o.blind) console.log(`    no test can be put there for the cast at ${o.blind}: the comparison says nothing`);
+  if (o.stopped) console.log(`    until something stood at ${o.stopped} that its type does not allow: what came of it is not compared`);
+  if (o.blind) console.log(`    nothing can be put there that says what stands at ${o.blind}: the comparison says nothing`);
   if (o.threw) console.log(`    the test that stands for ${o.threw} threw`);
   if (o.ended) console.log(`    it ended early: ${o.ended}`);
   if (o.changed) console.log("    with its values recorded the program did something else: the comparison says nothing");
@@ -115,7 +118,7 @@ function checked(f: string, flags: Set<string>, out: unknown[]): number {
   const path = resolve(f);
   const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const meant = { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
+    const meant = { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
     const held: { r?: Result } = { r: check(path, Infinity, meant, options) }, status = shown(path, held.r!, flags, out), to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length);
     return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {
@@ -133,10 +136,10 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => command !== "check" || !(["--observe", "--json", "--tested-casts", "--library", "--classes"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
+  if (files.length === 0 || [...flags].some((f) => command !== "check" || !(["--observe", "--json", "--tested-casts", "--library", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
   const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
   const projects = [...flags].filter((f) => f.startsWith(PROJECT));
-  if (to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
+  if (flags.has("--first") && flags.has("--tested-casts") || to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   if (command !== "check" && (command !== "ir" || files.length > 1)) return usage();
   for (const f of files) { const why = unfit(f); if (why) return wrong(`${f}: ${why}`); }

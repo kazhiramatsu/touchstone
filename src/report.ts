@@ -54,6 +54,7 @@ export function report(name: string, r: Result): string {
     for (const g of part) { const t = asked(r, g.place.goal!); by.set(t, [...(by.get(t) ?? []), g]); }
     out.push("", "  proved in part, for the type says more than is asked here:", ...[...by].slice(0, 20).map(([t, gs]) => `  ${gs.slice(0, 4).map((g) => position(g.place.node)).join(", ")}${gs.length > 4 ? `, and ${gs.length - 4} more` : ""}  ${t}`), ...(by.size > 20 ? [`  and ${by.size - 20} more types`] : []));
   }
+  if (r.lowered.stops.size) out.push("", "  the rest is so until something of another kind than its type says stands at one of these places: what comes of that is not told (--first)");
   if (r.lowered.onlyClasses) out.push("", "  only of classes, and undefined and null go through as any of them");
   if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them");
   return named(r, out.join("\n"));
@@ -63,7 +64,7 @@ export function report(name: string, r: Result): string {
 const named = (r: Result, text: string): string => { const names = joinOf(r.file)?.names; return names?.size ? text.replace(/[\w$]+/g, (w) => names.get(w) ?? w) : text; };
 export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
 function entry(path: string, r: Result): object {
-  return { file: path, status: r.status, fault: r.fault, gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
+  return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
       strays: g.strays.map((s) => ({ value: s.name, route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };

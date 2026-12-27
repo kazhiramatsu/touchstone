@@ -646,6 +646,31 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   looked through like `x ?? f()` (`givenBack`), but not where `instanceof` may run code of the program's (a
   `[Symbol.hasInstance]`, a proxy).
 
+## What goes wrong first
+
+`--first` answers for the program that Node runs, up to a point (2026-12-28). A program of others has a few values that are not
+what their type says: hono's `handlers[method]` gives the function that every object has for the method "toString", where the
+type says a list. Without a test it goes wherever such a list goes, is indexed, called, stored, and gives something from outside each
+time; with two of hono's routers in one program everything had come together and there was no answer. Most of what is written in
+TypeScript keeps to its types, so what is worth to be known is where it first does not.
+
+- **It is a pass over what has been lowered** (`src/first.ts`), and nothing in the kernel. The place with the goal keeps it and
+  holds all that gets there. Behind it stands a new one, which takes what passes a test (`typeof`, `Array.isArray`, `in`, `instanceof`, as
+  far as the type names something of the kind), and which everybody reads.
+- **What is said**: the first value of a run that a type does not allow stands at one of the open places. Until then every step
+  of the run is one of the program with the tests, so all that is proved holds. After that nothing is said, and a place that is
+  proved may well be wrong because of an open one.
+- **What does not pass is always told** (`heldBack`), also where the type allows it: a function without a property is a
+  `Record<string, number>`. So nothing depends on what `ways` makes of a type. It may be content with too much (what passes and is
+  not allowed is open, and goes on), or with too little (that is open too).
+- **Undefined and null pass everywhere.** TypeScript gives them itself where the types have none (`xs[i]`), programs test for them, and
+  whoever does anything else with them throws.
+- A class of a function's own is another in each of its calls. A place outside of that function lets everything through.
+- **The comparison with Node ends there as well.** The recorder asks the same of what gets to such a place and of what is
+  read from it, and at the first value that does not pass it writes down what it has and records no more. The place has to be an open one.
+  What a pattern takes apart in a list of parameters has no expression that could be asked: the recorder gives it a name
+  there and takes it apart where the body begins.
+
 ## Reflection
 
 Designed (2026-12-21); R1 built the same day. Of garnet's 941 programs 473 could not be told, and 77 of them for this alone: what looks

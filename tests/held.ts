@@ -32,12 +32,15 @@ const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load
 
 /** What a run under Node showed: what stood where, and which types were wrong; and of several modules the text that ran.
  *  `tested`: the same of the program with a test in the place of each cast, if it has one, and `written`: with the tests
- *  written down that it calls for. */
-export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording; writtenText?: string }
+ *  written down that it calls for. `first`: until the first value that its type does not allow (`--first`), where the
+ *  program says what is open then. */
+export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording; writtenText?: string; first?: Recording }
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested);
-  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }) };
+  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }), ...(FIRST.test(h.text) && { first: record(checkSource(program, source, Infinity, { first: true }), undefined, keeper) }) };
 }
+/** What the program says itself of the goals that are open with `--first`. */
+const FIRST = /^\/\/ first: (.*)$/m;
 /** The answer for the program with its tests written down, and the casts that are without one. */
 function written(t: Result): { result: Result; without: Written["without"]; text: string; not: string | undefined } | undefined {
   if (!t.goals.some((g) => g.verdict === "tested")) return undefined;
@@ -138,6 +141,14 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
     if (is !== words) wrong.push(`it is told otherwise:\n${is}`);
   }
   wrong.push(...withTests(r, program, source, run, /^\/\/ tested: (.*)$/m.exec(h.text)?.[1]));
+  // and what goes wrong first is answered wherever the rest is
+  if (r.status !== "cannot tell") {
+    const f = checkSource(program, source, Infinity, { ...as, first: true }), said = FIRST.exec(h.text)?.[1], is = f.goals.filter((g) => g.verdict === "open").map((g) => position(g.place.node)).join(", ");
+    if (f.status === "cannot tell") wrong.push(`of what goes wrong first it cannot tell: ${f.fault ?? f.gaps[0]!.why}`);
+    if (said !== undefined && is !== said) wrong.push(`first goes wrong ${is}`);
+    for (const m of run?.first ? compare(f, run.first).slice(0, 5) : []) wrong.push(`until something goes wrong ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
+    if (run?.first && (run.first.failed !== undefined || run.first.changed)) wrong.push(`until something goes wrong it does not run as it does: ${run.first.failed}`);
+  }
   if (!run || r.status === "cannot tell") return { result: r, wrong };
   // nothing has shown under Node that the certificate does not have, and no type was wrong there without a word
   const { seen } = run;

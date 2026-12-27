@@ -128,6 +128,12 @@ not open before. If one of them does not hold, nothing is written, and the exit 
 long as the first, and no more memory. Neither says that the file does what you want where a test throws: that is a
 `TypeError` which the program did not have.
 
+Without a test anywhere there is a third question: what goes wrong first? Under `--first` a value that is plainly none of what
+the type of a place allows (a function where a list is said to be, an instance of another class) goes no further than that place.
+So a wrong value is one open goal, and not one at each place that it could get to, which in a large program soon are all of them.
+What is said then holds of the program as it is, until something of another kind than its type says stands at one of the places
+that are told; what comes of that is not told. Undefined and null go through everywhere.
+
 ## Running it
 
 It needs Node 23.6 or later, and Lean 4 through [elan](https://github.com/leanprover/elan) to build the kernel once. It
@@ -138,7 +144,7 @@ git clone https://github.com/kazhiramatsu/touchstone && cd touchstone
 npm install
 npm run kernel                           # builds kernel/.lake/build/bin/touchstone-kernel and checks the proof
 
-node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs, --tested-casts see above
+node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs, --tested-casts and --first see above
                                          # --classes and --library too
                                          # (of a program of several modules: the one that Node is started with)
 node src/cli.ts info FILE:LINE:COL       # what can stand there

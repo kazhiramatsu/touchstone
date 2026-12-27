@@ -3,6 +3,7 @@ import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
 import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
+import { heldBack, stopping } from "./first.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
@@ -166,10 +167,11 @@ export function check(path: string, limit = Infinity, meant?: Meant, options?: L
 function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.SourceFile; lowered: Lowered } {
   const { program, source } = load(path, options?.text, options);
   letGo();
-  return { file: source, lowered: lower(program, source, meant) };
+  return { file: source, lowered: written(program, source, meant) };
 }
+const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = lower(program, source, meant); return meant?.first ? stopping(l) : l; };
 
-export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant, kernel = ask): Result => untilTrue((more) => answer(source, lower(program, source, { ...meant, ...more }), limit, kernel));
+export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant, kernel = ask): Result => untilTrue((more) => answer(source, written(program, source, { ...meant, ...more }), limit, kernel));
 /** The answer for the program as it is written when nothing is taken for granted that is not so. */
 function untilTrue(answer: (meant: Meant) => Result): Result {
   let r = answer({});
@@ -381,9 +383,9 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     // (a cast that is a test throws what `instanceof` finds none of the classes in: a class's prototype has that of the class
     //  above, and the program may have made it the prototype of anything)
     const nonNull = places[id]!.kind === "nonnull";
-    const past = lowered.tested && isTest(places[id]!, p) ? (nonNull || ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none) : none, all = past.length ? past : none;
+    const back = heldBack(lowered, proof, id), past = lowered.tested && isTest(places[id]!, p) ? (nonNull || ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none) : none, all = past.length ? past : back.length ? [...new Set([...none, ...back])] : none;
     if (verdict.proved[j] !== (least.length === 0) || (exact !== tid && verdict.proved[j] && wholly.has(id) !== (none.length === 0))) unlike ??= position(places[id]!.node);
-    if (verdict.proved[j] && (!none.length || !ns)) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
+    if (verdict.proved[j] && !back.length && (!none.length || !ns)) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
     const told: Stray[] = [], names = new Set<string>();
@@ -396,7 +398,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     // (a value from outside may be a primitive too, and all that has got there: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join(), theirs = [p.out, p.kept].map((q) => `\`${places[q]!.name}\``);
     const outside = told.find((s) => s.value[0] === "outside");
-    return { id, place: places[id]!, verdict: past.length ? "open" : "tested", others: names.size - told.length, after: undefined, strays: told.filter((s) => !outside || s === outside || (s.value[0] !== "prim" || way(s) !== way(outside)) && !s.route.some((x) => theirs.includes(x.what))) };
+    return { id, place: places[id]!, verdict: past.length || back.length ? "open" : "tested", others: names.size - told.length, after: undefined, strays: told.filter((s) => !outside || s === outside || (s.value[0] !== "prim" || way(s) !== way(outside)) && !s.route.some((x) => theirs.includes(x.what))) };
   });
   // (the kernel decides; but the two look at one certificate, and another answer means that one of them was asked wrongly)
   if (unlike) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: `the kernel's answer for the place at ${unlike} is not what its certificate says` };

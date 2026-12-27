@@ -40,6 +40,8 @@ export interface Recording extends Outcome {
    *  one that the recorder cannot put there: then it was another program. */
   threw?: string | undefined;
   blind?: string | undefined;
+  /** Where something stood that does not get past the place with a type (`--first`). From then on nothing was recorded. */
+  stopped?: string | undefined;
   /** What stood at an expression (`value`), was a function's `this` or a parameter: `["value 12:20", sight]`. */
   stood: [spot: string, sight: Sight][];
   /** What the things that the program made held at the end: the holder, the property's name or the index, the value. */
@@ -59,7 +61,7 @@ interface Outcome {
 }
 /** A value that stood where the certificate does not have it. */
 export interface Miss { seen: string; at: string; where: string }
-export interface Observation extends Outcome { values: number; misses: Miss[]; threw?: string | undefined; blind?: string | undefined }
+export interface Observation extends Outcome { stopped?: string | undefined; values: number; misses: Miss[]; threw?: string | undefined; blind?: string | undefined }
 
 /** The library's functions that a program can hold as values, each by one name. */
 const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys()].map(oneName))];
@@ -76,7 +78,7 @@ import { writeFileSync } from "node:fs";
 import process from "node:process";
 import { types } from "node:util";
 const call = Function.prototype.call, bound = (f) => call.bind(f);
-const sourceOf = bound(Function.prototype.toString), includes = bound(String.prototype.includes);
+const hasIn = Reflect.has, splitOf = bound(String.prototype.split), sourceOf = bound(Function.prototype.toString), includes = bound(String.prototype.includes);
 const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set), hasOf = bound(WeakMap.prototype.has);
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
@@ -164,7 +166,34 @@ export function $N(at, v) {
   know(whole, v);
   return v;
 }
+// (behind such a place the program that has been checked has no value of another kind: there it has ended, and this one goes on by itself)
+let stopped;
+const before = Object.create(null), after = Object.create(null);
+export function $Y(all) { for (const [q, back, ways] of all) { const of = back ? before : after; (of[q] ??= []).push(ways); } }
+function passes(v, ways) {
+  if (v === undefined || v === null) return true;
+  const thing = isThing(v), odd = thing && isProxy(v);
+  const one = (k, x) => {
+    if (k === "typeof") return typeof v === x;
+    if (k === "arr") return isArray(v);
+    if (k === "has") return odd || hasIn(thing ? v : proto(v), x);
+    if (odd) return true;
+    for (let p = thing ? proto(v) : null; p !== null; p = proto(p)) if (hasOf(protos, p) && splitOf(getOf(protos, p), " ")[0] === x) return true;
+    return false;
+  };
+  for (let i = 0; i < ways.length; i++) { let all = true; for (let j = 0; j < ways[i].length; j++) all = all && one(ways[i][j][0], ways[i][j][1]); if (all) return true; }
+  return false;
+}
+function stop(q) { stopped = q; write(); }
+const fits = (v, all) => { if (all !== undefined) for (let i = 0; i < all.length; i++) if (!passes(v, all[i])) return false; return true; };
 export function $S(q, v) {
+  if (stopped !== undefined) return v;
+  if (!fits(v, before[q])) { stop(q); return v; }
+  stood(q, v);
+  if (!fits(v, after[q])) stop(q);
+  return v;
+}
+function stood(q, v) {
   let d = name(v);
   if (d[0] === "inst") { keep(v); know(met, v); }
   if (d[0] === "proto" && !hasOf(library, v)) keep(v);
@@ -174,7 +203,6 @@ export function $S(q, v) {
   }
   const s = q + " " + json(d);
   if (ended && seen[s] === undefined) { seen[s] = 1; write(); } else seen[s] = 1;
-  return v;
 }
 // (what stands there may have come after the method, by a name that is worked out or with the parts of another object: then
 //  it has its own name already, or is no function)
@@ -253,8 +281,8 @@ function contents() {
 // (Node shows what nobody has caught when the program has ended, and that runs its code again: from then on all that is new
 //  is told at once)
 let ended = false;
-const write = () => writeFileSync(file, json([keys(seen), contents(), threw]));
-process.on("exit", () => { ended = true; write(); });
+const write = () => writeFileSync(file, json([keys(seen), contents(), threw, stopped]));
+process.on("exit", () => { ended = true; if (stopped === undefined) write(); });
 `;
 /** The program that records, and the spots by their numbers. The lowering says which expressions it has written, and which
  *  calls make an array; nothing else is asked of it. */
@@ -365,12 +393,24 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const v = f.createIdentifier(p.name.text);
       return [run("$S", spot("parameter", p), p.dotDotDotToken ? run("$M", f.createStringLiteral("arr"), at(p), v) : v)];
     });
+    // What a pattern takes apart in the list of the parameters no expression reads. Where it is asked whether it is what its type says, it gets a
+    // name, and is taken apart where the body begins. That is the same as long as nothing runs in between, and all names are found again.
+    const handed = new Set([...r.lowered.stops.keys()].flatMap((q) => { const { kind, node: p } = r.lowered.places[q]!; return kind === "parameter" && ts.isParameter(p) && !ts.isIdentifier(p.name) ? [p] : []; }));
+    const allNames = (n: ts.Node, only: (id: ts.Identifier) => boolean, all = new Set<string>()): Set<string> => { if (ts.isIdentifier(n) && only(n)) all.add(n.text); ts.forEachChild(n, (c) => { allNames(c, only, all); }); return all; };
+    const canMove = (p: ts.ParameterDeclaration): boolean => {
+      const o = p.parent as ts.FunctionLikeDeclaration, declares = (id: ts.Identifier): boolean => (id.parent as ts.NamedDeclaration).name === id;
+      if (!handed.has(p) || !o.body || ts.isConstructorDeclaration(o) || o.asteriskToken || o.parameters.slice(o.parameters.indexOf(p) + 1).some((x) => x.initializer)) return false;
+      const inside = allNames(o.body, declares);
+      return ![...allNames(p.name, () => true)].some((x) => inside.has(x));
+    };
+    const nameless = (p: ts.ParameterDeclaration): ts.Identifier => f.createIdentifier(`${$}p${p.pos}`);
+    const takenApart = (o: ts.FunctionLikeDeclaration): ts.Statement[] => o.parameters.filter(canMove).map((p) => f.createVariableStatement(undefined, [f.createVariableDeclaration(ts.visitNode(p.name, visit) as ts.BindingName, undefined, undefined, run("$S", spot("parameter", p), nameless(p)))]));
     /** Does `new` make objects of the function, as far as the lowering says? */
     const constructs = (o: ts.Node): boolean => r.lowered.program.fns[fnOf.get(o) ?? -1]?.makes === "objects";
     /** The function gets its name. */
     const called = (o: ts.Node, e: ts.Expression, name?: string): ts.Expression => run(constructs(o) ? "$G" : "$F", at(o), e, ...(name === undefined ? [] : [f.createStringLiteral(name)]));
     const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), constructs(o) ? run("$B", at(o), f.createThis(), f.createMetaProperty(K.NewKeyword, f.createIdentifier("target"))) : f.createThis());
-    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [itself(o)]), ...given(o)].map((e) => f.createExpressionStatement(e));
+    const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [itself(o)]), ...given(o)].map((e): ts.Statement => f.createExpressionStatement(e)).concat(takenApart(o));
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
      *  `block`: the statements that share its scope (the clauses of a `switch` are one block). What was given goes to the
      *  start, or into a derived constructor's `super(...)`, and `this` after that: there is none before it, and TypeScript
@@ -407,6 +447,10 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isCaseOrDefaultClause(o)) {
         const ss = statements(o.statements, o.parent.clauses.flatMap((c) => [...c.statements]));
         return ts.isCaseClause(o) ? f.updateCaseClause(o, ts.visitNode(o.expression, visit) as ts.Expression, ss) : f.updateDefaultClause(o, ss);
+      }
+      if (ts.isParameter(o) && handed.has(o)) {
+        if (canMove(o)) return f.updateParameterDeclaration(o, undefined, o.dotDotDotToken, nameless(o), undefined, undefined, ts.visitNode(o.initializer, visit) as ts.Expression | undefined);
+        blind ??= where(o);
       }
       if (ts.isArrowFunction(o) && !ts.isBlock(o.body) && fnOf.has(o)) {      // `(x) => e` becomes `(x) => { ...; return e; }`
         const body = f.createBlock([...entry(o), f.createReturnStatement(ts.visitNode(o.body, visit) as ts.Expression)]);
@@ -455,7 +499,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "G", "B", "C", "K", "M", "N", "O", "Q", "T", "X", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n`;
+  const prelude = `import { ${["S", "F", "G", "B", "C", "K", "M", "N", "O", "Q", "T", "X", "Y", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n${stopsOf(r, numbers).map((s) => `${$}Y([${JSON.stringify(s)}]);\n`).join("")}`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots, blind };       // (a `#!` is one only on the first line)
 }
 
@@ -478,6 +522,27 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   }));
 }
 
+/** What the recorder is told of the places behind which not everything stands (`stopping`): for the spot of what gets there, and for that of what
+ *  is read from behind it (`true`), what passes. A class is told by where it stands. */
+function stopsOf({ lowered: l }: Result, spots: ReadonlyMap<string, number>): [spot: number, behind: boolean, ways: unknown, of: number][] {
+  if (!l.stops.size) return [];
+  const { classes, fns } = l.program;
+  const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)])), out: [number, boolean, unknown, number][] = [];
+  for (const [c, of] of l.copies) names.set(c, names.get(of)!);
+  // (one place may be what several expressions give)
+  const nodes = new Map<number, ts.Node[]>(), copied = new Map<number, number[]>();
+  for (const [n, q] of l.valueOf) push(nodes, q, [n]);
+  for (const f of fns) for (const i of f.code) if (i[0] === "copy") push(copied, i[1], [i[2]]);
+  for (const [first, { behind, ways }] of l.stops) {
+    const told = ways.map((w) => w.map((t) => (t[0] === "inst" ? ["inst", names.get(t[1]) ?? classes[t[1]]!.name] : t))), at = (what: "value" | "parameter", n: ts.Node, back: boolean): void => { const s = spots.get(`${what} ${where(n)}`); if (s !== undefined) out.push([s, back, told, first]); };
+    if (l.places[first]!.kind === "parameter") at("parameter", l.places[first]!.node, false);
+    for (const n of nodes.get(behind) ?? []) at("value", n, true);
+    const met = new Set<number>(), from = (q: number): void => { if (met.has(q)) return; met.add(q); const ns = nodes.get(q); if (ns) for (const n of ns) at("value", n, false); else for (const x of copied.get(q) ?? []) from(x); };
+    from(first);
+  }
+  return out;
+}
+
 /** What lets Node run a program of several modules as TypeScript translates them, each by itself. */
 export const MODULES = fileURLToPath(new URL("modules.mjs", import.meta.url));
 /** Gives what it has kept of a run by all that the run depends on, or else what `make` gives now, and keeps that if it is
@@ -498,13 +563,13 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
     const p = run("program.mjs", text);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
     if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false, apart: false };
-    const [stood, held, threw] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[], string | null | undefined];
+    const [stood, held, threw, stopped] = JSON.parse(readFileSync(out, "utf8")) as [string[], string[], string | null | undefined, number | undefined];
     // (with the tests it is another program than the one that Node or its modules would make of the text)
     const plain = run("plain.mjs", javascript(source)), own = r.lowered.tested ? undefined : nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
     // (what it prints may have a name in it that was given where they became one text)
     const modules = !all || r.lowered.tested ? undefined : start("--import", MODULES, r.file.fileName), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
     return { stood: stood.map((s) => { const i = s.indexOf(" "); return [spots[Number(s.slice(0, i))]!, JSON.parse(s.slice(i + 1)) as Sight]; }), held: held.map((s) => JSON.parse(s) as Recording["held"][number]),
-      ...(threw && { threw }), failed: undefined, ended: p.status === 0 ? undefined : error, changed: !threw && (plain.stdout !== p.stdout || plain.status !== p.status), otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
+      ...(threw && { threw }), ...(typeof stopped === "number" && { stopped: spots[stopped]! }), failed: undefined, ended: p.status === 0 ? undefined : error, changed: !threw && (plain.stdout !== p.stdout || plain.status !== p.status), otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
       apart: modules !== undefined && (known(modules.stdout) !== known(plain.stdout) || modules.status !== plain.status) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -614,6 +679,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
     }
   };
   if (seen.blind !== undefined) return [];
+  // (and what stopped has to have done so where the answer has an open place)
+  if (seen.stopped !== undefined && !stopsOf(r, new Map([[seen.stopped, 0]])).some(([, , , of]) => r.goals.some((g) => g.id === of && g.verdict === "open"))) out.push({ seen: "something of another kind", at: whereItIs(r, seen.stopped), where: "what stands there" });
   // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
   if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given" || g.place.kind === "nonnull") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
@@ -637,6 +704,11 @@ export function compare(r: Result, seen: Recording): Miss[] {
 }
 
 export function observe(r: Result, timeout?: number, keep?: Keeper): Observation {
-  const seen = record(r, timeout, keep), { stood, held, threw, blind, ...outcome } = seen, at = (w: string | undefined): string | undefined => { const n = w === undefined ? undefined : [...testsOf(r).keys()].find((n) => where(n) === w); return n && position(n); };
-  return { ...outcome, values: stood.length + held.length, misses: compare(r, seen), threw: at(threw), blind: at(blind) };
+  const seen = record(r, timeout, keep), { stood, held, threw, blind, stopped, ...outcome } = seen, at = (w: string | undefined): string | undefined => (w === undefined ? undefined : whereItIs(r, w));
+  return { ...outcome, values: stood.length + held.length, misses: compare(r, seen), threw: at(threw), blind: at(blind), stopped: at(stopped) };
+}
+/** Where that is: what a spot says, or the place alone. */
+function whereItIs(r: Result, told: string): string {
+  const by = told.replace(/^(value|this|parameter) /, ""), n = [...testsOf(r).keys(), ...r.lowered.valueOf.keys(), ...r.lowered.places.map((p) => p.node)].find((n) => where(n) === by);
+  return n ? position(n) : by;
 }
