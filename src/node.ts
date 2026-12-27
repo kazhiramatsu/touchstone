@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import { DISPOSE, type PKind } from "./ir.ts";
-import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, others, ownly, prim, read, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
+import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, objectsOf, others, ownly, prim, read, refusedWhere, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
@@ -76,16 +76,21 @@ const STAT_DATE = (k: string): string => `\ue001${k}`;
 const STATS_FIELDS = ["dev", "mode", "nlink", "uid", "gid", "rdev", "blksize", "ino", "size", "blocks", "atimeMs", "mtimeMs", "ctimeMs", "birthtimeMs"];
 const BIGINT_STATS_FIELDS = [...STATS_FIELDS, "atimeNs", "mtimeNs", "ctimeNs", "birthtimeNs"];
 const STATS_DATES = ["atime", "mtime", "ctime", "birthtime"];
-const STATS_CHECKS = ["isFile", "isDirectory", "isBlockDevice", "isCharacterDevice", "isSymbolicLink", "isFIFO", "isSocket", "_checkModeProperty"];
 const DIRENT_CHECKS = ["isFile", "isDirectory", "isBlockDevice", "isCharacterDevice", "isSymbolicLink", "isFIFO", "isSocket"];
 
-/** Cached per-instance `Date` accessor on `Stats` / `BigIntStats` (Node creates the `Date` once on first read and allows assignment). */
+/** Cached per-instance `Date` accessor on `Stats` / `BigIntStats` (Node creates the `Date` once on first read and allows assignment). It is
+ *  made of the number that stands beside it by then: that a mere read has an object of the program's asked for its number has no rule. */
 const statDate = (k: string): [string, LibraryFunction, LibraryFunction] => [
   k,
-  [0, (o, self, _args, d) => { o.emit(["copy", d, read(o, self, STAT_DATE(k))]); }],
+  [0, (o, self, _args, d) => { refusedWhere(o, objectsOf(o, read(o, self, `${k}Ms`)), "a file's time that is an object"); o.emit(["copy", d, read(o, self, STAT_DATE(k))]); }],
   [1, (o, self, [v]) => { o.emit(["set", self, STAT_DATE(k), v!]); }],
 ];
 const returnsBool: LibraryFunction = [0, (o, _self, _args, d) => { o.emit(["prim", d, "bool"]); }];
+/** Each of the questions asks `this._checkModeProperty`, which may be the program's, and that asks for `mode`. */
+const STATS_CHECKS: [string[], LibraryFunction][] = [
+  [DIRENT_CHECKS, [0, (o, self, _args, d) => { o.emit(["call", d, read(o, self, "_checkModeProperty"), self, [prim(o, "num")]]); }]],
+  [["_checkModeProperty"], [0, (o, self, _args, d) => { o.emit(["coerce", read(o, self, "mode")]); o.emit(["prim", d, "bool"]); }]],
+];
 const returnsUndef: LibraryFunction = [0, (o, _self, _args, d) => { o.emit(["undef", d]); }];
 const returnsSelf: LibraryFunction = [2, (o, self, args, d) => { data(o, args); o.emit(["copy", d, self]); }];
 
@@ -135,6 +140,8 @@ function numbersObject(keys: readonly string[]): LibraryCall {
   };
 }
 
+/** What the methods of a `ChildProcess` call on `this`: `once` calls `on`, and whatever happens is told by `emit`. */
+const CHILD_ASKS = ["on", "prependListener", "emit", "removeListener", "removeAllListeners", "kill"];
 /** `ChildProcess.prototype.{on, once, addListener, prependListener, prependOnceListener}`. */
 const childOn: LibraryFunction = [2, (o, self, [ev, fn], d) => {
   const e = ev!, f = fn!;
@@ -192,7 +199,7 @@ export const nodeClasses = new Map<string, LibraryClass>([
       for (const k of STATS_DATES) { const dt = o.temp(); o.emit(["new", dt, o.classOf("Date"), []]); o.emit(["define", self, STAT_DATE(k), dt]); }
     }],
     getters: STATS_DATES.map(statDate),
-    methods: [[STATS_CHECKS, returnsBool]],
+    methods: STATS_CHECKS,
   }],
   [BIGINT_STATS, {
     hidden: true,
@@ -202,7 +209,7 @@ export const nodeClasses = new Map<string, LibraryClass>([
       for (const k of STATS_DATES) { const dt = o.temp(); o.emit(["new", dt, o.classOf("Date"), []]); o.emit(["define", self, STAT_DATE(k), dt]); }
     }],
     getters: STATS_DATES.map(statDate),
-    methods: [[STATS_CHECKS, returnsBool]],
+    methods: STATS_CHECKS,
   }],
   ["node:fs.Dirent", {
     outside: true,
@@ -235,6 +242,8 @@ export const nodeClasses = new Map<string, LibraryClass>([
       o.emit(["define", self, "exitCode", numOrNull]);
       o.emit(["define", self, "signalCode", sigOrNull]);
       o.emit(["define", self, CHILD_ERR, freshSystemError(o)]);
+      // (Node calls these for the process, now or at any time later, whoever has put them there)
+      for (const k of CHILD_ASKS) { const fn = o.temp(), mine = o.temp(); o.emit(["assume", fn, read(o, self, k), ["made", "function"], true]); o.emit(["assume", mine, fn, ["made", "library"], false]); refusedWhere(o, mine, `a process whose \`${k}\` is the program's`); }
       // Optional / nullable fields (pid is `undefined` on failed spawn / `new ChildProcess()`, _maxListeners is `undefined`, _handle is `null`)
       o.emit(["define", self, "pid", numOrUndef]);
       o.emit(["define", self, "spawnfile", str]);
