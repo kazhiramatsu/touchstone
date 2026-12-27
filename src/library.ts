@@ -22,6 +22,8 @@ export interface Out {
   shape(keys: readonly string[]): number;
   internTy(ty: Ty): number;
   literalArg(idx: number): LiteralVal;
+  /** The names that the type of this argument tells of. */
+  told(idx: number): readonly string[];
   /** Shared module-level `ArrayBuffer` standing for Node's `Buffer` slab pool. */
   poolBuffer(): number;
   emit(i: Instr): void;
@@ -1089,15 +1091,20 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.freeze": itsArgument, "Object.seal": itsArgument, "Object.preventExtensions": itsArgument,
   "Object.assign": (o, [to, ...from], d) => {
     if (to === undefined) return false;
-    // (an object that a literal has made gets each value under its own name, as long as no such object has a setter)
+    // (an object that a literal has made gets each value under its own name, as long as no such object has a setter. Another, and one
+    //  with a setter, is given those by their names that a type here tells of, and what there may be besides under any)
     const literal = o.temp(), other = o.temp();
     o.emit(["assume", literal, to, ["made", "literal"], true]);
     o.emit(["assume", other, to, ["made", "literal"], false]);
+    const ks = [...new Set([to, ...from].flatMap((_, i) => o.told(i)))];
     for (const s of from) {
       copying(o, s);
-      const name = alsoSymbols(o, listed(o, s), s);
-      if (o.settable.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
-      o.emit(["setIndex", other, name, owned(o, s)]);
+      const name = alsoSymbols(o, listed(o, s), s), own = o.temp(), rest = o.temp(), more = o.temp(), by = o.settable.size ? to : other;
+      if (by === other) o.emit(["assign", literal, s, []]);
+      if (ks.length) { o.emit(["obj", own]); o.emit(["assign", own, s, []]); }
+      for (const k of ks) { const x = o.temp(); o.emit(["own", x, own, k]); o.emit(["set", by, k, x]); }
+      o.emit(["obj", rest]); o.emit(["assign", rest, s, [...ks]]); o.emit(["values", more, rest]);
+      o.emit(["setIndex", by, name, more]);
     }
     for (const t of ["object", "function"]) o.emit(["assume", d, to, ["typeof", t], true]);
     // (a primitive is given back in a wrapper, a new object of the library's, which has what it is given)

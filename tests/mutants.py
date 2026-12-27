@@ -397,8 +397,7 @@ MUTANTS = [
     ("a text with a property that it may lack has a brand", L, "!(p.flags & ts.SymbolFlags.Optional) && !wrapped.some(", "!wrapped.some("),
     ("a text with a property that every text has has a brand", L, " && !wrapped.some((w) => this.checker.getPropertyOfType(w, p.name))", ""),
     ("nobody asks what a buffer is given how large it may become", B, '  ["ArrayBuffer", { tagged: true, outside: true, statics: ["isView"],\n    ctor: [2, (o, _self, [len, opts]) => { coerce(o, [len]); const obj = o.temp(); for (const t of ["object", "function"]) o.emit(["assume", obj, opts!, ["typeof", t], true]); coerce(o, [read(o, obj, "maxByteLength")]); }],', '  ["ArrayBuffer", { tagged: true, outside: true, statics: ["isView"],\n    ctor: [2, (o, _self, [len]) => { coerce(o, [len]); }],'),
-    ('`Object.assign` stores nothing but in literals', B, '      o.emit(["setIndex", other, name, owned(o, s)]);\n', ''),
-    ('`Object.assign` makes properties where there is a setter', B, 'if (o.settable.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
+    ('`Object.assign` stores nothing but in literals', B, 'by = o.settable.size ? to : other;', 'by = o.settable.size ? to : o.temp();'),
     ('`Object.assign` gives a primitive back as it is', B, '    o.emit(["copy", d, wrapper]);\n', '    o.emit(["copy", d, alone]);\n'),
     ('`Object.values` runs no accessor', B, 'o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },\n  "Object.entries"', '{ const x = o.temp(); o.emit(["values", x, v]); o.emit(["copy", d, listOf(o, x)]); } return true; },\n  "Object.entries"'),
     ("an object with any prototype is an object without one", B, '} else { o.emit(["obj", d]); below(o, d, from); }', '} else { o.emit(["obj", d]); o.relink(d, undefined); }'),
@@ -1122,7 +1121,7 @@ MUTANTS = [
     ("`for..in` gives no name that no program makes", B, 'export function everyName(o: Out, v: number): number {\n  if (!o.unmade.size) return', 'export function everyName(o: Out, v: number): number {\n  if (o !== undefined) return'),
     ("`Object.keys` gives no name that no program makes", B, '  "Object.keys": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, listed(o, v))]); return true; },', '  "Object.keys": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; },'),
     ("`Object.entries` gives no name that no program makes", B, 'listOf(o, pair(o, listed(o, v), owned(o, v)))', 'listOf(o, pair(o, prim(o, "str"), owned(o, v)))'),
-    ("`Object.assign` copies nothing under a name that no program makes", B, '      const name = alsoSymbols(o, listed(o, s), s);\n', '      const name = prim(o, "str");\n'),
+    ("`Object.assign` copies nothing under a name that no program makes", B, 'const name = alsoSymbols(o, listed(o, s), s), own', 'const name = prim(o, "str"), own'),
     ("`Object.defineProperties` defines nothing under a name that no program makes", B, 'all === undefined ? undef(o) : alsoSymbols(o, listed(o, all), all), undefined', 'all === undefined ? undef(o) : prim(o, "str"), undefined'),
     ("`Object.getOwnPropertyNames` gives no name that no program makes", B, 'if (v === undefined) return false; o.emit(["copy", d, listOf(o, listed(o, v, true))]); return true; }', 'if (v === undefined) return false; o.emit(["copy", d, listOf(o, prim(o, "str"))]); return true; }'),
     ("`Object.getOwnPropertyNames` gives what `Object.keys` gives", B, 'if (v === undefined) return false; o.emit(["copy", d, listOf(o, listed(o, v, true))]); return true; }', 'if (v === undefined) return false; o.emit(["copy", d, listOf(o, listed(o, v))]); return true; }'),
@@ -2171,7 +2170,7 @@ MUTANTS = [
     ('the object that `Object.assign` fills has no names of what it is given', L, '    if (into) for (const from of call.arguments.slice(1)) giving(from, true);\n', ''),
     ('a getter that is written in an object may be missing', L, '      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) return;\n      born.add(k);', '      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) return;\n      if (!ts.isAccessor(p)) born.add(k);'),
     ('a method that nobody has read is not there', P, '(ix.evals.get(m[0]) ?? []).map((e): AVal => ["fn", m[1], e])', '(ix.evals.get(m[0]) ?? []).map((e): AVal => ["fn", m[1], e]).filter((v) => idOf(v) >= 0)'),
-    ('`Object.assign` minds getters', B, 'if (o.settable.size) o.emit(["setIndex", literal', 'if (o.accessors.size) o.emit(["setIndex", literal'),
+    ('`Object.assign` minds getters', B, 'by = o.settable.size ? to : other;', 'by = o.accessors.size ? to : other;'),
     ('`Object.assign` makes a name for which there is a setter above', L, ' && !(set && this.settable.has(k))', ''),
     ('`console.dir` asks nothing of what it shows', B, '  if (v !== undefined) show(o, [v], false);\n', ''),
     ('`console.dir` reads nothing of what it is told', B, 'o.emit(["obj", own]); o.emit(["assign", own, how, []]);', 'o.emit(["obj", own]);'),
@@ -2426,6 +2425,12 @@ MUTANTS = [
     ("the project says nothing of the function that elements stand for", C, '  "jsx", "jsxFactory", ', '  "jsx", '),
     ("of one file the places have its name", C, 'join && join.files.length > 1 ?', 'join ?'),
     ("Node runs the modules with another function for the elements", O, 'TOUCHSTONE_JSX: JSON.stringify(all.options)', 'TOUCHSTONE_JSX: "{}"'),
+    # (`Object.assign`, name by name)
+    ("what `Object.assign` gives under a name that a type tells of is lost", B, 'for (const k of ks) { const x = o.temp(); o.emit(["own", x, own, k]); o.emit(["set", by, k, x]); }', ''),
+    ("what `Object.assign` gives under a name that no type tells of is lost", B, 'o.emit(["setIndex", by, name, more]);', ''),
+    ("`Object.assign` makes properties where there is a setter", B, 'by = o.settable.size ? to : other;', 'by = other;'),
+    ("a name that only the type of the first tells of is no name for `Object.assign`", B, '[to, ...from].flatMap((_, i) => o.told(i))', 'from.flatMap((_, i) => o.told(i + 1))'),
+    ("a name that need not be there is not told of", L, 'k === undefined || k === "__proto__" || namesElement(k) ? [] : [k];\n    }))];', 'k === undefined || p.flags & ts.SymbolFlags.Optional || k === "__proto__" || namesElement(k) ? [] : [k];\n    }))];'),
 ]
 
 

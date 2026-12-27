@@ -1,4 +1,4 @@
-// open: 3:11, 7:32, 7:59, 8:25, 11:79, 11:85, 11:87, 12:7, 12:23, 12:46, 12:56, 13:20, 13:20, 15:7, 15:50, 15:58, 15:96, 15:104, 16:13, 18:7
+// open: 3:11, 11:79, 11:85, 11:87, 12:7, 12:23, 12:46, 12:56, 13:20, 13:20, 15:7, 15:50, 15:58, 15:96, 15:104, 16:13, 18:7
 // An object with a getter has the name from the beginning on: to read it is never undefined because nothing had been stored.
 class B { b = 2; }
 interface Deep { b: B; readonly depth: number }

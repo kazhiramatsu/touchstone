@@ -499,6 +499,10 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   that the name is there, so the lowering reads the name of `o` and stores what comes: undefined where an object of a literal lacks it, and
   undefined for all that no literal has made, whose names may be its class's, an array's or somebody else's. A name is left out where
   `defineProperty` may have hidden it from a spread, and with `Object.assign` where a setter above the object may take the value.
+- **`Object.assign(this, options)` gives each its own** (2026-12-28, `toldBy` in `src/lower.ts`): into an instance, a function or an object with a
+  setter it put every value under every name, for the kernel has no rule for a copy into those. Now the source is copied into an object of
+  its own first, and what that has under each name that the type of any argument tells of is stored under that name. What it has besides
+  still goes under any: a type need not tell of all that is there. That the names come from types takes nothing away then.
 - **What is spread before a name that is written out is gone there** (2026-12-28): `{ ...state, kind: "busy" }` has no other `kind`. The
   copy leaves the name out, which it can for `{ a, ...rest } = o` anyway; that the name is read all the same, and an accessor runs, is a
   step of its own. Nobody sees the object before it is whole, so nobody can tell.
