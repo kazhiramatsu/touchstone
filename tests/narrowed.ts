@@ -324,9 +324,35 @@ let ${o}: any; try { ${o} = new ${O}(); } catch { }
 function ${name}(p: any, q: any): void { "use strict"; ${pick("", `${X} = p;`)} ${list(0, 5)} }\n${name}(v(), v());`;
 }
 
+/** What a test says past a `?.`: that there is something where it was asked, until that is stored in, by a method that the test itself calls among others. */
+function ofPast(r: Random, name: string, site: (e: string) => string): string {
+  const pick = picks(r), n = name.slice(1), N = `N${n}`, w = `w${n}`, H = `h${n}`, isN = `is${n}`;
+  const place = (): string => pick("x", "x", "x", "y", "x.n", "x.n", "y.n", "h.x", "h.x.n", "x.n.n", H), asked = (e: string): string => e.replace(/\./g, () => (r.below(2) ? "?." : "."));
+  const made = (): string => pick("a()", `${w}()`, `${w}()`, `new ${N}()`, `new ${N}()`, "undefined", "null"), value = (): string => (r.below(4) ? made() : asked(place())), stores = (): string => `${place()} = ${value()}`;
+  const gives = (): string => pick("this.n", "this.n", "c()", "undefined", "a()", '"a"', "1"), body = (): string => (r.below(3) ? "" : pick(`this.n = ${made()};`, `${H} = ${made()};`, "if (c()) this.n = undefined;"));
+  const test = (deep = 0): string => {
+    const e = asked(`${place()}.n`), o = asked(place()), one = pick(e, e, `!${e}`, `${e} === undefined`, `${e} !== undefined`, `null !== ${e}`, `${e} === null`, `${e} == null`, `${e} != null`, `typeof ${e} === "undefined"`, `typeof ${e} !== "undefined"`, `typeof ${e} === "object"`, `typeof ${e} != "object"`,
+      `${e} instanceof A`, `!(${e} instanceof ${N})`, `${e}?.kind === "a"`, `${e}?.kind !== "a"`, `${e}?.one === 1`, `${e}?.one > 0`, `!(${e}?.one < 2)`, `${e}?.one & 1`, `(${e}?.one & 1) === 0`, `${o}?.s?.startsWith("a")`, `!${o}?.s?.startsWith("a")`, `${o}?.s?.length`, `${o}?.s?.charAt(0) === "a"`, `${o}?.s?.charAt(0) !== "a"`,
+      `${o}?.go()`, `${o}?.go()`, `!${o}?.go()`, `${o}?.go(${stores()})`, `${o}?.go?.()?.n`, `${o}?.go() !== undefined`, `typeof ${o}?.go() === "object"`, `"n" in ${e}`, `Array.isArray(${e})`, `${isN}(${o})`, `!${isN}(${o})`, `(${stores()}, ${e})`, `(${e} && (${stores()}, c()))`);
+    return deep > 1 || r.below(3) ? one : pick(() => `${test(deep + 1)} && ${test(deep + 1)}`, () => `(${test(deep + 1)} || ${test(deep + 1)})`, () => `!(${test(deep + 1)})`, () => `(c() ? ${test(deep + 1)} : ${test(deep + 1)})`);
+  };
+  // (what the test asked of is the likeliest to be known)
+  const about = (t: string): string => { const all = t.replace(/\?\./g, ".").match(/\b(?:x|y|h\.x|h\d+)(?:\.n\b)*/g); return all && r.below(5) ? r.pick(all) : place(); };
+  const after = (t: string): string => `${pick("", "", "", () => `${stores()};`, () => `${asked(place())}?.go();`)} ${site(about(t))} ${pick("", () => site(about(t)))}`;
+  const one = (depth: number): string => (depth > 1 || r.below(4) ? pick(() => { const t = test(); return `if (${t}) { ${after(t)} }`; }, () => { const t = test(); return `if (${t}) { ${after(t)} } else { ${after(t)} }`; }, () => { const t = test(); return `if (!(${t})) return; ${after(t)}`; },
+      () => `${stores()};`, () => `${stores()};`, () => { const t = asked(`${place()}.n`); return `{ const t: any = ${t}; if (${pick("t", "t !== undefined", "t instanceof A", "t?.n")}) { ${after(t)} } }`; }, () => { const t = asked(`${place()}.n`); return `switch (${t}?.kind) { case "a": ${after(t)} ${pick("break;", "")} default: ${after(t)} }`; },
+      () => { const t = asked(`${place()}.n`); return `{ const t = ${t} ?? (() => { throw 1; })(); ${after(t)} ${site("t")} }`; }, () => { const t = test(); return `(${t}) && (() => { ${after(t)} })();`; })
+    : pick(() => { const t = test(); return `if (${t}) { ${list(depth + 1)} ${after(t)} } else { ${list(depth + 1)} }`; }, () => { const t = test(); return `for (let i = 0; i < 2 && (${t}); i++) { ${after(t)} ${list(depth + 1)} }`; }, () => { const t = test(); return `try { if (${t}) { ${list(depth + 1)} } } catch { ${after(t)} }`; }));
+  const list = (depth: number, many = 1 + r.below(3)): string => Array.from({ length: many }, () => one(depth)).join(" ");
+  return `const ${w} = (): any => (c() ? new ${N}() : c() ? a() : c() ? undefined : null); let ${H}: any = a(), down${n} = 0;
+class ${N} extends A { n: any = down${n}++ < 3 ? ${made()} : undefined; s: any = c() ? "a" : c() ? "" : undefined; go(z?: any): any { ${body()} return ${gives()}; } }
+const ${isN} = (e: any): boolean => ${pick("e?.n instanceof A", "e?.n", "e?.n?.n !== undefined", 'e?.kind === "a"', "e?.go()", "!!e?.n")};
+function ${name}(p: any, q: any): void { "use strict"; down${n} = 0; let x: any = ${pick("p", `${w}()`, `new ${N}()`)}, y: any = ${pick("q", "x", `${w}()`)}; const h: any = { x: ${pick("x", "p", `${w}()`)} }; ${list(0, 5)} }\n${name}(v(), v());`;
+}
+
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [72, 122], indices: [51, 135], calls: [59, 234], objects: [104, 140], near: [113, 243], order: [35, 190], deep: [74, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers };
+const PROVED = { values: [72, 122], indices: [51, 135], calls: [59, 234], objects: [104, 140], near: [113, 243], order: [35, 190], deep: [74, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
@@ -335,7 +361,7 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (result.status === "cannot tell") return [`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}`];
   for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
   const got = new Map<number, unknown>(), reached = new Set<number>(), js = ts.transpile(text.split("\n").filter((l) => !/^f\d+\(/.test(l)).join("\n"), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "is($1, $2);");
-  new Function("Math", "is", "run", `${js}\nrun([${functions.map((_, k) => `f${k}`).join(", ")}], v, n, A);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if ((x as object | undefined)?.constructor?.name !== "A") got.set(k, x); }, (fs: ((...as: unknown[]) => void)[], v: () => unknown, n: () => unknown) => {
+  new Function("Math", "is", "run", `${js}\nrun([${functions.map((_, k) => `f${k}`).join(", ")}], v, n, A);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (!/^(A|N\d+)$/.test(String((x as object | undefined)?.constructor?.name))) got.set(k, x); }, (fs: ((...as: unknown[]) => void)[], v: () => unknown, n: () => unknown) => {
     for (const f of fs) for (let k = 0; k < 150; k++) { try { of === "indices" || of === "near" || of === "lengths" ? f(n()) : f(v(), v()); } catch { } }
   });
   let proved = 0, all = 0;
@@ -347,4 +373,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others", "past"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }

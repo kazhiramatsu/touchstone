@@ -468,7 +468,7 @@ MUTANTS = [
     ("what is taken apart is evaluated where it stands", L, "return by !== undefined && inside(n, by);", "void by; return false;"),
     ("the end of a `for` comes before its body", L, "    if (loop && inside(n, loop.statement)) return true;\n", ""),
     ("a getter in the midst of a name gives the same again", L, "return names.length > 1 && names.some((k) => this.accessors.has(k)) ? undefined : this.path(b, of.name, e);", "return this.path(b, of.name, e);"),
-    ("the getter of a tag leaves the object where it was", L, "? a.expression.end : a.end) }]]);", "? a.end : a.end) }]]);"),
+    ("the getter of a tag leaves the object where it was", L, "truth, from: this.readAt(a) }]]);", "truth, from: this.asking?.at ?? a.end }]]);"),
     ("what is taken away is still there", L, "        push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)", "        if (false) push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)"),
     ("what stands at a place of another function is asked for here", L, "for (const g of e.guards) gs.push(() => this.shared(f, g));", "for (const g of e.guards) gs.push(g);"),
     ("what a function that is called stores is forgotten", L, "          for (const edge of eff.calls) {\n            const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);", "          for (const edge of [] as CallEdge[]) {\n            const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);"),
@@ -476,7 +476,7 @@ MUTANTS = [
     ("what a top-level call may do to anything is forgotten", L, "if (sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };", "if (false && sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };"),
     ("a field that is only declared is there", L, "(ts.isPropertyDeclaration(m) && isOnlySaid(m))) { this.takeAll(m); continue; }", "false) { this.takeAll(m); continue; }"),
     ("an instance is born with a field that is only declared", L, "    for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {", "    for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword)) {"),
-    ("what is not undefined is undefined", L, '            : [[{ test: isNull, truth: false, from }, { test: isUndef, truth: false, from }]]);', '            : [[{ test: isNull, truth: true, from }]]);'),
+    ("what is not undefined is undefined", L, 'out.set(q, truth ? all.map((t) => [t]) : [all]);', 'out.set(q, truth ? all.map((t) => [t]) : [[{ ...all[0]!, truth: true }]]);'),
     ("a comparison with null says nothing", L, "const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));", "const none = [l, r].find((e) => this.isUndefined(e));"),
     ("`x.k |= y` leaves the property as it was", L, 'case "update": return is({ writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });', 'case "update": return undefined;'),
     ("two bits that are not 0 are both 1", L, "(t[1] & (t[1] - 1)) === 0 && (t[2] === 0 || t[2] === t[1])", "(t[2] === 0 || t[2] === t[1])"),
@@ -508,7 +508,7 @@ MUTANTS = [
     ("a function that another may stand for is asked what it tests", L, "if (!s || !d || this.assigned.get(d)?.length) return undefined;", "if (!s || !d) return undefined;"),
     ("of two functions of one name the first is there", L, "written.length === 1 ? written[0] : undefined;", "written[0];"),
     ("a function's `this` is its first argument", L, 'f.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).entries()', "f.parameters.entries()"),
-    ("a function's test says the same when it comes out false", L, "if (ts.isCallExpression(c)) return this.told(c, truth) ?? new Map();", "if (ts.isCallExpression(c)) return this.told(c, true) ?? new Map();"),
+    ("a function's test says the same when it comes out false", L, "const out = this.told(c, truth) ?? new Map(); return truth", "const out = this.told(c, true) ?? new Map(); return truth"),
     ("`x <= n` says the same as `x < n`", L, " || (by === K.LessThanEqualsToken && truth) ? m + 1 : m;", " ? m + 1 : m;"),
     ("`x > n` that comes out false says `x < n`", L, "least = (by === K.GreaterThanToken && !truth) || ", "least = "),
     ("`x > n` is `x >= n + 1`, which no fraction between them is", L, "(by === K.GreaterThanToken && !truth) || (by === K.LessThanEqualsToken && truth) ? m + 1 : m;", "by === K.GreaterThanToken || by === K.LessThanEqualsToken ? m + 1 : m;"),
@@ -2376,6 +2376,14 @@ MUTANTS = [
     ("what has not run behind a test changes a variable", L, 'this.mayChange(q) ? this.addEntrySkip(fe, sk) : fe', 'this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe'),
     ("a loop that assigns a variable begins with whatever it is", L, '} else if (!this.isKept(q) && this.assignments(q).some(', '} else if (this.assignments(q).some('),
     ("what is known of a variable that others may assign is forgotten at the next test", L, '      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);\n', '      } else if (this.isKept(q)) cur = q;\n'),
+    # (what a test says past a `?.`)
+    ("where `x?.k` has given nothing there is an x all the same", L, 'return missing ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),
+    ("where `x?.k` is undefined or null there is an x all the same", L, 'return truth ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),
+    ("where `x?.k` is not the constant there is an x all the same", L, 'const there = truth && c !== undefined; ', 'const there = c !== undefined; '),
+    ("`typeof x?.k === \"undefined\"` says that there is an x", L, '(test[1] === "undefined") === t : !t, q', 'false : !t, q'),
+    ("where `x?.k` is not less than a number there is an x all the same", L, 'const there = !missing && (t[0] === "bits" ? (t[2] === 0) !== came : came);', 'const there = true;'),
+    ("where `x?.m()` is nothing that is true there is an x all the same", L, 'return truth ? this.linksOf(c, out) : out; }', 'return this.linksOf(c, out); }'),
+    ("that there is an x says less than what `x?.k` is", L, 'if (!out.has(q)) out.set(q, says);', 'out.set(q, says);'),
 ]
 
 

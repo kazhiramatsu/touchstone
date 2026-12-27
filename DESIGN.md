@@ -1751,6 +1751,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     name the variables that it assigns, `keptName`). So `function f() { if (!kept) return 0; return kept.v }` is proved, and is not with `reset()` in between.
     A property of such a variable (`kept.next`) is gone with either of the two. A `const` that holds what a property of it was says nothing of the variable later on.
     Round a loop that assigns the variable nothing is known but what is tested in it. `ofOthers` in `tests/narrowed.ts` holds it to random functions.
+  - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
+    `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
+    nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
     and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no
@@ -1862,7 +1865,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.` | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 

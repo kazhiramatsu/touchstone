@@ -3182,7 +3182,8 @@ class Lowering {
 
   // ----- tests and what they say -----
 
-  /** The place whose value an expression reads without changing it: a variable or `this`. */
+  /** The place whose value an expression reads without changing it: a variable or `this`. What `x?.k` is
+   *  is what `x.k` is, or undefined where there is no x, and then nobody reads `x.k`. */
   private refinable(e: ts.Expression): number | undefined {
     return this.meant(e, (e) => {
       const of = this.partOf(e), b = of && this.refinable(of.object);
@@ -3227,9 +3228,8 @@ class Lowering {
     const { base, names } = this.pathOf.get(q) ?? { base: q, names: [] }, p = this.places[base]!;
     return region.some((n) => this.isNamed([p.kind === "this" ? "this" : p.name, ...names].join("."), n.pos, n.end));
   }
-  /** The object and the name of a property that is written out and that no accessor gives: `x.k`, `xs[0]`. */
+  /** The object and the name of a property that is written out and that no accessor gives: `x.k`, `x?.k`, `xs[0]`. */
   private partOf(e: ts.Expression): { object: ts.Expression; name: string } | undefined {
-    if (ts.isOptionalChain(e)) return undefined;
     const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : ts.isElementAccessExpression(e) ? (ts.isNumericLiteral(e.argumentExpression) ? String(Number(e.argumentExpression.text)) : this.named(e.argumentExpression)) : undefined;
     return name === undefined || name === "__proto__" || this.looseAccessors.has(name) || this.libraryPath(e) !== undefined ? undefined : { object: (e as ts.PropertyAccessExpression).expression, name };
   }
@@ -3814,23 +3814,22 @@ class Lowering {
     return facts;
   }
   private factsOf(c: ts.Expression, truth: boolean): Facts {
-    const propAt = (e: ts.Expression): number => this.asking?.at ?? (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? e.expression.end : e.end);
     const one = (e: ts.Expression, test: Test, t: boolean): Facts => {
       const out: Facts = new Map();
-      const q = this.refinable(e), from = this.asking?.at ?? e.end;
+      const missing = test[0] === "typeof" ? (test[1] === "undefined") === t : !t, q = this.refinable(e), from = this.asking?.at ?? e.end;
       if (q !== undefined) out.set(q, [[{ test, truth: t, from }]]);
       const is = this.propertyOf(e);
       if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined) {
         const pt: PropTest | undefined = test[0] === "truthy" || test[0] === "typeof" || test[0] === "arr" || test[0] === "inst" ? test : undefined;
         const undefPasses = pt ? (pt[0] === "truthy" ? !t : pt[0] === "typeof" ? (pt[1] === "undefined") === t : !t) : true;
-        if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: propAt(e) }]]);
+        if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e) }]]);
       }
-      return out;
+      return missing ? out : this.linksOf(e, out);
     };
     if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(c.operand, !truth);
     const called = ts.isCallExpression(c) && c.arguments.length === 1 ? bare(c.expression) : undefined;
     if (called && ts.isPropertyAccessExpression(called) && called.name.text === "isArray" && this.libraryName(called.expression) === "Array") return one((c as ts.CallExpression).arguments[0]!, ["arr"], truth);
-    if (ts.isCallExpression(c)) return this.told(c, truth) ?? new Map();
+    if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
     if (!ts.isBinaryExpression(c)) return one(c, ["truthy"], truth);
     const op = c.operatorToken.kind;
@@ -3860,29 +3859,35 @@ class Lowering {
             const nullQ = this.nullVal(none), out = one(target, ["same", nullQ], want);
             const is = this.propertyOf(target);
             if (is && is.k !== "__proto__" && this.libraryPath(target) === undefined && (!is.maybe || want)) {
-              out.set(is.q, [[{ test: ["tag", is.k, nullQ], truth: want, from: propAt(target) }]]);
+              out.set(is.q, [[{ test: ["tag", is.k, nullQ], truth: want, from: this.readAt(target) }]]);
             }
             return out;
           }
           return one(target, ["typeof", "undefined"], want);
         }
-        const out: Facts = new Map(), q = this.refinable(target), from = this.asking?.at ?? target.end, nullQ = this.nullVal(none);
-        if (q !== undefined) {
-          const isNull: Test = ["same", nullQ], isUndef: Test = ["typeof", "undefined"];
-          out.set(q, want ? [[{ test: isNull, truth: true, from }], [{ test: isUndef, truth: true, from }]]
-            : [[{ test: isNull, truth: false, from }, { test: isUndef, truth: false, from }]]);
-        }
-        const is = this.propertyOf(target);
-        if (is && is.k !== "__proto__" && this.libraryPath(target) === undefined && (!is.maybe || !want)) {
-          const at = propAt(target), isNull: Test = ["tag", is.k, nullQ], isUndef: Test = ["prop", is.k, ["typeof", "undefined"]];
-          out.set(is.q, want ? [[{ test: isNull, truth: true, from: at }], [{ test: isUndef, truth: true, from: at }]]
-            : [[{ test: isNull, truth: false, from: at }, { test: isUndef, truth: false, from: at }]]);
-        }
-        return out;
+        return this.nullish(target, want);
       }
     }
     if (strictly) { const l = this.tag(c.left, c.right, same === truth); return l.size > 0 ? l : this.tag(c.right, c.left, same === truth); }
     return new Map();
+  }
+  /** The end of what is read before the property is: where the object of one stands. */
+  private readAt(e: ts.Expression): number { return this.asking?.at ?? (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? e.expression.end : e.end); }
+  /** That the expression is undefined or null, or that it is neither. */
+  private nullish(e: ts.Expression, truth: boolean): Facts {
+    const out: Facts = new Map(), q = this.refinable(e), at = this.readAt(e), nullQ = this.nullVal(e), is = this.propertyOf(e);
+    const says = (q: number, tests: readonly Test[], from: number): void => { const all = tests.map((test) => ({ test, truth, from })); out.set(q, truth ? all.map((t) => [t]) : [all]); };
+    if (q !== undefined) says(q, [["same", nullQ], ["typeof", "undefined"]], this.asking?.at ?? e.end);
+    if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at);
+    return truth ? out : this.linksOf(e, out);
+  }
+  /** Where `a?.b.c` or `a?.b()` has given something else than undefined there is an `a`, and an `a.b`. */
+  private linksOf(e: ts.Expression, out: Facts): Facts {
+    this.meant(e, (e) => {
+      if (ts.isOptionalChain(e) && !ts.isNonNullChain(e)) for (const [q, says] of this.nullish(this.nonNullUnwrap(e.expression), false)) if (!out.has(q)) out.set(q, says);
+      return undefined;
+    });
+    return out;
   }
   /** `x.k === v` came out as `truth`. (Where an object can be looked at before it has its tag, that it came out false says
    *  nothing: the kernel lets undefined through.) */
@@ -3896,11 +3901,12 @@ class Lowering {
     // (what it has been compared with is what stands there)
     const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a);
     if (own !== undefined) out.set(own, [[{ test: ["same", this.constantAt(c!, v)], truth, from }]]);
-    if (!is || (is.maybe && !(truth && c !== undefined))) return out;             // (`x?.k !== 1` where there is no x)
+    const there = truth && c !== undefined;                                       // (`x?.k !== 1` where there is no x)
+    if (!is || (is.maybe && !there)) return there ? this.linksOf(a, out) : out;
     const e = c !== undefined ? this.constantAt(c, v) : this.asking ? undefined : this.written(v);
     // (the getter of a tag may store another object where this one has been read)
-    if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.asking?.at ?? (ts.isPropertyAccessExpression(a) || ts.isElementAccessExpression(a) ? a.expression.end : a.end) }]]);
-    return out;
+    if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a) }]]);
+    return there ? this.linksOf(a, out) : out;
   }
   private constantAt(c: number | string, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
@@ -3926,9 +3932,11 @@ class Lowering {
       if (own !== undefined) out.set(own, [[{ test: ["value", ...t], truth: came, from }], ...(missing ? [[{ test: ["typeof", "undefined"] as Test, truth: true, from }]] : []), ...(nan ? [[{ test: ["value", ...NAN] as Test, truth: false, from }]] : [])]);
       if (!is) return own === undefined ? undefined : out;
       // (undefined is 0 to `&`, and what is compared with it is neither more nor less)
-      if (is.maybe && (missing || (t[0] === "bits" ? (t[2] === 0) === came : !came))) return out;
+      const there = !missing && (t[0] === "bits" ? (t[2] === 0) !== came : came);
+      if (is.maybe && !there) return out;
       const paths: Path[] = [[{ test: ["number", is.k, ...t], truth: came, from }], ...(nan ? [[{ test: ["number", is.k, ...NAN] as Test, truth: false, from }]] : [])];
-      return out.set(is.q, missing ? [...paths, [{ test: ["tag", is.k, this.undef(c)], truth: true, from }]] : paths);
+      out.set(is.q, missing ? [...paths, [{ test: ["tag", is.k, this.undef(c)], truth: true, from }]] : paths);
+      return there ? this.linksOf(e, out) : out;
     };
     const masked = (e: ts.Expression): [ts.Expression, number] | undefined => {
       e = bare(e);
