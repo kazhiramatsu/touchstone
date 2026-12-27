@@ -32,8 +32,8 @@ export interface Place {
   /** Of a cast to an enum that is a test: what it lets through. */
   numbers?: Numbers;
 }
-/** The members of an enum, and what is put together of flags (the bits that these have). */
-export interface Numbers { members: readonly string[]; flags: readonly number[]; undef: boolean; null: boolean }
+/** The members of an enum, what is put together of flags (the bits that these have), and the numbers from one to another. */
+export interface Numbers { members: readonly string[]; flags: readonly number[]; ranges: readonly (readonly [first: number, last: number])[]; undef: boolean; null: boolean }
 
 export interface Lowered {
   program: Program;
@@ -2577,6 +2577,12 @@ class Lowering {
     const alone = values.filter((v) => ((v >>> 0) & ((v >>> 0) - 1)) === 0).reduce((all, v) => (all | v) >>> 0, 0);
     return values.every((v) => (v & ~alone) === 0) ? alone : undefined;
   }
+  /** The first and the last of the members, where these are so many that a place holds them one by one no longer, and every number between is
+   *  one. */
+  private rangeOf(members: readonly ts.Type[]): readonly [first: number, last: number] | undefined {
+    const values = new Set(members.map((m) => (m.flags & ts.TypeFlags.NumberLiteral ? (m as ts.NumberLiteralType).value : NaN))), first = Math.min(...values), last = Math.max(...values);
+    return values.size > 32 && (first | 0) === first && (last | 0) === last && [...values].every((v) => (v | 0) === v) && last - first + 1 === values.size ? [first, last] : undefined;
+  }
   /** Lowers a full pure numeric enum as `number` (`least`) with its exact member literals as `all` (`whole: false` so `--library` callers may pass any number). */
   private lowerNumericEnum(t: ts.Type, members: readonly ts.Type[]): number {
     const cached = this.tsTypeIds.get(t);
@@ -2588,30 +2594,31 @@ class Lowering {
         exactIds.push(this.internTy(["lit", "num", s], s));
       }
     }
-    const name = this.checker.typeToString(t), flags = this.flagsOf(members);
-    const exact = flags !== undefined ? this.internTy(["like", [...(flags === 0xffffffff ? [] : [[true, "bits", ~flags >>> 0, 0] as Answer]), [true, "whole"]]], name) : exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
+    const name = this.checker.typeToString(t), flags = this.flagsOf(members), range = flags === undefined ? this.rangeOf(members) : undefined;
+    const exact = flags !== undefined ? this.internTy(["like", [...(flags === 0xffffffff ? [] : [[true, "bits", ~flags >>> 0, 0] as Answer]), [true, "whole"]]], name)
+      : range ? this.internTy(["like", [[true, "least", range[0]], [false, "least", range[1] + 1], [true, "whole"]]], name) : exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
     const id = this.types.push(["prim", "num"]) - 1;
     this.tsTypeIds.set(t, id);
     this.typeNames.set(id, name);
     this.looseBy.set(id, { all: exact, whole: false, name });
     this.looseEnums.add(id);
-    if (exactIds.length === members.length) this.members.set(id, flags ?? exactIds.map((i) => (this.types[i] as Extract<Ty, ["lit", ...unknown[]]>)[2]));
+    if (exactIds.length === members.length) this.members.set(id, flags ?? range ?? exactIds.map((i) => (this.types[i] as Extract<Ty, ["lit", ...unknown[]]>)[2]));
     return id;
   }
-  /** Of each enum of which every member is known: these, or the bits of its flags. */
-  private readonly members = new Map<number, number | string[]>();
+  /** Of each enum of which every member is known: these, or the bits of its flags, or the first and the last. */
+  private readonly members = new Map<number, number | string[] | readonly [first: number, last: number]>();
   /** What a test at run time lets through for a type of enums, undefined and null. */
   private numbersOf(goal: number): Numbers | undefined {
-    const members = new Set<string>(), flags: number[] = [];
+    const members = new Set<string>(), flags: number[] = [], ranges: (readonly [number, number])[] = [], isRange = (m: string[] | readonly [number, number]): m is readonly [number, number] => typeof m[0] === "number";
     let undef = false, nil = false;
     const look = (id: number): boolean => {
       const m = this.members.get(id), t = this.types[id]!;
-      if (typeof m === "number") flags.push(m); else if (m) for (const k of m) members.add(k);
+      if (typeof m === "number") flags.push(m); else if (m && isRange(m)) ranges.push(m); else if (m) for (const k of m) members.add(k);
       else if (t[0] === "undef") undef = true; else if (t[0] === "null") nil = true;
       else return t[0] === "union" && t[1].every(look);
       return true;
     };
-    return look(goal) && members.size + flags.length > 0 ? { members: [...members], flags, undef, null: nil } : undefined;
+    return look(goal) && members.size + flags.length + ranges.length > 0 ? { members: [...members], flags, ranges, undef, null: nil } : undefined;
   }
   /** Does `tid` contain any loose numeric enum type (outside function signatures)? */
   private hasNumericEnum(tid: number): boolean {
@@ -6974,10 +6981,12 @@ class Lowering {
     if (!this.tested) return q;
     const ns = this.places[q]!.numbers;
     if (ns) {
-      const d = this.temp(e), only = (of: number, test: Test, to = this.temp(e)): number => { this.emit(["assume", to, of, test, true], e); return to; };
+      const d = this.temp(e), only = (of: number, test: Test, to = this.temp(e), truth = true): number => { this.emit(["assume", to, of, test, truth], e); return to; };
       if (ns.members.length) only(q, ["same", this.placeOfNumbers(ns.members, e)], d);
-      // (that a text has these bits may be true as well)
-      for (const f of ns.flags) only(only(only(q, ["typeof", "number"]), ["value", "whole"]), ["value", "bits", ~f >>> 0, 0], d);
+      // (that a text has these bits, or is so much, may be true as well)
+      const whole = ns.flags.length + ns.ranges.length ? only(only(q, ["typeof", "number"]), ["value", "whole"]) : q;
+      for (const f of ns.flags) only(whole, ["value", "bits", ~f >>> 0, 0], d);
+      for (const [first, last] of ns.ranges) only(only(whole, ["value", "least", first]), ["value", "least", last + 1], d, false);
       if (ns.undef) only(q, ["typeof", "undefined"], d);
       if (ns.null) only(q, ["same", this.nullVal(e)], d);
       return d;
@@ -9858,11 +9867,13 @@ export function gives(f: ts.FunctionDeclaration): boolean {
   if (!f.body || f.parameters.length !== 1 || !ts.isIdentifier(x!) || f.asteriskToken || f.modifiers) return false;
   const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; }, isX = (e: ts.Expression): boolean => { e = bare(e); return ts.isIdentifier(e) && e.text === x.text; };
   const isNumber = (e: ts.Expression): boolean => ts.isNumericLiteral(e) || (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken && ts.isNumericLiteral(e.operand));
-  // (what is asked of a number, once it is one: with anything else `|` and `&` may run code)
+  // (what is asked of a number, once it is one: with anything else `|`, `&` and `<=` may run code)
   const ofBits = (e: ts.Expression): boolean => ts.isBinaryExpression(e) && (e.operatorToken.kind === K.AmpersandAmpersandToken ? ofBits(e.left) && bits(e.right)
     : e.operatorToken.kind === K.EqualsEqualsEqualsToken && ts.isTypeOfExpression(e.left) && isX(e.left.expression) && ts.isStringLiteral(e.right) && e.right.text === "number");
   const bits = (e: ts.Expression): boolean => {
-    if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.EqualsEqualsEqualsToken) return false;
+    if (!ts.isBinaryExpression(e)) return false;
+    if (e.operatorToken.kind === K.GreaterThanEqualsToken || e.operatorToken.kind === K.LessThanEqualsToken) return isX(e.left) && isNumber(e.right);
+    if (e.operatorToken.kind !== K.EqualsEqualsEqualsToken) return false;
     const l = bare(e.left);
     return ts.isBinaryExpression(l) && isX(l.left) && isNumber(l.right) && (l.operatorToken.kind === K.BarToken ? isX(e.right) : l.operatorToken.kind === K.AmpersandToken && isNumber(e.right));
   };

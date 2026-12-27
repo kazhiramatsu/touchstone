@@ -602,8 +602,8 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   each member, or for flags every whole number of their bits, and undefined and null where the type has them. An enum with a member
   that is worked out is none, for nobody has said which numbers those are. Such a cast asks for all that the type says, where a
   goal of an enum is otherwise content with a number: `Number(text) as Kind` was proved in part and is now tested, and what comes
-  after it is proved. `--write` has it as `x === 0 || x === 1` and `typeof x === "number" && (x | 0) === x && (x & ~F) === 0`; for
-  that the lowering reads `(x | 0) === x` as what it says of x.
+  after it is proved. `--write` has it as `x === 0 || x === 1` and `typeof x === "number" && (x | 0) === x && (x & ~F) === 0` (of a large
+  enum `x >= first && x <= last` at the end); for that the lowering reads `(x | 0) === x` as what it says of x.
 - **That makes large programs possible.** A cast lets everything through, so one that cannot be shown to hold spoils all that
   comes after it, also where no value ever comes that should not: in tsc-ts everything came together until there was no
   room. With the tests the search ends by itself after ten seconds.
@@ -1707,6 +1707,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     that the kernel has the number itself where all bits are known (`kind | 0`, `result &= related`), and otherwise `whole` beside the bits.
     What a loop puts together would be a number for each set of flags: the prover counts those that an operator makes with those of which
     only something is known, and goes on with what they have in common after eight (`combined`, `FEW`).
+  - **Large enums** (`rangeOf`): with more members than a place holds one by one in a large program (32), and every number between the first
+    and the last one a member, `all` is `at least the first, less than the last + 1, whole`. Where a place gets too many of its numbers,
+    the prover says that of them (`inCommon`), and also of one that a test has asked where there are many (`roughly`). An operator that
+    changes no bit (`x | 0`, `x ^ 0`, `x & -1`) gives a whole number back as it is, with all that is known of it: that is a rule of the
+    kernel's (`AVal.bitwise`, `ofWord_same`), without which `keywords.get(text) | 0` was any number. A smaller enum stays a list of its
+    members, for a `switch` that has them all has to leave none over.
   - Consequently, places receiving only exact enum members remain `proved`, places receiving other numbers (`kind + 1`, a number that was
     read from somewhere) become `in part` (never `proved`, including inside library generic arguments via
     `hasNumericEnum` and nested `looseBy` wrappers such as `IteratorResult<[string, SyntaxKind]>` via transitive `whole()` expansion),

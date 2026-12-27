@@ -622,18 +622,25 @@ function wordOf(a: AVal): [mask: number, is: number] {
   const n = int(a), t = answers(a)?.find((t) => t[0] && t[1] === "bits") as [true, "bits", number, number] | undefined;
   return n !== undefined ? [0xffffffff, n >>> 0] : t ? [t[2], t[3]] : [0, 0];
 }
-/** The number that comes of the two: that one where all of its bits are known. */
+const WHOLE: Answer = [true, "whole"];
+/** The number that comes of the two: that one where all of its bits are known, and the one of the two where it is whole and stays as it
+ *  is. */
 export function bitwise(op: Bitwise, a: AVal, b: AVal): AVal {
   const [m, i] = wordOf(a), [n, j] = wordOf(b), zeros = [(m ^ i) >>> 0, (n ^ j) >>> 0] as const;
   // (0 and anything is 0, 1 or anything is 1)
   const is = cut(op === "or" ? i | j : op === "and" ? i & j : i ^ j, op === "xor" ? m & n : 0xffffffff), mask = (op === "xor" ? m & n : is | (op === "or" ? zeros[0] & zeros[1] : zeros[0] | zeros[1])) >>> 0;
-  return mask === 0xffffffff ? ["const", "num", String(is | 0)] : like([...(mask === 0 ? [] : [[true, "bits", mask, is] as Answer]), [true, "whole"]]);
+  if (mask === 0xffffffff) return ["const", "num", String(is | 0)];
+  // (`x | 0` is x where x is whole)
+  const nothing = op === "and" ? 0xffffffff : 0;
+  for (const [x, w, by] of [[a, n, j], [b, m, i]] as const) if (w === 0xffffffff && by === nothing && answers(x)?.some((t) => same(t, WHOLE))) return x;
+  return like([...(mask === 0 ? [] : [[true, "bits", mask, is] as Answer]), [true, "whole"]]);
 }
 /** What both numbers are: no more is said of either than holds of both. */
 export function either(a: AVal, b: AVal): AVal {
   const out: Answer[] = [], x = wordOf(a), y = wordOf(b), mask = (x[0] & y[0] & ~(x[1] ^ y[1])) >>> 0;
   for (const [ts, of] of [[answers(a), b], [answers(b), a]] as const) for (const t of ts ?? []) if (!(t[0] && t[1] === "bits") && gives(of, t) && !out.some((u) => same(t, u))) out.push(t);
   if (mask !== 0) out.unshift([true, "bits", mask, cut(x[1], mask)]);
+  if (gives(a, WHOLE) && gives(b, WHOLE) && !out.some((t) => same(t, WHOLE))) out.push(WHOLE);
   return out.length ? like(out) : ["prim", "num"];
 }
 /** May the number come out of the test as `truth`? Undefined and null are 0 to `&`, and to `>=` undefined is no number and null

@@ -653,6 +653,58 @@ theorem word_names {a : AVal} {v : Value} {w : Nat} (ha : Names c a v) (h : v.ha
     rw [h (made_kind hm)]
     exact bitsIn_says hs
 
+/-- A whole number that is made of its bits again answers as it did. -/
+theorem ofWord_same {q : Prim} (h : q.says .whole = true) (t : Numeric) : (Prim.ofWord q.word).says t = q.says t := by
+  cases hq : q.int with
+  | none => simp [Prim.says, hq] at h
+  | some k =>
+    simp only [Prim.says, hq, Option.map_some, Option.getD_some] at h
+    have hw : q.word = bits32 k := by simp [Prim.word, hq]
+    obtain ⟨i, hi, h32, hb⟩ := ofWord_int (w := bits32 k) (by simp only [bits32]; omega)
+    have : i = k := by
+      simp only [isInt32, Bool.and_eq_true, decide_eq_true_eq] at h h32
+      simp only [bits32] at hb
+      omega
+    subst this
+    rw [hw]
+    cases t <;> simp [Prim.says, Prim.word, hi, hq]
+
+theorem keeps_of {op : Bitwise} {m n : Nat} (hm : m < 4294967296) (hlt : op.of m n < 4294967296)
+    (h : n &&& 4294967295 = op.nothing) : op.of m n = m := by
+  have e : (4294967295 : Nat) = 2 ^ 32 - 1 := by decide
+  have hm' : m &&& 4294967295 = m := by rw [e, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+  have hl : op.of m n &&& 4294967295 = op.of m n := by rw [e, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+  rw [← hl]
+  cases op with
+  | or => simp only [Bitwise.of, Bitwise.nothing] at h ⊢; rw [Nat.and_or_distrib_right, h, hm', Nat.or_zero]
+  | xor => simp only [Bitwise.of, Bitwise.nothing] at h ⊢; rw [Nat.and_xor_distrib_right, h, hm', Nat.xor_zero]
+  | and => simp only [Bitwise.of, Bitwise.nothing] at h ⊢; rw [Nat.and_assoc, h, hm']
+
+theorem of_comm (op : Bitwise) (m n : Nat) : op.of m n = op.of n m := by
+  cases op with
+  | or => exact Nat.or_comm m n
+  | and => exact Nat.and_comm m n
+  | xor => exact Nat.xor_comm m n
+
+/-- What is whole has its name still when its bits are made a number again. -/
+theorem whole_names {a : AVal} {v : Value} {m : Nat} (ha : Names c a v) (h : a.isWhole = true) (hw : v.hasWord m) :
+    m < 4294967296 ∧ ((Prim.ofWord m).made .num = true → Names c a (.prim (.ofWord m))) := by
+  obtain ⟨⟨hv, _⟩ | ⟨q, hv, hc⟩ | ⟨q, ts, hv, hc, hk, hs⟩, _⟩ := ha
+  · subst hv
+    cases v <;> simp [Cert.name, AVal.isWhole] at h
+  · subst hc
+    simp [AVal.isWhole] at h
+  · subst hv hc
+    simp only [AVal.isWhole, List.contains_iff_mem] at h
+    have hq := hs _ h
+    have := hw (made_kind hk)
+    subst this
+    refine ⟨?_, fun hm => ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl, hm, fun u hu => (ofWord_same hq u.1).trans (hs u hu)⟩), trivial⟩⟩
+    simp only [Prim.says] at hq
+    cases hi : q.int with
+    | none => simp [hi] at hq
+    | some k => simp only [Prim.word, hi, Option.map_some, Option.getD_some, bits32]; omega
+
 theorem bitsOk_in {op : Bitwise} {S T D : List AVal} {v w : Value} {q : Prim} (h : bitsOk op S T D = true) (hv : In c S v)
     (hw : In c T w) (hq : op.Gives v w q) : In c D (.prim q) := by
   simp only [bitsOk, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.not_eq_true'] at h
@@ -675,6 +727,24 @@ theorem bitsOk_in {op : Bitwise} {S T D : List AVal} {v w : Value} {q : Prim} (h
       rw [this, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)] at hk
       rw [← hk]
       exact ⟨Or.inr (Or.inl ⟨_, rfl, rfl⟩), trivial⟩
+    split
+    · -- (one of the two, and the other one leaves it as it is)
+      rename_i hz
+      simp only [Bool.and_eq_true, beq_iff_eq] at hz
+      have hn := word_names hnb h2
+      rw [hz.2] at hn
+      obtain ⟨hl, hs⟩ := whole_names hna hz.1 h1
+      rw [keeps_of hl hlt hn] at hm ⊢
+      exact hs hm
+    split
+    · rename_i hz
+      simp only [Bool.and_eq_true, beq_iff_eq] at hz
+      have hn := word_names hna h1
+      rw [hz.2] at hn
+      obtain ⟨hl, hs⟩ := whole_names hnb hz.1 h2
+      rw [of_comm] at hlt hm ⊢
+      rw [keeps_of hl hlt hn] at hm ⊢
+      exact hs hm
     · split
       · refine ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl, hm, ?_⟩), trivial⟩
         intro u hu

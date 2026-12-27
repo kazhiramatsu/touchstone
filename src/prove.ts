@@ -8,7 +8,7 @@
 // truth.
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
-import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
 import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
@@ -114,6 +114,7 @@ const LARGE = 500_000;
 const LOOKS = 20_000_000, AGAINST = 50;
 /** Of so many numbers that a test lets through each is told by itself. */
 const FEW = 8;
+const SOME_WHOLE: AVal = ["prim", "num", [true, "whole"]] as unknown as AVal;
 /** So many accessors of a thing are gone through for each name. */
 const MANY = 8;
 /** What the library makes is told apart so much further: the iterator of a `Map`, what its `next()` gives, and the pair in that
@@ -231,6 +232,8 @@ class Prover {
   private readonly keys = new Map<Holder, string>();
   private readonly likes = new Map<Holder, number[]>();
   private readonly tested = new Map<Holder, AVal>();
+  /** The numbers of the enums that are asked for as those from one to another, the fewest first. */
+  private readonly ranges: readonly AVal[];
   /** The number of a function's first instruction among all, and of each instruction the function; of a place its number among
    *  those of its function, and how many each has. */
   private readonly begins: Int32Array;
@@ -325,6 +328,8 @@ class Prover {
     this.patient = patient;
     this.library = library;
     this.apart = apart;
+    const width = (t: Ty): number => (t[0] === "like" && t[1].length === 3 && t[1][0]![1] === "least" && t[1][1]![1] === "least" ? t[1][1]![2] - t[1][0]![2] : 0);
+    this.ranges = p.types.filter((t): t is Extract<Ty, ["like", ...unknown[]]> => width(t) > 0).sort((a, b) => width(a) - width(b)).map((t) => ["prim", "num", ...t[1]] as unknown as AVal);
     this.relinks = relinks || p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
     this.loose = p.fns.some((f) => f.code.some((i) => i[0] === "accessorIndex"));
     this.tagged = this.loose || p.fns.some((f) => f.code.some((i) => i[0] === "getter" && i[2] === TO_STRING_TAG)) || p.classes.some((c) => c.members.some((m) => m[0] === TO_STRING_TAG && m[1] === "accessor"));
@@ -861,6 +866,17 @@ class Prover {
     const v = bitwise(op, a, b), of = (w: AVal): boolean => w[0] === "const" && v[0] === "const" && w[1] === "num" && w[2] === v[2];
     this.come(h, this.val(v), 0, 0, !(of(a) || of(b)));
   }
+  /** What the numbers have in common. (Where all of them lie between the first and the last member of a large enum, that is said of them and not
+   *  what the two are that lie farthest apart: a next one lies there as well, and changes nothing.) */
+  private inCommon(those: readonly AVal[], a: AVal): AVal {
+    const all = those.reduce<AVal>(either, a), range = this.ranges.find((r) => [...those, a].every((b) => covers(r, b)));
+    return range ? answers(range)!.reduce(withAnswer, all) : all;
+  }
+  /** One of many numbers that have given these answers: which it is is no longer said, but that it is whole, and the enum that has it. */
+  private roughly(a: AVal, asked: AVal): AVal {
+    const in_ = this.ranges.find((r) => covers(r, a)) ?? (covers(SOME_WHOLE, a) ? SOME_WHOLE : undefined);
+    return in_ ? answers(in_)!.reduce(withAnswer, asked) : asked;
+  }
   /** The value comes there: by an edge, or an origin (`by`), or as the instruction puts it there, from another holder or not. `made`: it is
    *  one of those that an operator makes. */
   private come(h: Holder, v: number, by: number, from: Holder = 0, made = false): void {
@@ -874,7 +890,7 @@ class Prover {
         if (number && likes?.some((l) => answers(this.vals[l]!) && this.covers(l, v))) return;
         if (made && this.values.has(h, v)) return;
         // (where there are many, what they have in common is known of one more)
-        if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.values.all(h).reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
+        if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.inCommon(this.values.all(h).map((w) => this.vals[w]!).filter((b) => (b[0] === "const" || b[0] === "prim") && b[1] === "num"), a)) : whole;
         if ((made || answers(this.vals[v]!)) && this.vals[v]!.length > 2 && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
       }
     }
@@ -1861,7 +1877,7 @@ class Prover {
             const a = this.vals[v]!;
             if (!mayNumber(a, test, truth)) return -1;
             // (nor of one that is known is more said, where there are many)
-            return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && this.holders.of[d * HOLDER + LITERALS]! >= FEW ? this.tested.get(d)! : withAnswer(a, answer));
+            return this.val(a[0] === "const" && a[1] === "num" && maySpell("num", a[2]) && this.holders.of[d * HOLDER + LITERALS]! >= FEW ? this.roughly(a, this.tested.get(d)!) : withAnswer(a, answer));
           }));
         } else if (t[0] === "tag" || t[0] === "number" || t[0] === "prop") {
           this.askProperty(s, d, t, truth);

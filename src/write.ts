@@ -164,14 +164,14 @@ export function withTests(r: Result): Written {
     //  instance of one is asked for, those before it have been made)
     const of = tested(place.node as ts.Expression, l);
     if (place.numbers) {
-      const { members, flags, undef, null: nil } = place.numbers, key = JSON.stringify(place.numbers), what = (l.typeNames.get(place.goal!) ?? "").match(/[A-Za-z_]\w*/g)?.filter((k) => k !== "undefined" && k !== "null").slice(0, 3) ?? ["Number"];
+      const { members, flags, ranges, undef, null: nil } = place.numbers, key = JSON.stringify(place.numbers), what = (l.typeNames.get(place.goal!) ?? "").match(/[A-Za-z_]\w*/g)?.filter((k) => k !== "undefined" && k !== "null").slice(0, 3) ?? ["Number"];
       itsName();
       let f = tests.get(key);
       if (f === undefined) {
         f = `${$}is${what.join("Or")}`;
         while ([...tests.values()].includes(f)) f += "_";
         tests.set(key, f);
-        const asked = [...(undef ? ["x === undefined"] : []), ...(nil ? ["x === null"] : []), ...members.map((k) => `x === ${k}`), ...flags.map((b) => `typeof x === "number" && (x | 0) === x && (x & ${~b}) === 0`)];
+        const asked = [...(undef ? ["x === undefined"] : []), ...(nil ? ["x === null"] : []), ...members.map((k) => `x === ${k}`), ...flags.map((b) => `typeof x === "number" && (x | 0) === x && (x & ${~b}) === 0`), ...ranges.map(([a, b]) => `typeof x === "number" && (x | 0) === x && x >= ${a} && x <= ${b}`)];
         const text = `function ${f}<T>(x: T | {} | undefined | null): T${undef ? " | undefined" : ""}${nil ? " | null" : ""} { if (${asked.join(" || ")}) return x as any; throw new TypeError("no ${what.join(" or ")}"); }`;
         put.push({ at: file.end, kind: 1, start: file.end, end: file.end, outerEnd: file.end, text: `\n${text}\n` });
       }

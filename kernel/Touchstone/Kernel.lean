@@ -165,10 +165,22 @@ def word : AVal → Nat × Nat
   | like ts => bitsIn ts
   | _ => (0, 0)
 
-/-- The number that comes of the two: that one where all of its bits are known. -/
+/-- Is it known to be a whole number of 32 bits? -/
+def isWhole : AVal → Bool
+  | like ts => ts.contains (.whole, true)
+  | _ => false
+
+/-- The 32 bits with which the operator changes none of a number's: `x | 0`, `x ^ 0`, `x & -1`. -/
+def _root_.Touchstone.Bitwise.nothing : Bitwise → Nat
+  | .and => 4294967295
+  | .or | .xor => 0
+
+/-- The number that comes of the two: that one where all of its bits are known, and the one of the two where it is whole and stays
+as it is. -/
 def bitwise (op : Bitwise) (a b : AVal) : AVal :=
   let z := op.known a.word b.word
-  if z.1 = 4294967295 then .const (.ofWord z.2) else if z.1 = 0 then .like [(.whole, true)] else .like [(.bits z.1 z.2, true), (.whole, true)]
+  if z.1 = 4294967295 then .const (.ofWord z.2) else if a.isWhole && b.word == (4294967295, op.nothing) then a else if b.isWhole && a.word == (4294967295, op.nothing) then b
+  else if z.1 = 0 then .like [(.whole, true)] else .like [(.bits z.1 z.2, true), (.whole, true)]
 
 /-- Does indexing array `a` by constant numeric index `j` definitely hit an initial element `k < len`? -/
 def arrHit (a j : AVal) : Option Key :=
