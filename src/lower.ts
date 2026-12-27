@@ -769,7 +769,7 @@ class Lowering {
     ctorSelfFresh: Set<number>;
     returnsFresh: Set<number>;
     freshInfoCache: Map<string, FreshInfo>;
-    preExistingCache: Map<number, boolean>;
+    preExistingCache: Map<string, boolean>;
   } | undefined;
   /** Lazily computed map from `FnId` to the parameter indices that can flow into a `paramCall`. */
   private calledParamsMap: Map<number, Set<number>> | undefined;
@@ -3849,6 +3849,12 @@ class Lowering {
   private addLeafSkip(l: FlowLeaf, sk: ts.Node): FlowLeaf {
     if (this.entryFrom(l) >= sk.end) return l;
     if (l.skip?.includes(sk)) return l;
+    // (in a round before this one it may have run, where what is known has been so since before the loop)
+    const { tests } = this.leafSlice(l);
+    for (let p: ts.Node = sk; p.parent && p !== this.flowRoot; p = p.parent) {
+      const loop = p.parent;
+      if (ts.isIterationStatement(loop, false) && onlyOnce(loop) !== p && !tests.every((t) => inside(t, loop)) && !this.exitsLoop(sk, loop)) return l;
+    }
     return { ...l, skip: l.skip ? [...l.skip, sk] : [sk] };
   }
   private addEntrySkip(fe: FlowEntry, sk: ts.Node): FlowEntry {
@@ -5474,7 +5480,8 @@ class Lowering {
    *  together with its allocation sites and any `callm` method-dispatch guards needed when `allowCallm` is true. */
   private freshPlaceInfo(fn: number, q: number, allowCallm: boolean, useCache = true): FreshInfo {
     const state = this.initSettleState();
-    const cacheKey = `${q}:${allowCallm ? 1 : 0}`;
+    // (what is made in one function has been made before to those inside of it)
+    const cacheKey = `${fn}:${q}:${allowCallm ? 1 : 0}`;
     if (useCache) {
       const hit = state.freshInfoCache.get(cacheKey);
       if (hit !== undefined) return hit;
@@ -5548,7 +5555,7 @@ class Lowering {
    *  (strictly unmodified parameters, rest parameter, or non-constructor `this`). */
   private preExistingInFn(fn: number, q: number): boolean {
     const state = this.initSettleState();
-    const hit = state.preExistingCache.get(q);
+    const cacheKey = `${fn}:${q}`, hit = state.preExistingCache.get(cacheKey);
     if (hit !== undefined) return hit;
     const seen = new Set<number>(), work: number[] = [q], hfn = this.fns[fn]!;
     let ok = true;
@@ -5571,7 +5578,7 @@ class Lowering {
         else { ok = false; break; }
       }
     }
-    state.preExistingCache.set(q, ok);
+    state.preExistingCache.set(cacheKey, ok);
     return ok;
   }
   /** True when `wTarget` and `of` are both freshly allocated in `fn` from disjoint allocation instructions. */
@@ -5694,7 +5701,8 @@ class Lowering {
         for (const w of all.writes) {
           if (!matchName(w.name, names)) continue;
           // Writes to freshly allocated objects in callees (or disjoint/after/vs-preexisting in the same fn) cannot alias `of`.
-          if (w.freshInFn && (w.fn !== fn || this.isFreshAfter(fn, w.target, refined) || (of !== undefined && (this.preExistingInFn(fn, of) || this.disjointFresh(fn, w.target, of))))) {
+          // (which of two things made here is the other's prototype nobody asks: where that can be, a store to the one may be seen in the other)
+          if (w.freshInFn && (w.fn !== fn || this.isFreshAfter(fn, w.target, refined) || (of !== undefined && !this.relinks && (this.preExistingInFn(fn, of) || this.disjointFresh(fn, w.target, of))))) {
             if (w.freshGuards?.length) {
               for (const fg of w.freshGuards) {
                 const fgShared: Guard = w.fn === fn ? fg : () => this.shared(w.fn, fg);
@@ -5704,7 +5712,8 @@ class Lowering {
             continue;
           }
           // Try separating `w.target` and `of` via a guaranteed-evaluated class `C` (sound by Law of Excluded Middle).
-          if (names.length === 1 && of !== undefined) {
+          // (what a class's instances get from its prototype changes with that, which is no instance)
+          if (names.length === 1 && of !== undefined && this.protoSafe()) {
             const cw = w.hintCls !== undefined && this.guaranteedClass(w.hintCls) && (oHint === undefined || !this.isBelow(oHint, w.hintCls)) ? w.hintCls : undefined;
             const co = cw === undefined && oHint !== undefined && this.guaranteedClass(oHint) && (w.hintCls === undefined || !this.isBelow(w.hintCls, oHint)) ? oHint : undefined;
             const sep = cw ?? co;
@@ -5713,8 +5722,7 @@ class Lowering {
               const gwRaw = this.classInstGuard(w.fn, w.target, sep, !isW, w.node);
               const gw: Guard = w.fn === fn ? gwRaw : () => this.shared(w.fn, gwRaw);
               const go = this.classInstGuard(fn, of, sep, isW, at);
-              if (w.edgeGuard) { guards.add(this.andGuard(w.edgeGuard, gw)()); guards.add(this.andGuard(w.edgeGuard, go)()); }
-              else { guards.add(gw()); guards.add(go()); }
+              for (const g of this.unmade.has("prototype") ? [gw, go, this.protoGuardFn] : [gw, go]) guards.add(w.edgeGuard ? this.andGuard(w.edgeGuard, g)() : g());
               continue;
             }
           }
@@ -5886,7 +5894,24 @@ class Lowering {
     const loop = ts.findAncestor(at, (p) => p.parent !== undefined && ts.isForStatement(p.parent) && p.parent.incrementor === p)?.parent as ts.ForStatement | undefined;
     if (loop && inside(n, loop.statement)) return true;
     if (tests.some((t) => inside(n, t))) return n.end > from && !inside(at, n);
-    return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && n.end > from)) && !skip?.some((sk) => inside(n, sk)) && n.pos < at.end && !(inside(at, n) && after(n, at));
+    return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && (n.end > from || tests.some((t) => this.runsBehind(n, t, at))))) && !skip?.some((sk) => inside(n, sk))
+      && (n.pos < at.end || this.runsBehind(at, n)) && !(inside(at, n) && after(n, at));
+  }
+  /** Does `n` run behind `m` though it stands in front of it? What is assigned to does behind the value that is taken apart, or gone through; what a
+   *  `for` does at the end of a round behind its body; the statements of a clause behind what every `case` asks for. (`at`: where that is asked from.
+   *  Within the part that `m` is in, and behind a `for`, `n` has run behind it in the round before only, which `before` sees to.) */
+  private runsBehind(n: ts.Node, m: ts.Node, at?: ts.Node): boolean {
+    const isIn = (x: ts.Node, ys: readonly (ts.Node | undefined)[]): boolean => ys.some((y) => y !== undefined && inside(x, y));
+    const are = (behind: readonly (ts.Node | undefined)[], before: readonly (ts.Node | undefined)[]): boolean => isIn(n, behind) && isIn(m, before) && !(at && isIn(at, before));
+    for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+      if (!inside(m, p)) continue;
+      if (ts.isBinaryExpression(p) ? p.operatorToken.kind === K.EqualsToken && isTakenApart(p.left) && are([p.left], [p.right])
+        : ts.isVariableDeclaration(p) || ts.isBindingElement(p) || ts.isParameter(p) ? are([p.name], [p.initializer])
+        : ts.isForInStatement(p) || ts.isForOfStatement(p) ? are([p.initializer], [p.expression])
+        : ts.isForStatement(p) ? are([p.incrementor], [p.statement]) && (!at || isIn(at, [p.incrementor]))
+        : ts.isCaseBlock(p) && are(p.clauses.flatMap((c) => [...c.statements]), p.clauses.map((c) => (ts.isCaseClause(c) ? c.expression : undefined)))) return true;
+    }
+    return false;
   }
   /** True when `n` lies inside a statement `s` of loop `p` that always exits `p` (`return`/`throw`/`break`),
    *  with no enclosing `try`, `switch`, or inner loop between `s` and `p`, so `n` cannot execute before `at` on any later iteration. */

@@ -1649,6 +1649,14 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Property stores narrow only in syntactically strict scopes and exclude `"length"` (`canStoreNarrowProp`; TypedArray numeric keys and class accessors are guarded by `unsteady()`, borrowed prototype methods by `methodsOf()` in `emitNarrowed`, and base mutations during RHS evaluation by `flowEpoch`). Every narrowed property read carries per-leaf `FlowSlice` invalidation windows (`from`, `skip` intersecting mutually exclusive sibling branches on merge, checked only after loop back-edge checks in `between()`) verified by `settle()`.
   - What runs in some cases only is no more certain for standing inside an expression: the default of a pattern's part or of a parameter, and the arguments and the
     index behind a `?.` (`mayBeLeftOut`), join what they assign with what was there before. Until 2026-12-27 they did not, and `o?.m(x = new A())` proved `x` an A where `o` is undefined.
+  - Four more ways in which a store between a test and a read was wrongly left out, found on the same day by the random snippets and by `ofOrder` in `tests/narrowed.ts`:
+    - What a function makes is fresh to that function only. The answer was kept without the function that asks, and a closure that stores into what the function around it has made
+      was taken for one that makes its own.
+    - Text order is not the order of evaluation (`runsBehind`): a pattern or the variable of a `for..of` is assigned behind the right side, a `for`'s last part runs behind its body,
+      and `default` runs behind the `case`s below it.
+    - What is left out in this round of a loop (`skip`) may have run in the one before, where what is known has been so since before the loop.
+    - A store into an object is a store into all that have it as a prototype. Two objects made side by side are apart only where nothing is given a prototype, and the instances of a
+      class are apart from the rest only where nobody can get hold of the class's prototype.
   - `constants()` inherits never-reassigned narrowed locals from `this.flow` into closures, while hoisted `FunctionDeclaration`s inherit only block-entry `flowKnown`. Verified against Node via `tests/narrowed.ts` (expanded with strict mode, `&&=`, `for` incrementors, labeled `break`/`continue`, bracket/destructuring writes, `delete`, and self-assigning RHS) and `tests/ways.ts`.
 - **Pure class getters and round-trip setters (`accessorPurity`, `inspectPureGetterBody`, `inspectRoundTrip`, `getterDeps`).**
   - When a class getter `get k()` (`classAccessors`, excluding `looseAccessors`/`everywhere`) only reads non-indexed, non-loose-accessor fields rooted at `this`, immutable locals/constants/enums, and non-coercing control flow (`===`, `!==`, `!`, `typeof`, `&&`, `||`, `??`, `?:`), `accessorPurity(k)` separates pure getter classes from impure classes on a per-class basis (`unsteady` runs `runsAccessor` only for `impure` classes on tests, or `nonRoundTrip` classes on strict-mode stores `fromStore`).
@@ -1683,14 +1691,15 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; stores into arrays | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; stores into arrays; what runs in another order than it stands | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 
 They found four wrong answers: what strangers store in tuples and under index signatures, the tuples without their elements and the
 texts for index signatures (above), and two faults of the rewriting while it was being written. A fifth, the assignments in
-defaults and behind `?.` (above), was found with programs written by hand, for none of these made such a form; now they do. `tests/unseen.ts` asks of the faults that
-a mutation run has left which of them given programs show.
+defaults and behind `?.` (above), was found with programs written by hand, for none of these made such a form; now they do. The next
+four were found by `tests/snippets/`: a change of what is known between two places is to be run against that before anything else.
+`tests/unseen.ts` asks of the faults that a mutation run has left which of them given programs show.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.

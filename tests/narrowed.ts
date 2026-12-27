@@ -152,9 +152,35 @@ class ${H} { k: any = ${value()}; f: any = ${value()}; i: any = ${value()}; ${re
 function ${name}(u: any, w: any): void { ${r.below(2) ? '"use strict"; ' : ""}const this_ = new ${cls()}(), o = new ${cls()}(); let p: any = ${made().replace(/\b[pe]\b/g, "o")}, e: any = ${pick("o", "p", `new ${cls()}()`)}; ${list(0, 6)} }\n${name}(v(), v());`;
 }
 
+/** What runs in another order than it stands in, and what a function changes that stands in the one that made it. */
+function ofOrder(r: Random, name: string, site: (e: string) => string): string {
+  const pick = picks(r), S = `S${name.slice(1)}`, all = r.pick([["s.e"], ["s.e"], ["s.e", "s.e", "x"], ["s.e", "s.e", "z.e"], ["x"]]), x = (): string => r.pick(all), value = (): string => pick("a()", "a()", "new B()", "v()", x());
+  const sets = (): string => pick(() => `${x()} = ${value()}`, () => `${x()} = ${value()}`, () => `loud(${pick("s", "s", "z")})`, "swap()"), asks = (): string => site(x());
+  const test = (): string => { const e = x(); return pick(`${e} instanceof A`, `${e} instanceof A`, `${e} !== undefined`, `!(${e} instanceof A)`, `(${sets()}, ${e} instanceof A)`, "c()"); };
+  const one = (depth: number): string => (depth > 1 || r.below(5) < 2 ? pick(asks, asks, asks, () => `${sets()};`, () => `${sets()};`, () => `${pick("s", "z")}.n = ${value()};`, () => `if (${test()}) { ${pick("", () => `${sets()};`)} ${asks()} }`, () => `if (${test()}) return;`, () => `[1].forEach(() => { ${sets()}; });`, () => `((): void => { ${sets()}; })();`) : pick(
+    () => `for (${x()} of [(${sets()}, ${value()}), ${value()}]) { ${list(depth + 1)} } ${asks()}`,
+    () => `for ({ t: ${x()} = ${value()} } of [{ t: (${sets()}, ${value()}) }, {}] as any[]) { ${pick("", () => list(depth + 1))} } ${asks()}`,
+    () => `for (${x()} in (${sets()}, { t: 1 })) { ${list(depth + 1)} } ${asks()}`,
+    () => `for (const t of [(${sets()}, 1), 2]) { ${pick("", "if (c()) continue;", "if (c()) break;")} ${list(depth + 1)} } ${asks()}`,
+    () => `for (let t = (${sets()}, 0); ${pick("", () => `${sets()}, `)}t < 2; t++, ${sets()}) { ${pick("", () => `if (${test()}) continue;`, () => `if (${test()}) break;`)} ${list(depth + 1)} } ${asks()}`,
+    () => `for (let t = 0; t++ < 2 && ${test()}; ${sets()}) { ${list(depth + 1)} } ${asks()}`,
+    () => `{ let t = 0; while (${pick("", () => `${sets()}, `)}t++ < 2 && ${test()}) { ${list(depth + 1)} ${pick("", "if (c()) continue;", "if (c()) break;")} ${sets()}; } ${asks()} }`,
+    () => `{ let t = 0; do { ${list(depth + 1)} } while (t++ < 2 && (${sets()}, ${test()})); ${asks()} }`,
+    () => `{ let t: any; [t = (${sets()}, 1)] = [(${sets()}, v())]; ${asks()} }`, () => `{ let t: any; ({ t = (${sets()}, 1) } = (${sets()}, { t: v() })); ${asks()} }`,
+    () => `{ let t: any = a(); [t = ${x()}] = [(${sets()}, ${sets()}, undefined)]; ${site("t")} }`, () => `{ const { t = ${x()} } = (${sets()}, ${sets()}, {}) as any; ${site("t")} }`,
+    () => `[${x()}] = [(${sets()}, ${value()})]; ${asks()}`, () => `({ t: ${x()}, u: ${x()} = ${value()} } = { t: (${sets()}, ${value()}) } as any); ${asks()}`,
+    () => `{ const { t = (${sets()}, 1), [(${sets()}, "u")]: u = (${sets()}, 1) } = (${sets()}, { t: v() }) as any; ${asks()} }`, () => `((t: any, u: any = (${sets()}, 1)): any => t)((${sets()}, 1), v()); ${asks()}`,
+    () => `switch (${pick("1", "2", "c()")} as unknown) { ${pick("case 2:", "case 1:", "default:")} ${list(depth + 1)} ${pick("", "break;")} case (${sets()}, ${pick("", () => `${sets()}, `)}${pick("true", "false", "1")}): ${list(depth + 1)} } ${asks()}`,
+    () => `{ class K { static t = (${sets()}, 1); static { ${pick("", () => `${sets()};`, () => `if (${test()}) { ${asks()} }`, asks)} } static [(${sets()}, "u")](): void { } static [(${sets()}, "w")] = (${sets()}, 1); } ${asks()} }`,
+    () => `try { ${list(depth + 1)} if (c()) throw 1; ${sets()}; } catch { ${list(depth + 1)} } finally { ${pick("", () => list(depth + 1))} } ${asks()}`));
+  const list = (depth: number, many = 1 + r.below(2)): string => Array.from({ length: many }, () => one(depth)).join(" "), made = (): string => pick(`new ${S}()`, `new ${S}()`, `{ e: ${pick("a()", "v()")}, n: 1 }`);
+  return `class ${S} { e: any = ${pick("a()", "a()", "v()")}; n: any = undefined; }
+function ${name}(p: any, q: any): void { "use strict"; let x: any = ${pick("p", "a()")}; const s: any = ${made()}, z: any = ${pick(made, made, "s", () => `c() ? s : ${made()}`)}; ${pick("", "s.n = q;", "s.n = q;", "z.n = s;")} const loud = (o: any): boolean => { o.e = ${value()}; return true; }, swap = (): void => { ${x()} = ${value()}; }; ${list(0, 4)} }\n${name}(v(), v());`;
+}
+
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [53, 122], indices: [51, 135], calls: [59, 234], objects: [84, 140], near: [109, 257] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear };
+const PROVED = { values: [53, 122], indices: [51, 135], calls: [59, 234], objects: [84, 140], near: [109, 257], order: [26, 190] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
@@ -175,4 +201,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }

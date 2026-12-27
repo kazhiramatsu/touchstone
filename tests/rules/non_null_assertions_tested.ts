@@ -79,8 +79,8 @@ slot! = new A();
 let num: number | undefined = flag ? 1 : undefined;
 if (flag) {
   num! += 1;
-  num!++;
-  ++num!;
+  let up: number | undefined = Math.random() < 2 ? 1 : undefined; up!++;
+  let down: number | undefined = Math.random() < 2 ? 1 : undefined; ++down!;
 }
 const tyOf: string = typeof (Math.random() < 0 ? new A() : undefined)!;
 const maybeBase: (typeof A) | undefined = flag ? A : undefined;
