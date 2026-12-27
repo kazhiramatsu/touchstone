@@ -1,4 +1,4 @@
-// open: 12:14, 13:11, 23:12, 35:5, 37:14, 37:31, 57:14, 57:31, 75:14, 75:31, 92:14, 92:31, 110:14, 110:31, 120:14, 120:31, 130:14, 130:31, 145:14, 145:31, 150:1, 151:7, 153:15, 163:1, 164:7, 166:15, 176:1, 177:7, 179:15, 197:14, 197:32, 215:14, 215:32, 239:12, 245:17, 246:18, 266:15, 267:16
+// open: 12:14, 13:11, 23:12, 35:5, 37:14, 37:31, 57:14, 57:31, 75:14, 75:31, 92:14, 92:31, 110:14, 110:31, 120:14, 120:31, 130:14, 130:31, 145:14, 145:31, 150:1, 151:7, 153:15, 163:1, 164:7, 166:15, 176:1, 177:7, 179:15, 197:14, 197:32, 215:14, 215:32, 239:12, 245:17, 246:18, 266:15, 267:16, 287:15
 // Adversarial cases where a captured loop variable MUST NOT be treated as an immutable per-iteration
 // binding or as a non-negative integer inside a closure. Every case iterates the mutated array (or reads
 // the element directly) under Node (`--observe`), exposing real holes / `undefined` values at run time.
@@ -276,6 +276,25 @@ function mutatedInBodyNarrow(): number {
   return out;
 }
 
+// 15. An array of the generator's own, which nobody else can change, and `let i` mutated in the loop body while it waits
+function ownArray(): number {
+  let missing = 0;
+  for (let i = 0; i < 1; i++) {
+    const g = (function* () {
+      const ys = [new A()];
+      if (i < ys.length) {
+        yield;
+        const x: A = ys[i];
+        if (x === undefined) missing++;
+      }
+    })();
+    g.next();
+    i = 5;
+    g.next();
+  }
+  return missing;
+}
+
 console.log(
   withVar([1]),
   withOuterLet([1]),
@@ -293,6 +312,7 @@ console.log(
   closureBeforeLoop([1]),
   withVarNarrow(),
   mutatedInBodyNarrow(),
+  ownArray(),
   holes,
 );
 // in part: 250:7, 253:17, 271:5, 273:15
