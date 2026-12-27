@@ -1018,17 +1018,18 @@ def hasRule (p : Program) (c : Cert) (a : AVal) : Test → Bool
   | .tag k _ | .number k _ | .prop k _ => (readAll p c a k).isSome
   | _ => true
 
-/-- May the operation give a number? A text and anything are a text. -/
+/-- May the operation give a number? A text and anything are a text, and with a bigint it is one or throws. -/
 def mayCount (p : Program) (c : Cert) (x : Ctx) (args : List PlaceId) (plus : Bool) : Bool :=
   match plus, args with
-  | true, [l, r] => (c.seen p x l).any (·.sort != .prim .str) && (c.seen p x r).any (·.sort != .prim .str)
-  | _, _ => true
+  | true, [l, r] => (c.seen p x l).any other && (c.seen p x r).any other
+  | _, _ => args.all fun s => (c.seen p x s).any (·.sort != .prim .big)
+where other (a : AVal) : Bool := a.sort != .prim .str && a.sort != .prim .big
 
 /-- Has `D` the number that comes of any two of these? -/
 def bitsOk (op : Bitwise) (S T D : List AVal) : Bool :=
   let num := D.contains (.prim .num)
   let big := D.contains (.prim .big)
-  S.all fun a => T.all fun b => (num || sub [a.bitwise op b] D) && (big || !(a.sort.mayBig && b.sort.mayBig))
+  S.all fun a => T.all fun b => (num || a.sort == .prim .big || b.sort == .prim .big || sub [a.bitwise op b] D) && (big || !(a.sort.mayBig && b.sort.mayBig))
 
 /-- Instruction `n` of the context's function. -/
 def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool

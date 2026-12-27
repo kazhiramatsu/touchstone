@@ -2337,6 +2337,10 @@ MUTANTS = [
     ('the arguments that an error tells of are texts', N, 'for (const x of [child, error]) o.emit(', 'for (const x of [child]) o.emit('),
     ('nobody says why a program was given up', N, '      if (args.length > 1 || more !== undefined) o.emit(["define", error, "cause", foreign(o)]);\n', ''),
     ('a program that is started by hand keeps a list of its own', N, '        o.emit(["set", self, "spawnargs", list]);\n', ''),
+    # (bigints)
+    ("a number comes of bigints too", P, "return !(isBig(w) || joins &&", "return !(joins &&"),
+    ("the bits of a bigint make a number", P, "    if (isBig(a) || isBig(b)) return;\n", ""),
+    ("a bigint that an object has gives a number under `|=`", P, "(isBig(this.vals[u]!) || isBig(b) ? -1 : this.val(bitwise(op, this.vals[u]!, b)))", "this.val(bitwise(op, this.vals[u]!, b))"),
 ]
 
 

@@ -707,6 +707,8 @@ export function mayTruthy(v: AVal, truth: boolean): boolean {
     default: return truth;
   }
 }
+/** Is it one, whatever else is known of it? */
+export const isBig = (a: AVal): boolean => (a[0] === "const" || a[0] === "prim") && a[1] === "big";
 export const mayBig = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "null" || a[0] === "nums" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "big"));
 export const mayStr = (a: AVal): boolean => !(a[0] === "undef" || a[0] === "null" || ((a[0] === "const" || a[0] === "prim") && a[1] !== "str"));
 /** May `a === b` come out as `truth`? */

@@ -179,9 +179,10 @@ def hasWord (v : Value) (m : Nat) : Prop :=
   | prim q => q.kind = .num → m = q.word
   | _ => True
 
-/-- May `q` come of the two? The number that has the 32 bits which they make; a bigint of two bigints. -/
+/-- May `q` come of the two? The number that has the 32 bits which they make; a bigint of two bigints. (A bigint and a number
+throw.) -/
 def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Prop :=
-  (q.made .num = true ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ op.of m n < 4294967296 ∧ q = .ofWord (op.of m n)) ∨
+  (q.made .num = true ∧ v.sort ≠ .prim .big ∧ w.sort ≠ .prim .big ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ op.of m n < 4294967296 ∧ q = .ofWord (op.of m n)) ∨
   (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .big = true)
 
 /-- Does a concrete value match one non-`any` inhabitant of a type contract? -/
@@ -276,11 +277,13 @@ inductive May (p : Program) : Fact → Prop where
   | const {a n d q} : May p (runs a) → p.instr a.fn n = some (.const d q) → May p (p.holds a d (.prim q))
   | undef {a n d} : May p (runs a) → p.instr a.fn n = some (.undef d) → May p (p.holds a d .undef)
   | null {a n d} : May p (runs a) → p.instr a.fn n = some (.null d) → May p (p.holds a d .null)
-  | opNum {a n d args plus q} : May p (runs a) → p.instr a.fn n = some (.op d args plus) →
-      (plus = true → ∀ x y, args ≠ [x, y]) → q.made .num = true → May p (p.holds a d (.prim q))
+  /-- a number comes of what is no bigint, all of it: a bigint and a number throw -/
+  | opNum {a n d args plus q} {v : PlaceId → Value} : May p (runs a) → p.instr a.fn n = some (.op d args plus) →
+      (plus = true → ∀ x y, args ≠ [x, y]) → (∀ x ∈ args, May p (p.holds a x (v x))) → (∀ x ∈ args, (v x).sort ≠ .prim .big) →
+      q.made .num = true → May p (p.holds a d (.prim q))
   /-- a text and anything are a text -/
   | opAdd {a n d x y v w q} : May p (runs a) → p.instr a.fn n = some (.op d [x, y] true) → May p (p.holds a x v) →
-      May p (p.holds a y w) → v.sort ≠ .prim .str → w.sort ≠ .prim .str → q.made .num = true →
+      May p (p.holds a y w) → v.sort ≠ .prim .str → w.sort ≠ .prim .str → v.sort ≠ .prim .big → w.sort ≠ .prim .big → q.made .num = true →
       May p (p.holds a d (.prim q))
   /-- (a bigint comes of bigints alone) -/
   | opBig {a n d args plus q} {v : PlaceId → Value} : May p (runs a) → p.instr a.fn n = some (.op d args plus) →

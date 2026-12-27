@@ -728,13 +728,15 @@ theorem whole_names {a : AVal} {v : Value} {m : Nat} (ha : Names c a v) (h : a.i
 
 theorem bitsOk_in {op : Bitwise} {S T D : List AVal} {v w : Value} {q : Prim} (h : bitsOk op S T D = true) (hv : In c S v)
     (hw : In c T w) (hq : op.Gives v w q) : In c D (.prim q) := by
-  simp only [bitsOk, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.not_eq_true'] at h
+  simp only [bitsOk, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, Bool.not_eq_true', beq_iff_eq] at h
   obtain ⟨a, ha, hna⟩ := hv
   obtain ⟨b, hb, hnb⟩ := hw
   obtain ⟨hn, hbig⟩ := h a ha b hb
-  rcases hq with ⟨hm, m, n, h1, h2, hlt, hq⟩ | ⟨h1, h2, hq⟩
-  · rcases hn with hn | hn
+  rcases hq with ⟨hm, hv, hw, m, n, h1, h2, hlt, hq⟩ | ⟨h1, h2, hq⟩
+  · rcases hn with ((hn | hn) | hn) | hn
     · exact ⟨_, hn, names_prim hm⟩
+    · exact absurd (hna.sort ▸ hn) hv
+    · exact absurd (hnb.sort ▸ hn) hw
     refine In.sub ⟨_, List.mem_singleton_self _, ?_⟩ hn
     have hk := known_of op (word_names hna h1) (word_names hnb h2)
     obtain ⟨hw, h32⟩ := ofWord_says hlt
@@ -3021,19 +3023,22 @@ theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} 
     · cases hbm
 
 /-- Only of two can one be a text that the other is added to. -/
-theorem counts_other {x : Ctx} {args : List PlaceId} {plus : Bool} (h : plus = true → ∀ l r, args ≠ [l, r]) :
-    mayCount p c x args plus = true := by
+theorem counts_other {x : Ctx} {args : List PlaceId} {plus : Bool} {v : PlaceId → Value} (h : plus = true → ∀ l r, args ≠ [l, r])
+    (hv : ∀ s ∈ args, In c (c.seen p x s) (v s)) (hb : ∀ s ∈ args, (v s).sort ≠ .prim .big) : mayCount p c x args plus = true := by
   unfold mayCount
   split
   · exact absurd rfl (h rfl _ _)
-  · rfl
+  · refine List.all_eq_true.mpr fun s hs => ?_
+    obtain ⟨a, ha, hn⟩ := hv s hs
+    exact List.any_eq_true.mpr ⟨a, ha, by rw [hn.sort]; simpa using hb s hs⟩
 
 theorem counts_two {x : Ctx} {l r : PlaceId} {v w : Value} (hv : In c (c.seen p x l) v) (hw : In c (c.seen p x r) w)
-    (h1 : v.sort ≠ .prim .str) (h2 : w.sort ≠ .prim .str) : mayCount p c x [l, r] true = true := by
+    (h1 : v.sort ≠ .prim .str) (h2 : w.sort ≠ .prim .str) (h3 : v.sort ≠ .prim .big) (h4 : w.sort ≠ .prim .big) :
+    mayCount p c x [l, r] true = true := by
   obtain ⟨a, ha, hna⟩ := hv
   obtain ⟨b, hb, hnb⟩ := hw
-  simp only [mayCount, Bool.and_eq_true, List.any_eq_true, bne_iff_ne]
-  exact ⟨⟨a, ha, by rw [hna.sort]; exact h1⟩, ⟨b, hb, by rw [hnb.sort]; exact h2⟩⟩
+  simp only [mayCount, mayCount.other, Bool.and_eq_true, List.any_eq_true, bne_iff_ne]
+  exact ⟨⟨a, ha, by rw [hna.sort]; exact ⟨h1, h3⟩⟩, ⟨b, hb, by rw [hnb.sort]; exact ⟨h2, h4⟩⟩⟩
 
 /-- What numbers spell are names of elements. -/
 theorem number_names {w : PKind} {k : Key} (hw : maySpell w k = true) (h : w = .num ∨ w = .big ∨ w = .sym) : namesElement k = true := by
@@ -3402,15 +3407,15 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · exact put ihr (contains_in h.2 (names_prim h.1))
   | undef _ hin ihr => exact put ihr (contains_in (hi ihr hin) names_undef)
   | null _ hin ihr => exact put ihr (contains_in (hi ihr hin) names_null)
-  | opNum _ hin hl hk ihr =>
+  | opNum _ hin hl _ hb hk ihr ihv =>
     have := hi ihr hin
     simp only [instrOk, Bool.and_eq_true] at this
-    rw [counts_other hl] at this
+    rw [counts_other hl (fun s hs => see ihr (ihv s hs)) hb] at this
     exact put ihr (contains_in (by simpa using this.1.1) (names_kind hk))
-  | opAdd _ hin _ _ hv hw hk ihr ihv ihw =>
+  | opAdd _ hin _ _ hv hw hv' hw' hk ihr ihv ihw =>
     have := hi ihr hin
     simp only [instrOk, Bool.and_eq_true] at this
-    rw [counts_two (see ihr ihv) (see ihr ihw) hv hw] at this
+    rw [counts_two (see ihr ihv) (see ihr ihw) hv hw hv' hw'] at this
     exact put ihr (contains_in (by simpa using this.1.1) (names_kind hk))
   | opBig _ hin _ hb hk ihr iha =>
     have := hi ihr hin

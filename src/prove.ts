@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -862,6 +862,8 @@ class Prover {
   /** What an operator makes of the two, that goes bit by bit. (Of flags it makes one number after the other: these are counted with those of
    *  which only something is known. Where it makes one of the two again, no more come of it.) */
   private combined(h: Holder, op: Bitwise, a: AVal, b: AVal): void {
+    // (of a bigint and a number comes nothing: they throw)
+    if (isBig(a) || isBig(b)) return;
     const v = bitwise(op, a, b), of = (w: AVal): boolean => w[0] === "const" && v[0] === "const" && w[1] === "num" && w[2] === v[2];
     this.come(h, this.val(v), 0, 0, !(of(a) || of(b)));
   }
@@ -1805,9 +1807,10 @@ class Prover {
       case "undef": this.put(this.to(i[1]), this.flat[0]!); return;
       case "null": this.put(this.to(i[1]), this.flat[1]!); return;
       case "op": {
-        const d = this.to(i[1]), str = this.val(["prim", "str"]), counts = (a: number): boolean => this.look(this.to(a)).some((v) => { const w = this.vals[v]!; return !((w[0] === "const" || w[0] === "prim") && w[1] === "str"); });
-        // (a text and anything are a text)
-        if (!(i[3] && i[2].length === 2) || (counts(i[2][0]!) && counts(i[2][1]!))) this.put(d, this.val(["prim", "num"]));
+        const d = this.to(i[1]), str = this.val(["prim", "str"]), joins = i[3] && i[2].length === 2;
+        const counts = (a: number): boolean => this.look(this.to(a)).some((v) => { const w = this.vals[v]!; return !(isBig(w) || joins && (w[0] === "const" || w[0] === "prim") && w[1] === "str"); });
+        // (a text and anything are a text, and a bigint and a number throw)
+        if (i[2].every(counts)) this.put(d, this.val(["prim", "num"]));
         // (and a bigint comes of bigints alone)
         if (i[2].every((a) => this.look(this.to(a)).some((v) => mayBig(this.vals[v]!)))) this.put(d, this.val(["prim", "big"]));
         if (i[3]) for (const a of i[2]) this.flow(this.to(a), d, 3, this.turn((v) => (mayStr(this.vals[v]!) ? str : -1), "text"));
@@ -1831,7 +1834,7 @@ class Prover {
           if (!ruled(v)) return;
           const b = this.vals[w]!, st = this.t.store(this.vals[v]!, k), to = st === "field" || st === "typedStore" ? [d, this.fieldOf(v, k)] : [d];
           const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.combined(h, op, a, b); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "big"])); } };
-          const made = (u: number): number => this.val(bitwise(op, this.vals[u]!, b)), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "big"]) : -1);
+          const made = (u: number): number => (isBig(this.vals[u]!) || isBig(b) ? -1 : this.val(bitwise(op, this.vals[u]!, b))), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "big"]) : -1);
           if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, this.turn(made)); if (mayBig(b)) this.lay(h, t, this.turn(big)); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
             this.gap(`reading .${k} of ${this.name(v)}`);
         });
