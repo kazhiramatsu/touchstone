@@ -7603,6 +7603,7 @@ class Lowering {
         }
         return d;
       }
+      case K.JsxElement: case K.JsxSelfClosingElement: case K.JsxFragment: return this.refuse(e, "JSX that is no call of a function that the program names");
       default: return this.refuse(e, kind(e));
     }
   }

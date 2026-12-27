@@ -25,7 +25,7 @@ export interface Held { kind: Kind; name: string; text: string; modules?: string
 const read = (p: string): string => readFileSync(here(p), "utf8");
 export const held = (...kinds: Kind[]): Held[] => kinds.flatMap((kind): Held[] => (kind === "library" || kind === "forms"
   ? [...(kind === "library" ? libraryPrograms : formPrograms)].map(([name, text]) => ({ kind, name: `${kind}: ${name}`, text }))
-  : kind === "joined" ? readdirSync(here(kind)).sort().map((d) => ({ kind, name: `${kind}/${d}/entry.ts`, text: read(`${kind}/${d}/entry.ts`), modules: readdirSync(here(`${kind}/${d}`)).sort().map((f) => read(`${kind}/${d}/${f}`)) }))
+  : kind === "joined" ? readdirSync(here(kind)).sort().map((d) => [d, existsSync(here(`${kind}/${d}/entry.tsx`)) ? "entry.tsx" : "entry.ts"]).map(([d, entry]) => ({ kind, name: `${kind}/${d}/${entry}`, text: read(`${kind}/${d}/${entry}`), modules: readdirSync(here(`${kind}/${d}`)).sort().map((f) => read(`${kind}/${d}/${f}`)) }))
   : readdirSync(here(kind)).filter((f) => f.endsWith(".ts")).sort().map((f) => ({ kind, name: `${kind}/${f}`, text: readFileSync(here(`${kind}/${f}`), "utf8") }))));
 
 const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.modules ? here(h.name) : h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);

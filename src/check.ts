@@ -2,6 +2,7 @@
 import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 import { joinOf, joined, tell } from "./bundle.ts";
+import { hasElements, typeText } from "./jsx.ts";
 import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { heldBack, stopping } from "./first.ts";
 import { ask, type Goal } from "./kernel.ts";
@@ -18,6 +19,8 @@ export const OPTIONS: ts.CompilerOptions = {
   moduleResolution: ts.ModuleResolutionKind.Bundler, types: [],
   // (a file without an import is a module too: its names do not meet the browser's globals)
   moduleDetection: ts.ModuleDetectionKind.Force,
+  // (without it TypeScript finds no module `./x.tsx`, and everything in there is any)
+  jsx: ts.JsxEmit.React,
 };
 
 export interface LoadOptions {
@@ -32,7 +35,8 @@ const libraries = new Map<string, ts.SourceFile | undefined>();
  *  `target` or `lib` a name of the library's would be an `any`, and without `strict` null would be in every type, and nobody would
  *  be asked. */
 const TAKEN = ["baseUrl", "paths", "pathsBasePath", "rootDirs", "moduleSuffixes", "customConditions", "moduleResolution", "module", "resolvePackageJsonExports", "resolvePackageJsonImports", "allowImportingTsExtensions",
-  "allowJs", "checkJs", "resolveJsonModule", "preserveSymlinks", "typeRoots", "types", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "configFilePath"];
+  "allowJs", "checkJs", "resolveJsonModule", "preserveSymlinks", "typeRoots", "types", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "configFilePath",
+  "jsx", "jsxFactory", "jsxFragmentFactory", "jsxImportSource", "reactNamespace"];
 const configCache = new Map<string, { options: ts.CompilerOptions; files: ReadonlySet<string> }>();
 
 /** Parses a `tsconfig.json` file (cached by resolved path). */
@@ -66,22 +70,31 @@ export function compilerOptions(file: string, tsconfig?: string | false): ts.Com
 export function load(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
   const opts = compilerOptions(file, text !== undefined && options?.text === undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
   const one = modulesWith(file, text, opts);
-  if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier)) return one;
-  const all = joined(one.program, one.source);
-  if (all.files.length === 1) return one;
-  const whole = modulesWith(file, all.text, opts);
-  tell(whole.source, all);
-  return whole;
+  if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier) && !hasElements(one.source)) return one;
+  for (const leave = new Set<string>(); ;) {
+    const all = joined(one.program, one.source, leave);
+    if (all.files.length === 1 && (all.elements || !hasElements(one.source))) return one;
+    const whole = modulesWith(file, all.text, opts, all.elements ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    // (a function in an element has its parameters' types from what `JSX` says of the element. Where the call says something else of
+    //  it, or nothing, what is asked of the function would be another question)
+    const others = all.given.filter((g) => typeText(whole.program.getTypeChecker(), parameterAt(whole.source, g.at, whole.source)!, all.names) !== g.type);
+    for (const g of others) leave.add(g.element);
+    if (others.length) continue;
+    tell(whole.source, all);
+    return whole;
+  }
 }
+const parameterAt = (n: ts.Node, at: number, f: ts.SourceFile): ts.ParameterDeclaration | undefined => (ts.isParameter(n) && n.getStart(f) === at ? n : ts.forEachChild(n, (c) => (c.pos <= at && at < c.end ? parameterAt(c, at, f) : undefined)));
 /** The program with its modules as they are. */
 export function modules(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
   return modulesWith(file, text, compilerOptions(file, text !== undefined ? (options?.tsconfig ?? false) : options?.tsconfig));
 }
-function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOptions): { program: ts.Program; source: ts.SourceFile } {
+/** (`kind`: with elements in it, a text is read in another way: `<T>x` is a cast in the one and begins an element in the other.) */
+function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOptions, kind?: ts.ScriptKind): { program: ts.Program; source: ts.SourceFile } {
   const host = ts.createCompilerHost(opts), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
   const keyPrefix = `${opts.target ?? ""}:`;
   host.getSourceFile = (f, v, e, fresh) => {
-    if (f === file && text !== undefined) return ts.createSourceFile(f, text, v);
+    if (f === file && text !== undefined) return ts.createSourceFile(f, text, v, undefined, kind);
     if (!f.startsWith(library)) return read(f, v, e, fresh);
     const k = keyPrefix + f;
     if (!libraries.has(k)) libraries.set(k, read(f, v, e, fresh));      // (the library's declarations are read once)
@@ -153,7 +166,7 @@ function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
 export function position(n: ts.Node, end = false): string {
   const f = n.getSourceFile(), join = joinOf(f), at = end ? n.getEnd() - 1 : n.getStart(f), { file, pos } = join?.origin(at, end) ?? { file: f, pos: at };
   const { line, character } = file.getLineAndCharacterOfPosition(end ? pos + 1 : pos);
-  return `${join ? `${relative(dirname(f.fileName), file.fileName)}:` : ""}${line + 1}:${character + 1}`;
+  return `${join && join.files.length > 1 ? `${relative(dirname(f.fileName), file.fileName)}:` : ""}${line + 1}:${character + 1}`;
 }
 
 export function check(path: string, limit = Infinity, meant?: Meant, options?: LoadOptions): Result {

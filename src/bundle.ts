@@ -4,11 +4,13 @@
 // another is the other's own name here, so `import` and `export` go; types and casts stay, for they are what is asked.
 // Nothing is printed anew: the text is the modules' own but for the names that had to change, and each part of it knows
 // where it came from. A name changes only where two would meet, as a class and a function are asked for theirs.
+// (An element of JSX is written as the call that it stands for: jsx.ts.)
 //
 // What this cannot say as one module it leaves as it is (a namespace that is used as a value, an `import()`), and the
 // lowering has no rule for it.
 import ts from "typescript";
 import { dirname, relative } from "node:path";
+import { callOf, isElement, jsxOptions, pathsOf, replaced, typeText, unsaid, write as writeCall, type Path } from "./jsx.ts";
 
 const K = ts.SyntaxKind;
 
@@ -40,6 +42,12 @@ export interface Joined {
   /** Where the imports begin that are left in the text though the module is one of the program's: of a namespace that is used
    *  as a value. */
   spaces: ReadonlySet<number>;
+  /** Is there an element in it that stands for no call (jsx.ts)? */
+  elements: boolean;
+  /** The parameters in elements that have their types from where they stand: where each is, what that was, and in which element. */
+  given: readonly { at: number; type: string; element: string }[];
+  /** By which function TypeScript's translation of the modules calls the others. */
+  options: ts.CompilerOptions;
 }
 
 /** What the checker can do besides what its declarations say. */
@@ -106,7 +114,7 @@ function inert(s: ts.Statement, read: Read): boolean {
   return !up || (ts.isIdentifier(up) && s.getSourceFile().statements.some((t) => t.end <= s.pos && ts.isClassDeclaration(t) && t.name?.text === up.text));
 }
 /** The options of TypeScript's own translation, by which a module is run: each by itself (src/modules.mjs has them too). */
-const TRANSLATION: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React };
+const TRANSLATION: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext };
 /** Is the identifier a name that stands for something by its scope? (`x` in `x.y` and in `{ x }`, not `y`, nor a label.) */
 export function refers(n: ts.Identifier): boolean {
   const p = n.parent;
@@ -154,8 +162,8 @@ function same(s: ts.ImportDeclaration | ts.ExportDeclaration, o: ts.ImportDeclar
 }
 /** The statements that TypeScript's translation keeps of those that name a module. It leaves out what takes only types,
  *  and an import of which nothing is used as a value, `import {}` too. */
-export function kept(f: ts.SourceFile): Set<ts.Statement> {
-  const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: TRANSLATION }).outputText, k = new Set<ts.Statement>();
+export function kept(f: ts.SourceFile, options: ts.CompilerOptions = {}): Set<ts.Statement> {
+  const js = ts.transpileModule(f.text, { fileName: f.fileName, compilerOptions: { ...TRANSLATION, ...jsxOptions(options) } }).outputText, k = new Set<ts.Statement>();
   const left = ts.createSourceFile("kept.js", js, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS).statements.filter((s): s is ts.ImportDeclaration | ts.ExportDeclaration => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier !== undefined && ts.isStringLiteral(s.moduleSpecifier));
   // (one that names the same module may have been left out before it: `import type { T } from "./b"`, `import { unused } from "./b"`)
   for (const s of f.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && left[0] && same(s, left[0])) { k.add(s); left.shift(); }
@@ -172,8 +180,12 @@ export function clearly(s: ts.ImportDeclaration | ts.ExportDeclaration, checker:
   const names = [...(c.name ? [c.name] : []), ...(!b ? [] : ts.isNamespaceImport(b) ? [b.name] : b.elements.filter((e) => !e.isTypeOnly).map((e) => e.name))];
   // (what `{ x }` or `export { x }` names is asked for in another way)
   const uses = names.map((n) => { const is = checker.getSymbolAtLocation(n), us = read.get(n.text) ?? []; return us.map((u) => (!is || ts.isShorthandPropertyAssignment(u.parent) || ts.isExportSpecifier(u.parent) ? undefined : checker.getSymbolAtLocation(u) !== is ? false : plainlyRead(u) || undefined)); }).flat();
-  return uses.includes(true) || (uses.includes(undefined) ? undefined : false);
+  // (an element is a use of the function that it stands for, and that name is not there)
+  return uses.includes(true) || (uses.includes(undefined) || s.getSourceFile().languageVariant === ts.LanguageVariant.JSX ? undefined : false);
 }
+
+/** What a module calls a thing that it knows through a namespace: no name that another could have there. */
+const THROUGH = "a namespace's";
 
 /** The joined text's file, by which its places are known. */
 const joins = new WeakMap<ts.SourceFile, Joined>();
@@ -198,8 +210,9 @@ function places(pieces: readonly Piece[], length: number): Pick<Joined, "origin"
     },
   };
 }
-export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
-  const checker = program.getTypeChecker() as Resolver;
+/** (`leave`: the elements that stay as they are, by what `given` calls them.) */
+export function joined(program: ts.Program, entry: ts.SourceFile, leave: ReadonlySet<string> = new Set()): Joined {
+  const checker = program.getTypeChecker() as Resolver, options = program.getCompilerOptions();
 
   // ----- the modules -----
 
@@ -244,7 +257,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     for (const s of f.statements) {
       const m = (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && local(s.moduleSpecifier);
       if (!m) continue;
-      if (clearly(s as ts.ImportDeclaration | ts.ExportDeclaration, checker, () => (read ??= readIn(f))) ?? (left ??= kept(f)).has(s)) enter(m);
+      if (clearly(s as ts.ImportDeclaration | ts.ExportDeclaration, checker, () => (read ??= readIn(f))) ?? (left ??= kept(f, options)).has(s)) enter(m);
       else if (nodeRuns(s as ts.ImportDeclaration | ts.ExportDeclaration) && !quietly(m, new Set(met))) otherwise.add(s);
     }
     files.push(f);
@@ -347,10 +360,13 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     let c = n;
     while (ts.isParenthesizedExpression(c.parent) || ts.isAsExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isSatisfiesExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
     if (!((ts.isCallExpression(c.parent) && c.parent.expression === c) || (ts.isTaggedTemplateExpression(c.parent) && c.parent.tag === c))) return false;
+    return looksAtThis(y, c.parent as ts.CallLikeExpression);
+  };
+  const looksAtThis = (y: ts.Symbol | undefined, call?: ts.CallLikeExpression): boolean => {
     if (!y || assigned.has(y)) return true;
     // (a `this` that a signature of it declares is asked for, where it is not written in the function itself: its type is
     //  written beside it, `const f: (this: A) => void = function () { }`, or an overload declares it)
-    if (checker.getResolvedSignature(c.parent as ts.CallLikeExpression)?.thisParameter || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;
+    if ((call && checker.getResolvedSignature(call)?.thisParameter) || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;
     const d = y.declarations?.find((d) => ts.isFunctionDeclaration(d) ? d.body : ts.isClassDeclaration(d) || ts.isVariableDeclaration(d));
     const f = d && ts.isVariableDeclaration(d) ? d.initializer : d;
     // (a `this` parameter is asked for what it is given; a class's `extends`, its computed names and decorators run where
@@ -377,6 +393,17 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   // ----- the names -----
 
   const taken = new Set<string>(), texts = new Set<string>(), inner = new Map<ts.SourceFile, Set<string>>(), by = new Map<ts.Symbol, Map<ts.SourceFile, Set<string>>>();
+  /** The call that an element stands for, if it does. (A name that comes by an `import type` is no function's.) */
+  const elementOf = (n: ts.Node): ReturnType<typeof callOf> => {
+    const c = isElement(n) ? callOf(n, checker, options) : undefined;
+    return c && pathsOf(c).every(({ first: s }) => !s || !typeOnly(s)) ? replaced(c, (p, called) => {
+      const s = p.first, d = s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s).valueDeclaration : undefined;
+      if (!d || !ts.isSourceFile(d) || !files.includes(d)) return p;
+      const [, name, ...more] = p.names, x = name === undefined ? undefined : member(d, name);
+      return x && !typeOnly(x) && ended(x) && !(called && !more.length && looksAtThis(ended(x))) ? { names: [THROUGH, ...more], first: x } : undefined;
+    }) : undefined;
+  };
+  const pathsOfElement = (n: ts.Node): Path[] => { const c = elementOf(n); return c ? pathsOf(c) : []; };
   /** The bindings for what comes from outside, each once. */
   const imports = new Map<string, Outside & { text: string }>(), keyOf = (o: Outside): string => `${o.module}\n${o.name}`;
   const uses = (s: ts.Symbol, f: ts.SourceFile, as: string): void => { const m = by.get(s) ?? new Map<ts.SourceFile, Set<string>>(); by.set(s, m.set(f, (m.get(f) ?? new Set<string>()).add(as))); };
@@ -384,23 +411,25 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
   for (const f of files) {
     const own = new Set<string>();
     inner.set(f, own);
+    const know = (text: string, s: ts.Symbol | undefined, n: ts.Node): void => {
+      const e = s && ended(s), o = s && !e ? outside(s) : undefined;
+      if (e) uses(e, f, text); else if (o) {
+        const k = keyOf(o), was = imports.get(k);
+        imports.set(k, { ...o, type: o.type && was?.type !== false, text: was?.text ?? (o.name === "*" || o.name === "default" ? text : o.name) });
+      // (a name of an inner scope, or one that nobody here declares: no other may come to be called so)
+      } else if (s?.declarations?.some((d) => d.getSourceFile() === f) && !ts.findAncestor(n, isGlobal)) own.add(text); else taken.add(text);
+    };
     const look = (n: ts.Node): void => {
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return;
       const [, x] = partly(n), y = x && ended(x);
-      if (y) uses(y, f, "a namespace's");
+      if (y) uses(y, f, THROUGH);
       // (an enum's members are names within it)
       if (ts.isEnumMember(n) && (ts.isIdentifier(n.name) || ts.isStringLiteralLike(n.name))) own.add(n.name.text);
       if (ts.isIdentifier(n)) {
         texts.add(n.text);
-        const s = refers(n) ? meant(n) : undefined, e = s && ended(s), o = s && !e ? outside(s) : undefined;
-        if (e) uses(e, f, n.text); else if (o) {
-          const k = keyOf(o), was = imports.get(k);
-          imports.set(k, { ...o, type: o.type && was?.type !== false, text: was?.text ?? (o.name === "*" || o.name === "default" ? n.text : o.name) });
-        } else if (refers(n)) {
-          // (a name of an inner scope, or one that nobody here declares: no other may come to be called so)
-          if (s?.declarations?.some((d) => d.getSourceFile() === f) && !ts.findAncestor(n, isGlobal)) own.add(n.text); else taken.add(n.text);
-        }
+        if (refers(n)) know(n.text, meant(n), n);
       }
+      if (isElement(n)) for (const { names: [text], first } of pathsOfElement(n)) { texts.add(text!); if (first) know(text!, first, n); else taken.add(text!); }
       ts.forEachChild(n, look);
     };
     look(f);
@@ -448,9 +477,23 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (some.length) line(`${some.every((o) => o.type) ? "type " : ""}{ ${some.map((o) => `${o.type && !some.every((x) => x.type) ? "type " : ""}${o.name === outer.get(keyOf(o)) ? o.name : `${/^[\w$]+$/.test(o.name) ? o.name : JSON.stringify(o.name)} as ${outer.get(keyOf(o))}`}`).join(", ")} } from `);
   }
   const told = new Set<string>();
+  let elements = false, within = false, around = "";
+  const given: { file: ts.SourceFile; pos: number; type: string; element: string }[] = [];
   for (const f of files) {
     const patches: { start: number; end: number; text: string }[] = [], patch = (start: number, end: number, text: string): void => { patches.push({ start, end, text }); };
     const visit = (n: ts.Node): void => {
+      if (isElement(n) && !within) {
+        const was = around, c = leave.has(around ||= `${f.fileName}:${n.getStart(f)}`) ? undefined : elementOf(n);
+        if (c && !was) for (const p of unsaid(n)) given.push({ file: f, pos: p.getStart(f), type: typeText(checker, p), element: around });
+        if (c) writeCall(n, c, patch, visit, ({ names: [text, ...more], first }) => [(first && called(first)) ?? text, ...more].join("."));
+        around = was;
+        if (c) return;
+        // (a call has no place between the braces of an element that stays)
+        elements = within = true;
+        ts.forEachChild(n, visit);
+        within = false;
+        return;
+      }
       const [end, x] = partly(n), y = x && called(x);
       if (end && y) { patch(n.getStart(f), end.getEnd(), y); if (ts.isImportTypeNode(n)) n.typeArguments?.forEach(visit); return; }
       if (ts.isIdentifier(n)) {
@@ -520,7 +563,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
     if (ep !== undefined) exported.push(ep);
   }
   return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0),
-    exported, spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
+    exported, elements, given: given.map(({ file, pos, ...g }) => ({ at: where.position(plain.get(file)!, pos) ?? -1, ...g })), options: jsxOptions(options), spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
 
   /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
   function spacesAsValues(s: ts.ImportDeclaration): boolean {

@@ -1,6 +1,6 @@
 // Does a program of several modules do the same as one text, and is everything in it of the same type?
 //
-//     node tests/bundle.ts ENTRY|DIR...        (a folder stands for the programs `*/entry.ts` in it)
+//     node tests/bundle.ts ENTRY|DIR...        (a folder stands for the programs `*/entry.ts` and `*/entry.tsx` in it)
 //
 // The joined text is what the checker reads instead of the modules: a name that went to another thing there would be a
 // wrong answer that nothing else shows.
@@ -11,6 +11,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { joinOf, type Joined } from "../src/bundle.ts";
 import { load, modules, position } from "../src/check.ts";
+import { typeText } from "../src/jsx.ts";
 import { MODULES } from "../src/observe.ts";
 import { javascript } from "../src/translations.ts";
 import "./sparing.ts";
@@ -29,8 +30,7 @@ function* nodesIn(n: ts.Node): Generator<ts.Node> {
 /** Where a type is another in the joined text than in the modules. */
 function typesOf(entry: string, joined: Joined, source: ts.SourceFile, program: ts.Program): string[] {
   const before = modules(entry), a = before.program.getTypeChecker(), b = program.getTypeChecker(), wrong: string[] = [];
-  const flags = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope, own = (t: string): string => t.replace(/import\("[^"]*"\)\./g, "").replace(/[\w$]+/g, (w) => joined.names.get(w) ?? w);
-  const text = (c: ts.TypeChecker, n: ts.Node): string => own(c.typeToString(c.getTypeAtLocation(n), undefined, flags));
+  const text = (c: ts.TypeChecker, n: ts.Node): string => typeText(c, n, joined.names);
   // (by where each stands in its module)
   const at = new Map<string, ts.Node>();
   for (const n of nodesIn(source)) { const s = joined.origin(n.getStart(source)), e = joined.origin(n.getEnd() - 1, true), k = `${s.file.fileName} ${s.pos} ${e.pos} ${n.kind}`; if (!at.has(k)) at.set(k, n); }
@@ -49,7 +49,7 @@ function typesOf(entry: string, joined: Joined, source: ts.SourceFile, program: 
   return wrong;
 }
 
-const entries = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).sort().map((d) => join(p, d, "entry.ts")).filter(existsSync) : [p])).map((p) => resolve(p));
+const entries = process.argv.slice(2).flatMap((p) => (statSync(p).isDirectory() ? readdirSync(p).sort().flatMap((d) => [join(p, d, "entry.ts"), join(p, d, "entry.tsx")]).filter(existsSync) : [p])).map((p) => resolve(p));
 let bad = 0, same = 0, left = 0;
 try {
   for (const entry of entries) {

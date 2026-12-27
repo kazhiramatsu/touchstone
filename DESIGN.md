@@ -82,7 +82,7 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the kernel reads the program it was sent | `TOUCHSTONE_ECHO=1` compares the two, in the tests always |
 | the rules are JavaScript's | read by people, compared with Node |
 | the lowering, what the functions of the library and of Node do (`src/library.ts`, `src/node.ts`) | read by people, compared with Node |
-| that the one text of several modules is the program (`src/bundle.ts`) | `tests/bundle.ts` compares what both do and the type of every expression; `--observe` runs the modules too |
+| that the one text of several modules is the program (`src/bundle.ts`), and the call that an element of JSX stands for (`src/jsx.ts`) | `tests/bundle.ts` compares what both do and the type of every expression; `--observe` runs the modules too |
 | that every place is asked about, for what its type says (`lowerType` in `src/lower.ts` makes the type that is asked for) | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
 | that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
@@ -554,6 +554,13 @@ reads one text.
   run in the order of TypeScript's translation, which leaves out an import of which nothing is used as a value; Node's
   keeps it (`import { type T }`, `import {}`) and runs the module there. Where that module has not run yet and does
   something, which order is the program depends on who translates it, and that has no rule.
+- **An element of JSX is the call that it stands for** (`src/jsx.ts`, 2026-12-28): `<a b={c}>d</a>` is read as
+  `(h("a", { b: c }, "d") as JSX.Element)`, with `h` for what `@jsx`, `jsxFactory` or `reactNamespace` names, by TypeScript's own rules. TypeScript
+  asks an element what `JSX` declares, and neither what `h` takes nor what it gives: here the function's parameters are asked for what
+  stands in the element, and the cast for what the function gives. The text between two tags and the characters by their names (`&amp;`)
+  are what TypeScript makes of them, for it is asked. A function in an element has its parameters' types from what `JSX` says; `satisfies`
+  keeps them, and where one is another type in the call all the same, the element stays. An element that stays has no rule: where a module
+  is imported that nobody here has read (`jsx: "react-jsx"`), where a name of the function is not found, where an accessor is spread there.
 
 ## What tests say
 

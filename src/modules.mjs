@@ -16,7 +16,7 @@ registerHooks({
   },
   load(url, context, next) {
     if (!/\.(ts|mts|tsx)$/.test(url)) return next(url, context);
-    const source = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), { fileName: fileURLToPath(url), compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React } }).outputText;
+    const source = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), { fileName: fileURLToPath(url), compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, ...JSON.parse(process.env.TOUCHSTONE_JSX ?? "{}") } }).outputText;
     return { format: "module", source, shortCircuit: true };
   },
 });

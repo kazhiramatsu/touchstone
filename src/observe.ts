@@ -564,7 +564,7 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
     const out = join(dir, "seen.json"), source = r.file.text, all = joinOf(r.file);
-    const start = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args, out], { encoding: "utf8", timeout, maxBuffer: 1 << 30 });
+    const start = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args, out], { encoding: "utf8", timeout, maxBuffer: 1 << 30, env: { ...process.env, ...(all && { TOUCHSTONE_JSX: JSON.stringify(all.options) }) } });
     const run = (name: string, text: string): ReturnType<typeof spawnSync> => { writeFileSync(join(dir, name), text); return start(join(dir, name)); };
     writeFileSync(join(dir, "recorder.mjs"), RECORDER);
     const p = run("program.mjs", text);

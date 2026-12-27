@@ -18,7 +18,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts", "src/jsx.ts"
 # (Six places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
@@ -733,14 +733,14 @@ MUTANTS = [
     ("a module that only types are taken from runs", U, '      if (still.has(f) && !inert(s, above(s))) patch(', '      if (false) patch('),
     ("a module that runs first reads what another one declares", U, 'return n.text === "undefined" || (d !== undefined && d.getSourceFile() === s.getSourceFile() && (ts.isFunctionDeclaration(d) || d.end <= s.pos));', 'return true;'),
     ("what Node runs and TypeScript does not is left to TypeScript", U, '      if (otherwise.has(s)) { patch(', '      if (false) { patch('),
-    ("an import of which only types are used stays", U, "uses.includes(true) || (uses.includes(undefined) ? undefined : false)", "uses.includes(true) || (uses.includes(undefined) ? undefined : true)"),
+    ("an import of which only types are used stays", U, "ts.LanguageVariant.JSX ? undefined : false)", "ts.LanguageVariant.JSX ? undefined : true)"),
     ("a name in what is only declared is read", U, ".some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)", ".some(() => false)"),
     ("another variable of the name reads what is imported", U, "checker.getSymbolAtLocation(u) !== is ? false : ", ""),
     ("what a class implements is read", U, "(ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ImplementsKeyword) || ", ""),
     ("a value came by what brought the first of all", P, "    while (of[a + SINCE]! > i) a = of[a + BEFORE]! * ARRIVAL;\n", "    while (of[a + SINCE]! > 0) a = of[a + BEFORE]! * ARRIVAL;\n"),
     ("a test of a property comes out for a value both ways or neither", P, "this.asking(`${t[0]} ${truth} ${", "this.asking(`${t[0]} ${"),
     ("what was found out of two numbers is told the other way round", P, "return (covered[i + 1]! & 1) === 1;", "return (covered[i + 1]! & 1) === 0;"),
-    ("what Node runs is TypeScript's", U, "      if (clearly(s as ts.ImportDeclaration | ts.ExportDeclaration, checker, () => (read ??= readIn(f))) ?? (left ??= kept(f)).has(s)) enter(m);", "      if (nodeRuns(s as ts.ImportDeclaration | ts.ExportDeclaration)) enter(m);"),
+    ("what Node runs is TypeScript's", U, "      if (clearly(s as ts.ImportDeclaration | ts.ExportDeclaration, checker, () => (read ??= readIn(f))) ?? (left ??= kept(f, options)).has(s)) enter(m);", "      if (nodeRuns(s as ts.ImportDeclaration | ts.ExportDeclaration)) enter(m);"),
     ("a module that Node runs is quiet", U, "!quietly(m, new Set(met))", "false"),
     ("an enum makes nothing that anyone could see", U, "if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));", "if (ts.isEnumDeclaration(s)) return true;"),
     ("an enum runs code", U, "if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));", "if (ts.isEnumDeclaration(s)) return false;"),
@@ -807,7 +807,7 @@ MUTANTS = [
     ("Symbol has no iterator", T, 'new Set([...ownSymbols, "iterator"])', 'new Set([...ownSymbols])'),
     ("a declaration that takes its value apart runs nothing", U, 'declarations.every((d) => ts.isIdentifier(d.name) && (!d.initializer', 'declarations.every((d) => (!d.initializer'),
     ("`{ x }` reads nothing", U, 'ts.isShorthandPropertyAssignment(p) ? read(p.name) : ', ''),
-    ("a `this` that a signature declares is not asked for", U, '    if (checker.getResolvedSignature(c.parent as ts.CallLikeExpression)?.thisParameter || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;\n', ''),
+    ("a `this` that a signature declares is not asked for", U, '    if ((call && checker.getResolvedSignature(call)?.thisParameter) || checker.getSignaturesOfType(checker.getTypeOfSymbol(y), ts.SignatureKind.Call).some((g) => g.thisParameter)) return true;\n', ''),
     ("what TypeScript keeps of an import is known by its module alone", U, 'left[0] && same(s, left[0])', 'left[0] && (s.moduleSpecifier as ts.StringLiteral | undefined)?.text === (left[0].moduleSpecifier as ts.StringLiteral).text'),
     ("a test before its class is written as any other", W, 'const early = all.some((c) => !after(place.node, c, calls))', 'const early = false'),
     ("a function declaration runs where it stands", W, '      return by !== undefined && by.every((r) => inside(r, m) || after(r, c, calls, seen));', '      void by;'),
@@ -2400,6 +2400,32 @@ MUTANTS = [
     ("what a type says of every name is anything", P, 'const { hasAny, vals } = i === undefined ? { hasAny: true, vals: [] } : this.t.inhabitOf(i);', 'const { hasAny, vals } = { hasAny: true, vals: [] as AVal[] };'),
     ("an intersection tells of no names", T, '        : t[0] === "inter" ? t[1].flatMap((u) => go(fuel - 1, u)) : [];', '        : [];'),
     ("an object is asked for less than it may have", P, '...(a[0] === "obj" && !ix.apart.get(v)?.has(k) ? lookup(fieldsOf(v), OTHER) : [])', '...[]'),
+    # (elements, `<a b={c}>d</a>`)
+    ("an attribute without a value is undefined", X, '`${key}true`', '`${key}undefined`'),
+    ("the lines between two tags stay as they are written", X, 'const t = literalOf(f.text.slice(x.pos, x.end), false);', 'const t = JSON.stringify(f.text.slice(x.pos, x.end));'),
+    ("a character in an attribute has no name", X, '${literalOf(is.getText(f), true)}', '${JSON.stringify(is.text)}'),
+    ("an element without attributes gives an empty object", X, ': ", null"}${last}', ': ", {}"}${last}'),
+    ("what an element gives is what the function says, and nobody asks what `JSX` does", X, 'const type = jsx && has("Element") && {', 'const type = false as boolean && jsx && has("Element") && {'),
+    ("a function in an attribute has its parameter's type from nowhere", X, 'if (ts.isJsxFragment(n) || unsaid(openingOf(n).attributes).next().done) return plain;', 'if (ts.isJsxFragment(n) || unsaid(openingOf(n).attributes)) return plain;'),
+    ("a function in an element has its parameter's type from what the call says of it", C, 'for (const g of others) leave.add(g.element);\n    if (others.length) continue;', ''),
+    ("of two functions that a module names for its elements the last counts", X, 'all.at(what === "jsx" || what === "jsxfrag" ? 0 : -1)', 'all.at(-1)'),
+    ("of two that a module says of its elements' translation the first counts", X, 'all.at(what === "jsx" || what === "jsxfrag" ? 0 : -1)', 'all.at(0)'),
+    ("an element that an import of TypeScript's translates is a call of the function here", X, '(outer && runtime !== "classic")', 'false'),
+    ("an accessor in what is spread there is read", X, '  if (!ts.isJsxFragment(n) && openingOf(n).attributes.properties.some((a) => ts.isJsxSpreadAttribute(a) && ts.isObjectLiteralExpression(a.expression) && a.expression.properties.some(ts.isAccessor))) return undefined;\n', ''),
+    ("another `JSX` than every module's says what an element is", X, '  if (!space && all && finder.resolveName("JSX", n, ts.SymbolFlags.Namespace, false) !== all) return undefined;', '  '),
+    ("a fragment is an element of nothing", X, '${begin}${name(c.fragment!)}, null', '${begin}null, null'),
+    ("what is spread between two tags is one", X, '`, ${x.dotDotDotToken ? "..." : ""}`', '", "'),
+    ("a name with a `:` is its first part", X, '`${a.name.namespace.text}:${a.name.name.text}`', 'a.name.namespace.text'),
+    ("the function of the elements has the same name in every module", U, 'if (isElement(n)) for (const { names: [text], first } of pathsOfElement(n))', 'if (isElement(n)) for (const { names: [text], first } of [] as Path[])'),
+    ("a function that an element stands for is called without the namespace that it looks at", U, ' && !(called && !more.length && looksAtThis(ended(x)))', ''),
+    ("the function that a namespace gives an element may have a name that is another thing's in there", U, '{ names: [THROUGH, ...more], first: x }', '{ names: [name!, ...more], first: x }'),
+    ("a module that is only there for an element is there for its types", U, ' || s.getSourceFile().languageVariant === ts.LanguageVariant.JSX ?', ' ?'),
+    ("a call stands between the braces of an element that stays", U, 'elements = within = true;', 'elements = true;'),
+    ("a module without elements is read as one with them", C, 'all.elements ? ts.ScriptKind.TSX : ts.ScriptKind.TS', 'ts.ScriptKind.TSX'),
+    ("a module `./x.tsx` is not found", C, '  jsx: ts.JsxEmit.React,\n', ''),
+    ("the project says nothing of the function that elements stand for", C, '  "jsx", "jsxFactory", ', '  "jsx", '),
+    ("of one file the places have its name", C, 'join && join.files.length > 1 ?', 'join ?'),
+    ("Node runs the modules with another function for the elements", O, 'TOUCHSTONE_JSX: JSON.stringify(all.options)', 'TOUCHSTONE_JSX: "{}"'),
 ]
 
 
