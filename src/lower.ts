@@ -7841,11 +7841,12 @@ class Lowering {
     const give = (q: number, ...there: number[]): void => { this.emit(["copy", d, there.reduce((v, t) => where(out, v, t), q)], e); };
     this.emit(["assume", d, raw, ["made", "outside"], false], e);
     const theirs = test(raw, ["made", "outside"], true), kept = this.temp(e);
-    const literal = test(o, ["made", "literal"], true), fn = test(o, ["made", "function"], true), array = test(test(test(o, ["arr"], true), ["made", "outside"], false), ["made", "numbers"], false);
+    const literal = test(o, ["made", "literal"], true), fn = test(test(o, ["made", "function"], true), ["made", "library"], false), array = test(test(test(o, ["arr"], true), ["made", "outside"], false), ["made", "numbers"], false);
     // (of undefined and null nothing is read)
     const rest = test(test(test(test(test(o, ["made", "literal"], false), ["made", "function"], false), ["arr"], false), ["typeof", "undefined"], false), ["same", this.nullVal(e)], false);
     for (const m of ["outside", "numbers"] as const) this.emit(["assume", rest, test(o, ["arr"], true), ["made", m], true], e);
-    const by = [rest, test(kept, ["made", "outside"], true)];
+    // (and what a function of the library's has that no other has: `String.fromCharCode`)
+    const by = [rest, test(test(o, ["made", "function"], true), ["made", "library"], true), test(kept, ["made", "outside"], true)];
     for (const q of [literal, fn, array]) {
       this.emit(["values", kept, q], e);
       if (this.accessors.size) { const f = this.temp(e); this.emit(["accessor", f, q, null, true], e); by.push(f); }
@@ -7884,7 +7885,7 @@ class Lowering {
       const own = o.temp(), literal = o.temp(), other = o.temp();
       o.emit(["assume", literal, self, ["made", "literal"], true]);
       o.emit(["own", own, literal, "toString"]);
-      o.emit(["call", d, own, self, []]);
+      o.emit(["call", d, own, literal, []]);
       o.emit(["assume", other, self, ["made", "literal"], false]);
       o.emit(["callm", d, other, "toString", []]);
     });
