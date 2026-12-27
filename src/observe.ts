@@ -19,7 +19,7 @@ import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
-import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
+import { KNOWN_PATHS, STANDING, nodeCalls, oneName, BIGINT_STATS, nodeClasses } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
@@ -103,13 +103,14 @@ function native(name, p) {
   }
 }
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
-for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()]) native(${JSON.stringify(EACH)}, proto(it));
+for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator](), "".matchAll(/a/g)]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const generatorProto = proto(proto((function* () { })()));
 native(${JSON.stringify(GENERATOR)}, generatorProto);
 const asyncGeneratorProto = proto(proto((async function* () { })()));
 native(${JSON.stringify(ASYNC_GENERATOR)}, asyncGeneratorProto);
 const standing = ${STANDING};
+for (const path of ${JSON.stringify([...nodeClasses.keys()].filter((k) => !nodeClasses.get(k)!.hidden))}) { const c = standing(path); if (typeof c === "function") { setOf(classes, c, path); setOf(library, c.prototype, path); native(path, c.prototype); } }
 for (const path of ${JSON.stringify(LIBRARY_FUNCTIONS)}) { const f = standing(path); if (typeof f === "function" && !hasOf(fns, f)) setOf(fns, f, path); }
 const seen = Object.create(null), many = Object.create(null), file = process.argv[2];
 const kept = [], known = new WeakSet(), whole = new WeakSet(), met = new WeakSet(), knownTo = bound(WeakSet.prototype.has), know = bound(WeakSet.prototype.add);
@@ -177,7 +178,8 @@ function passes(v, ways) {
     if (k === "typeof") return typeof v === x;
     if (k === "arr") return isArray(v);
     if (k === "has") return odd || hasIn(thing ? v : proto(v), x);
-    if (odd) return true;
+    // (a proxy is something from outside for the checker, and no instance; to ask it would run its traps)
+    if (odd) return false;
     for (let p = thing ? proto(v) : null; p !== null; p = proto(p)) if (hasOf(protos, p) && splitOf(getOf(protos, p), " ")[0] === x) return true;
     return false;
   };
@@ -577,13 +579,14 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
 }
 
 /** The functions of the library's by the names that a run has for them. */
-const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...[...libraryClasses].flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name}.${k}`))]);
+const ALL_CLASSES = [...libraryClasses, ...nodeClasses];
+const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...ALL_CLASSES.flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name === BIGINT_STATS ? "node:fs.Stats" : name}.${k}`))]);
 /** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function of the
  *  library's, whoever has it there. */
-const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["step"], ...[...libraryClasses.keys()].map((name): Sight => ["inst", name]), ...[...THEIR_FUNCTIONS].map((name): Sight => ["fn", name])];
+const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["step"], ...ALL_CLASSES.map(([name]): Sight => ["inst", name]), ...[...THEIR_FUNCTIONS].map((name): Sight => ["fn", name])];
 /** And one of the library's own things. Code from outside hands them to nobody, so whatever may be one the certificate has to say it
  *  of: what the program puts there changes what others find. */
-const SHARED: Sight[] = [...OUTSIDE, ["theirs"], ...[...libraryClasses.keys()].flatMap((name): Sight[] => [["cls", name], ["proto", name]])];
+const SHARED: Sight[] = [...OUTSIDE, ["theirs"], ...ALL_CLASSES.flatMap(([name]): Sight[] => [["cls", name], ["proto", name]])];
 
 /** The certificate's values as a run may show them. */
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
@@ -593,7 +596,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   for (const [c, of] of l.copies) classes.set(c, classes.get(of)!);
   // (what several methods of a class of the library's do alike is written once, and a run names the one that it saw)
   const alike = new Map<number, Sight[]>();
-  for (const c of p.classes) if (c.library) for (const [k, kind, f] of c.members) if (kind === "method" && f !== null) push(alike, f, [["fn", `${c.name}.${k}`]]);
+  for (const c of p.classes) if (c.library) for (const [k, kind, f] of c.members) if (kind === "method" && f !== null) push(alike, f, [["fn", `${c.name === BIGINT_STATS ? "node:fs.Stats" : c.name}.${k}`]]);
   const { vals, sets, links } = proof.cert, linked = new Map(links.map(([v, s]) => [String(vals[v]), sets[s]!.map((w) => vals[w]!)]));
   const made = (v: AVal): Sight[] => {
     switch (v[0]) {
@@ -612,14 +615,16 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (v[0] === "obj") return l.library.has(f) ? [["step"], ["outside"]] : l.makers.get(node) === "obj" || l.argumentsAt.has(node) ? [["obj", at]] : [["outside"]];
         if (v[0] === "arr") return ts.isArrayLiteralExpression(node) ? [["arr", at]] : [["arr", at], ["arr", "?"]];
         const own = classes.get(v[1]), name = p.classes[v[1]]!.name;
-        // (a cloned collection, or an error, may be inside the result, or come from a call of structuredClone by another name:
+        if (name === BIGINT_STATS) return [["outside"]];
+        // (a cloned collection, an error, or a Node built-in instance may be inside an array/result, or come from another name:
         //  then no expression names the new instance)
-        if (own === undefined && (CLONED_CLASSES.includes(name) || ERRORS.includes(name)) && !ts.isNewExpression(node)) return [["inst", name], ["inst", `${name} ${at}`]];
+        if (own === undefined && (name === "ArrayBuffer" || name === "SharedArrayBuffer" || nodeClasses.has(name) || ((CLONED_CLASSES.includes(name) || ERRORS.includes(name)) && !ts.isNewExpression(node)))) return [["inst", name], ["inst", `${name} ${at}`]];
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
+      case "nums": return [["nums"]];
       // (an array, or an iterator, of the library's own)
       case "outside": case "typed": return OUTSIDE;
       case "shared": return SHARED;
@@ -698,7 +703,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && libraryClasses.has(h[1])) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && (libraryClasses.has(h[1]) || nodeClasses.has(h[1]))) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

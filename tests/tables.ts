@@ -56,7 +56,7 @@ const VALUES: [AVal, () => unknown][] = [
   [["proto", 0], () => A.prototype], [["proto", 1], () => B.prototype], [["proto", 2], () => C.prototype], [["proto", 3], () => D.prototype], [["proto", 4], () => E.prototype],
   [["obj", 0], () => ({})], [["obj", 0, 1], () => ({ q: 1 })],
   [["arr", 0], () => []], [["arr", 0], () => [1, "x"]], [["arr", 0, 2], () => [1, "x"]], [["arr", 0], () => [, 1]],
-  [["nums"], () => new Int32Array([3, 1, 2])], [["nums"], () => new Float64Array(0)], [["nums"], () => Buffer.from("ab")], [["nums"], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
+  [["nums", 0], () => new Int32Array([3, 1, 2])], [["nums", 0], () => new Float64Array(0)], [["nums", 0], () => Buffer.from("ab")], [["nums", 0], () => new Uint8ClampedArray(new SharedArrayBuffer(4))],
   ...([() => JSON.parse('{"a":[1,{"b":2}],"length":3}'), () => JSON.parse("[1,[2],null]"), () => new Error("e"), () => /a(b)?/g, () => /x/y.exec("x"), () => "a".trim, () => [].push, () => ({}).toString, () => [1].entries(), () => "ab"[Symbol.iterator](), () => new Map([[1, 2]]).values(), () => "ab".matchAll(/./g), () => [].values, () => "a".at] as (() => unknown)[]).map((v): [AVal, () => unknown] => [["outside"], v]),
   ...([Object, Function, Array, String, Number, Symbol, Map, Promise, Object.prototype, Function.prototype, Array.prototype, String.prototype, Number.prototype, Date.prototype, Error.prototype, Promise.prototype, Map.prototype, up([].values()), up(up([].values())), up(some.prototype), Math, JSON, Reflect] as unknown[]).map((v): [AVal, () => unknown] => [["shared"], () => v]),
 ];
@@ -89,9 +89,9 @@ function reads(a: AVal, k: string, v: unknown, own: unknown): boolean {
   const read = t.read(a, k), m = method(a, k);
   return read === "unknown" || (read === "absent" ? v === undefined : read === "num" ? typeof v === "number" : read === "size" ? v === undefined || typeof v === "number" : read === "plain" || read === "static" ? foreign(v) || theirs(a, k, v) :
     read === "library" ? v === undefined || (foreign(v) && typeof v === "function") || theirs(a, k, v) : read === "made" ? v === CLASSES[a[1] as number] : read === "proto" ? v === CLASSES[a[1] as number]?.prototype :
-    read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : a[0] === "arr" ? v === own && isPrim(v) && namesElement(k) : v === itsPrototype) :
+    read === "born" ? (a[0] === "obj" ? v === own && isPrim(v) && k === "q" : a[0] === "arr" ? v === own && isPrim(v) && namesElement(k) : a[0] === "nums" ? k === "buffer" && (v instanceof ArrayBuffer || v instanceof SharedArrayBuffer) : v === itsPrototype) :
     read === "member" ? (m !== undefined && v === FNS[m]![0]) :
-    read === "own" ? v === undefined || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
+    read === "own" ? v === undefined || (a[0] === "nums" && k === "parent" && (v instanceof ArrayBuffer || v instanceof SharedArrayBuffer)) || v === own && isPrim(v) && (a[0] === "arr" ? namesElement(k) : ["f", "q"].includes(k)) : false);
 }
 
 process.noDeprecation = true;                               // (`Buffer.from("a").constructor("b")`)
@@ -124,7 +124,7 @@ for (const [a, make] of VALUES) {
       if (a[0] === "proto" || a[0] === "fn" || a[0] === "outside") { if (was) define(o, key, was); else delete o[key]; }
       // (an array's length is no object's, and `(5).__proto__ = x` does nothing without a word. The name of a function or a class
       //  is said to be there once it has been stored, which throws)
-      const ok = store === "field" ? w === kept || (a[0] === "fn" || a[0] === "cls") && w === THREW : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : store === "out" || w !== kept;
+      const ok = store === "field" ? w === kept || (a[0] === "fn" || a[0] === "cls" || (a[0] === "nums" && k === "parent")) && w === THREW : store === "length" ? w === THREW : store === "flat" ? w === THREW || (read === "size" ? w === undefined || typeof w === "number" : read === "plain" && isPrim(w)) : store === "out" || w !== kept;
       if (!ok) say(`storing .${k} on ${of}`, store, w);
     }
     // what is looked for in another prototype, once it has been given one (what has no rule in it nobody reads)

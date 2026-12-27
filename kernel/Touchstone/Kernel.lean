@@ -36,8 +36,8 @@ inductive AVal where
   | inst (c : ClassId) (s : Nat)
   | proto (c : ClassId)
   | obj (sh : ShapeId) (s : Nat)
-  | arr (len : Nat) (s : Nat)
-  | nums
+  | arr (len : Nat) (sh : ShapeId) (s : Nat)
+  | nums (s : Nat)
   | outside
   | typed (tid : TypeId)
   | shared
@@ -93,8 +93,8 @@ def sort : AVal → VSort
   | inst c _ => .inst c
   | proto c => .proto c
   | obj sh _ => .obj sh
-  | arr len _ => .arr len
-  | nums => .nums
+  | arr len sh _ => .arr len sh
+  | nums _ => .nums
   | outside => .outside
   | typed tid => .typed tid
   | shared => .shared
@@ -185,7 +185,7 @@ def bitwise (op : Bitwise) (a b : AVal) : AVal :=
 /-- Does indexing array `a` by constant numeric index `j` definitely hit an initial element `k < len`? -/
 def arrHit (a j : AVal) : Option Key :=
   match a, j with
-  | .arr len _, .const q => if q.kind = .num && isIndexBelow q.text len then some q.text else none
+  | .arr len _ _, .const q => if q.kind = .num && isIndexBelow q.text len then some q.text else none
   | _, _ => none
 
 end AVal
@@ -715,7 +715,11 @@ def callAll (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : 
   (ys.map (·.1)).eraseDups.all fun y => entered p c x y f e ((ys.filter (·.1 == y)).map (·.2)) args d
 
 /-- What the program made among these has gone out to code from outside. (The library's functions are taken for such.) -/
-def goneOut (p : Program) (c : Cert) (S : List AVal) : Bool := sub (S.filter fun a => !a.sort.plain) (c.outs p)
+def goneOut (p : Program) (c : Cert) (S : List AVal) : Bool :=
+  sub (S.filter fun a => !a.sort.plain) (c.outs p) &&
+  S.all fun a => a.sort != .nums ||
+    (sub ((c.fieldOf a "buffer").filter fun b => !b.sort.plain) (c.outs p) &&
+     sub ((c.fieldOf a "parent").filter fun b => !b.sort.plain) (c.outs p))
 
 /-- So has what the call hands over. -/
 def argsOut (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
@@ -847,7 +851,7 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
       anyOk p c b w (c.seen p x d) && callsAny p c x n (gettersOf p c) a b w ⟨[], none⟩ (some d)
   else match a with
     | .typed tid => everyValue c a (sub · (c.seen p x d)) && sub (typedAnyReadVals p c tid w) (c.seen p x d)
-    | _ => (!a.sort.isArr || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
+    | _ => (!(a.sort.isArr || a.sort == .nums) || everyValue c a (sub · (c.seen p x d))) && (a.sort != .nums || sub (c.comes p) (c.seen p x d)) &&
         sub (answer p c a) (c.seen p x d)
 
 /-- The array takes these under a name that is a text of which nobody knows more: an element's, its length, or another. -/
@@ -868,10 +872,10 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else [])
   else match a.sort with
     | .undef | .null | .prim _ => true
-    | .nums => sub (c.seen p x s) flatVals
+    | .nums => sub (c.seen p x s) flatVals && (!maySpell w "parent" || sub (c.seen p x s) (c.fieldOf a "parent"))
     | .outside => sub (c.seen p x s) (c.outs p)
     | .typed _ => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
-    | .arr _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
+    | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
 /-- Reads under such a name of each of these objects, as `getAnyOk` has it of one. What many of them find is gone through once,
@@ -900,7 +904,11 @@ def invokeRest (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) 
   | .throws => true
   | .prim => argsOut p c x args && gives p c x (givenVals k) d
   | .self => gives p c x [b] d
-  | .nums => argsOut p c x args && gives p c x [.nums] d
+  | .nums =>
+      let r := AVal.nums (c.siteAt x (n.getD 0))
+      argsOut p c x args && gives p c x [r] d && sub (c.fieldOf a "buffer") (c.fieldOf r "buffer") &&
+      sub (c.fieldOf a "parent") (c.fieldOf r "parent") && sub (c.fieldOf a "\uE001slice") (c.fieldOf r "\uE001slice") &&
+      sub foreignVals (c.fieldOf r "buffer") && sub foreignVals (c.fieldOf r "parent")
   | .plain => argsOut p c x args && gives p c x (answer p c a) d
   | .out => handedOk p c x b args d
   | .typedCall =>
@@ -1050,10 +1058,10 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | .cls r => decide (p.parent q = some r)
           | _ => false
   | .obj d sh => (c.seen p x d).contains (.obj sh (c.siteAt x n))
-  | .arr d len => (c.seen p x d).contains (.arr len (c.siteAt x n))
+  | .arr d len sh => (c.seen p x d).contains (.arr len sh (c.siteAt x n))
   | .outside d => sub (c.outs p) (c.seen p x d)
   | .typed d tid => sub (inhabit p c tid) (c.seen p x d)
-  | .nums d => (c.seen p x d).contains .nums
+  | .nums d => (c.seen p x d).contains (.nums (c.siteAt x n))
   | .lib d args => args.all (fun s => goneOut p c (c.seen p x s) && (!(c.seen p x s).contains .shared || (c.seen p x d).contains .shared)) &&
       sub (c.comes p) (c.seen p x d)
   | .copy d s => sub (c.seen p x s) (c.seen p x d)
@@ -1089,7 +1097,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .define o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) && (!a.sort.isTyped || sub (c.seen p x s) (c.fieldOf a k)) else
       definesOn p a.sort k && sub (c.seen p x s) (c.fieldOf a k) &&
       match a.sort with
-      | .arr len => !namesElement k || isIndexBelow k len || (c.deletedOf a).contains none
+      | .arr len _ => !namesElement k || isIndexBelow k len || (c.deletedOf a).contains none
       | _ => true
   | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
@@ -1297,10 +1305,10 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       | .typed tid' => subTy p tid' tid
       | _ => false
   | .arr elem =>
-      (match a with | .arr _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (match a with | .arr _ _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
       everyIndex c a (·.all (ok · elem))
   | .tuple elems rest =>
-      (match a with | .arr _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (match a with | .arr _ _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
       (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)).all (fun w =>
         elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
       ((c.fieldsOf a).all fun (k, S) =>
@@ -1375,7 +1383,7 @@ def cannotBe (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List AVa
     | .union ts => ts.all (cannotBe p c all n a ·)
     | .inter ts => ts.any (cannotBe p c all n a ·)
     | .obj _ _ => a == .undef || a == .null
-    | .arr _ | .tuple _ _ => match a with | .arr _ _ | .typed _ => false | _ => true
+    | .arr _ | .tuple _ _ => match a with | .arr _ _ _ | .typed _ => false | _ => true
     | _ => !allowedStep p c all (fun _ _ => true) tid a
 
 /-- What the goals come to: all pairs of a value and a type that one leads to from another, without those that something speaks
@@ -1433,7 +1441,7 @@ def Args.reads (a : Args) : List PlaceId := a.fixed ++ a.more.toList
 
 /-- Places read by an instruction. -/
 def Instr.reads : Instr → List PlaceId
-  | .prim _ _ | .const _ _ | .undef _ | .null _ | .fn _ _ | .obj _ _ | .arr _ _ | .outside _ | .typed _ _ | .nums _ | .home _ _ | .catch _ | .norule _ => []
+  | .prim _ _ | .const _ _ | .undef _ | .null _ | .fn _ _ | .obj _ _ | .arr _ _ _ | .outside _ | .typed _ _ | .nums _ | .home _ _ | .catch _ | .norule _ => []
   | .op _ args _ | .lib _ args => args
   | .bitwise _ x y _ => [x, y]
   | .update _ o _ y _ => [o, y]
@@ -1453,7 +1461,7 @@ def Instr.reads : Instr → List PlaceId
 /-- Place written by an instruction, if any. -/
 def Instr.write? : Instr → Option PlaceId
   | .prim d _ | .const d _ | .undef d | .null d | .op d _ _ | .bitwise d _ _ _ | .update d _ _ _ _ | .fn d _
-  | .cls d _ _ | .obj d _ | .arr d _ | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
+  | .cls d _ _ | .obj d _ | .arr d _ _ | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
   | .get d _ _ | .own d _ _ | .accessor d _ _ _ | .protoOf d _ | .home d _ | .target d _ | .getSuper d _ _ _
   | .index d _ _ _ | .elem d _ | .values d _ | .call d _ _ _ | .callm d _ _ _ | .callSuper d _ _ _ _ | .new d _ _
   | .catch d => some d

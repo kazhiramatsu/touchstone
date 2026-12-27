@@ -47,9 +47,9 @@ inductive Value where
   /-- the prototype of the instances of that evaluation's class value -/
   | proto (c : ClassId) (i : Nat)
   | obj (sh : ShapeId) (a : Act) (n j : Nat)
-  | arr (len : Nat) (a : Act) (n j : Nat)
+  | arr (len : Nat) (sh : ShapeId) (a : Act) (n j : Nat)
   /-- an array of numbers of the library's -/
-  | nums (i : Nat)
+  | nums (a : Act) (n j : Nat)
   /-- an object or a function of the library or of data that came in: it refers to nothing the program made -/
   | outside (i : Nat)
   /-- an external object constrained only by contract `tid` -/
@@ -80,8 +80,8 @@ def sort : Value → VSort
   | inst c _ _ _ _ => .inst c
   | proto c _ => .proto c
   | obj sh _ _ _ => .obj sh
-  | arr len _ _ _ => .arr len
-  | nums _ => .nums
+  | arr len sh _ _ _ => .arr len sh
+  | nums _ _ _ => .nums
   | outside _ => .outside
   | typed tid _ => .typed tid
   | shared _ => .shared
@@ -195,7 +195,7 @@ def matchesInhabit (v : Value) : Inhabit → Prop
 /-- Does indexing an array of sort `s` by concrete value `x` definitely hit an initial element `k < len`? -/
 def arrHit (s : VSort) (x : Value) : Option Key :=
   match s, x with
-  | .arr len, .prim q => if q.kind = .num && isIndexBelow q.text len then some q.text else none
+  | .arr len _, .prim q => if q.kind = .num && isIndexBelow q.text len then some q.text else none
   | _, _ => none
 
 end Value
@@ -303,7 +303,7 @@ inductive May (p : Program) : Fact → Prop where
   | clsUnknown {a n d c s v} : May p (runs a) → p.instr a.fn n = some (.cls d c (some s)) → May p (p.holds a s v) →
       (∀ q i, p.parent c = some q → v ≠ .cls q i) → May p unknown
   | obj {a n d sh j} : May p (runs a) → p.instr a.fn n = some (.obj d sh) → May p (p.holds a d (.obj sh a n j))
-  | arr {a n d len j} : May p (runs a) → p.instr a.fn n = some (.arr d len) → May p (p.holds a d (.arr len a n j))
+  | arr {a n d len sh j} : May p (runs a) → p.instr a.fn n = some (.arr d len sh) → May p (p.holds a d (.arr len sh a n j))
   /-- something that the library makes, or has: its own, or what has gone out before -/
   | outside {a n d v} : May p (runs a) → p.instr a.fn n = some (.outside d) → v.foreign = true → May p (p.holds a d v)
   | outsideBack {a n d v} : May p (runs a) → p.instr a.fn n = some (.outside d) → May p (.stands .main p.out v) →
@@ -313,11 +313,13 @@ inductive May (p : Program) : Fact → Prop where
       h ∈ (inhabitOf p tid).2 → v.matchesInhabit h → May p (p.holds a d v)
   | typedAny {a n d tid v} : May p (runs a) → p.instr a.fn n = some (.typed d tid) →
       (inhabitOf p tid).1 = true → May p (comes v) → May p (p.holds a d v)
-  | nums {a n d i} : May p (runs a) → p.instr a.fn n = some (.nums d) → May p (p.holds a d (.nums i))
+  | nums {a n d j} : May p (runs a) → p.instr a.fn n = some (.nums d) → May p (p.holds a d (.nums a n j))
   | lib {a n d args v} : May p (runs a) → p.instr a.fn n = some (.lib d args) → May p (comes v) → May p (p.holds a d v)
   /-- what the library is handed that the program made is code from outside's from then on -/
   | libHands {a n d args x w} : May p (runs a) → p.instr a.fn n = some (.lib d args) → x ∈ args →
       May p (p.holds a x w) → w.plain = false → May p (gone w)
+  | libHandsNumsBuf {a n d args x v k w} : May p (runs a) → p.instr a.fn n = some (.lib d args) → x ∈ args →
+      May p (p.holds a x v) → v.sort = .nums → (k = "buffer" ∨ k = "parent") → May p (field v k w) → w.plain = false → May p (gone w)
   /-- it may give back one of its own -/
   | libShared {a n d args x w} : May p (runs a) → p.instr a.fn n = some (.lib d args) → x ∈ args →
       May p (p.holds a x w) → w.sort = .shared → May p (p.holds a d w)
@@ -496,8 +498,8 @@ inductive May (p : Program) : Fact → Prop where
   | deleteArrSetIndexKey {a n o i s ib v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .key →
       x.spells k = true → (namesElement k = true ∨ k = "length") → May p (deleted v none)
-  | deleteArrDefine {a n o k s v len} : May p (runs a) → p.instr a.fn n = some (.define o k s) →
-      May p (p.holds a o v) → v.sort = .arr len → namesElement k = true → isIndexBelow k len = false →
+  | deleteArrDefine {a n o k s v len sh} : May p (runs a) → p.instr a.fn n = some (.define o k s) →
+      May p (p.holds a o v) → v.sort = .arr len sh → namesElement k = true → isIndexBelow k len = false →
       May p (deleted v none)
   | deleteArrDefineIndex {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → May p (deleted v none)
@@ -933,8 +935,14 @@ inductive May (p : Program) : Fact → Prop where
       w.givenBy k = true → May p (p.holds a d w)
   | invokeSelf {a n o s k args d} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .self →
       May p (p.holds a d s)
-  | invokeNums {a n o s k args d i} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
-      May p (p.holds a d (.nums i))
+  | invokeNums {a n o s k args d j} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
+      May p (p.holds a d (.nums a (n.getD 0) j))
+  | invokeNumsBuf {a n o s k args d j k' w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
+      (k' = "buffer" ∨ k' = "parent") → May p (field o k' w) → May p (field (.nums a (n.getD 0) j) k' w)
+  | invokeNumsSlice {a n o s k args d j w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
+      May p (field o "\uE001slice" w) → May p (field (.nums a (n.getD 0) j) "\uE001slice" w)
+  | invokeNumsForeign {a n o s k args d j k' w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
+      (k' = "buffer" ∨ k' = "parent") → w.foreign = true → May p (field (.nums a (n.getD 0) j) k' w)
   | invokePlain {a n o s k args d w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .plain →
       w.foreign = true → May p (p.holds a d w)
   /-- (the prototype of all iterators is an iterator, and gives itself) -/
@@ -944,9 +952,15 @@ inductive May (p : Program) : Fact → Prop where
   | invokeHands {a n o s k args d x w} : May p (invoke a n o s k args d) →
       invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → x ∈ args.fixed → May p (p.holds a x w) →
       w.plain = false → May p (gone w)
+  | invokeHandsNumsBuf {a n o s k args d x v k' w} : May p (invoke a n o s k args d) →
+      invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → x ∈ args.fixed → May p (p.holds a x v) →
+      v.sort = .nums → (k' = "buffer" ∨ k' = "parent") → May p (field v k' w) → w.plain = false → May p (gone w)
   | invokeHandsMore {a n o s k args d m u k' w} : May p (invoke a n o s k args d) →
       invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → args.more = some m → May p (p.holds a m u) →
       May p (field u k' w) → w.plain = false → May p (gone w)
+  | invokeHandsMoreNumsBuf {a n o s k args d m u k' v kf w} : May p (invoke a n o s k args d) →
+      invokeOf p o.sort k = .prim ∨ invokeOf p o.sort k = .nums ∨ invokeOf p o.sort k = .plain → args.more = some m → May p (p.holds a m u) →
+      May p (field u k' v) → v.sort = .nums → (kf = "buffer" ∨ kf = "parent") → May p (field v kf w) → w.plain = false → May p (gone w)
   | invokeOut {a n o s k args d} : May p (invoke a n o s k args d) → invokeOf p o.sort k = .out →
       May p (handed (.outside 0) a s args d)
   | invokeTypedKnown {a n tid i s k args d mt retTid} : May p (invoke a n (.typed tid i) s k args d) →
@@ -1061,10 +1075,10 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
     | .like ts => ∃ q, v = .prim q ∧ q.kind = .num ∧ ∀ t ∈ ts, q.says t.1 = t.2
     | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
     | .arr elem =>
-        ((∃ len a n j, v = .arr len a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
         ∀ k w, isIndex k = true → May p (Fact.field v k w) → p.HasTyN d elem w
     | .tuple elems rest =>
-        ((∃ len a n j, v = .arr len a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
         (∀ (i : Nat) t w, elems[i]? = some t → May p (Fact.field v (toString i) w) → p.HasTyN d t w) ∧
         (∀ k w, isIndex k = true → (∀ i < elems.length, k ≠ toString i) → May p (Fact.field v k w) →
           match rest with | some r => p.HasTyN d r w | none => False) ∧

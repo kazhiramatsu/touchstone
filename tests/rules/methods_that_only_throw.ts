@@ -1,3 +1,4 @@
+// first: 
 // A method that throws whatever happens gives nothing back: there is nothing that its result could be wrong about.
 abstract class N { abstract deepClone(): N; }
 class S1 extends N { x = 1; deepClone(): N { throw new Error("no"); } }

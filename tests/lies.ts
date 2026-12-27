@@ -8,6 +8,7 @@
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,9 +61,14 @@ const itself = (c: ts.TypeChecker, t: ts.Type): boolean => t.symbol && (t.symbol
 
 const RECORDER = `
 import { writeFileSync } from "node:fs";
-const protos = new Map(), lies = new Map(), file = process.argv[2], proto = Object.getPrototypeOf;
+import { createRequire } from "node:module";
+const protos = new Map(), lies = new Map(), file = process.argv[2], proto = Object.getPrototypeOf, req = createRequire(import.meta.url);
 const fields = new Map(), fixed = new Map(), made = new Map();
 export function $K(n, c, fs, own) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); fields.set(n, fs); fixed.set(c, own); }
+export function $E(n, mod, name) {
+  const m = mod ? req(mod) : globalThis, c = m?.[name] ?? (m?.name === name ? m : undefined);
+  if (typeof c === "function" && c.prototype) { if (!protos.has(n)) protos.set(n, new Set()); protos.get(n).add(c.prototype); }
+}
 export function $I(n, o) { if (made.has(o)) made.get(o).push(n); else if (made.size < 20000) made.set(o, [n]); }
 function say(v) {
   if (typeof v === "function") return "a function";
@@ -435,7 +441,15 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     return f.updateSourceFile(root, classes(root.statements));
   }]);
   const js = ts.transpileModule(ts.createPrinter().printFile(out.transformed[0]!), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  return { text: `import { $G, $W, $L, $K, $I } from "./lies.mjs";\n${js.replace(/^#!.*/, "")}`, looks };
+  const external = [...ids].flatMap(([d, n]) => {
+    if (!d.getSourceFile().isDeclarationFile || !ts.isClassDeclaration(d) || !d.name) return [];
+    let mod = "";
+    for (let p: ts.Node | undefined = d.parent; p; p = p.parent)
+      if (ts.isModuleDeclaration(p) && ts.isStringLiteral(p.name)) { mod = p.name.text; break; }
+    if (mod && !isBuiltin(mod)) return [];
+    return [`$E(${n}, ${JSON.stringify(mod)}, ${JSON.stringify(d.name.text)});`];
+  }).join("\n");
+  return { text: `import { $G, $W, $L, $K, $E, $I } from "./lies.mjs";\n${external ? `${external}\n` : ""}${js.replace(/^#!.*/, "")}`, looks };
 }
 
 /** What the program's types say falsely when it runs: the places with the look's kind, and what stood there. */

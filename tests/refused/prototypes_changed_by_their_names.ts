@@ -15,4 +15,4 @@ Reflect.set(Function.prototype, "k", new B());
 // (what stands under `prototype` in one that Node has and of which something is known here is not like any other from outside)
 const other: any = URL.prototype;
 console.log(other.k);
-ArrayBuffer.prototype.resize(1);
+RegExp.prototype.test("a");

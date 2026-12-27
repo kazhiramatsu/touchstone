@@ -63,7 +63,7 @@ function values(text: string, room = Infinity, as: Meant = {}): Answer | undefin
   const fns = new Map<number, ts.Node>(), own = new Set(l.classOf.values());
   for (const [n, f] of l.fnOf) fns.set(f, n);
   const ofClass = (c: number): string => (own.has(c) ? String(c) : l.program.classes[c]!.name);
-  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
+  const name = (v: AVal): string => (v[0] === "fn" ? `fn ${fns.has(v[1]) ? order.get(fns.get(v[1])!) : l.program.fns[v[1]]!.name}` : v[0] === "cls" ? `cls ${ofClass(v[1])}` : v[0] === "obj" || v[0] === "arr" || v[0] === "nums" ? `${v[0]} ${order.get(madeAt(v[1]))}` : v[0] === "inst" || v[0] === "proto" ? `${v[0]} ${ofClass(v[1])}` : v.join(" ")), madeAt = (s: number): ts.Node => { const { f, n } = proof.madeAt(s); return l.at[f]![n]!; };
   // (in a function that never runs nothing stands anywhere, though the place of a variable from outside it is not empty)
   const runs = (n: ts.Node): boolean => { const f = ts.findAncestor(n.parent, (p) => l.fnOf.has(p) || ts.isPropertyDeclaration(p)); return proof.runs(!f ? 0 : ts.isPropertyDeclaration(f) ? l.program.classes[l.classOf.get(f.parent)!]!.init! : l.fnOf.get(f)!); };
   return { seen, nodes, way: proof.way, as: { meets: l.meets, strangers: l.strangers, puts: l.puts }, at: new Map([...l.valueOf].map(([n, q]) => [n, new Set(runs(n) ? proof.at(q).map((h) => name(h.value)) : [])])) };

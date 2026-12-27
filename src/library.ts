@@ -4,16 +4,29 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind } from "./ir.ts";
+import { ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
 import { namesElement, sharedNames } from "./tables.ts";
+
+/** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
+export type LiteralVal =
+  | { readonly kind: "omitted" | "nullish" | "unknown" }
+  | { readonly kind: "bool"; readonly value: boolean }
+  | { readonly kind: "str"; readonly value: string }
+  | { readonly kind: "num"; readonly value: number }
+  | { readonly kind: "arr"; readonly elements: readonly LiteralVal[] }
+  | { readonly kind: "obj"; readonly props: ReadonlyMap<string, LiteralVal> };
 
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
   temp(): number;
   shape(keys: readonly string[]): number;
+  internTy(ty: Ty): number;
+  literalArg(idx: number): LiteralVal;
+  /** Shared module-level `ArrayBuffer` standing for Node's `Buffer` slab pool. */
+  poolBuffer(): number;
   emit(i: Instr): void;
-  /** The place of one of `libraryClasses`. */
-  classOf(name: string): number;
+  /** The place of one of `libraryClasses` (optionally gated on `gate` being inhabited). */
+  classOf(name: string, gate?: number): number;
   /** Does the program name the class anywhere? (There are no instances of one that it does not name.) */
   names(name: string): boolean;
   /** Has one of the program's classes a static `name`, in the place of the one that every function has? */
@@ -84,7 +97,7 @@ export interface Out {
 
 /** The names of what the library has for functions, be it in its modules, in its classes or for what it makes. */
 export const isTheirName = (k: string): boolean => THEIR_NAMES.has(k);
-const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
+export const read = (o: Out, of: number, k: string): number => { const d = o.temp(); o.emit(["get", d, of, k]); return d; };
 /** What the library keeps under one of its names. As a property it is undefined until something is stored there: here only what has been
  *  stored counts, and of undefined a mark beside it says that (the lowering writes it, wherever something is stored). */
 export const slot = (o: Out, of: number, k: string): number => {
@@ -106,7 +119,7 @@ function fromOutside(o: Out, v: number): number {
   o.emit(["assume", d, all, ["made", "shared"], false]);
   return d;
 }
-const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (const v of vs) o.emit(["copy", d, v]); return d; };
+export const copied = (o: Out, ...vs: number[]): number => { const d = o.temp(); for (const v of vs) o.emit(["copy", d, v]); return d; };
 
 /** What is done with an iterator or with what its `next()` gives, where the program's types say what it is. */
 export type Asked = (q: number, what: "iterator" | "result") => number;
@@ -217,7 +230,7 @@ export function instance(o: Out, x: number, e: number): void {
  *  have the name. Of an error it asks for its texts, and for what it shows with it. (tests/run.ts holds this to Node's.) */
 export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_ERROR = ["cause", "errors"];
 /** What Node shows of an object of these classes besides what it has itself. */
-export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
+export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
  *  its name, which may be the program's. `hidden`: it shows what stands on the prototypes too. */
@@ -247,7 +260,7 @@ export function show(o: Out, vs: number[], hidden = false): void {
   // (Node shows these too, even where a class below has something else there. For a coder it makes an object that holds them, and
   //  asks whose instance that is)
   for (const [c, ks] of views) {
-    const v = o.temp(), it = o.temp(), made = c !== "DataView" ? makers : undefined;
+    const v = o.temp(), it = o.temp(), made = c !== "DataView" && c !== "ArrayBuffer" && c !== "SharedArrayBuffer" ? makers : undefined;
     o.emit(["assume", v, all, ["inst", o.classOf(c)], true]);
     if (made !== undefined) o.emit(["obj", it]);
     for (const k of ks) { const x = read(o, v, k); o.emit(["copy", all, x]); if (made !== undefined) o.emit(["define", it, k, x]); }
@@ -359,7 +372,19 @@ export function uncaught(o: Out, v: number): void {
  *  through something from outside, which has what has gone out there before. */
 export function reached(o: Out, vs: readonly number[], ours?: true): number {
   const all = copied(o, ...vs), own = o.temp(), from = ours ? o.temp() : all;
-  if (ours) o.emit(["assume", from, all, ["made", "outside"], false]);
+  if (ours) {
+    const nonOut = o.temp(), nums = o.temp(), buf = o.temp(), par = o.temp(), nonAb = o.temp(), nonSab = o.temp();
+    o.emit(["assume", nonOut, all, ["made", "outside"], false]);
+    o.emit(["assume", from, nonOut, ["made", "numbers"], false]);
+    // (a TypedArray's own `"buffer"`/`"parent"` property may hold a user value; its backing ArrayBuffer/SharedArrayBuffer is not read as JS properties by `data`)
+    o.emit(["assume", nums, nonOut, ["made", "numbers"], true]);
+    o.emit(["get", buf, nums, "buffer"]);
+    o.emit(["get", par, nums, "parent"]);
+    o.emit(["copy", buf, par]);
+    o.emit(["assume", nonAb, buf, ["inst", o.classOf("ArrayBuffer")], false]);
+    o.emit(["assume", nonSab, nonAb, ["inst", o.classOf("SharedArrayBuffer")], false]);
+    o.emit(["copy", all, nonSab]);
+  }
   o.emit(["obj", own]);
   o.emit(["assign", own, from, []]);
   o.emit(["values", all, own]);
@@ -495,19 +520,19 @@ export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void
   o.emit(["set", p, VALUES, as2]);
   o.emit(["callm", o.temp(), thenable, "then", [resolve, reject]]);
 }
-/** A promise's own `constructor`, a value or a getter: `then` and `finally` ask it for the species that makes the promise
- *  that they give, and what settles a promise with another compares it with Promise. No rule follows that. */
-function ownConstructor(o: Out, p: number): void {
+/** A promise's or buffer's own `constructor`, a value or a getter: `then`/`finally` and `ArrayBuffer.prototype.slice` ask it
+ *  for the species that makes the result. No rule follows that. */
+function ownConstructor(o: Out, p: number, what = "a promise"): void {
   const own = o.temp(), getter = o.temp();
   o.emit(["own", own, p, "constructor"]);
   o.emit(["accessor", getter, p, "constructor", true]);
-  for (const x of [own, getter]) refusedWhere(o, x, "a promise's own constructor, which the library asks for its species");
-  // (nor does any follow a promise that inherits from something else than its class's prototype)
+  for (const x of [own, getter]) refusedWhere(o, x, `${what}'s own constructor, which the library asks for its species`);
+  // (nor does any follow an instance that inherits from something else than its class's prototype)
   if (!o.relinks) return;
   const thing = o.temp(), lost = o.temp();
   o.emit(["assume", thing, p, ["made", "literal"], false]);
   o.emit(["assume", lost, thing, ["has", "constructor"], false]);
-  refusedWhere(o, lost, "what may be a promise that has been given another prototype");
+  refusedWhere(o, lost, `what may be ${what} that has been given another prototype`);
 }
 /** What `await v` comes out as. */
 export function awaited(o: Out, v: number): number {
@@ -801,7 +826,7 @@ const array: LibraryCall = (o, args, d, said, more) => {
   return true;
 };
 
-export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView"];
+export const CLONED_CLASSES = ["Map", "Set", "Date", "DataView", "ArrayBuffer", "SharedArrayBuffer"];
 /** The classes of what is thrown. */
 export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError"];
 /** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
@@ -825,7 +850,17 @@ const clone: LibraryCall = (o, [from, options], d) => {
   if (o.owns) o.emit(["defineIndex", array, prim(o, "str"), copies]);
   const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
     const c = o.classOf(k), q = o.temp();
-    o.emit(["new", q, c, []]);
+    let ctorArgs: number[] = [];
+    if (k === "DataView") {
+      const dvs = o.temp(), dvBuf = o.temp(), dvAb = o.temp(), dvSab = o.temp(), dvExt = o.temp();
+      o.emit(["assume", dvs, all, ["inst", c], true]);
+      o.emit(["own", dvBuf, dvs, BUFFER]);
+      o.emit(["assume", dvAb, dvBuf, ["inst", o.classOf("ArrayBuffer")], true]);
+      o.emit(["assume", dvSab, dvBuf, ["inst", o.classOf("SharedArrayBuffer")], true]);
+      o.emit(["assume", dvExt, dvBuf, ["made", "outside"], true]);
+      ctorArgs = [copied(o, freshArrayBuffer(o, dvAb), freshSharedArrayBuffer(o, dvSab), freshArrayBuffer(o, dvExt), freshSharedArrayBuffer(o, dvExt))];
+    }
+    o.emit(["new", q, c, ctorArgs]);
     if (k === "Map") o.emit(["set", q, KEYS, copies]);
     if (k === "Map" || k === "Set") o.emit(["set", q, VALUES, copies]);
     return { is: c, q };
@@ -842,11 +877,19 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["set", q, "cause", copies]);
     kept.push({ is, q });
   }
-  // (the outside part of a copy still holds nothing the program made. Numbers in a view stay numbers)
+  // (the outside part of a copy still holds nothing the program made. Numbers in a view stay numbers with a fresh buffer of the same kind)
   for (const [v, to] of [[all, copies], [from, d]] as const) {
     for (const t of ["undefined", "boolean", "number", "bigint", "string"]) o.emit(["assume", to, v, ["typeof", t], true]);
     o.emit(["assume", to, v, ["same", nullVal(o)], true]);
-    for (const k of ["outside", "numbers"] as const) o.emit(["assume", to, v, ["made", k], true]);
+    o.emit(["assume", to, v, ["made", "outside"], true]);
+    const numsIn = o.temp(), nBuf = o.temp(), nAb = o.temp(), nSab = o.temp(), nExt = o.temp(), clonedNums = o.temp();
+    o.emit(["assume", numsIn, v, ["made", "numbers"], true]);
+    o.emit(["get", nBuf, numsIn, "buffer"]);
+    o.emit(["assume", nAb, nBuf, ["inst", o.classOf("ArrayBuffer")], true]);
+    o.emit(["assume", nSab, nBuf, ["inst", o.classOf("SharedArrayBuffer")], true]);
+    o.emit(["assume", nExt, nBuf, ["made", "outside"], true]);
+    makeNums(o, clonedNums, copied(o, freshArrayBuffer(o, nAb), freshSharedArrayBuffer(o, nSab), freshArrayBuffer(o, nExt), freshSharedArrayBuffer(o, nExt)));
+    o.emit(["copy", to, where(o, clonedNums, numsIn)]);
     const items = o.temp(), literal = o.temp(), thing = o.temp(), nonNull = o.temp(), other = o.temp();
     o.emit(["assume", items, v, ["arr"], true]);
     o.emit(["copy", to, where(o, array, items)]);
@@ -863,8 +906,9 @@ const clone: LibraryCall = (o, [from, options], d) => {
       o.emit(["assume", no, rest, ["inst", is], false]);
       rest = no;
     }
-    const plain = o.temp();
-    o.emit(["assume", plain, rest, ["arr"], false]);
+    const nonArr = o.temp(), plain = o.temp();
+    o.emit(["assume", nonArr, rest, ["arr"], false]);
+    o.emit(["assume", plain, nonArr, ["made", "numbers"], false]);
     o.emit(["copy", to, where(o, object, plain)]);
   }
   return true;
@@ -1162,10 +1206,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       if (from === undefined) return false;
       const x = numbers(o, from);
       if (f !== undefined) { const y = o.temp(); o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]); o.emit(["coerce", y]); }
-      o.emit(["nums", d]);
+      makeNums(o, d);
       return true;
     }],
-    [`${k}.of`, (o, args, d) => { coerce(o, args); o.emit(["nums", d]); return true; }],
+    [`${k}.of`, (o, args, d) => { coerce(o, args); makeNums(o, d); return true; }],
   ])),
 } satisfies Record<string, LibraryCall>));
 
@@ -1197,21 +1241,59 @@ const regexp = (called: boolean): LibraryCall => (o, [pattern, flags], d) => {
  *  that no array is an instance of it. */
 export const alsoCalled = new Map<string, LibraryCall>([["Array", array], ["RegExp", regexp(true)]]);
 
+/** Fresh `ArrayBuffer` and `SharedArrayBuffer` instances (optionally gated on `gate` being inhabited). */
+function freshBuffer(o: Out, name: "ArrayBuffer" | "SharedArrayBuffer", gate?: number): number {
+  const b = o.temp();
+  o.emit(["new", b, o.classOf(name, gate), []]);
+  return b;
+}
+export const freshArrayBuffer = (o: Out, gate?: number): number => freshBuffer(o, "ArrayBuffer", gate);
+export const freshSharedArrayBuffer = (o: Out, gate?: number): number => freshBuffer(o, "SharedArrayBuffer", gate);
+/** A fresh TypedArray / Buffer backed by `buf` (defaults to a fresh `ArrayBuffer`). Returns the fresh temp holding it. */
+export function makeNums(o: Out, d: number, buf: number = freshArrayBuffer(o)): number {
+  const r = o.temp();
+  o.emit(["nums", r]);
+  o.emit(["define", r, "buffer", buf]);
+  o.emit(["define", r, "parent", buf]);
+  o.emit(["copy", d, r]);
+  return r;
+}
+/** Buffer values that `new DataView(from)` accepts: `ArrayBuffer`, `SharedArrayBuffer`, or either from outside. */
+function bufferOf(o: Out, from: number): number {
+  const ab = o.temp(), sab = o.temp(), ext = o.temp();
+  o.emit(["assume", ab, from, ["inst", o.classOf("ArrayBuffer")], true]);
+  o.emit(["assume", sab, from, ["inst", o.classOf("SharedArrayBuffer")], true]);
+  o.emit(["assume", ext, from, ["made", "outside"], true]);
+  return copied(o, ab, sab, ext, freshArrayBuffer(o, ext), freshSharedArrayBuffer(o, ext));
+}
+/** A fresh TypedArray / Buffer constructed from `from`: preserves a `SharedArrayBuffer` or `ArrayBuffer` backing,
+ *  allows both when `from` comes from outside, and allocates a fresh `ArrayBuffer` for lengths, iterables, and TypedArrays. */
+export function numsFrom(o: Out, d: number, from: number | undefined, pooled?: number): number {
+  if (from === undefined) return makeNums(o, d, pooled !== undefined ? copied(o, pooled, freshArrayBuffer(o)) : freshArrayBuffer(o));
+  const r1 = o.temp(), r2 = o.temp(), r3 = o.temp();
+  o.emit(["assume", r1, from, ["inst", o.classOf("ArrayBuffer")], false]);
+  o.emit(["assume", r2, r1, ["inst", o.classOf("SharedArrayBuffer")], false]);
+  o.emit(["assume", r3, r2, ["made", "outside"], false]);
+  const fresh = pooled !== undefined ? copied(o, where(o, pooled, r2), freshArrayBuffer(o, r3)) : freshArrayBuffer(o, r3);
+  return makeNums(o, d, copied(o, bufferOf(o, from), fresh));
+}
+
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false), Proxy: proxied,
   Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
-  ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", o.temp(), args]); opaque(o, d); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer; primitives only undergo ToIndex)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => {
     if (from !== undefined) {
-      const obj = o.temp();
+      const obj = o.temp(), nonAb = o.temp(), nonBuf = o.temp();
       for (const t of ["object", "function"]) o.emit(["assume", obj, from, ["typeof", t], true]);
-      numbers(o, obj);
+      o.emit(["assume", nonAb, obj, ["inst", o.classOf("ArrayBuffer")], false]);
+      o.emit(["assume", nonBuf, nonAb, ["inst", o.classOf("SharedArrayBuffer")], false]);
+      numbers(o, nonBuf);
     }
     coerce(o, args);
-    o.emit(["nums", d]);
+    numsFrom(o, d, from);
     return true;
   }])),
 } satisfies Record<string, LibraryCall>));
@@ -1241,7 +1323,7 @@ export type ArrayCall = (o: ArrayOut, a: number, args: number[], d: number) => v
 const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
 /** Its elements change places. */
 const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
-const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
+export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
 const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
 /** What of the value is truthy (`Boolean(v)`). */
@@ -1363,7 +1445,12 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     o.emit(["assume", lists, at, ["arr"], true]);
     o.emit(["delete", lists, null]);
   }
-  o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", k === "__proto__" ? at : onNumbers(o, at, k, value, desc), k, value]);
+  o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", k === "__proto__" || k === "buffer" ? at : onNumbers(o, at, k, value, desc), k, value]);
+  if (k === "buffer") {
+    const numsAt = o.temp();
+    o.emit(["assume", numsAt, at, ["made", "numbers"], true]);
+    o.emit(["define", numsAt, "parent", value]);
+  }
   for (const [f, which] of [[get, "getter"], [set, "setter"]] as const) {
     const fn = o.temp(), mine = o.temp(), theirs = o.temp(), given = o.temp(), asks = o.temp();
     o.emit(["assume", fn, f, ["typeof", "function"], true]);
@@ -1714,30 +1801,185 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
     }
     o.emit(["undef", d]);
   },
-  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); o.emit(["nums", d]); },
-  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["nums", d]); },
+  subarray: (o, a, args, d) => {
+    coerce(o, args.slice(0, 2));
+    const r = makeNums(o, d, read(o, a, "buffer")), mark = o.temp();
+    o.emit(["own", mark, a, SHARED_SLICE]);
+    o.emit(["define", r, SHARED_SLICE, mark]);
+  },
+  // (`Buffer.prototype.slice` shares the same buffer like `subarray`, while `TypedArray.prototype.slice` allocates a new `ArrayBuffer`)
+  slice: (o, a, args, d) => {
+    coerce(o, args.slice(0, 2));
+    if (o.relinks) { makeNums(o, d, copied(o, read(o, a, "buffer"), freshArrayBuffer(o, a))); return; }
+    const mark = o.temp();
+    o.emit(["own", mark, a, SHARED_SLICE]);
+    const r = makeNums(o, d, copied(o, where(o, read(o, a, "buffer"), mark), freshArrayBuffer(o, a)));
+    o.emit(["define", r, SHARED_SLICE, mark]);
+  },
+  fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
+  reverse: (o, a, _args, d) => { o.emit(["copy", d, a]); },
+  copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
+  toReversed: (o, a, _args, d) => { makeNums(o, d, freshArrayBuffer(o, a)); },
+  with: (o, a, args, d) => { coerce(o, args.slice(0, 2)); makeNums(o, d, freshArrayBuffer(o, a)); },
+  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); const r = makeNums(o, d, freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
+  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); const r = makeNums(o, d, freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
   some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
   find: finds, findLast: finds,
   reduce: folds, reduceRight: folds,
-  ...Object.fromEntries(["sort", "toSorted"].map((k): [string, ArrayCall] => [k, (o, a, args, d) => { asks(o, a, args); o.emit(["nums", d]); }])),
+  sort: (o, a, args, d) => { asks(o, a, args); o.emit(["copy", d, a]); },
+  toSorted: (o, a, args, d) => { asks(o, a, args); makeNums(o, d, freshArrayBuffer(o, a)); },
 } satisfies Record<string, ArrayCall>));
+
+/** What is syntactically known about a fresh RegExp's pattern and flags. */
+export interface PatternInfo {
+  /** Exact capturing group count if known (0 = groupless), or undefined if unknown. */
+  groups: number | undefined;
+  /** Whether the pattern has named capturing groups (undefined if unknown). */
+  named: boolean | undefined;
+  /** Whether the `g` flag is set (undefined if unknown). */
+  global: boolean | undefined;
+  /** Whether the `d` flag is set (undefined if unknown). */
+  indices: boolean | undefined;
+}
+export const UNKNOWN_PATTERN: PatternInfo = { groups: undefined, named: undefined, global: undefined, indices: undefined };
+const PLAIN_EXEC: PatternInfo = { groups: undefined, named: undefined, global: false, indices: false };
+const GROUPLESS_EXEC: PatternInfo = { groups: 0, named: false, global: false, indices: false };
+const PLAIN_ALL: PatternInfo = { groups: undefined, named: undefined, global: true, indices: false };
+const GROUPLESS_ALL: PatternInfo = { groups: 0, named: false, global: true, indices: false };
+const MAX_GROUPS = 20;
+
+/** Syntactically counts capturing groups and named groups of a pattern whose source (and optionally flags) are known.
+ *  Under the `v` flag (unicodeSets) character classes can nest, so any pattern that may have `v` with `[` is treated as unknown. */
+export function analyzeRegex(source: string | undefined, flags: string | undefined): PatternInfo {
+  const global = flags === undefined ? undefined : flags.includes("g");
+  const indices = flags === undefined ? undefined : flags.includes("d");
+  if (source === undefined || flags?.includes("v") || (flags === undefined && source.includes("["))) {
+    return { groups: undefined, named: undefined, global, indices };
+  }
+  let inClass = false, groups = 0, named = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === "\\") { i++; continue; }
+    if (inClass) { if (ch === "]") inClass = false; continue; }
+    if (ch === "[") { inClass = true; continue; }
+    if (ch === "(") {
+      if (source[i + 1] !== "?") groups++;
+      else if (source[i + 2] === "<" && source[i + 3] !== "=" && source[i + 3] !== "!") { groups++; named = true; }
+    }
+  }
+  return { groups, named, global, indices };
+}
+
+function groupsObject(o: Out, val: number): number {
+  const g = o.temp();
+  o.emit(["obj", g]);
+  o.emit(["defineIndex", g, prim(o, "str"), val]);
+  return g;
+}
+
+function indicesArray(o: Out, info: PatternInfo): number {
+  const span = pair(o, prim(o, "num"), prim(o, "num")), spanOrUndef = copied(o, span, undef(o));
+  const exact = info.groups !== undefined && info.groups <= MAX_GROUPS;
+  const r = o.temp();
+  o.emit(["arr", r, exact ? info.groups! + 1 : 1, o.shape(["groups"])]);
+  o.emit(["define", r, "0", span]);
+  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), spanOrUndef]);
+  else { o.emit(["putElem", r, span]); o.emit(["putElem", r, undef(o)]); }
+  const grp = info.named === false ? undef(o) : info.named === true ? groupsObject(o, spanOrUndef) : copied(o, groupsObject(o, spanOrUndef), undef(o));
+  o.emit(["define", r, "groups", grp]);
+  return r;
+}
+
+/** A fresh RegExpExecArray returned by built-in `RegExp.prototype.exec` (non-null case). */
+export function execArray(o: Out, info: PatternInfo): number {
+  const str = prim(o, "str"), strOrUndef = copied(o, str, undef(o));
+  const exact = info.groups !== undefined && info.groups <= MAX_GROUPS;
+  const sh = o.shape(info.indices === true ? ["index", "input", "groups", "indices"] : ["index", "input", "groups"]);
+  const r = o.temp();
+  o.emit(["arr", r, exact ? info.groups! + 1 : 1, sh]);
+  o.emit(["define", r, "0", str]);
+  if (exact) for (let i = 1; i <= info.groups!; i++) o.emit(["define", r, String(i), strOrUndef]);
+  else { o.emit(["putElem", r, str]); o.emit(["putElem", r, undef(o)]); }
+  o.emit(["define", r, "index", prim(o, "num")]);
+  o.emit(["define", r, "input", str]);
+  const grp = info.named === false ? undef(o) : info.named === true ? groupsObject(o, strOrUndef) : copied(o, groupsObject(o, strOrUndef), undef(o));
+  o.emit(["define", r, "groups", grp]);
+  if (info.indices !== false) o.emit(["define", r, "indices", indicesArray(o, info)]);
+  return r;
+}
+
+/** A fresh string array returned by `s.match(/.../g)`: non-empty array of strings, without `index`/`input`/`groups`/`indices`. */
+function globalMatchArray(o: Out): number {
+  const str = prim(o, "str"), r = made(o, 1);
+  o.emit(["define", r, "0", str]);
+  o.emit(["putElem", r, str]);
+  return r;
+}
+
+export const patternExec = (o: Out, args: number[], d: number, info: PatternInfo): void => {
+  coerce(o, [args[0]]);
+  o.emit(["copy", d, execArray(o, info)]);
+  o.emit(["null", d]);
+};
+
+export const matchWithPattern = (o: Out, info: PatternInfo, d: number): void => {
+  o.emit(["null", d]);
+  if (info.global !== true) o.emit(["copy", d, execArray(o, info)]);
+  if (info.global !== false) o.emit(["copy", d, globalMatchArray(o)]);
+};
+
+export const matchAllWithPattern = (o: Out, info: PatternInfo, d: number): void => {
+  through(o, execArray(o, info), d);
+};
+
+/** `s.match(what)` when `what` is not a freshly constructed inline RegExp. */
+export const matchAny = (o: Out, s: number, args: number[], d: number, litInfo?: PatternInfo): void => {
+  const [what] = args;
+  if (what === undefined) { o.emit(["copy", d, execArray(o, GROUPLESS_EXEC)]); o.emit(["null", d]); return; }
+  byItsSymbol(o, s, what, undefined, d);
+  o.emit(["coerce", what]);
+  const ext = o.temp(), nonExt = o.temp();
+  o.emit(["assume", ext, what, ["made", "outside"], true]);
+  o.emit(["copy", d, where(o, foreign(o), ext)]);
+  o.emit(["assume", nonExt, what, ["made", "outside"], false]);
+  o.emit(["copy", d, where(o, execArray(o, litInfo ?? PLAIN_EXEC), nonExt)]);
+  o.emit(["copy", d, where(o, nullVal(o), nonExt)]);
+};
+
+/** `s.matchAll(what)` when `what` is not a freshly constructed inline RegExp. */
+export const matchAllAny = (o: Out, s: number, args: number[], d: number, litInfo?: PatternInfo): void => {
+  const [what] = args;
+  if (what === undefined) { through(o, execArray(o, GROUPLESS_ALL), d); return; }
+  byItsSymbol(o, s, what, undefined, d);
+  o.emit(["coerce", read(o, what, "flags")]);
+  o.emit(["coerce", what]);
+  const ext = o.temp(), nonExt = o.temp(), it = o.temp();
+  o.emit(["assume", ext, what, ["made", "outside"], true]);
+  o.emit(["copy", d, where(o, foreign(o), ext)]);
+  o.emit(["assume", nonExt, what, ["made", "outside"], false]);
+  through(o, execArray(o, litInfo ?? PLAIN_ALL), it);
+  o.emit(["copy", d, where(o, it, nonExt)]);
+};
+
+/** `s.search(what)` when `what` is not a freshly constructed inline RegExp. */
+export const searchAny = (o: Out, s: number, args: number[], d: number): void => {
+  const [what] = args;
+  if (what !== undefined) {
+    byItsSymbol(o, s, what, undefined, d);
+    o.emit(["coerce", what]);
+    const ext = o.temp();
+    o.emit(["assume", ext, what, ["made", "outside"], true]);
+    o.emit(["copy", d, where(o, foreign(o), ext)]);
+  }
+  o.emit(["prim", d, "num"]);
+};
 
 /** A fresh pattern has the library's exec and test. Its lastIndex starts at zero. */
 export const patternCalls = new Map<string, ArrayCall>([
   ["test", (o, _re, [text], d) => { coerce(o, [text]); o.emit(["prim", d, "bool"]); }],
-  ["exec", (o, _re, [text], d) => { coerce(o, [text]); o.emit(["outside", d]); }],
+  ["exec", (o, _re, args, d) => patternExec(o, args, d, UNKNOWN_PATTERN)],
 ]);
-/** The program's method may give anything. Without one the result of a match or a search comes from outside.
- *  Where the pattern must be global its flags too may be given by a getter. */
-const matches = (global: boolean): ArrayCall => (o, s, [what], d) => {
-  if (what !== undefined) {
-    byItsSymbol(o, s, what, undefined, d);
-    if (global) o.emit(["coerce", read(o, what, "flags")]);
-    o.emit(["coerce", what]);
-  }
-  o.emit(["outside", d]);
-};
 /** What an object that is given to `replace`, `replaceAll` or `split` gives by the method that it has under a symbol of the
  *  library's, called with the text and the other argument. (`Symbol("x").constructor.replace` is that symbol, and is
  *  something from outside here: what is stored under it is stored under a name that nobody knows.) */
@@ -1798,7 +2040,7 @@ export const stringCalls = new Map<string, ArrayCall>(Object.entries({
   includes: converted("bool", 2), startsWith: converted("bool", 2), endsWith: converted("bool", 2),
   // (a group that is not there is undefined among the parts)
   split: (o, s, args, d) => { if (args[0] !== undefined) byItsSymbol(o, s, args[0], args[1], d); coerce(o, args); const r = listOf(o, prim(o, "str")); if (args[0] !== undefined) { const obj = o.temp(), u = o.temp(); o.emit(["assume", obj, args[0], ["typeof", "object"], true]); o.emit(["assume", u, undef(o), ["there", obj], true]); o.emit(["putElem", r, u]); } o.emit(["copy", d, r]); },
-  match: matches(false), matchAll: matches(true), search: matches(false), replace: replaces,
+  match: (o, s, args, d) => matchAny(o, s, args, d), matchAll: (o, s, args, d) => matchAllAny(o, s, args, d), search: searchAny, replace: replaces,
   replaceAll: (o, s, args, d) => {
     if (args[0] !== undefined) o.emit(["coerce", read(o, args[0], "flags")]);
     replaces(o, s, args, d);
@@ -1808,10 +2050,10 @@ export const stringCalls = new Map<string, ArrayCall>(Object.entries({
 /** What something from outside is asked for and given more than plain things: a listener, a message, a callback. It may be an
  *  array, an array of numbers, an iterator or a collection. */
 const listens: ArrayCall = (o, p, [event, f, ...rest], d) => { coerce(o, [event]); if (f !== undefined) listener(o, event!, f); if (rest.length) o.emit(["lib", o.temp(), rest]); o.emit(["copy", d, p]); };
-const visited = (then: (o: Out, r: number, d: number) => void): ArrayCall => (o, a, args, d) => {
+const visited = (then: (o: Out, r: number, d: number, a: number) => void): ArrayCall => (o, a, args, d) => {
   const r = o.temp();
   o.emit(["call", r, args[0] ?? undef(o), args[1] ?? undef(o), [foreign(o), foreign(o), a]]);
-  then(o, r, d);
+  then(o, r, d, a);
 };
 const found = visited((o, _r, d) => o.emit(["outside", d]));
 /** A new array of what there is there, or something else that gives it. */
@@ -1829,7 +2071,7 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
   concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),
   on: listens, once: listens, addListener: listens,
   postMessage: (o, _p, [message, ...options], d) => { if (message !== undefined) cloned(o, [message]); data(o, options); o.emit(["undef", d]); },
-  map: visited((o, r, d) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); o.emit(["nums", d]); }),
+  map: visited((o, r, d, a) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); makeNums(o, d, freshArrayBuffer(o, a)); }),
   filter: chosen, forEach: found, some: found, every: found, find: found, findLast: found, findIndex: found, findLastIndex: found,
   reduce: folded, reduceRight: folded,
   // (that of URLSearchParams gives undefined)
@@ -1839,16 +2081,16 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
 // ----- the classes -----
 
 /** A function with so many parameters of interest, called with the instance at `self`. What it gives back goes to `d`. */
-export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number) => void];
+export type LibraryFunction = [params: number, body: (o: Out, self: number, args: number[], d: number, rest?: number) => void, rest?: true];
 /** A class of the library's. `fields` runs for every instance before the constructor. A method can have several names: those
  *  of one function of Node's, the first of which comes first there. `statics`: what the class has itself, besides what every
  *  function has. `texts`: what stands on its prototype and is no method, and `tagged` that a `[Symbol.toStringTag]` does. `outside`: there are instances that the program did not
  *  make (a message of another thread may hold one). `hidden`: no program can name it, and its instances inherit from another
  *  object than its prototype. */
-export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; tagged?: true; outside?: true; hidden?: true }
+export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction, set?: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; born?: string[]; tagged?: true; outside?: true; hidden?: true }
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
-export const KEYS = "\ue001keys", VALUES = "\ue001values";
+export const KEYS = "\ue001keys", VALUES = "\ue001values", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice";
 /** Behind such a name: that undefined has been stored there. */
 export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
@@ -1993,16 +2235,39 @@ export const libraryClasses = new Map<string, LibraryClass>([
     }]],
     [["toJSON"], [0, (o, self, _args, d) => { o.emit(["coerce", self]); o.emit(["callm", d, self, "toISOString", []]); o.emit(["null", d]); }]],
   ] }],
-  // (only a buffer can stand behind a view: it comes from outside, and the offset and length become numbers)
-  ["DataView", { tagged: true, outside: true, ctor: [3, (o, _self, [_buffer, offset, length]) => coerce(o, [offset, length])],
-    getters: [["buffer", [0, (o, _self, _args, d) => o.emit(["outside", d])]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
+  // (only a buffer can stand behind a view, and the offset and length become numbers)
+  ["DataView", { tagged: true, outside: true, born: [BUFFER],
+    ctor: [3, (o, self, [buffer, offset, length]) => { coerce(o, [offset, length]); o.emit(["define", self, BUFFER, buffer === undefined ? undef(o) : bufferOf(o, buffer)]); }],
+    getters: [["buffer", [0, (o, self, _args, d) => {
+      const own = o.temp(), ext = o.temp();
+      o.emit(["own", own, self, BUFFER]);
+      o.emit(["copy", d, own]);
+      o.emit(["assume", ext, self, ["made", "outside"], true]);
+      o.emit(["copy", d, copied(o, freshArrayBuffer(o, ext), freshSharedArrayBuffer(o, ext), where(o, foreign(o), ext))]);
+    }]], ["byteLength", gives("num")], ["byteOffset", gives("num")]],
     methods: [...viewMethods(numbersOfView, "num"), ...viewMethods(bigintsOfView, "big")] }],
+  ["ArrayBuffer", { tagged: true, outside: true, statics: ["isView"],
+    ctor: [2, (o, _self, [len, opts]) => { coerce(o, [len]); const obj = o.temp(); for (const t of ["object", "function"]) o.emit(["assume", obj, opts!, ["typeof", t], true]); coerce(o, [read(o, obj, "maxByteLength")]); }],
+    getters: [["byteLength", gives("num")], ["maxByteLength", gives("num")], ["resizable", gives("bool")], ["detached", gives("bool")]],
+    methods: [
+      [["slice"], [2, (o, self, args, d) => { coerce(o, args); ownConstructor(o, self, "a buffer"); read(o, self, "constructor"); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
+      [["resize"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["undef", d]); }]],
+      [["transfer"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
+      [["transferToFixedLength"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
+    ] }],
+  ["SharedArrayBuffer", { tagged: true, outside: true,
+    ctor: [2, (o, _self, [len, opts]) => { coerce(o, [len]); const obj = o.temp(); for (const t of ["object", "function"]) o.emit(["assume", obj, opts!, ["typeof", t], true]); coerce(o, [read(o, obj, "maxByteLength")]); }],
+    getters: [["byteLength", gives("num")], ["maxByteLength", gives("num")], ["growable", gives("bool")]],
+    methods: [
+      [["slice"], [2, (o, self, args, d) => { coerce(o, args); ownConstructor(o, self, "a buffer"); read(o, self, "constructor"); o.emit(["copy", d, freshSharedArrayBuffer(o)]); }]],
+      [["grow"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["undef", d]); }]],
+    ] }],
   ["TextEncoder", { tagged: true, getters: [["encoding", gives("str")]], methods: [
-    [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); o.emit(["nums", d]); }]],
+    [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); makeNums(o, d); }]],
     [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
   ] }],
   ["TextDecoder", { tagged: true, ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
-    [["decode"], [2, (o, _self, args, d) => { data(o, args); o.emit(["prim", d, "str"]); }]],
+    [["decode"], [2, (o, _self, [_input, options], d) => { data(o, [options!]); o.emit(["prim", d, "str"]); }]],
   ] }],
   ["WeakMap", { tagged: true, ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { tagged: true, ctor: keeps("add", (_o, x) => [x]), methods: held }],
@@ -2135,7 +2400,7 @@ for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
 // (the operations on collections ask for their internal slots, even on a subclass that
 //  replaces a method. In particular a store on a collection from outside still has no rule.
 //  A promise can choose another constructor or call another `then`, so is left out)
-for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "TextEncoder", "TextDecoder"]) {
+for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "DataView", "ArrayBuffer", "SharedArrayBuffer", "TextEncoder", "TextDecoder"]) {
   for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
     for (const k of keys) borrow(name, k, (o, a, args, d) => {
       const self = o.temp();

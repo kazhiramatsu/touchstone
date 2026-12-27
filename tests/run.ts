@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "../src/check.ts";
 import { SYMBOLS, TO_STRING_TAG } from "../src/ir.ts";
-import { standing } from "../src/node.ts";
+import { nodeClasses, standing } from "../src/node.ts";
 import { record } from "../src/observe.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
@@ -116,6 +116,25 @@ piece("the tables", () => {
       if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
     }
   }
+  const nodeProtoMethods = (proto: object): string[] => {
+    const out: string[] = [];
+    for (let o: object | null = proto; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o) as object | null) {
+      for (const k of own(o)) {
+        if (k === "constructor") continue;
+        const sym = [...SYMBOLS].find(([, v]) => v === k)?.[0];
+        const d = Object.getOwnPropertyDescriptor(o, sym ? (Symbol as unknown as Record<string, symbol>)[sym]! : k);
+        if (d && (typeof d.value === "function" || typeof d.get === "function")) out.push(k);
+      }
+    }
+    return [...new Set(out)];
+  };
+  for (const [name, c] of nodeClasses) if (!c.hidden) {
+    const ctor = standing(name) as { prototype: object };
+    const here = [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)];
+    const node = nodeProtoMethods(ctor.prototype), missing = node.filter((k) => !here.includes(k)), more = here.filter((k) => !node.includes(k));
+    if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
+    if (more.length) fail("tables", `${name} has ${more.join(", ")}, and Node's does not`);
+  }
 });
 piece("what Node asks", () => {
   // what Node asks by name of an object that it prints, and of one that nobody catches: a getter of the program can have it.
@@ -136,7 +155,7 @@ piece("what Node asks", () => {
   if ([...errors].sort().join() !== [...UNCAUGHT, ...OF_AN_ERROR, ...symbols].sort().join()) fail("an error that is printed", `Node asks for ${[...errors].sort().join(", ")}`);
   // (and of an instance of a class below one of the library's it asks for what that has itself as well. What puts something
   //  into a `Map` is asked for when it is made)
-  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", Promise: "() => { }" };
+  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }" };
   for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
     const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : SHOWN.find(([k]) => k === name)?.[1] ?? [];
     if (is.join() !== [...own, ...symbols].sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);

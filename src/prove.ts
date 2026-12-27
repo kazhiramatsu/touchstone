@@ -104,7 +104,7 @@ interface Way {
 interface Refusal { v: number; on: Holder[]; born: number[]; many: number; lacks: boolean; woken: number }
 /** What a step has asked of values, of how many it has, and those of them that have not come through. */
 interface Asked { ask: number; done: number; refused: Refusal[] }
-const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
+const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 48, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
 /** A program of so many instructions is large. (Of 180,000 lines it has 770,000, and puts eighteen million values somewhere.) */
@@ -123,7 +123,7 @@ const MANY = 8;
  *  that makes them. */
 const DEEPER = 3, COLLECTIONS = 2000;
 /** The methods of the library's that are told apart by the instruction that calls them besides the object. */
-const SITED = new Set(["Promise.then", "Promise.catch", "Promise.finally", "Set.union"]);
+const SITED = new Set(["Promise.then", "Promise.catch", "Promise.finally", "Set.union", "node:child_process.ChildProcess.on"]);
 /** One number for two: the first times so many, and the second. */
 const APIECE = 2 ** 26;
 /** The first indices of an array are told apart, as of a pair. Further on it has elements. */
@@ -1259,16 +1259,18 @@ class Prover {
     this.worked(3);
     return y;
   }
+  private readonly numSites = new Set<string>();
   /** The name of what the instruction makes, here: `c` is the class, where it makes an instance. */
-  private site(c?: number): number {
+  private site(c?: number, nums = false): number {
     const { x, f, n } = this, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
     const { depth } = this.ctxs[x]!, of = c === undefined ? undefined : this.instances.get(c) ?? new Set<number>();
     // (one of the library's classes: a `Map`, an iterator, an error)
     const collection = c !== undefined && this.p.classes[c]!.library === true, deep = this.way.depth + (this.library.has(f) ? DEEPER : 0), text = `${f} ${n} in all`;
     // (what the library makes for one of its objects belongs to that one, however many there are)
-    const many = !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
-    const key = many ? (collection ? text : `class ${c}`) : depth < deep ? k : text;
+    const many = nums ? this.numSites.size >= COLLECTIONS : !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
+    const key = many ? (collection || nums ? text : `class ${c}`) : depth < deep ? k : text;
+    if (nums) this.numSites.add(key);
     let s = this.sites.get(key);
     if (s === undefined) { this.sites.set(key, (s = this.things.length)); this.things.push({ f, n, depth: Math.min(depth + 1, deep) }); }
     if (of) this.instances.set(c!, of.add(s));
@@ -1308,7 +1310,12 @@ class Prover {
   private goes(h: Holder): void { this.flow(h, this.gone, 1, this.turn((v) => (foreign(this.vals[v]!) ? -1 : v), "what it has not")); }
   /** The library does with what it is given what code from outside may do. It has primitives and the like as well. */
   private lent([fixed, more]: Args): void {
-    const lend = (h: Holder): void => this.flow(h, this.gone, 2, this.turn((v) => (plain(this.vals[v]!) ? -1 : v), "what the program made"));
+    const lendBuf = this.turn((w) => (plain(this.vals[w]!) ? -1 : w), "what the program made (plain)");
+    const lend = (h: Holder): void => this.flow(h, this.gone, 2, this.turn((v) => {
+      const a = this.vals[v]!;
+      if (a[0] === "nums") { this.flow(this.fieldOf(v, "buffer"), this.gone, 2, lendBuf); this.flow(this.fieldOf(v, "parent"), this.gone, 2, lendBuf); }
+      return plain(a) ? -1 : v;
+    }, "what the program made"));
     for (const a of fixed) lend(this.to(a));
     if (more !== undefined) for (const u of this.look(this.to(more))) lend(this.every(u));
   }
@@ -1546,7 +1553,7 @@ class Prover {
     }
     if (!bag(a)) {
       this.answer(v, to);
-      if (a[0] === "arr") this.flow(this.every(v), to);
+      if (a[0] === "arr" || a[0] === "nums") this.flow(this.every(v), to);
       if (a[0] === "nums") for (const h of [this.gone, this.keeps]) this.flow(h, to);
       return;
     }
@@ -1564,7 +1571,7 @@ class Prover {
   /** It stores under such a name. */
   private storeAny(v: number, w: PKind, s: number, from?: Holder): void {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
-    if (a[0] === "nums") { this.needsFlat(this.to(s), v); return; }
+    if (a[0] === "nums") { this.needsFlat(this.to(s), v); if (w === "str" || w === "bool") this.flow(this.to(s), this.fieldOf(v, "parent")); return; }
     if (a[0] === "outside") { this.goes(this.to(s)); return; }
     if (a[0] === "typed") { this.goes(this.to(s)); this.flow(this.to(s), this.anyOf(v)); return; }
     if (a[0] === "arr") { this.markDeleted(v, null); this.takesAny(v, this.to(s)); return; }
@@ -1693,7 +1700,16 @@ class Prover {
       case "throws": return;
       case "prim": { const { kinds, undef } = givenKinds(k); this.lent(args); gives([...(undef ? [this.flat[0]!] : []), ...kinds.map((w) => this.val(["prim", w]))]); return; }
       case "self": if (d !== undefined) this.put(this.to(d), self, from); return;
-      case "nums": this.lent(args); gives([this.val(["nums"])]); return;
+      case "nums": {
+        this.lent(args);
+        const r = this.val(["nums", this.site(undefined, true)]);
+        this.flow(this.fieldOf(v, "buffer"), this.fieldOf(r, "buffer"));
+        this.flow(this.fieldOf(v, "parent"), this.fieldOf(r, "parent"));
+        this.flow(this.fieldOf(v, "\ue001slice"), this.fieldOf(r, "\ue001slice"));
+        for (const w of this.outside) { this.put(this.fieldOf(r, "buffer"), w); this.put(this.fieldOf(r, "parent"), w); }
+        gives([r]);
+        return;
+      }
       case "plain": this.lent(args); if (d !== undefined) this.answer(v, this.to(d)); return;
       case "out": this.handed(["outside"], self, from, args, d); return;
       case "typedCall": {
@@ -1834,8 +1850,8 @@ class Prover {
         if (i[3] !== null) for (const v of this.fresh(this.to(i[3]))) { const a = this.vals[v]!; if (a[0] !== "cls" || a[1] !== this.p.classes[i[2]]!.parent) this.gap(`extending ${this.name(v)}`); }
         return;
       case "obj": this.put(this.to(i[1]), this.val(i[2] ? ["obj", this.site(), i[2]] : ["obj", this.site()])); return;
-      case "arr": this.put(this.to(i[1]), this.val(i[2] ? ["arr", this.site(), i[2]] : ["arr", this.site()])); return;
-      case "nums": this.put(this.to(i[1]), this.val(["nums"])); return;
+      case "arr": this.put(this.to(i[1]), this.val(i[3] ? ["arr", this.site(), i[2] ?? 0, i[3]] : i[2] ? ["arr", this.site(), i[2]] : ["arr", this.site()])); return;
+      case "nums": this.put(this.to(i[1]), this.val(["nums", this.site(undefined, true)])); return;
       case "outside": this.theirOwn(this.to(i[1])); return;
       case "typed": this.inhabitInto(i[2], this.to(i[1])); return;
       case "lib":

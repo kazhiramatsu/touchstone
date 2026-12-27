@@ -3,7 +3,7 @@
 // A promise with another prototype has no species that anybody would know.
 class A { a: string = "a"; }
 class B extends A { b: string = "b"; }
-const a: any = new A(), list: any[] = [a], f: any = (): any => a, o: any = { }, found: any = "x".match(/x/);
+const a: any = new A(), list: any[] = [a], f: any = (): any => a, o: any = { }, re = /x/, found: any = "x".match(re);
 Object.setPrototypeOf(o, list);
 Object.setPrototypeOf(o, f);
 Object.setPrototypeOf(o, B);

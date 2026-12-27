@@ -67,8 +67,11 @@ may still stand.
 ### What is proved in part
 
 Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
-(an iterator, a `PropertyDescriptor`), a function that is the library's own, a text or a number with a brand
-(`string & { __brand: "path" }` says that it has a property, and none has it), and a pure numeric enum where a number
+(an iterator, a `PropertyDescriptor`, a specific `TypedArray` subclass such as `Uint8Array` beyond its element numbers and `.buffer`), a
+function that is the library's own, a text or a number with a brand
+(`string & { __brand: "path" }` says that it has a property, and none has it), a `RegExpExecArray` or `RegExpMatchArray`
+from a pattern with capturing groups (a group without a match is `undefined`, and TypeScript types the array as `string[]`), and a pure
+numeric enum where a number
 arrives that is no member (`Kind.A + 1`). There a part is asked for — that it is a text, an object of the library's of
 that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", and so does what is
 put together of flags (`flags | NodeFlags.X`): where one member of an enum is written with a shift or as others put together, and none

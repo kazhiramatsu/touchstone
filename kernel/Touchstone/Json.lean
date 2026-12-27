@@ -127,8 +127,9 @@ def instr (j : Json) : M Instr := do
   | [.str "cls", d, c, sup] => pure (.cls (← nat d) (← nat c) (← opt sup))
   | [.str "obj", d] => pure (.obj (← nat d) 0)
   | [.str "obj", d, sh] => pure (.obj (← nat d) (← nat sh))
-  | [.str "arr", d] => pure (.arr (← nat d) 0)
-  | [.str "arr", d, len] => pure (.arr (← nat d) (← nat len))
+  | [.str "arr", d] => pure (.arr (← nat d) 0 0)
+  | [.str "arr", d, len] => pure (.arr (← nat d) (← nat len) 0)
+  | [.str "arr", d, len, sh] => pure (.arr (← nat d) (← nat len) (← nat sh))
   | [.str "outside", d] => pure (.outside (← nat d))
   | [.str "typed", d, tid] => pure (.typed (← nat d) (← nat tid))
   | [.str "nums", d] => pure (.nums (← nat d))
@@ -265,9 +266,11 @@ def aval (j : Json) : M AVal := do
   | [.str "proto", c] => pure (.proto (← nat c))
   | [.str "obj", s] => pure (.obj 0 (← nat s))
   | [.str "obj", s, sh] => pure (.obj (← nat sh) (← nat s))
-  | [.str "arr", s] => pure (.arr 0 (← nat s))
-  | [.str "arr", s, len] => pure (.arr (← nat len) (← nat s))
-  | [.str "nums"] => pure .nums
+  | [.str "arr", s] => pure (.arr 0 0 (← nat s))
+  | [.str "arr", s, len] => pure (.arr (← nat len) 0 (← nat s))
+  | [.str "arr", s, len, sh] => pure (.arr (← nat len) (← nat sh) (← nat s))
+  | [.str "nums"] => pure (.nums 0)
+  | [.str "nums", s] => pure (.nums (← nat s))
   | [.str "outside"] => pure .outside
   | [.str "typed", tid] => pure (.typed (← nat tid))
   | [.str "shared"] => pure .shared
@@ -383,7 +386,7 @@ def ofInstr : Instr → Json
   | .fn d f => row "fn" [ofNat d, ofNat f]
   | .cls d c sup => row "cls" [ofNat d, ofNat c, ofOpt sup]
   | .obj d sh => row "obj" (if sh = 0 then [ofNat d] else [ofNat d, ofNat sh])
-  | .arr d len => row "arr" (if len = 0 then [ofNat d] else [ofNat d, ofNat len])
+  | .arr d len sh => row "arr" (if sh != 0 then [ofNat d, ofNat len, ofNat sh] else if len = 0 then [ofNat d] else [ofNat d, ofNat len])
   | .outside d => row "outside" [ofNat d]
   | .typed d tid => row "typed" [ofNat d, ofNat tid]
   | .nums d => row "nums" [ofNat d]

@@ -36,7 +36,7 @@ export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copy
 export const numsToPrim = new Set(["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]);
 /** May code from outside have put something under the name on an array of numbers? Not under one that the library has there. (Of
  *  those only some are known here: where one is missing, more is said than is true.) */
-export const numsGiven = (k: string): boolean => !(k === "buffer" || objectMembers.has(k) || numsToNums.has(k) || numsToPrim.has(k));
+export const numsGiven = (k: string): boolean => !(k === "buffer" || k === "parent" || objectMembers.has(k) || numsToNums.has(k) || numsToPrim.has(k));
 
 /** May an array keep something under the name with its elements? */
 export const namesElement = (k: string): boolean => (k.charCodeAt(0) >= 48 && k.charCodeAt(0) <= 57) || k.charCodeAt(0) === 45 || k === "NaN" || k === "Infinity" || k === "undefined" || k === "null";
@@ -143,9 +143,9 @@ export class Tables {
         return k === "constructor" ? "made" : k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : "own";
       }
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
-      case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : isIndexBelow(k, a[2] ?? 0) ? "born" : "own";
+      case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : isIndexBelow(k, a[2] ?? 0) || this.shapes[a[3] ?? 0]?.has(k) ? "born" : "own";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
-      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : "plain";
+      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
       case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]
         : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
@@ -166,7 +166,7 @@ export class Tables {
       case "arr": return arrayTakes(k) ? "field" : k === "length" ? "length" : "unknown";
       case "undef": case "null": case "const": case "prim": return "throws";
       case "cls": return leadsToPrototype(k) || this.p.classes[a[1]]!.outside || this.p.classes[a[1]]!.library ? "unknown" : "field";
-      case "nums": return leadsToPrototype(k) ? "unknown" : "flat";
+      case "nums": return leadsToPrototype(k) ? "unknown" : k === "parent" ? "field" : "flat";
       // (the name and the length of a function and of a class cannot be stored, but what is said to be there then is more than
       //  there is. An arrow function that has got a `prototype` could stand behind `instanceof`)
       case "fn": return this.makes(a[1]) === "library" || k === "__proto__" || (k === "prototype" && this.makes(a[1]) !== "objects") ? "unknown" : "field";
@@ -204,7 +204,7 @@ export class Tables {
     return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["null"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
-  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayTakes(k) : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
+  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayTakes(k) : a[0] === "nums" ? k === "buffer" || k === "parent" || k === "\ue001slice" : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
   accessors(a: AVal, k: string): boolean {
     switch (a[0]) {
       case "obj": case "inst": return k !== "__proto__";
@@ -725,4 +725,4 @@ export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
 }
 /** The same where an array is no other array. */
 export const maySame = (a: AVal, b: AVal, truth: boolean): boolean =>
-  mayEq(a, b, truth) && (!truth || a[0] !== "arr" || b[0] !== "arr" || (a[1] === b[1] && a[2] === b[2]));
+  mayEq(a, b, truth) && (!truth || a[0] !== "arr" || b[0] !== "arr" || (a[1] === b[1] && a[2] === b[2] && a[3] === b[3]));

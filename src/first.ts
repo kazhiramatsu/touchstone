@@ -14,7 +14,7 @@
 // - Undefined and null pass everywhere. TypeScript itself gives them where the types have none (`xs[i]`), programs test them, and to do anything
 //   with them throws, so that they do not get far.
 import type ts from "typescript";
-import { target, type Instr, type PKind, type Ty } from "./ir.ts";
+import { target, tyAcceptsNullish, type Instr, type PKind, type Ty } from "./ir.ts";
 import type { Lowered, Place } from "./lower.ts";
 import type { Held, Proof } from "./prove.ts";
 import { objectMembers, primMembers } from "./tables.ts";
@@ -46,7 +46,8 @@ export function ways(types: readonly Ty[], t: number, inside: readonly number[] 
     case "fn": case "ctor": return [[["typeof", "function"]]];
     case "obj": {
       // (a symbol's name is no text, and a text with half a character is spelled in another way: neither is asked for)
-      const need = ty[1].filter(([, may]) => !may).map(([k]) => k), has = need.filter((k) => !objectMembers.has(k) && !/[\ue000\ue001]/.test(k)).slice(0, NAMES).map((k): Asked => ["has", k]);
+      // (nor is a name that may give undefined: the object need not have it)
+      const need = ty[1].filter(([, may, u]) => !may && !tyAcceptsNullish({ types: types as Ty[] }, u, "undef")).map(([k]) => k), has = need.filter((k) => !objectMembers.has(k) && !/[\ue000\ue001]/.test(k)).slice(0, NAMES).map((k): Asked => ["has", k]);
       const prims = PRIMS.filter((p) => need.every((k) => primMembers[p].has(k) || objectMembers.has(k)));
       if (ty[2] !== null && !need.length) return [[["typeof", "object"]]];
       return [[["typeof", "object"], ...has], [["typeof", "function"], ...has], ...prims.map((p): Way => [["typeof", TYPEOF[p]]])];
@@ -90,6 +91,8 @@ export function stopping(l: Lowered): Lowered {
     const f = home[q]!;
     // (what a field holds is asked of the objects, and nobody reads it from there. `this` is what the call hands over)
     if (its.goal === undefined || its.kind === "field" || its.kind === "this" || fns[f]!.self === q || l.library.has(f)) continue;
+    // (nothing gets to the result of a function that only throws)
+    if (!writes.has(q) && !fns[f]!.params.includes(q) && fns[f]!.rest !== q) continue;
     const all = ways(p.types, its.goal);
     if (!all || !all.every((w) => w.every((t) => t[0] !== "inst" || knows(f, t[1])))) continue;
     const fn = fns[f]!, code: Instr[] = [], first = place(f, its.node, its);

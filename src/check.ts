@@ -186,7 +186,7 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const theirs = (v: AVal): boolean => isOutside(v) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), isOutside) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
-  const now = { meets: meets || holds(proof, p.out, (v) => !plain(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
+  const now = { meets: meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v)), puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));

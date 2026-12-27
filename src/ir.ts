@@ -51,7 +51,7 @@ export type Instr =
   | ["fn", number, number]
   | ["cls", number, number, number | null]
   | ["obj", number, number?]
-  | ["arr", number, number?]
+  | ["arr", number, number?, number?]
   | ["outside", number]
   | ["typed", number, number]
   | ["nums", number]
@@ -208,8 +208,8 @@ export type AVal =
   /** the prototype of a class's instances */
   | ["proto", number]
   | ["obj", number, number?]
-  | ["arr", number, number?]
-  | ["nums"]
+  | ["arr", number, number?, number?]
+  | ["nums", number]
   | ["outside"]
   | ["typed", number]
   /** one of the library's own things, into which others look: `Object.prototype`, `Array`, `Math` */
@@ -324,7 +324,7 @@ export function classGoals(p: Pick<Program, "types">, tid: number): number[] | u
 }
 
 /** Does `tid` accept `undefined` / `null`? */
-export function tyAcceptsNullish(p: Program, tid: number, kind: "undef" | "null", seen = new Set<number>()): boolean {
+export function tyAcceptsNullish(p: Pick<Program, "types">, tid: number, kind: "undef" | "null", seen = new Set<number>()): boolean {
   if (seen.has(tid)) return false;
   seen.add(tid);
   const t = p.types[tid];

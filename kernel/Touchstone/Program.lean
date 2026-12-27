@@ -178,7 +178,7 @@ inductive Instr where
   /-- the class statement: `sup` holds the value of the expression after `extends` -/
   | cls (d : PlaceId) (c : ClassId) (sup : Option PlaceId)
   | obj (d : PlaceId) (sh : ShapeId := 0)
-  | arr (d : PlaceId) (len : Nat := 0)
+  | arr (d : PlaceId) (len : Nat := 0) (sh : ShapeId := 0)
   /-- something of the library's or of other code outside the program (JSON, an object that the library makes): a value of its
   own, or what has gone out before -/
   | outside (d : PlaceId)
