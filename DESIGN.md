@@ -1616,6 +1616,9 @@ found of a property of theirs holds until the program stores under the name, or 
 the caller can: change the object, and call what the module exports. The last had been forgotten (`if (v.x) { c.cb(); v.x.length }` was
 wrongly "proved" where an exported function changes `v.x`). The report says under which promises it holds.
 
+**A default that has no name** is one of what a module gives (2026-12-28): `export default class { … }`, `export default (x: A) => …`. The
+module is read as one of several then, where such a default has a name (`isNameless` in `src/bundle.ts`).
+
 **What cannot be had.** Three things are not for a later version:
 
 - No checker proves every right program. Whether an index is within an array, or a loop ends before the element is read, can be made

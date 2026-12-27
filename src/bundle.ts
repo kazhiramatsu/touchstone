@@ -99,8 +99,10 @@ export function declared(s: ts.Statement): ts.Identifier[] {
 /** What the statement names a module by, if it does: `import … from "./x"`, `export … from "./x"`, `import x = require("./x")`. */
 const fromOf = (s: ts.Node): ts.Expression | undefined => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s) ? s.moduleSpecifier
   : ts.isImportEqualsDeclaration(s) && ts.isExternalModuleReference(s.moduleReference) ? s.moduleReference.expression : undefined);
+/** Does the module export something that has a name only once it is joined: `export default 1`, `export default class { }`? */
+export const isNameless = (f: ts.SourceFile): boolean => f.statements.some((s) => ts.isExportAssignment(s) || ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name));
 /** Has the module a statement that the lowering has no rule for, as joining leaves none of them? */
-export const isJoined = (f: ts.SourceFile): boolean => f.statements.some((s) => fromOf(s) !== undefined || ts.isExportAssignment(s));
+export const isJoined = (f: ts.SourceFile): boolean => isNameless(f) || f.statements.some((s) => fromOf(s) !== undefined);
 const isAround = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
   ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
 /** May the name be read there? */

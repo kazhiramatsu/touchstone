@@ -2527,8 +2527,9 @@ MUTANTS = [
     ('a namespace that is exported is handed to nobody', L, '!(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? []', '!ts.isModuleDeclaration(d)) ?? []'),
     ('an enum to which a namespace adds is handed to nobody', L, 'all.every(ts.isEnumDeclaration)) return;', 'all.some(ts.isEnumDeclaration)) return;'),
     ('a module that exports a name of another kind keeps it', L, 'runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);', 'runDecl(s);'),
-    ("a default that has no name is not one of the entry's", C, ' && !one.source.statements.some(ts.isExportAssignment)) return one;', ') return one;'),
+    ("a default that has no name is not one of the entry's", C, ' && !isNameless(one.source)) return one;', ') return one;'),
     ('a module alone is run from a file that need not be there', O, 'const alone = all?.files.length === 1 ? join(dir, basename(r.file.fileName)) : r.file.fileName;', 'const alone = r.file.fileName;'),
+    ('a module that exports a class without a name is not joined', U, 'ts.isExportAssignment(s) || ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name));', 'ts.isExportAssignment(s));'),
 ]
 
 
