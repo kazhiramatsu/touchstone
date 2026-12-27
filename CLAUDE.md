@@ -224,8 +224,7 @@ messages are in English.
   two seconds, and the kernel took a minute to check it: it looked at every pair of what had gone out, for every name. After a change that
   puts more into sets measure the kernel by itself.
 - **A fault that replaces part of a line breaks when the line grows.** A faulty kernel that does not build says nothing, and
-  the hosted run fails on it. After a change of the kernel run all of its faults (`python3 kernel/tests/mutants.py -j4`,
-  ten minutes), not only those of the change.
+  the run on GitHub fails on it.
 
 ## A second reader
 
@@ -235,19 +234,17 @@ Whoever wrote a change to the lowering, the library or the rules does not see wh
 
 ## Before a commit
 
-A minute on one's own machine: `npx tsc -p .`, `node tests/run.ts`, `node tests/library.ts`, `node tests/forms.ts`, and after a
-change to the kernel `npm run kernel`. After a change to the lowering, the library or the rules also `node tests/fixtures.ts`
-over garnet's programs ("wrong" and FAULT stay at 0), and the faults in `tests/mutants.py` that the change is about, by their
-names, with those that a changed test has seen (`--by`). The hosted run takes garnet's main, which may have programs that
-`~/dev/garnet`'s checkout, on another branch, has not: take them from there (`git -C ~/dev/garnet fetch origin main` and
-`git -C ~/dev/garnet archive origin/main tests/conformance/exhaustive | tar x -C DIR`), as 4ca5e97 was red on one of them.
-The tests share their work among processes (`tests/share.ts`), and what a program has shown under Node is kept as long as it
-would be recorded in the same way (`tests/kept.ts`). So are the kernel's answers, by the kernel and all that it was sent.
+On one's own machine only what says whether it can be built, and what the change does to the program one is looking at: `npx tsc -p .`,
+`lake build` in `kernel`, `node src/cli.ts check FILE`. No tests run there: neither all of them, nor random programs, nor faults, nor
+a large program.
 
-Everything else runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about a quarter of an hour), with a
-new seed for what is random. Push, go on with something else, and read it later: `gh run list --workflow checks.yml`, `gh run
-view ID --log-failed`. What is red there is mended before anything else is pushed.
+All of that runs on GitHub at every push, side by side (`.github/workflows/checks.yml`, about half an hour), with a new seed for what is
+random. Push, go on with something else, and read it later: `gh run list --workflow checks.yml`, `gh run view ID --log-failed`. What is red
+there is mended before anything else is pushed. A push to a branch ends the run that the branch still has. The run takes garnet's main,
+which may have programs that `~/dev/garnet`'s checkout, on another branch, has not (`git -C ~/dev/garnet fetch origin main`), as 4ca5e97 was
+red on one of them. The tests share their work among processes (`tests/share.ts`), and what a program has shown under Node is kept as long as
+it would be recorded in the same way (`tests/kept.ts`). So are the kernel's answers, by the kernel and all that it was sent.
 
 Before a version is called done, by hand: `gh workflow run mutation.yml -f since=COMMIT`, with the commit that was last looked
-at in this way. `npx mutator --since COMMIT` does the same on one machine, for hours. A change to the text that no test notices
+at in this way. It takes hours, and leaves room for the checks of a push. A change to the text that no test notices
 either needs a test, or the code can go, or it is written down with its reason (`npx mutator accept KEY... --reason "..."`).

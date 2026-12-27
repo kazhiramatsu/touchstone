@@ -1,5 +1,5 @@
 # Every small change to the checker's text that has changed since a commit: does a test fail for it? That takes a machine hours,
-# so twenty share it, and it is started by hand:    gh workflow run mutation.yml -f since=COMMIT
+# so twenty share it, ten at once, and it is started by hand:    gh workflow run mutation.yml -f since=COMMIT
 # (some of the twenty only:    -f parts='[1, 15]')
 name: mutation
 on:
@@ -42,6 +42,8 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # (twenty jobs run at once, and a push has thirty-two of its own: for hours these would leave it none)
+      max-parallel: 10
       matrix: { part: "${{ fromJSON(inputs.parts) }}" }
     name: part ${{ matrix.part }}
     steps:

@@ -87,6 +87,7 @@ jobs:
           - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: "TypeScript's programs (1)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/compiler" }
           - { name: "TypeScript's programs (2)", typescript: true, run: "node tests/driven.ts typescript/tests/cases/conformance" }
+          - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
           - { name: "faults in the checker (1)", seen: 1, run: "python3 tests/mutants.py -j4 --shard 1/12" }
           - { name: "faults in the checker (2)", seen: 2, run: "python3 tests/mutants.py -j4 --shard 2/12" }
           - { name: "faults in the checker (3)", seen: 3, run: "python3 tests/mutants.py -j4 --shard 3/12" }
@@ -108,6 +109,9 @@ jobs:
       - if: matrix.typescript
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: microsoft/TypeScript, ref: b465fdbfe175304d9b977da137b2c178ae1091d3, path: typescript, sparse-checkout: tests/cases }
+      - if: matrix.large
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: kazhiramatsu/tsc-ts, ref: 8c3ea9120920323977d3d05b3d428344f48e2687, path: tsc-ts, sparse-checkout: packages/tsc-ts/src }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci
