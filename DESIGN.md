@@ -477,6 +477,15 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **A call hands over its arguments and, behind them, the elements of an array.** From the first spread on nobody knows
   which argument is which, so the lowering puts all that follows into an array made for the call. What stands in front
   still goes to its parameter: in `error(node, message, ...args)` the `args` are no nodes.
+- **As many as the function says that it takes are handed over one by one all the same** (2026-12-28, `oneAfterOther` in `src/lower.ts`): in
+  `pair(...ab)`, `pair.apply(null, ab)`, `pair.call(null, ...ab)`, `pair.bind(null, a)(b)` and `Reflect.apply(pair, null, ab)`. Every parameter
+  got any element of the array, and undefined with it, for the array of a call does not know how long it is. Now the lowering reads the first
+  ones by their index, from the list itself where the spread is of an array and is the last of the call, and hands over the rest of them behind
+  that. How many it reads is told by types, and nothing is taken from them: a list that is shorter gives undefined there, which is what a
+  parameter has that gets nothing, and what a function takes beyond its type comes from the rest. The one thing that may be too much is the
+  undefined that a function of the library is handed so (`xs.push(...ys)` is told of its own way).
+- **A rest parameter whose type is a tuple has parameters in front** (2026-12-28): `(...args: [A, B]) => pair(...args)` takes two, and its array has
+  them from the beginning on. One that is handed less has undefined there, which the array then lacks: that is asked of `args` as of any tuple.
 - **A rest parameter's array is made by the function**, by an instruction like any other, and the rule for calls puts what
   is beyond the parameters into it, each at its index there. Which index that is takes arithmetic on names (`"3"` becomes
   `"1"`), and the kernel a lemma: the text of a number reads as that number.

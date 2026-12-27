@@ -7250,7 +7250,9 @@ class Lowering {
   }
   /** The arguments of a call. One is asked for what the parameter's type is for this call, unless the function asks the same
    *  itself: in `new Box<A>(x)` the parameter is a `T`, an overload's signature is not the function that runs, and behind a
-   *  method or a function's type any function may stand. From a spread on they are the elements of an array. */
+   *  method or a function's type any function may stand. From a spread on they are the elements of an array. As many of them as the
+   *  function says that it takes are handed over one by one all the same, read by their index: where the array has fewer that
+   *  gives undefined, which is what a parameter gets that is handed nothing. */
   private given(e: Call | ts.NewExpression): Args {
     const ps = this.checker.getResolvedSignature(e)?.getParameters() ?? [], args = argumentsOf(e), spread = args.findIndex(ts.isSpreadElement), known = spread < 0 ? args.length : spread;
     const end = ps[ps.length - 1], by = end?.valueDeclaration, rest = by && ts.isParameter(by) && by.dotDotDotToken ? end : undefined, own = rest ? ps.length - 1 : ps.length;
@@ -7273,22 +7275,45 @@ class Lowering {
       return i < own && p ? ask(q, a, p, [typeOf(p)]) : rest ? ask(q, a, rest, behind(i - own)) : q;
     });
     if (spread < 0) return [fixed];
-    const more = this.temp(e), at = args[spread]!, read = (i: number): number => { const q = this.temp(at); this.emit(["get", q, more, String(i)], at); return q; };
+    const more = this.temp(e), at = args[spread]!, handed: number[] = [];
     this.emit(["arr", more], e);
-    this.fill(more, args.slice(spread));
-    for (let i = known; i < own; i++) ask(read(i - known), at, ps[i]!, [typeOf(ps[i]!)]);
+    let read: (i: number) => number;
+    if (args.length > spread + 1) { this.fill(more, args.slice(spread)); read = (i) => { const q = this.temp(at); this.emit(["get", q, more, String(i)], at); return q; }; }
+    else { this.take(at); read = this.oneOf(this.spread(more, at as ts.SpreadElement, 0), more, at); }
+    for (let i = known; i < own; i++) handed.push(ask(read(i - known), at, ps[i]!, [typeOf(ps[i]!)]));
     if (rest) {
       // (by their index go those that the parameter's type has in front, or all where their number is known. Behind them
       // nobody knows which is which)
       const others = this.temp(at), each = count === Infinity ? front : count - own;
-      for (let j = Math.max(0, known - own); j < each; j++) ask(read(own + j - known), at, rest, behind(j));
+      for (let j = Math.max(0, known - own); j < each; j++) handed.push(ask(read(own + j - known), at, rest, behind(j)));
       this.emit(["arr", others], at);
       this.emit(["spread", others, more, Math.max(0, own + each - known), 0], at);
       const q = this.temp(at);
       this.emit(["elem", q, others], at);
       ask(q, at, rest, this.restOf(typeOf(rest), front, Infinity, true));
     }
-    return [fixed, more];
+    return handed.length ? this.oneAfterOther([...fixed, ...handed], more, handed.length, at) : [fixed, more];
+  }
+  /** These arguments, and behind them those of `more` that are not among them: all but the first `n`. */
+  private oneAfterOther(fixed: readonly number[], more: number, n: number, at: ts.Node): Args {
+    const others = this.temp(at);
+    this.emit(["arr", others], at);
+    this.emit(["spread", others, more, n, 0], at);
+    return [[...fixed], others];
+  }
+  /** Reads one of the elements that a spread of `from` has put into the array `more`. An array knows how many it has had from its beginning
+   *  on, which `more` does not. */
+  private oneOf(from: number, more: number, at: ts.Node): (i: number) => number {
+    const list = this.temp(at), other = this.temp(at), rest = this.temp(at);
+    this.emit(["assume", list, from, ["arr"], true], at);
+    this.emit(["assume", other, from, ["arr"], false], at);
+    this.emit(["assume", rest, more, ["there", other], true], at);
+    return (i) => { const q = this.temp(at); for (const o of [list, rest]) this.emit(["get", q, o, String(i)], at); return q; };
+  }
+  /** How many parameters the function says that it has: of one that takes all the rest as many as its type tells apart. */
+  private takes(e: ts.Expression): number {
+    const each = (p: ts.Symbol): number => { const d = p.valueDeclaration; return d && ts.isParameter(d) && d.dotDotDotToken ? this.inFront(this.checker.getTypeOfSymbolAtLocation(p, e)) : 1; };
+    return Math.max(0, ...this.checker.getTypeAtLocation(e).getCallSignatures().map((s) => s.parameters.reduce((n, p) => n + each(p), 0)));
   }
   /** The arguments one by one, for a function of the library's: of those that a spread hands over the first, and then what any
    *  of the others may be. (Where all of them are treated `alike` there is no first: it would be undefined where there is none.) */
@@ -7310,11 +7335,12 @@ class Lowering {
       this.emit(index === undefined ? ["putElem", d, q] : ["define", d, String(index++), q], x);
     }
   }
-  /** All that `...x` gives comes to the array: from the index on, where that is known. */
-  private spread(d: number, x: ts.SpreadElement, index: number | undefined): void {
+  /** All that `...x` gives comes to the array: from the index on, where that is known. Gives what is gone through. */
+  private spread(d: number, x: ts.SpreadElement, index: number | undefined): number {
     const e = x.expression, o = this.receiver(e, "[Symbol.iterator]()");
     if (index !== undefined) this.emit(["spread", d, o, 0, index], x);
     this.emit(["putElem", d, this.iterated(o, [this.typeOf(e)], e, x, index === undefined ? iterate : byIterator)], x);
+    return o;
   }
   /** The object before the dot, at `o`, is given to the call as well: it is asked for what the signature's `this` is. */
   private givenThis(e: Call, object: ts.Expression, o: number): number {
@@ -8450,15 +8476,20 @@ class Lowering {
       this.emit(["spread", rest, more, 1, 0], e);
       more = rest;
     }
-    const receiver = self ?? this.undef(e);
+    const receiver = self ?? this.undef(e), c = bare(ts.isTaggedTemplateExpression(e) ? e.tag : e.expression);
+    const takes = this.takes(this.libraryPath(c) === "Reflect.apply" ? argumentsOf(e)[0]! : ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c) ? c.expression : c);
     if (k === "apply") {
       const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
-      this.emit(from === undefined ? ["call", d, f, receiver, []] : ["call", d, f, receiver, [], applied(this.out(e, true), from)], e);
+      if (from === undefined) this.emit(["call", d, f, receiver, []], e);
+      else {
+        const all = applied(this.out(e, true), from), read = this.oneOf(from, all, e);
+        this.emit(["call", d, f, receiver, ...(takes ? this.oneAfterOther(Array.from({ length: takes }, (_, i) => read(i)), all, takes, e) : [[], all] as Args)], e);
+      }
     } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
     else {
       // (the new function gets its length and its name from this one, which may have accessors there)
       for (const own of ["length", "name"]) if (this.accessors.has(own)) this.emit(["get", this.temp(e), f, own], e);
-      const bound = this.libraryCode(MADE, 0, true, (o, fn) => {
+      const bound = this.libraryCode(MADE, more === undefined ? Math.max(0, takes - args.length) : 0, true, (o, fn) => {
         // (after a spread nobody knows where the later arguments begin)
         if (more !== undefined) {
           const v = o.temp();
@@ -8466,12 +8497,12 @@ class Lowering {
           o.emit(["elem", v, fn.rest!]);
           o.emit(["putElem", fn.rest!, v]);
         }
-        o.emit(["call", fn.ret, f, receiver, args, fn.rest!]);
+        o.emit(["call", fn.ret, f, receiver, [...args, ...fn.params], fn.rest!]);
         // (`new` of it is `new` of what it was made of, without the receiver, and nobody but code from outside has a rule for that)
         if (this.meets) {
           const maker = o.temp(), v = o.temp();
           o.emit(["assume", maker, f, ["made", "maker"], true]);
-          o.emit(["new", v, maker, args, fn.rest!]);
+          o.emit(["new", v, maker, [...args, ...fn.params], fn.rest!]);
           o.instead(v, maker);
           o.emit(["lib", o.temp(), [v]]);
         }
@@ -9415,7 +9446,19 @@ class Lowering {
       this.take(p.name, p.questionToken, p.dotDotDotToken);
       const q = this.place(this.textOf(p.name), "parameter", p, this.goalOf(placed && !p.type ? placed : this.typeOf(p)));
       // (what the call puts into the array for it goes there, whatever the variable has been given since)
-      if (p.dotDotDotToken) { this.emit(["arr", fn.rest = this.temp(p)], p); this.emit(["copy", q, fn.rest], p); }
+      if (p.dotDotDotToken) {
+        this.emit(["arr", fn.rest = this.temp(p)], p);
+        // (as many as its type tells apart are parameters of their own, and stand in the array from its beginning on: one that is handed nothing
+        //  is undefined there as well, and one that is handed behind them stands behind them)
+        const front = this.inFront(this.typeOf(p));
+        if (front) {
+          const all = this.temp(p);
+          this.emit(["arr", all, front], p);
+          for (let i = 0; i < front; i++) { const x = this.temp(p); fn.params.push(x); this.emit(["define", all, String(i), x], p); }
+          this.emit(["spread", all, fn.rest, 0, front], p);
+          this.emit(["copy", q, all], p);
+        } else this.emit(["copy", q, fn.rest], p);
+      }
       else if (p.initializer) { const raw = this.temp(p); fn.params.push(raw); this.emit(["assume", q, raw, ["typeof", "undefined"], false], p); }
       else fn.params.push(q);
       given.push([p, q]);
