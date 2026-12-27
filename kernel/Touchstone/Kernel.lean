@@ -1163,7 +1163,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .setIndex o i s inBounds => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
-          ((inBounds && j.sort == .prim .num) || (c.deletedOf a).contains none) &&
+          ((inBounds && j.sort == .prim .num) || ((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a).contains none) &&
           match j with
           | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
           | _ => sub (c.seen p x s) (c.elemsOf a)

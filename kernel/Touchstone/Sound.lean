@@ -4243,7 +4243,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hst] at h2
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h2
     exact ⟨Or.inr ha, Or.inr (h2.2.resolve_left (by simp [hbs, hne]))⟩
-  | deleteArrSetIndexElem _ hin _ _ ha hel hneed ihr iho ihi =>
+  | deleteArrSetIndexElem _ hin _ _ ha hel hneed hno ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -4254,10 +4254,33 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hnb.sort, hnj.sort, hel] at h
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
     have hd : (c.deletedOf b).contains none = true := by
-      rcases h.1 with ⟨hib, hjs⟩ | hd
+      rcases h.1 with (⟨hib, hjs⟩ | ⟨hit, _⟩) | hd
       · rcases hneed with hnf | hne
         · rw [hnf] at hib; cases hib
         · exact absurd hjs hne
+      · obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hit
+        rw [arrHit_some hnb hnj hk] at hno; cases hno
+      · exact hd
+    exact ⟨Or.inr ha, Or.inr hd⟩
+  | deleteArrSetIndexShrunk _ hin _ _ ha hel hneed _ ihr iho ihi ihsh =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨j, hj, hnj⟩ := see ihr ihi
+    have h := this b hb j hj
+    have hsh := ihsh.2
+    dsimp only [Covered]
+    rw [← hnb.name (arr_ne_prim ha)] at hsh ⊢
+    rw [hnb.sort, hnj.sort, hel] at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    have hd : (c.deletedOf b).contains none = true := by
+      rcases h.1 with (⟨hib, hjs⟩ | ⟨_, hns⟩) | hd
+      · rcases hneed with hnf | hne
+        · rw [hnf] at hib; cases hib
+        · exact absurd hjs hne
+      · rcases hsh with hsh | hsh
+        · rw [hns] at hsh; cases hsh
+        · exact hsh
       · exact hd
     exact ⟨Or.inr ha, Or.inr hd⟩
   | @deleteArrSetIndexKey _ _ _ _ _ _ _ _ k _ hin _ _ ha hkey hsp hk ihr iho ihi =>

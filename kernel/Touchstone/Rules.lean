@@ -496,9 +496,13 @@ inductive May (p : Program) : Fact → Prop where
       May p (deleted v none)
   | deleteArrSet {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       v.sort.isArr = true → namesElement k = true → May p (deleted v none)
+  /-- (not under the number of an element that the array has had from its beginning on, unless it has been made shorter) -/
   | deleteArrSetIndexElem {a n o i s ib v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
-      (ib = false ∨ x.sort ≠ .prim .num) → May p (deleted v none)
+      (ib = false ∨ x.sort ≠ .prim .num) → Value.arrHit v.sort x = none → May p (deleted v none)
+  | deleteArrSetIndexShrunk {a n o i s ib v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+      May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
+      (ib = false ∨ x.sort ≠ .prim .num) → May p (shrunk v) → May p (deleted v none)
   | deleteArrSetIndexKey {a n o i s ib v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .key →
       x.spells k = true → (namesElement k = true ∨ k = "length") → May p (deleted v none)

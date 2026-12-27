@@ -428,9 +428,9 @@ MUTANTS = [
     ('an in-range constant array index skips undefined when deleted', '              | some k => c.isDeleted a k || c.isShrunk a', '              | some _ => c.isShrunk a'),
     ('an in-range constant array index skips undefined when shrunk', '              | some k => c.isDeleted a k || c.isShrunk a', '              | some k => c.isDeleted a k'),
     ('an out-of-range array index skips undefined', '              | some k => c.isDeleted a k || c.isShrunk a\n              | none => true', '              | some k => c.isDeleted a k || c.isShrunk a\n              | none => false'),
-    ('storing an array element by index does not mark it sparse', '      | .elem =>\n          ((inBounds && j.sort == .prim .num) || (c.deletedOf a).contains none) &&\n          match j with', '      | .elem =>\n          match j with'),
-    ('a bounds-checked array write skips sparse check when inBounds is false', '((inBounds && j.sort == .prim .num) || (c.deletedOf a).contains none)', '(j.sort == .prim .num || (c.deletedOf a).contains none)'),
-    ('a bounds-checked array write skips sparse check for a non-number key', '((inBounds && j.sort == .prim .num) || (c.deletedOf a).contains none)', '(inBounds || (c.deletedOf a).contains none)'),
+    ('storing an array element by index does not mark it sparse', '      | .elem =>\n          ((inBounds && j.sort == .prim .num) || ((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a).contains none) &&\n          match j with', '      | .elem =>\n          match j with'),
+    ('a bounds-checked array write skips sparse check when inBounds is false', '((inBounds && j.sort == .prim .num) || ((a.arrHit j)', '(j.sort == .prim .num || ((a.arrHit j)'),
+    ('a bounds-checked array write skips sparse check for a non-number key', '((inBounds && j.sort == .prim .num) || ((a.arrHit j)', '(inBounds || ((a.arrHit j)'),
     ('storing an array element by key does not mark it sparse', '          | some ks => ks.all fun k => storeOk p c x n a k s && (!a.sort.isArr || !(namesElement k || k == "length") || (c.deletedOf a).contains none)', '          | some ks => ks.all fun k => storeOk p c x n a k s'),
     ('storing an array under any name does not mark it sparse', '    | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none', '    | .arr _ _ => takesAny c a (c.seen p x s)'),
     ('defining an array property by index does not mark it sparse', '      coercible c [j] && (!a.sort.isArr || (c.deletedOf a).contains none) &&', '      coercible c [j] &&'),
@@ -438,6 +438,8 @@ MUTANTS = [
     ('a setter alone is taken for one beside a getter where it is said', '      (beside || !a.sort.bag ||', '      (true || !a.sort.bag ||'),
     ('a setter under any name that lacks a getter gives a copy nothing', '  if k = anyName ∨ k = numbered then !(c.deletedOf a).isEmpty else c.isDeleted a k', '  c.isDeleted a k'),
     ('a setter that lacks a getter gives a copy nothing', '|| !c.mayLackGetter u e.1 ||', '|| !(e.1 == Cert.anyName) ||'),
+    ('an element that is replaced in an array that was made shorter leaves no hole', '((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a)', '(a.arrHit j).isSome || (c.deletedOf a)'),
+    ('an element that is stored anywhere in an array that was not made shorter leaves no hole', '((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a)', '!c.isShrunk a || (c.deletedOf a)'),
 ]
 
 

@@ -1657,6 +1657,9 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
      `Kernel.lean`, and `Sound.lean` (`proved_sound`, 0 `sorry`), `inBounds = true` suppresses `deleted v none` (sparsity) **only** when
      the index is a number (`x.sort = .prim .num`). Non-number keys (strings, objects whose `valueOf()` passes `< arr.length` while
      `toString()` writes past the end) still mark the array sparse in the kernel.
+   - **Under the number of an element that the array has from its beginning on** (`Value.arrHit`) a store leaves no hole either, without
+     anything said by the lowering, wherever it stands: `rows[1] += v` in a function that `rows.forEach` calls. Not where the array may have
+     been made shorter (`deleteArrSetIndexShrunk`): with nothing in it, `rows[1] = v` leaves a hole at 0.
    - **Lowering conditions for `inBounds = true` (trusted).** Because writing to a negative, fractional, `NaN`, or non-index numeric key
      sets an ordinary property without creating holes in JavaScript arrays, a write `arr[idx] = val` (never optional chaining) only needs
      that no numeric array index `idx > arr.length` can reach the store:

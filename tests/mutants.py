@@ -1847,8 +1847,8 @@ MUTANTS = [
     ('check treats nonnull stray as open instead of tested', C, '(nonNull || ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none)', '(nonNull ? none : ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none)'),
     # born fields after stowing `this` and in exhaustive if/else branches
     # in-bounds array writes (0 <= i <= xs.length)
-    ('prover bounds-checked setIndex ignores inBounds false', P, 'if (!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);', 'if (!((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);'),
-    ('prover bounds-checked setIndex ignores non-number key', P, 'if (!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) this.markDeleted(v, null);', 'if (!i[4]) this.markDeleted(v, null);'),
+    ('prover bounds-checked setIndex ignores inBounds false', P, 'if ((!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) &&', 'if (!((a[0] === "const" || a[0] === "prim") && a[1] === "num") &&'),
+    ('prover bounds-checked setIndex ignores non-number key', P, 'if ((!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) &&', 'if (!i[4] &&'),
     ('boundLive ignores writeLe idxUntil', L, '      if (cur.spec.kind === "writeLe" && pos > cur.spec.idxUntil) ok = false;\n', ''),
     ('matchWriteBound treats any constant as zero', L, '    if (k === 0) return "zero";', '    if (k !== undefined) return "zero";'),
     ('matchWriteBound allows missing storeAt for non-zero write', L, '    if (!storeAt) return undefined;\n    const arr = this.arrRefOf(t.expression);', '    const arr = this.arrRefOf(t.expression);'),
@@ -2442,6 +2442,9 @@ MUTANTS = [
     ("a setter that stands alone gives a copy nothing", P, "(k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(into(k), this.flat[0]!);", "false) this.put(into(k), this.flat[0]!);"),
     ("a setter alone under any name gives a copy nothing", P, "(k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(", "(k === ANY_NAME ? false : this.isDeleted(u, k))) this.put("),
     ("a setter that says that it is beside a getter loses that where its name is spelled anew", L, "return i[4] ? [\"setter\", i[1], spell(i[2]), i[3], true] : [\"setter\", i[1], spell(i[2]), i[3]];", "return [\"setter\", i[1], spell(i[2]), i[3]];"),
+    ("an element that is replaced leaves a hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "true) this.markDeleted(v, null);"),
+    ("an element past the end that is stored leaves no hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "this.isShrunk(v)) this.markDeleted(v, null);"),
+    ("an element that is replaced in an array made shorter leaves no hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "arrHit(this.vals[v]!, a) === undefined) this.markDeleted(v, null);"),
 ]
 
 
