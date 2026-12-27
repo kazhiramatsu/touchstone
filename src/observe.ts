@@ -531,15 +531,20 @@ function stopsOf({ lowered: l }: Result, spots: ReadonlyMap<string, number>): [s
   const { classes, fns } = l.program;
   const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)])), out: [number, boolean, unknown, number][] = [];
   for (const [c, of] of l.copies) names.set(c, names.get(of)!);
-  // (one place may be what several expressions give)
-  const nodes = new Map<number, ts.Node[]>(), copied = new Map<number, number[]>();
+  // (one place may be what several expressions give: whoever reads a variable reads its place. What gets to a stop is what stands nearest to
+  //  where that is written)
+  const nodes = new Map<number, ts.Node[]>(), copied = new Map<number, [from: number, at: ts.Node][]>();
+  const nearest = (ns: readonly ts.Node[], to: ts.Node | undefined): readonly ts.Node[] => {
+    for (let n = to; n; n = n.parent) { const its = ns.filter((x) => { while (x && x !== n) x = x.parent; return x === n; }); if (its.length) return its; }
+    return ns;
+  };
   for (const [n, q] of l.valueOf) push(nodes, q, [n]);
-  for (const f of fns) for (const i of f.code) if (i[0] === "copy") push(copied, i[1], [i[2]]);
+  for (const [f, fn] of fns.entries()) for (const [n, i] of fn.code.entries()) if (i[0] === "copy") push(copied, i[1], [[i[2], l.at[f]![n]!]]);
   for (const [first, { behind, ways }] of l.stops) {
     const told = ways.map((w) => w.map((t) => (t[0] === "inst" ? ["inst", names.get(t[1]) ?? classes[t[1]]!.name] : t))), at = (what: "value" | "parameter", n: ts.Node, back: boolean): void => { const s = spots.get(`${what} ${where(n)}`); if (s !== undefined) out.push([s, back, told, first]); };
     if (l.places[first]!.kind === "parameter") at("parameter", l.places[first]!.node, false);
     for (const n of nodes.get(behind) ?? []) at("value", n, true);
-    const met = new Set<number>(), from = (q: number): void => { if (met.has(q)) return; met.add(q); const ns = nodes.get(q); if (ns) for (const n of ns) at("value", n, false); else for (const x of copied.get(q) ?? []) from(x); };
+    const met = new Set<number>(), from = (q: number, by?: ts.Node): void => { const ns = nodes.get(q); if (ns) for (const n of nearest(ns, by)) at("value", n, false); else if (!met.has(q)) { met.add(q); for (const [x, n] of copied.get(q) ?? []) from(x, n); } };
     from(first);
   }
   return out;

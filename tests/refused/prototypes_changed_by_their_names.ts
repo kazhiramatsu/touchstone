@@ -1,4 +1,4 @@
-// no rule: 6:1, 7:1, 8:1, 9:1, 13:1, 14:1, 16:20, 18:1
+// no rule: 6:1, 7:1, 8:1, 9:1, 13:1, 14:1, 16:20, 18:1, 19:1
 // The prototypes that every array, text and function inherits from are asked for what they have, and given nothing that they may have themselves: not by a method that
 // is called for them by its path either.
 class B { b = 1; }
@@ -16,3 +16,4 @@ Reflect.set(Function.prototype, "k", new B());
 const other: any = URL.prototype;
 console.log(other.k);
 RegExp.prototype.test("a");
+String.prototype.big();

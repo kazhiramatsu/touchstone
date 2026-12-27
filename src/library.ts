@@ -2566,11 +2566,6 @@ borrow("Object", "hasOwnProperty", asksKey);
 borrow("Object", "propertyIsEnumerable", asksKey);
 borrow("Object", "isPrototypeOf", saysYesOrNo);
 borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim", d, "str"]); o.emit(["null", d]); });
-// (every numeric view has the same fill. Both bounds and the value can run code)
-for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {
-  coerce(o, args.slice(0, 3));
-  o.emit(["copy", d, a]);
-});
 // (the operations on collections ask for their internal slots, even on a subclass that
 //  replaces a method. In particular a store on a collection from outside still has no rule.
 //  A promise can choose another constructor or call another `then`, so is left out)

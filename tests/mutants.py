@@ -543,8 +543,8 @@ MUTANTS = [
     ("a typed array cannot be asked for its own keys", B, 'push: absent, pop: absent, concat: absent,\n  ...keyMethods,', 'push: absent, pop: absent, concat: absent,'),
     ("a constant loses its library object", L, 'alias = this.libraryAlias(of.expression, k) ?? this.takenFrom(of.expression, k)?.split(".")[0];', 'alias = undefined;'),
     ("a constant takes a local for the library", L, 'const k = this.methodPath(bare(d.initializer));', 'const k = d.initializer.getText(this.file);'),
-    ("a borrowed fill has no value or bounds", B, 'for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {\n  coerce(o, args.slice(0, 3));\n  o.emit(["copy", d, a]);', 'for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {\n  \n  o.emit(["copy", d, a]);'),
-    ("a borrowed fill gives back nothing", B, 'for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {\n  coerce(o, args.slice(0, 3));\n  o.emit(["copy", d, a]);', 'for (const k of NUMBERS) borrow(k, "fill", (o, a, args, d) => {\n  coerce(o, args.slice(0, 3));\n  o.emit(["undef", d]);'),
+    ('a borrowed fill has no value or bounds', B, '  fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },', '  fill: (o, a, _args, d) => { o.emit(["copy", d, a]); },'),
+    ('a borrowed fill gives back nothing', B, '  fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },', '  fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["undef", d]); },'),
     ("a borrowed encoder needs no text", B, 'body(o, self, args.slice(0, count), d)', 'body(o, self, name === "TextEncoder" ? args.map(() => undef(o)) : args.slice(0, count), d)'),
     ("a borrowed decoder needs no options", B, 'body(o, self, args.slice(0, count), d)', 'body(o, self, name === "TextDecoder" ? args.map(() => undef(o)) : args.slice(0, count), d)'),
     ("a web constructor for URLSearchParams gives nothing", B, 'URLSearchParams: webObject,', ''),
@@ -2386,6 +2386,7 @@ MUTANTS = [
     ("where `x?.k` is not less than a number there is an x all the same", L, 'const there = !missing && (t[0] === "bits" ? (t[2] === 0) !== came : came);', 'const there = true;'),
     ("where `x?.m()` is nothing that is true there is an x all the same", L, 'return truth ? this.linksOf(c, out) : out; }', 'return this.linksOf(c, out); }'),
     ("that there is an x says less than what `x?.k` is", L, 'if (!out.has(q)) out.set(q, says);', 'out.set(q, says);'),
+    ('what stops a run is told of whoever reads the variable', O, 'for (const n of nearest(ns, by)) at("value", n, false)', 'for (const n of ns) at("value", n, false)'),
 ]
 
 
