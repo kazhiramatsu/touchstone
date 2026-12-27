@@ -8,7 +8,7 @@ export interface More { x: bigint; more?: bigint }
 export function told(c: Cell): More { return { ...c }; }
 export function before(c: Cell): { x: bigint; y: bigint } { return { y: 1n, ...c }; }
 export function given(c: Cell): { x: bigint; y: bigint } { return Object.assign({ y: 1n }, c); }
-export function values(c: Cell): bigint { let n = 0n; for (const v of Object.values({ ...c })) n += v; return n; }
+export function values(c: Cell): bigint { let n = 0n; for (const v of Object.values({ ...c })) n = v; return n; }
 export function keyed(c: Cell, k: string): bigint { const d: { [k: string]: bigint } = { ...c }; return d[k] ?? 0n; }
 export function numbered(c: Cell): bigint { const d: { x: bigint; 0?: bigint } = { ...c }; return d[0] ?? 0n; }
 export function left(c: { x: bigint; y: bigint }): { y: bigint; more?: bigint } { const { x, ...rest } = c; return rest; }

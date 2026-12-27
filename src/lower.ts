@@ -6,11 +6,11 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ASYNC_ITERATOR, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { declared, joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -62,6 +62,8 @@ export interface Lowered {
   theirAsking: ReadonlySet<number>;
   /** Is it asked what holds where whoever calls it keeps to its types? (`--library`) */
   promised: boolean;
+  /** And that they hand over nothing with a method by one of these names that its type does not name. */
+  unnamed: readonly string[];
   /** Was it asked for classes only? */
   onlyClasses: boolean;
   /** Does the program name `Proxy`? */
@@ -688,6 +690,8 @@ interface Constructed extends Growing { whole: boolean }
 /** The thing being made that the expression stands for; or null: it may be kept, and nothing be done with it. */
 type Stands = (e: ts.Node) => Growing | null | undefined;
 
+/** The library's classes that make what is of the type, where that has a name of its own. */
+const INSTANCES: Readonly<Record<string, string[]>> = { ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] };
 class Lowering {
   private checker: ts.TypeChecker;
   private readonly program: ts.Program;
@@ -981,6 +985,7 @@ class Lowering {
    *  into. */
   private readonly looks = new Map<number, { node: ts.Node; of: number | undefined }[]>();
   private oursAt: number | undefined;
+  private handedBackAt: number | undefined;
   private readonly theirsOf = new Map<number, number>();
   /** For each of these that somebody asks about, the place where something stands when it may happen; what the program stores in the
    *  functions that somebody asks about, and into what; and what it gives its things and the library's for them to find: an
@@ -1076,8 +1081,11 @@ class Lowering {
     this.flowRoot = undefined;
     if (this.throws) {
       // what nobody catches is shown, and whoever reports it may ask for its text: Node does, outside an ES module
-      const v = this.temp(this.file);
+      let v = this.temp(this.file);
       this.emit(["catch", v], this.file);
+      // (whoever calls a module catches that, and a copy of something of theirs, which they may have thrown themselves, has their methods.
+      //  Of an error they ask what Node asks)
+      if (this.libraryMode) for (const t of [["made", "literal"], ["made", "outside"], ["arr"]] as Test[]) { const rest = this.temp(this.file); this.emit(["assume", rest, v, t, false], this.file); v = rest; }
       this.coerce(v, this.file);
       uncaught(this.out(this.file), v);
     }
@@ -1138,10 +1146,15 @@ class Lowering {
       this.places[id] = { ...q, goal: cs?.length ? this.unionTy([this.internTy(["cls", cs], cs.map((c) => this.classes[c]!.name).join(" | ")), this.internTy(["undef"], "undefined"), this.internTy(["null"], "null")]) : undefined };
     }
     const whole = this.onlyClasses ? new Map<number, number>() : this.whole();
-    const out = this.gone, kept = this.keeps;
-    this.writing(0, () => { this.emit(["undef", out], this.file); this.emit(["undef", kept], this.file); if (this.meets) this.fromOutside(out, kept); });
+    const out = this.gone, kept = this.libraryMode ? this.handedBack : this.keeps;
+    this.writing(0, () => {
+      this.emit(["undef", out], this.file);
+      this.emit(["undef", this.keeps], this.file);
+      if (this.meets) this.fromOutside(out, this.keeps);
+      if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
+    });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
@@ -1149,14 +1162,14 @@ class Lowering {
     const isPrivate = (d: ts.Declaration | undefined): boolean =>
       d !== undefined && modified(d, K.PrivateKeyword);         // (who extends the class gets at what is protected)
     const makeSigArgs = (sig: ts.Signature, node: ts.Node): { selfArg: number; args: number[]; more: number | undefined } => {
-      const fnTy = this.types[this.contract(this.lowerCallSig(sig))] as Extract<Ty, ["fn", ...unknown[]]>;
-      const [, thisTy, params, rest] = fnTy;
+      const [, onIt, taken, others] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
+      const thisTy = this.contract(onIt), params = taken.map((u) => this.contract(u)), rest = others === null ? null : this.contract(others);
       const selfArg = thisTy === 0 ? this.undef(node) : this.temp(node);
       if (thisTy !== 0) this.emit(["typed", selfArg, thisTy], node);
       const its = sig.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, node));
       const args = params.map((pt, i) => {
-        const a = this.temp(node), f = its[i] && functions(its[i]!);
-        if (f && f.length && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
+        const a = this.temp(node);
+        if (its[i] && isMade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
         else this.emit(["typed", a, pt], node);
         return a;
       });
@@ -1171,6 +1184,16 @@ class Lowering {
       return { selfArg, args, more };
     };
     const functions = (t: ts.Type): ts.Type[] => (t.isUnion() ? t.types.flatMap(functions) : t.flags & ts.TypeFlags.Object && !this.isDefaultLibOnly(t.getSymbol()) && t.getCallSignatures().length ? [t] : []);
+    /** The library's own thing that a type stands for whose parts the program gets at by calling it: what is under which of its names. */
+    const parts = (t: ts.Type): { of: string; under: readonly (readonly [string, ts.Type])[] } | undefined => {
+      const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "", args = name ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
+      if (/^(Readonly)?Map$/.test(name) && args.length === 2) return { of: "Map", under: [[KEYS, args[0]!], [VALUES, args[1]!]] };
+      if (/^(Readonly)?Set$/.test(name) && args.length === 1) return { of: "Set", under: [[VALUES, args[0]!]] };
+      if (name === "Promise" && args.length === 1) return { of: PROMISE, under: [[VALUES, this.checker.getAwaitedType(args[0]!) ?? args[0]!]] };
+      return undefined;
+    };
+    /** Is it, or one of its parts, a function or a thing of the library's that they make here? */
+    const isMade = (t: ts.Type): boolean => (t.isUnion() ? t.types.some(isMade) : functions(t).length > 0 || parts(t) !== undefined);
     // What they hand over. A function of theirs keeps to its type too: it does with what it is given what the types let it, and gives what
     // its type says. (Of one that is in an object of theirs nothing is known.)
     const made = new Map<ts.Type, number>();
@@ -1180,8 +1203,14 @@ class Lowering {
       let d = 0;
       this.writing(0, () => {
         made.set(t, d = this.temp(node));
-        const fs = functions(t);
-        if (t.isUnion() && fs.length) { for (const u of t.types) this.emit(["copy", d, theirs(u, node)], node); return; }
+        const fs = functions(t), its = parts(t);
+        if (t.isUnion() && isMade(t)) { for (const u of t.types) this.emit(["copy", d, theirs(u, node)], node); return; }
+        if (its) {
+          this.emit(["new", d, this.out(node).classOf(its.of), []], node);
+          for (const [k, u] of its.under) this.emit(["set", d, k, theirs(u, node)], node);
+          hand(d, t, node);                            // (they still have it, and get at what the program puts there)
+          return;
+        }
         if (!fs.length) { this.emit(["typed", d, this.contract(this.lowerType(t))], node); return; }
         const sigs = t.getCallSignatures(), rest = (p: ts.Symbol): boolean => p.valueDeclaration !== undefined && ts.isParameter(p.valueDeclaration) && p.valueDeclaration.dotDotDotToken !== undefined;
         const f = this.libraryCode("(theirs)", Math.max(...sigs.map((g) => g.getParameters().filter((p) => !rest(p)).length)), true, (o, fn) => {
@@ -1208,9 +1237,10 @@ class Lowering {
     // Whoever gets hold of something does with it what its type lets them: calls it, reads what is in it, and stores there. What they get
     // by that they have got hold of too. All that comes by one type is in one place, so there is an end to it.
     const held = new Map<ts.Type, number>();
-    const hand = (q: number, t: ts.Type, node: ts.Node): void => {
-      if (t.isUnion() || t.isIntersection()) { for (const u of t.types) hand(q, u, node); return; }
-      if (!(t.flags & ts.TypeFlags.Object)) { const c = t.flags & ts.TypeFlags.Instantiable ? this.checker.getBaseConstraintOfType(t) : undefined; if (c && c !== t) hand(q, c, node); return; }
+    const hand = (q: number, t: ts.Type, node: ts.Node): void => { this.emit(["copy", this.handedBack, q], node); goes(q, t, node); };
+    const goes = (q: number, t: ts.Type, node: ts.Node): void => {
+      if (t.isUnion() || t.isIntersection()) { for (const u of t.types) goes(q, u, node); return; }
+      if (!(t.flags & ts.TypeFlags.Object)) { const c = t.flags & ts.TypeFlags.Instantiable ? this.checker.getBaseConstraintOfType(t) : undefined; if (c && c !== t) goes(q, c, node); return; }
       let at = held.get(t);
       if (at === undefined) this.writing(0, () => { held.set(t, at = this.temp(node)); use(at, t, node); });
       this.emit(["copy", at!, q], node);
@@ -1227,15 +1257,19 @@ class Lowering {
       const d = (): number => this.temp(node), abstract = t.getSymbol()?.valueDeclaration;
       /** What is so of what they have got hold of. */
       const only = (of: number, test: Test, truth = true): number => { const x = d(); this.emit(["assume", x, of, test, truth], node); return x; };
-      for (const sig of t.getCallSignatures()) called(sig, node, (r, args, more, self) => ["call", r, q, self, args, ...with_(more)]);
+      // (what is theirs is what its type says, and does so: only the program can have put something else there, which they read)
+      const ours = only(q, ["made", "typed"], false);
+      // (what every program has they do not change, though an object may give a method of it under a name that has no type)
+      const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);
+      for (const sig of t.getCallSignatures()) called(sig, node, (r, args, more, self) => ["call", r, ours, self, args, ...with_(more)]);
       const whole = !(abstract && ts.isClassLike(abstract) && modified(abstract, K.AbstractKeyword));
       for (const sig of t.getConstructSignatures()) {
-        if (whole) called(sig, node, (r, args, more) => ["new", r, q, args, ...with_(more)]);
+        if (whole) called(sig, node, (r, args, more) => ["new", r, ours, args, ...with_(more)]);
         // (they may extend it, and have methods of their own in place of those that it has or lacks)
         const its = sig.getReturnType();
         if (!abstract || !ts.isClassLike(abstract) || abstract.getSourceFile() !== this.file) continue;
         const { args, more } = makeSigArgs(sig, node), below = d();
-        this.emit(["new", below, q, args, ...with_(more)], node);
+        this.emit(["new", below, ours, args, ...with_(more)], node);
         for (const p of this.checker.getPropertiesOfType(its)) {
           const k = this.lowerPropName(p), by = p.valueDeclaration;
           if (k === undefined || !by || by.getSourceFile() !== this.file || modified(by, K.PrivateKeyword) || p.name.startsWith("#") || !(p.flags & ts.SymbolFlags.Method || modified(by, K.AbstractKeyword))) continue;
@@ -1247,8 +1281,8 @@ class Lowering {
       // (a store leaves no hole in front of it where there is something already)
       const put = (k: string, v: number): void => {
         const none: Test = ["prop", k, ["typeof", "undefined"]], i = this.constant("num", k, node);
-        this.emit(["setIndex", only(q, none, false), i, v, true], node);
-        this.emit(["setIndex", only(q, none), i, v], node);
+        this.emit(["setIndex", only(stores, none, false), i, v, true], node);
+        this.emit(["setIndex", only(stores, none), i, v], node);
       };
       if (this.checker.isTupleType(t)) {
         const { fixedLength, readonly: fixed } = (t as ts.TupleTypeReference).target;
@@ -1273,16 +1307,39 @@ class Lowering {
         const v = d();
         this.emit(["elem", v, q], node);
         hand(v, args[0]!, node);
-        if (name === "Array") this.emit(["putElem", q, theirs(args[0]!, node)], node);
+        if (name === "Array") this.emit(["putElem", ours, theirs(args[0]!, node)], node);
         return;
       }
       if (this.isDefaultLibOnly(t.getSymbol())) {
-        const under = name.endsWith("Map") ? [KEYS, VALUES] : name === "Set" || name === "ReadonlySet" || name === "Promise" || name.endsWith("Iterator") ? [VALUES] : name.endsWith("Generator") ? [VALUES, RETURNED] : [];
-        under.forEach((k, i) => {
+        const o = this.out(node), text = this.textOf(ts.getNameOfDeclaration(node as ts.Declaration) ?? node).slice(0, 60);
+        const made = only(ours, ["made", "outside"], false);
+        /** They take it out: it has to be what the type says is there. */
+        const out = (v: number, u: ts.Type | undefined, what: string): void => {
+          if (!u) return;
+          const goal = this.goalOf(u);
+          if (goal !== undefined) this.emit(["copy", this.place(`${text}: ${what}`, "answer", node, goal), v], node);
+          hand(v, u, node);
+        };
+        const some = (u: ts.Type | undefined): number => { const s = this.temp(node); this.emit(["undef", s], node); if (u) this.emit(["copy", s, theirs(u, node)], node); return s; };
+        const calls = (): Through => ({ sent: some(args[2]), returned: some(args[1]), thrown: some(this.checker.getAnyType()) });
+        const gone = ({ each, last }: { each: number; last: number }): void => { out(each, args[0], "each"); out(last, args[1], "the last"); };
+        if (name === "PromiseLike") out(awaited(o, made), this.checker.getAwaitedType(args[0]!) ?? args[0], "awaited");
+        else if (name === "Iterator") gone(ends(o, made, undefined, calls()));
+        else if (name === "Iterable") { const all = delegated(o, made, undefined, calls()); this.emit(["elem", all.each, made], node); gone(all); }
+        else if (name === "AsyncIterator") gone(asyncEnds(o, made, undefined, calls()));
+        else if (/^AsyncItera(ble|bleIterator|torObject)$/.test(name)) gone(awaitedEach(o, made, {}, calls()));
+        const under = name.endsWith("Map") ? [[KEYS, "keys"], [VALUES, "values"]] : name === "Set" || name === "ReadonlySet" ? [[VALUES, "values"]] : name === "Promise" ? [[VALUES, "awaited"]]
+          : name.endsWith("Generator") || name === "IterableIterator" || name === "IteratorObject" ? [[VALUES, "each"], [RETURNED, "the last"]] : name.endsWith("Iterator") && name.length > 13 ? [[VALUES, "each"]] : [];
+        const its = d();
+        // (callers make some of their own, which another function may keep and this one give back: these have to be there already)
+        const from = (INSTANCES[name] ?? [name]).filter((k) => classDef(k)).map((k) => (["Map", "Set", "Promise"].includes(k) ? o.classOf(k) : this.libraryPlaces.get(k))).filter((c) => c !== undefined);
+        for (const c of from) this.emit(["assume", its, made, ["inst", c], true], node);
+        if (!from.length) return;
+        under.forEach(([k, what], i) => {
           if (!args[i]) return;
-          hand(slot(this.out(node), q, k), args[i]!, node);
+          out(slot(o, its, k!), name === "Promise" ? this.checker.getAwaitedType(args[i]) ?? args[i] : args[i], what!);
           const c = name === "Map" || name === "Set" ? this.libraryIds.get(name) : undefined;
-          if (c !== undefined) this.emit(["set", only(q, ["inst", this.classPlace(c, node)]), k, theirs(args[i]!, node)], node);
+          if (c !== undefined) this.emit(["set", only(q, ["inst", this.classPlace(c, node)]), k!, theirs(args[i]!, node)], node);
         });
         return;
       }
@@ -1291,18 +1348,18 @@ class Lowering {
         this.emit(["prim", k, keyType.flags & ts.TypeFlags.Number ? "num" : keyType.flags & ts.TypeFlags.ESSymbol ? "sym" : "str"], node);
         this.emit(["index", v, q, k], node);
         hand(v, u, node);
-        if (!isReadonly) this.emit(["setIndex", q, k, theirs(u, node)], node);
+        if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);
       }
       for (const p of this.checker.getPropertiesOfType(t)) {
         const k = this.lowerPropName(p), by = p.valueDeclaration;
         if (k === undefined || k === "prototype" || p.name.startsWith("#") || isPrivate(by) || !(p.declarations ?? []).some((d) => d.getSourceFile() === this.file)) continue;
-        const pt = this.checker.getTypeOfSymbolAtLocation(p, node), sigs = pt.getCallSignatures();
-        if (p.flags & ts.SymbolFlags.Method) { for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, q, k, args, ...with_(more)]); continue; }
+        const pt = this.checker.getTypeOfSymbolAtLocation(p, node), sigs = this.checker.getNonNullableType(pt).getCallSignatures();
+        if (p.flags & ts.SymbolFlags.Method) { for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]); continue; }
         const v = d(), setter = p.declarations?.find(ts.isSetAccessorDeclaration);
-        if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) { this.emit(["get", v, q, k], node); hand(v, pt, node); for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, q, k, args, ...with_(more)]); }
+        if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) { this.emit(["get", v, q, k], node); hand(v, pt, node); for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]); }
         const constant = ts.getCombinedModifierFlags(by as ts.Declaration) & ts.ModifierFlags.Readonly || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
-        if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor))) this.emit(["set", q, k, theirs(st, node)], node);
+        if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor))) this.emit(["set", stores, k, theirs(st, node)], node);
       }
     };
     // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
@@ -1311,41 +1368,83 @@ class Lowering {
       const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
       if (!d || !all.length || all.every(ts.isEnumDeclaration)) return;
       const q = this.variables.get(d);
-      if (q === undefined) this.refuse(all[0]!, "an export that nobody could follow"); else hand(q, this.checker.getTypeOfSymbolAtLocation(s, all[0]!), all[0]!);
+      if (q === undefined) { this.refuse(all[0]!, "an export that nobody could follow"); return; }
+      hand(q, this.checker.getTypeOfSymbolAtLocation(s, all[0]!), all[0]!);
+      if (!(s.flags & ts.SymbolFlags.Class)) return;
+      // (whatever type it came by: `instanceof` tells them what it is)
+      const mine = this.temp(all[0]!), its = this.temp(all[0]!);
+      this.emit(["assume", mine, this.handedBack, ["made", "outside"], false], all[0]!);
+      this.emit(["assume", its, mine, ["inst", q], true], all[0]!);
+      goes(its, this.checker.getDeclaredTypeOfSymbol(s), all[0]!);
     };
     this.writing(0, () => {
       const join = joinOf(this.file);
       if (join?.exported.size) for (const n of this.file.statements.flatMap((s) => declared(s))) if (join.exported.has(n.text)) runDecl(this.checker.getSymbolAtLocation(n)!);
       const mod = join ? undefined : this.checker.getSymbolAtLocation(this.file);
       for (const s of mod ? this.checker.getExportsOfModule(mod) : []) runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);
+      // They catch what is thrown to them, and find what is in whatever they have. (More they do not do with what has no type.)
+      const all = this.handedBack, thrown = this.temp(this.file);
+      this.write(["catch", thrown], this.file);
+      this.emit(["copy", all, thrown], this.file);
+      this.emit(["values", all, all], this.file);
     });
   }
-  /** The type with others in place of some of the types in it, or itself where none of these is in it. */
-  private changed(tid: number, by: (id: number) => number | undefined, done: Map<number, number>): number {
-    const parts = (id: number): number[] => { const t = this.types[id]!; switch (t[0]) { case "arr": return [t[1]]; case "tuple": return [...t[1], ...(t[2] === null ? [] : [t[2]])]; case "obj": return [...t[1].map(([, , u]) => u), ...(t[2] === null ? [] : [t[2]])]; case "union": case "inter": return t[1]; case "fn": return [t[1], ...t[2], ...(t[3] === null ? [] : [t[3]]), t[4]]; default: return []; } };
+  /** The type with others in place of some of the types in it, or itself where none of these is in it. Nothing is looked for in what stands for
+   *  itself. With `deep` what another stands for is looked through too, and the shape of a class, and what a function takes is left alone: it
+   *  is no more than the type says that a function of somebody else's takes. */
+  private changed(tid: number, by: (id: number) => number | undefined, done: Map<number, number>, deep = false): number {
+    const parts = (id: number): number[] => { const t = this.types[id]!; switch (t[0]) { case "arr": return [t[1]]; case "tuple": return [...t[1], ...(t[2] === null ? [] : [t[2]])]; case "obj": return [...t[1].map(([, , u]) => u), ...(t[2] === null ? [] : [t[2]])]; case "union": case "inter": return t[1]; case "fn": return deep ? [t[4]] : [t[1], ...t[2], ...(t[3] === null ? [] : [t[3]]), t[4]]; case "cls": return deep && t[2] !== undefined ? [t[2]] : []; default: return []; } };
     // (which types lead to one that changes: by going back from those)
     const met = new Set<number>(), back = new Map<number, number[]>(), work = [tid], hit: number[] = [];
-    while (work.length) { const id = work.pop()!; if (met.has(id)) continue; met.add(id); if (done.has(id) || by(id) !== undefined) { hit.push(id); continue; } for (const u of parts(id)) { back.set(u, [...(back.get(u) ?? []), id]); work.push(u); } }
+    while (work.length) { const id = work.pop()!; if (met.has(id)) continue; met.add(id); const to = by(id); if (to === id) continue; if (done.has(id) || to !== undefined) hit.push(id); if (done.has(id) || (to !== undefined && !deep)) continue; for (const u of to === undefined ? parts(id) : [to]) { back.set(u, [...(back.get(u) ?? []), id]); work.push(u); } }
     const leads = new Set<number>();
     while (hit.length) { const id = hit.pop()!; if (leads.has(id)) continue; leads.add(id); hit.push(...(back.get(id) ?? [])); }
     const go = (id: number): number => {
       if (!leads.has(id)) return id;
       const known = done.get(id);
       if (known !== undefined) return known;
-      const to = by(id);
-      if (to !== undefined) { done.set(id, to); return to; }
-      const t = this.types[id]!, d = this.types.push(["any"]) - 1, name = this.typeNames.get(id), rest = (r: number | null): number | null => (r === null ? null : go(r));
+      let to = by(id);
+      if (deep) for (let next = to; next !== undefined && next !== id; next = by(next)) to = next;
+      if (to !== undefined && !(deep && leads.has(to))) { done.set(id, to); return to; }
+      const t = this.types[to ?? id]!, d = this.types.push(["any"]) - 1, name = this.typeNames.get(id), rest = (r: number | null): number | null => (r === null ? null : go(r));
       done.set(id, d);
       if (name !== undefined) this.typeNames.set(d, name);
       this.types[d] = t[0] === "arr" ? ["arr", go(t[1])] : t[0] === "tuple" ? ["tuple", t[1].map(go), rest(t[2])] : t[0] === "obj" ? ["obj", t[1].map(([k, opt, u]): [string, boolean, number] => [k, opt, go(u)]), rest(t[2])]
-        : t[0] === "fn" ? ["fn", go(t[1]), t[2].map(go), rest(t[3]), go(t[4])] : t[0] === "union" || t[0] === "inter" ? [t[0], t[1].map(go)] : t;
+        : t[0] === "fn" ? (deep ? ["fn", t[1], t[2], t[3], go(t[4])] : ["fn", go(t[1]), t[2].map(go), rest(t[3]), go(t[4])]) : t[0] === "union" || t[0] === "inter" ? [t[0], t[1].map(go)] : t[0] === "cls" && deep && t[2] !== undefined ? ["cls", t[1], go(t[2])] : t;
       return d;
     };
     return go(tid);
   }
   /** What is handed over by somebody who keeps to the type: of the library's types all that is known of them, for what is only from
    *  outside keeps to nothing. */
-  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); return l?.whole ? l.all : undefined; }, this.contracts); }
+  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); return l?.handed ?? (l?.whole ? l.all : this.unnamed(id)); }, this.contracts, true); }
+  /** The names of the methods for which the library looks at whatever it is given: `then` where something is waited for. A caller hands over
+   *  nothing with such a method that its type does not name. */
+  private readonly lookedFor = new Set<string>();
+  private readonly without = new Map<number, number | undefined>();
+  private readonly asSaid = new Set<number>();
+  /** The type with what is known besides of what a caller hands over (`lookedFor`), or undefined where there is nothing more to say. */
+  private unnamed(id: number): number | undefined {
+    if (!this.without.has(id)) this.without.set(id, this.lookedFor.size === 0 || this.asSaid.has(id) ? undefined : this.lacking(id));
+    return this.without.get(id);
+  }
+  private lacking(id: number): number | undefined {
+    const at = (u: number): Ty => { const l = this.looseBy.get(u); return this.types[l?.handed ?? (l?.whole ? l.all : u)]!; };
+    const names = (u: number, k: string): boolean => { const v = at(u); return v[0] === "obj" ? v[1].some(([name]) => name === k) : v[0] === "cls" ? v[2] !== undefined && names(v[2], k) : (v[0] === "inter" || v[0] === "union") && v[1].some((w) => names(w, k)); };
+    const as = (u: number, ty: Ty): number => { const d = this.types.push(ty) - 1, name = this.typeNames.get(u); this.asSaid.add(d); if (name !== undefined) this.typeNames.set(d, name); return d; };
+    // (of a part of one nothing is said: another part may have the method)
+    const part = (u: number): number => { const v = at(u); return as(u, v[0] === "cls" && v[2] !== undefined ? ["cls", v[1], part(v[2])] : v[0] === "inter" || v[0] === "union" ? [v[0], v[1].map(part)] : v); };
+    const none = [...this.lookedFor].filter((k) => !names(id, k)).map((k): [string, boolean, number] => [k, true, this.internTy(["never"], "never")]), t = this.types[id]!;
+    if (t[0] === "inter") return as(id, ["inter", [...t[1].map(part), ...(none.length ? [this.internTy(["obj", none, null])] : [])]]);
+    if (!none.length) return undefined;
+    switch (t[0]) {
+      case "obj": return as(id, ["obj", [...t[1], ...none], t[2]]);
+      case "cls": if (t[2] !== undefined) return undefined; break;            // (what its shape says is looked at for itself)
+      case "arr": case "tuple": case "fn": case "object": break;
+      default: return undefined;
+    }
+    return as(id, ["inter", [as(id, t), this.internTy(["obj", none, null])]]);
+  }
   private readonly contracts = new Map<number, number>();
   /** For the types of the places, those that ask for the whole of what the type says, where the types themselves ask for less. */
   /** The places where the library asks: its rules here say what it does with whatever it is given. */
@@ -1418,6 +1517,11 @@ class Lowering {
   }
   /** What whoever calls the module has got hold of without being given it: what is exported, and what that gives. */
   private get callable(): number { return this.callableAt ??= this.place("", "value", this.file, undefined, 0); }
+  /** What may come wherever something from outside does (`kept` for the kernel). What whoever calls the module has got hold of may: they hand it
+   *  back where a type says nothing. They do no more with it than its type lets them, unlike what is `gone`. */
+  private get handedBack(): number {
+    return this.handedBackAt ??= this.place("", "value", this.file, undefined, 0);
+  }
   /** What the program has made and the library, or code from outside, has got hold of: it may call that whenever it runs itself. (Where
    *  the program makes proxies all that they have got hold of: a proxy is something from outside too, and so may its target be.) */
   private get ours(): number {
@@ -1963,6 +2067,8 @@ class Lowering {
     if (i[0] === "set" && /^\ue001\d/.test(i[2])) { const of = this.temp(node); this.emit(["assume", of, i[1], ["made", "numbers"], false], node); i = i.with(1, of) as unknown as Instr; }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
+    // (what a function of theirs throws may be whatever they have got hold of)
+    if (i[0] === "catch" && this.libraryMode) this.emit(["copy", i[1], this.handedBack], node);
     if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
     // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
     //  be the very key that one of the library's has here, even through a function or Object.fromEntries)
@@ -1984,7 +2090,7 @@ class Lowering {
     }
     if (this.everywhere.size) { this.withCommon(i, node); return; }
     this.write(i, node);
-    if (i[0] === "set" && (i[2] === KEYS || i[2] === VALUES)) {
+    if (i[0] === "set" && (i[2] === KEYS || i[2] === VALUES || i[2] === RETURNED)) {
       const none = this.temp(node), truth = this.temp(node), mark = this.temp(node);
       this.emit(["assume", none, i[3], ["typeof", "undefined"], true], node);
       this.emit(["const", truth, "bool", "true"], node);
@@ -2225,8 +2331,8 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
-      unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
-      relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
+      unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
+      looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs) => { this.shown.push({ fn: this.fn, node: n, vs }); },
       code: (params, body) => this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret, fn.self), "nothing"), emit: (i) => {
@@ -2656,7 +2762,7 @@ class Lowering {
       const all: number[] = [this.madeTy("function"), this.madeTy("maker"), this.madeTy("library")];
       return this.looseTy(t, ["union", [...all, outside]], ["union", all]);
     }
-    const of = ({ ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] } as Record<string, string[]>)[n]
+    const of = INSTANCES[n]
       ?? (isKnownClass(n) ? [n] : undefined);
     if (of !== undefined) {
       const cs: number[] = [], cls = this.types.push(["cls", cs]) - 1, all = [cls];
@@ -2678,7 +2784,8 @@ class Lowering {
       }
       if (n === "Error" || libraryClasses.get(n)?.above === "Error") all.push(this.internTy(this.buildObjTy(t)));
       this.types[id] = ["union", [...all, outside]];
-      this.looseBy.set(id, { all: this.internTy(["union", all], name), whole: true, name });
+      const parts = this.handedParts(t, n);
+      this.looseBy.set(id, { all: this.internTy(["union", all], name), whole: true, name, ...(parts && { handed: this.interTy([cls, this.internTy(["obj", parts, null])], name) }) });
       return id;
     }
     if (n === "ArrayBufferView") {
@@ -2710,7 +2817,28 @@ class Lowering {
       }
       return this.looseTy(t, ["union", [outside]]);
     }
-    return this.looseTy(t, ["any"]);
+    // (what can be gone through is whatever has the method; of one that a caller hands over the type says what that gives)
+    if (/^(Async)?Itera(ble|tor)$/.test(n)) {
+      const id = this.types.push(["any"]) - 1;
+      this.tsTypeIds.set(t, id);
+      this.typeNames.set(id, name);
+      this.looseBy.set(id, { all: this.internTy(this.buildObjTy(t), name), whole: true, name });
+      return id;
+    }
+    const parts = n === "PromiseLike" ? this.handedParts(t, n) : undefined, id = this.looseTy(t, ["any"]);
+    if (parts) this.looseBy.set(id, { ...this.looseBy.get(id)!, handed: this.internTy(["obj", parts, null], name) });
+    return id;
+  }
+  /** What the type says of the parts of such a thing where a caller hands it over: what a promise is fulfilled with, and what the methods of an
+   *  iterator give. (Of the other methods nothing is known.) */
+  private handedParts(t: ts.Type, n: string): [string, boolean, number][] | undefined {
+    const args = this.checker.getTypeArguments(t as ts.TypeReference), any = this.internTy(["any"], "any");
+    if (/^Promise(Like)?$/.test(n) && args.length === 1) return [[VALUES, false, this.lowerType(this.checker.getAwaitedType(args[0]!) ?? args[0]!)], ["then", false, this.internTy(["fn", any, [], any, any])]];
+    if (!/(Iterator|Generator|IteratorObject)$/.test(n)) return undefined;
+    return this.checker.getPropertiesOfType(t).flatMap((p): [string, boolean, number][] => {
+      const k = this.lowerPropName(p);
+      return k !== undefined && ["next", "return", "throw", ITERATOR, ASYNC_ITERATOR].includes(k) ? [[k, (p.flags & ts.SymbolFlags.Optional) !== 0, this.lowerType(this.checker.getTypeOfSymbolAtLocation(p, this.file))]] : [];
+    });
   }
   private regExpIndicesTy(t: ts.Type): number {
     const num = this.internTy(["prim", "num"], "number"), und = this.internTy(["undef"], "undefined");
@@ -2790,7 +2918,7 @@ class Lowering {
   private merged = 0;
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
-  private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string }>();
+  private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string; handed?: number }>();
   private readonly looseEnums = new Set<number>();
   private readonly hasEnumCache = new Map<number, boolean>();
   /** If `u` is a numeric enum or enum member type, returns its owning enum declaration symbol. */
@@ -7968,8 +8096,8 @@ class Lowering {
   /** What iterating over the expression gives. (That is a call of its `[Symbol.iterator]()`, and of the `next()` of what that
    *  gives.) */
   private each(e: ts.Expression, at: ts.Node): number { return this.iterated(this.receiver(e, "[Symbol.iterator]()"), [this.typeOf(e)], e, at); }
-  /** What `for await` over the expression gives, and an async generator's `yield*`. */
-  private eachAwaited(e: ts.Expression, at: ts.Node, through?: { sent: number }): number {
+  /** What `for await` over the expression gives, and an async generator's `yield*`, and what the latter comes out as. */
+  private eachAwaited(e: ts.Expression, at: ts.Node, through?: { sent: number }): { each: number; last: number } {
     const types = [this.typeOf(e)], asked = ({ iterators, results }: { iterators: ts.Type[]; results: ts.Type[] }): Asked => (q, what) => (what === "iterator" ? this.relied(e, q, iterators, ".next()") : this.relied(e, q, results, ".value"));
     return awaitedEach(this.out(at), this.receiver(e, "[Symbol.asyncIterator]()"), { async: asked(this.iteration(types, true)), sync: asked(this.iteration(types)) }, through);
   }
@@ -8865,27 +8993,25 @@ class Lowering {
     this.emit(["get", sent, g, SENT], e);
     if (this.asyncGenerator) {
       this.emit(["get", sent, g, REJECTED], e);
-      const x = this.eachAwaited(of, e, { sent });
+      const { each, last } = this.eachAwaited(of, e, { sent });
       this.recordFlowThrow();
-      this.emit(["set", g, VALUES, x], e);
-      this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);
-      this.emit(["copy", d, x], e);
-      this.emit(["undef", d], e);
+      this.emit(["set", g, VALUES, each], e);
+      this.emit(["set", g, RETURNED, awaited(this.out(e, true), last)], e);
+      this.emit(["copy", d, last], e);
       return d;
     }
-    // (what an iterator has returned is what `yield*` gives; an array's and a string's give undefined)
-    let returned = 0;
+    // (what an iterator has returned is what `yield*` comes out as)
+    const returned = this.temp(e);
     const x = this.iterated(this.receiver(of, "[Symbol.iterator]()"), [this.typeOf(of)], of, e, (o, from, asked) => {
-      const x = o.temp();
-      o.emit(["copy", x, returned = byIterator(o, from, asked, { generator: g, sent })]);
-      o.emit(["elem", x, from]);
-      return x;
+      const { each, last } = delegated(o, from, asked, { generator: g, sent });
+      o.emit(["elem", each, from]);
+      o.emit(["copy", returned, last]);
+      return each;
     });
     this.recordFlowThrow();
     this.emit(["set", g, VALUES, x], e);
     this.emit(["set", g, RETURNED, returned], e);
     this.emit(["copy", d, returned], e);
-    this.emit(["undef", d], e);
     return d;
   }
   private unary(e: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression): number {
@@ -9484,7 +9610,7 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); if (this.generator !== undefined || this.waiting !== undefined) this.returned(this.undef(body), body); else if (!this.leaves(body)) this.emitFallthrough(body, ret); else if (!returns(body)) this.resultless.add(ret); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body); } else if (!later && !returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;
@@ -10232,7 +10358,7 @@ class Lowering {
         if (waits) { this.take(f.awaitModifier); push(this.deletes, this.fn, { node: s, name: undefined }); }
         const savedLive = this.flowLive, savedLoopStart = this.flowLoopStart;
         const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
-        const x = names ? everyName(this.out(s), this.lookedInto(s, this.expr(f.expression))) : waits ? this.eachAwaited(f.expression, s) : this.each(f.expression, s), l = f.initializer;
+        const x = names ? everyName(this.out(s), this.lookedInto(s, this.expr(f.expression))) : waits ? this.eachAwaited(f.expression, s).each : this.each(f.expression, s), l = f.initializer;
         if (waits) this.recordFlowThrow();
         if (this.flowLoopStart < 0) this.flowLoopStart = f.pos;
         const entry = this.flow && this.flowLive ? this.flow : null;

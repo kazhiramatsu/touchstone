@@ -1,4 +1,4 @@
-// open: 9:7, 16:7, 20:96, 28:52, 29:12
+// open: 9:7, 16:7, 20:96, 28:52
 // What a generator hands on to an iterator that its `yield*` goes through, what `next(v)` and `return(v)` are handed; what
 // `throw(e)` throws inside of it; and what the program's types ask of that iterator.
 {
@@ -28,4 +28,4 @@ class Bag4 { [Symbol.iterator](): It4 { return new It4(); } }
 function* g(b: Gives4): Generator<number> { yield* b; }
 for (const x of g(new Bag4() as any)) console.log(x);
 }
-// in part: 8:41, 8:52, 29:17
+// in part: 8:41, 8:52

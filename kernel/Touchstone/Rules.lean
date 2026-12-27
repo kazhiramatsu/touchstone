@@ -985,8 +985,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (field u k' v) → v.sort = .nums → (kf = "buffer" ∨ kf = "parent") → May p (field v kf w) → w.plain = false → May p (gone w)
   | invokeOut {a n o s k args d} : May p (invoke a n o s k args d) → invokeOf p o.sort k = .out →
       May p (handed (.outside 0) a s args d)
-  | invokeTypedKnown {a n tid i s k args d mt retTid} : May p (invoke a n (.typed tid i) s k args d) →
-      invokeOf p (.typed tid) k = .typedCall → propRead p tid k = .known false mt → callRet p mt = some retTid →
+  | invokeTypedKnown {a n tid i s k args d opt mt retTid} : May p (invoke a n (.typed tid i) s k args d) →
+      invokeOf p (.typed tid) k = .typedCall → propRead p tid k = .known opt mt → callRet p mt = some retTid →
       May p (handed (.typed mt 0) a s args d)
   | invokeTypedAny {a n tid i s k args d} : May p (invoke a n (.typed tid i) s k args d) →
       invokeOf p (.typed tid) k = .typedCall → methodRet p tid k = none →

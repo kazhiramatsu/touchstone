@@ -31,4 +31,4 @@ for ([, { a: s }] of [["x", bad]] as (["x", A] | ["y", A])[]) { } [{ a: s }] = [
 [, { a: s }] = [1, bad] as [number, ...A[]]; [, ...[{ a: s }]] = [1, bad] as [number, A] & { more: 1 }; ({ 10: { a: s } } = { 10: bad } as { [k: number]: A }); ({ x1: { a: s }, "1x": { a: s } } = { x1: bad, "1x": bad } as { [k: number]: A });
 // (what is an `any` may be anything, whatever stands in for it; and an iterator need not say when it is done)
 ({ p: { a: s } = new A() } = { p: bad } as any); [{ a: s } = new A()] = { [Symbol.iterator]: (): any => [bad].values() } as { [Symbol.iterator]: any }; [{ a: s }] = { [Symbol.iterator]: (): any => [bad].values() } as { [Symbol.iterator](): { next(): { value: A } } }; [{ a: s }] = { [Symbol.iterator]: (): any => [bad].values() } as { [Symbol.iterator](): { next(): { value: A; done: false; more: true } } };
-// in part: 13:63, 14:2, 24:158, 24:159, 31:106, 31:125, 31:162, 31:197
+// in part: 13:63, 14:2, 31:106, 31:125, 31:162, 31:197

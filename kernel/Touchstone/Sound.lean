@@ -2664,6 +2664,17 @@ theorem propRead_sub_anyRead (fuel : Nat) {tid : TypeId} {w : PKind} {k : Key} (
       cases sh with
       | none => simp at h
       | some s => exact ih ts h
+    case inter us =>
+      simp only [hty] at h ⊢
+      cases us with
+      | nil => cases h
+      | cons t rest =>
+        have ht := ih ts h
+        simp only [List.findSome?_cons]
+        cases hr : propReadFrom p fuel t k <;> simp only [hr] at ht ⊢
+        case known => simpa using ht
+        case absent => simp
+        all_goals exact ht.elim
     all_goals (simp only [hty] at h; cases h)
 
 theorem propRead_in_allPropTys (fuel : Nat) {tid : TypeId} {k : Key} {opt : Bool} {pt : TypeId}

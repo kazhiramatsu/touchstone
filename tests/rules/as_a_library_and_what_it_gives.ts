@@ -1,4 +1,4 @@
-// open: 3:14, 4:14, 4:14, 4:14, 4:54
+// open: 3:14, 4:14, 4:14, 4:14, 4:54, 7:1
 // as a library
 export const f: () => number = (() => "s") as any;
 export const o: { m(): number; g: () => string } = { m() { return "x" as any; }, g: (() => 1) as any };

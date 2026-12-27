@@ -1,7 +1,7 @@
 // What a result says, for people and for programs.
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
-import { formatTy } from "./ir.ts";
+import { formatTy, SYMBOLS } from "./ir.ts";
 import type { Breach, Premise } from "./premises.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", nonnull: "the assertion", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in" };
@@ -11,6 +11,10 @@ function title(r: Result, g: GoalResult): string {
   const name = p.kind === "this" || p.kind === "result" ? r.lowered.program.fns[p.home]!.name : p.name;
   return `${KIND[p.kind]} \`${name}\``;
 }
+/** What is taken for granted of whoever calls a library. */
+const KEPT = "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)";
+const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has";
+const kept = (l: Result["lowered"]): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + LEFT;
 /** What a goal asks for. */
 export const asked = (r: Result, goal: number): string => formatTy(r.lowered.program, goal, r.lowered.typeNames, r.lowered.copies);
 
@@ -57,7 +61,7 @@ export function report(name: string, r: Result): string {
   }
   if (r.lowered.stops.size) out.push("", "  the rest is so until something of another kind than its type says stands at one of these places: what comes of that is not told (--first)");
   if (r.lowered.onlyClasses) out.push("", "  only of classes, and undefined and null go through as any of them");
-  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)");
+  if (r.lowered.promised) out.push("", kept(r.lowered));
   return named(r, out.join("\n"));
 }
 
@@ -85,7 +89,7 @@ export function premisesReport(name: string, r: Result, all: readonly Premise[])
   }
   if (holds.length) out.push("", `  only with what the types say: ${list(holds)}`);
   if (never.length) out.push("", `  never called: ${list(never)}`);
-  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)");
+  if (r.lowered.promised) out.push("", kept(r.lowered));
   return named(r, out.join("\n"));
 }
 export function premisesOf(path: string, r: Result, all: readonly Premise[]): object {

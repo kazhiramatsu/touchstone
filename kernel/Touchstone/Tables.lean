@@ -683,14 +683,37 @@ def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
     match p.tyOf tid with
     | .fn _ _ _ ret => some ret
     | .inter ts => ts.findSome? (callRetFrom p fuel)
+    -- (where it is undefined or null there is nothing to call, and nothing comes of it)
+    | .union ts => match ts.filter fun t => p.tyOf t ≠ .undef && p.tyOf t ≠ .null with
+      | [t] => callRetFrom p fuel t
+      | _ => none
     | _ => none
 
 def callRet (p : Program) (tid : TypeId) : Option TypeId := callRetFrom p (p.types.size + 1) tid
 
 def methodRet (p : Program) (tid : TypeId) (k : Key) : Option TypeId :=
   match propRead p tid k with
-  | .known false mt => callRet p mt
+  | .known _ mt => callRet p mt
   | _ => none
+
+/-- What its own iterator gives one by one, by what the type says of `[Symbol.iterator]().next()`. (The last answer, the one that is
+`done: true` by its type, gives nothing more.) -/
+def stepsOf (p : Program) (tid : TypeId) : Option (List TypeId) := do
+  let it ← methodRet p tid "\uE001iterator"
+  let r ← methodRet p it "next"
+  let (false, hs) := inhabitOf p r | none
+  hs.foldlM (init := []) fun acc h =>
+    match h with
+    | .typed t =>
+      match propRead p t "done" with
+      | .known false d => if p.tyOf d = .lit ⟨.bool, "true"⟩ then some acc else valueOf acc t
+      | _ => valueOf acc t
+    | _ => none
+where
+  valueOf (acc : List TypeId) (t : TypeId) : Option (List TypeId) :=
+    match propRead p t "value" with
+    | .known false v => some (acc ++ [v])
+    | _ => none
 
 def iterElemFrom (p : Program) : Nat → TypeId → Option (List TypeId)
   | 0, _ => none
@@ -698,6 +721,7 @@ def iterElemFrom (p : Program) : Nat → TypeId → Option (List TypeId)
     match p.tyOf tid with
     | .arr elem => some [elem]
     | .tuple elems rest => some (elems ++ rest.toList)
+    | .obj _ _ => stepsOf p tid
     | .inter ts => ts.findSome? (iterElemFrom p fuel)
     | _ => none
 
@@ -711,6 +735,8 @@ def anyReadFrom (p : Program) : Nat → TypeId → PKind → Option (List TypeId
     | .tuple elems rest => if w = .num ∨ w = .big ∨ w = .sym then some (elems ++ rest.toList) else none
     | .obj props (some idx) => some (idx :: props.map (·.2.2))
     | .cls _ (some sh) => anyReadFrom p fuel sh w
+    -- (what the first of them says of a name is what reading there gives: `propRead`)
+    | .inter (t :: _) => anyReadFrom p fuel t w
     | _ => none
 
 def anyRead (p : Program) (tid : TypeId) (w : PKind) : Option (List TypeId) := anyReadFrom p (p.types.size + 1) tid w

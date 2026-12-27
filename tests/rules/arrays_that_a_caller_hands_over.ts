@@ -1,4 +1,4 @@
-// open: 6:52, 6:67, 8:1, 8:1, 8:83, 8:204, 9:1, 9:1, 9:57, 9:71
+// open: 6:52, 6:67, 9:1, 9:1, 9:57, 9:71
 // as a library
 // An array that keeps to its type has the library's methods, and what these call a function with is what stands in it.
 export function whole(xs: readonly bigint[]): bigint { return xs.map((x) => x * 2n).filter((x) => x > 1n).reduce((s, x) => s + x, 0n); }

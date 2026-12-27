@@ -352,6 +352,8 @@ export class Tables {
       if (fuel === 0) return undefined;
       const t = this.tyOf(id);
       if (t[0] === "fn") return t[4];
+      // (where it is undefined or null there is nothing to call, and nothing comes of it)
+      if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : undefined; }
       if (t[0] === "inter") { for (const u of t[1]) { const r = go(fuel - 1, u); if (r !== undefined) return r; } }
       return undefined;
     };
@@ -360,15 +362,33 @@ export class Tables {
 
   methodRet(tid: number, k: string): number | undefined {
     const r = this.propRead(tid, k);
-    return r.kind === "known" && !r.opt ? this.callRet(r.ty) : undefined;
+    return r.kind === "known" ? this.callRet(r.ty) : undefined;
   }
 
+  /** What its own iterator gives one by one, by what the type says of `[Symbol.iterator]().next()`. (The last answer, the one that is
+   *  `done: true` by its type, gives nothing more.) */
+  private stepsOf(tid: number): number[] | undefined {
+    const it = this.methodRet(tid, ITERATOR), r = it === undefined ? undefined : this.methodRet(it, "next");
+    if (r === undefined) return undefined;
+    const { hasAny, vals } = this.inhabitOf(r), out: number[] = [];
+    if (hasAny) return undefined;
+    for (const v of vals) {
+      if (v[0] !== "typed") return undefined;
+      const done = this.propRead(v[1], "done"), d = done.kind === "known" && !done.opt ? this.tyOf(done.ty) : undefined;
+      if (d?.[0] === "lit" && d[1] === "bool" && d[2] === "true") continue;
+      const value = this.propRead(v[1], "value");
+      if (value.kind !== "known" || value.opt) return undefined;
+      out.push(value.ty);
+    }
+    return out;
+  }
   iterElem(tid: number): number[] | undefined {
     const go = (fuel: number, id: number): number[] | undefined => {
       if (fuel === 0) return undefined;
       const t = this.tyOf(id);
       if (t[0] === "arr") return [t[1]];
       if (t[0] === "tuple") return t[2] !== null ? [...t[1], t[2]] : [...t[1]];
+      if (t[0] === "obj") return this.stepsOf(id);
       if (t[0] === "inter") { for (const u of t[1]) { const r = go(fuel - 1, u); if (r !== undefined) return r; } }
       return undefined;
     };
@@ -383,6 +403,8 @@ export class Tables {
       if (t[0] === "tuple") return w === "num" || w === "big" || w === "sym" ? (t[2] !== null ? [...t[1], t[2]] : [...t[1]]) : undefined;
       if (t[0] === "obj" && t[2] !== null) return [t[2], ...t[1].map((e) => e[2])];
       if (t[0] === "cls" && t[2] !== undefined) return go(fuel - 1, t[2]);
+      // (what the first of them says of a name is what reading there gives: `propRead`)
+      if (t[0] === "inter" && t[1].length) return go(fuel - 1, t[1][0]!);
       return undefined;
     };
     return go(this.p.types.length + 1, tid);

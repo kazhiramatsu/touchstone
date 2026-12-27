@@ -1,4 +1,4 @@
-// open: 11:9, 11:51, 11:89, 11:99, 12:9, 14:44, 15:9, 15:86, 16:9, 16:95, 17:126, 18:9, 19:60, 19:72, 20:9, 22:9, 22:61, 27:9, 36:84, 40:7, 40:41
+// open: 12:9, 14:44, 15:9, 15:86, 17:126, 18:9, 19:60, 19:72, 20:9, 22:9, 22:61, 27:9, 36:84
 // What an async function returns, what `await` comes out as, what `then`, `catch` and `finally` give on, and what may happen
 // while something waits.
 class A { a: string = "a"; } class B { b: string = "b"; }

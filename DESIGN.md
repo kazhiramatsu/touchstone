@@ -1616,6 +1616,27 @@ found of a property of theirs holds until the program stores under the name, or 
 the caller can: change the object, and call what the module exports. The last had been forgotten (`if (v.x) { c.cb(); v.x.length }` was
 wrongly "proved" where an exported function changes `v.x`). The report says under which promises it holds.
 
+**What strangers hand over is looked at by its type, and what they are given is looked at inside** (2026-12-28). A `Map`, a `Set` and a
+promise of theirs are made for the program with what the type says in it, an iterator and an iterable give what `next` says (`stepsOf` in
+the kernel's tables), and a method that their type marks with `?` gives what its type says where it is there. Before, all of these gave
+anything. In the other direction what stands in a map, a set, a promise, an iterator or a generator that the module gives has to be what
+the type says of it: they take it out. That had been asked of nobody, so a `Map<string, number>` with a text in it was wrongly "proved".
+A finished iterator of theirs gives what `TReturn` says each time that it is asked: a generator that is asked once more gives undefined,
+which its type does not say either, and nobody asks.
+
+**What they have been given comes back** (2026-12-28, `handedBack` in `src/lower.ts`). Where a type says nothing (`unknown`, `any`, a type
+parameter) they may hand over whatever they have got hold of, and one of their functions may throw it: what is exported, what a function
+gives, throws or hands to one of theirs, whatever its type, and what is in that. Only what had gone to code that nobody keeps to a type
+came back before, so what stands behind `if (x instanceof Mine)` for an `x: unknown` was wrongly said never to run. For the kernel this is
+what the library keeps (`kept`), which comes wherever something from outside does. It is not what is `gone`: they do no more with it than its
+type lets them, and where an exported class says by `instanceof` what it is they do that. Four things are taken for granted here, and the
+report says so: what they have as `unknown` or `any` they only look into and hand back; they change nothing that every program has
+(`Map.prototype.get`, be it given to them as an `{ name: string }`); they catch what is thrown to them; and of an error they ask its name,
+its message and its stack, as Node does.
+
+What is still told too coarsely: what the program hands to a *method* of an object of theirs (`router.add(handler)`) is `gone`, as if no
+type were kept to there. For their functions it is not so (`(theirs)`); for the methods it needs a rule of its own in the kernel.
+
 **A default that has no name** is one of what a module gives (2026-12-28): `export default class { … }`, `export default (x: A) => …`. The
 module is read as one of several then, where such a default has a name (`isNameless` in `src/bundle.ts`).
 

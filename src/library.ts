@@ -19,6 +19,8 @@ export type LiteralVal =
 /** Where a library call is being written: new places, and instructions into the calling function. */
 export interface Out {
   temp(): number;
+  /** The library asks whatever it is given for a method by this name. */
+  looksFor(k: string): void;
   shape(keys: readonly string[]): number;
   internTy(ty: Ty): number;
   literalArg(idx: number): LiteralVal;
@@ -56,6 +58,8 @@ export interface Out {
   readonly unmade: ReadonlySet<string>;
   /** Does it make proxies? */
   readonly proxies: boolean;
+  /** Is it asked what holds where whoever calls the module keeps to its types? */
+  readonly called: boolean;
   /** Where stands what says whether something is an instance, if the program puts that somewhere without naming the symbol. */
   saying(): number | undefined;
   /** Is there code that nobody knows? What comes from outside need not be the library's then. */
@@ -133,9 +137,10 @@ export const copied = (o: Out, ...vs: number[]): number => { const d = o.temp();
 export type Asked = (q: number, what: "iterator" | "result") => number;
 /** A generator whose `yield*` goes through an iterator: it hands on what it is handed, to `next`, `return` and `throw`, and
  *  gives on what they give. (An async generator gives on what they give, and not as it is: it has no `generator` here.) */
-export interface Through { generator?: number; sent: number }
-/** What the iterator gives one by one. */
-function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through, waited?: true): number {
+export interface Through { generator?: number; sent: number; returned?: number; thrown?: number }
+const handedOn = (t: Through): [string, number][] => [["return", t.returned ?? t.sent], ["throw", t.thrown ?? t.sent]];
+/** What the iterator gives one by one; of a `yield*` also what it gives as it ends. */
+export function ends(o: Out, it: number, asked: Asked = (q) => q, through?: Through, waited?: true): { each: number; last: number } {
   const r = o.temp();
   o.emit(["callm", r, it, "next", through === undefined ? [] : [through.sent]]);
   if (through === undefined) {                                                         // (where it is left before its end)
@@ -144,28 +149,45 @@ function steps(o: Out, it: number, asked: Asked = (q) => q, through?: Through, w
     // (`for await` wraps an iterator that is not async: the wrapper reads what `return` gives, and waits for its value)
     if (waited) { const s = asked(done, "result"); read(o, s, "done"); awaited(o, read(o, s, "value")); }
   } else {
-    for (const m of ["return", "throw"]) o.emit(["callm", r, it, m, [through.sent]]);
+    for (const [m, v] of handedOn(through)) o.emit(["callm", r, it, m, [v]]);
     if (through.generator !== undefined) o.emit(["set", through.generator, PASSED, r]);
   }
   const s = asked(r, "result");
   read(o, s, "done");                                     // (which a getter may give)
-  if (through !== undefined) return read(o, s, "value");
-  const active = o.temp();
+  const active = o.temp(), ended = o.temp();
   o.emit(["assume", active, s, ["prop", "done", ["truthy"]], false]);
-  return read(o, active, "value");
+  if (through !== undefined) o.emit(["assume", ended, s, ["prop", "done", ["truthy"]], true]);
+  return { each: read(o, active, "value"), last: through === undefined ? ended : read(o, ended, "value") };
 }
-/** What an object's own iterator gives one by one, and what is called for it. (A class can have one too.) */
-export function byIterator(o: Out, e: number, asked: Asked = (q) => q, through?: Through, waited?: true): number {
+const steps = (o: Out, it: number, asked?: Asked): number => ends(o, it, asked).each;
+/** What an object's own iterator gives one by one, what it gives as it ends, and what is called for it. (A class can have one too.) */
+export function delegated(o: Out, e: number, asked: Asked = (q) => q, through?: Through, waited?: true): { each: number; last: number } {
   const object = o.temp(), other = o.temp(), own = o.temp(), it = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
   o.emit(["assume", other, object, ["arr"], false]);
   o.emit(["assume", own, other, ["made", "numbers"], false]);
   o.emit(["callm", it, own, ITERATOR, []]);
-  return steps(o, asked(it, "iterator"), asked, through, waited);
+  const all = ends(o, asked(it, "iterator"), asked, through, waited);
+  if (through !== undefined) noneAtEnd(o, e, all.last);
+  return all;
 }
+/** An array, a string and an array of numbers give undefined as they end. (Of a caller's thing that may be an array the type says what its
+ *  iterator gives then, if it says that it has one; nothing else would tell the two apart.) */
+function noneAtEnd(o: Out, e: number, last: number): void {
+  const arrays = o.temp(), typed = o.temp(), such = o.temp(), none = o.temp();
+  o.emit(["assume", arrays, e, ["arr"], true]);
+  o.emit(["assume", such, arrays, ["made", "typed"], false]);
+  o.emit(["assume", typed, arrays, ["made", "typed"], true]);
+  o.emit(["assume", such, read(o, typed, ITERATOR), ["made", "typed"], false]);
+  o.emit(["assume", such, e, ["typeof", "string"], true]);
+  o.emit(["assume", such, e, ["made", "numbers"], true]);
+  o.emit(["undef", none]);
+  o.emit(["assume", last, none, ["there", such], true]);
+}
+export const byIterator = (o: Out, e: number, asked?: Asked): number => delegated(o, e, asked).each;
 /** Whatever `for..of` gives one by one: an array, a string and what comes from outside are the library's affair. */
-export function iterate(o: Out, e: number, asked?: Asked, through?: Through): number {
-  const x = byIterator(o, e, asked, through);
+export function iterate(o: Out, e: number, asked?: Asked): number {
+  const x = byIterator(o, e, asked);
   o.emit(["elem", x, e]);
   return x;
 }
@@ -173,25 +195,41 @@ export function iterate(o: Out, e: number, asked?: Asked, through?: Through): nu
 /** What `for await` goes through, and an async generator's `yield*`: of an object's own async iterator each result is
  *  waited for, and its value is what it is; of what has none, its iterator's values are waited for, one by one. What comes
  *  from outside gives what comes from outside, as by its iterator. */
-export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Asked }, through?: Through): number {
-  const x = o.temp(), object = o.temp(), other = o.temp(), own = o.temp(), mine = o.temp(), it = o.temp(), r = o.temp();
+export function awaitedEach(o: Out, e: number, asked: { async?: Asked; sync?: Asked }, through?: Through): { each: number; last: number } {
+  const object = o.temp(), other = o.temp(), own = o.temp(), mine = o.temp(), it = o.temp();
   for (const t of ["object", "function"]) o.emit(["assume", object, e, ["typeof", t], true]);
   o.emit(["assume", other, object, ["arr"], false]);
   o.emit(["assume", own, other, ["made", "numbers"], false]);
+  // (whether a caller's thing has one its type says, and what that gives)
+  o.looksFor(ASYNC_ITERATOR);
+  const typed = o.temp(), others = o.temp();
   o.emit(["assume", mine, own, ["made", "outside"], false]);
+  o.emit(["assume", typed, own, ["made", "typed"], true]);
+  o.emit(["assume", mine, typed, ["prop", ASYNC_ITERATOR, ["typeof", "function"]], true]);
+  o.emit(["assume", others, e, ["made", "typed"], false]);
+  o.emit(["assume", others, typed, ["prop", ASYNC_ITERATOR, ["typeof", "function"]], false]);
   o.emit(["callm", it, mine, ASYNC_ITERATOR, []]);
-  const its = asked.async(it, "iterator");
+  const { each: x, last: end } = asyncEnds(o, asked.async?.(it, "iterator") ?? it, asked.async, through);
+  const { each: y, last } = delegated(o, others, asked.sync, through, true);
+  o.emit(["elem", y, others]);
+  o.emit(["copy", x, awaited(o, y)]);
+  if (through !== undefined) o.emit(["copy", end, awaited(o, last)]);
+  return { each: x, last: end };
+}
+/** What an async iterator gives, once that has been waited for. */
+export function asyncEnds(o: Out, its: number, asked: Asked = (q) => q, through?: Through): { each: number; last: number } {
+  const r = o.temp(), x = o.temp(), end = o.temp();
   o.emit(["callm", r, its, "next", through === undefined ? [] : [through.sent]]);
   // (where it is left before its end, what `return` gives is waited for as well)
   if (through === undefined) { const done = o.temp(); o.emit(["callm", done, its, "return", []]); awaited(o, done); }
-  else for (const m of ["return", "throw"]) o.emit(["callm", r, its, m, [through.sent]]);
-  const s = asked.async(awaited(o, r), "result");
+  else for (const [m, v] of handedOn(through)) o.emit(["callm", r, its, m, [v]]);
+  const s = asked(awaited(o, r), "result");
   read(o, s, "done");                                     // (which a getter may give)
-  o.emit(["copy", x, read(o, s, "value")]);
-  const y = byIterator(o, e, asked.sync, through && { sent: through.sent }, true);
-  o.emit(["elem", y, e]);
-  o.emit(["copy", x, awaited(o, y)]);
-  return x;
+  const active = o.temp(), ended = o.temp();
+  o.emit(["assume", active, s, ["prop", "done", ["truthy"]], false]);
+  o.emit(["copy", x, read(o, active, "value")]);
+  if (through !== undefined) { o.emit(["assume", ended, s, ["prop", "done", ["truthy"]], true]); o.emit(["copy", end, read(o, ended, "value")]); }
+  return { each: x, last: end };
 }
 
 /** `using x = v`: when the block is left, by whatever way, the object's own method is called for it. (Of undefined and null nothing
@@ -330,7 +368,9 @@ export function show(o: Out, vs: number[], hidden = false): void {
   for (const k of kinds) o.emit(["assume", m, all, ["inst", o.classOf(k)], true]);
   o.emit(["coerce", read(o, m, "size")]);
   // (of what a `Map` gives it takes the key and the value, be it by an accessor)
-  const x = iterate(o, m);
+  const own = o.called ? o.temp() : m, x = iterate(o, own);
+  // (one that whoever calls the module has made has in it what they have got hold of, and does with it what they may do anyway)
+  if (own !== m) { o.emit(["assume", own, m, ["made", "outside"], false]); o.emit(["copy", x, read(o, m, "0")]); }
   for (const v of [x, read(o, x, "0"), read(o, x, "1")]) o.emit(["copy", all, v]);
 }
 
@@ -521,14 +561,24 @@ export function promised(o: Out): Settled {
 /** `resolve(v)` of the promise `p`: v itself, unless it is a thenable, whose `then` is called later with the functions of
  *  `p` (a promise of the library's is one); where its `then` is no function, it is v again. What comes from outside may be a
  *  promise of the library's, which gives what comes from outside. */
-export function settle(o: Out, { p, resolve, reject }: Settled, v: number): void {
+export function settle(o: Out, { p, resolve, reject }: Settled, given: number): void {
   const outside = o.temp(), mine = o.temp(), plain = o.temp(), thenable = o.temp(), notFn = o.temp(), as = o.temp();
+  // (what a caller hands over is waited for where its type says that it can be, and gives what that says. It may be rejected too, with what
+  //  comes from outside: that every `catch` gets)
+  o.looksFor("then");
+  const v = o.temp(), typed = o.temp(), later = o.temp(), itself = o.temp();
+  o.emit(["assume", v, given, ["made", "typed"], false]);
+  o.emit(["assume", typed, given, ["made", "typed"], true]);
+  o.emit(["assume", later, typed, ["prop", "then", ["typeof", "function"]], true]);
+  o.emit(["assume", itself, typed, ["prop", "then", ["typeof", "function"]], false]);
+  o.emit(["set", p, VALUES, itself]);
+  o.emit(["set", p, VALUES, read(o, later, VALUES)]);
   o.emit(["assume", outside, v, ["made", "outside"], true]);
   o.emit(["set", p, VALUES, outside]);
   // (no function of Node's that gives a promise has a rule yet)
-  const given = o.temp();
-  o.emit(["assume", given, foreign(o), ["there", outside], true]);
-  o.emit(["set", p, VALUES, given]);
+  const some = o.temp();
+  o.emit(["assume", some, foreign(o), ["there", outside], true]);
+  o.emit(["set", p, VALUES, some]);
   o.emit(["assume", mine, v, ["made", "outside"], false]);
   // (a primitive and undefined are what they are, and so is null, which may be the same here; of an object it is asked
   //  whether it has a `then`)
@@ -1422,7 +1472,7 @@ export const element = (o: Out, a: number): number => { const x = o.temp(); o.em
 const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
 export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
-const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
+export const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
 /** What of the value is truthy (`Boolean(v)`). */
 function holds(o: Out, v: number): number {
   const d = o.temp();
