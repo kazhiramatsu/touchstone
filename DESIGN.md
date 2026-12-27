@@ -1549,16 +1549,28 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
      that no numeric array index `idx > arr.length` can reach the store:
      1. Constant `0` (`xs[0] = v`) always emits `inBounds = true`, since `0 <= xs.length` holds for every array regardless of side effects.
      2. For non-zero indices in direct assignments (`=`, `+=`, `??=`, ...) and `++`/`--` (never destructuring targets where `storeAt` is
-        absent), `matchWriteBound` accepts `arr[arr.length] = v`, `arr[arr.length - k] = v` (`k >= 1`), any live read bound (`lt` / `minLen`,
-        including dense array literal declarations and break-free `while` loop exit negations `while (arr.length <= idx) ...`), constant
-        `k <= minLen`, `le` (`const n = arr.length` / `Math.min`), or `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`;
-        `matchBound` for reads ignores `writeLe`).
-     3. Property receivers `base.prop` emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`, and `settle()` verifies `boundedWrites`
-        against every effect on `storeAt` itself (`e.node === at`, catching `xs[i]++` `valueOf()` coercion) or `between(e.node, b, storeAt)`
-        across the bound chain (covering RHS evaluation `xs[i] = f()` and `xs[xs.length] = f()`), skipping only the target's own `setIndex`
-        (`e.selfSet === target`). On invalidation, `settle()` emits an unbounded `setIndex` (directly if `changed` or `> 64` guards, or with
-        receiver gated by `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only
-        when the receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
+        absent), `matchWriteBound` accepts `arr[arr.length] = v`, `arr[arr.length - k] = v` (`k >= 1`), `arr[arr.indexOf(...)]` /
+        `lastIndexOf` / `findIndex` / `findLastIndex` (inline or via `declBounds`, checking effects from `call.pos` and guarding that `arr`
+        is a real program `Array` with no own overriding method), any live read bound (`lt` / `minLen`, including dense array literal
+        declarations and break-free `while` loop exit negations `while (arr.length <= idx) ...`), constant `k <= minLen`, `le`
+        (`const n = arr.length` / `Math.min`, filling loops `for (let i = start; i < limit; i++) arr.push(x)`, or monotonically decreasing
+        `let end = arr.length`), `decLt` (backwards loop variables `let i = arr.length - k` with monotone decrements `i--`/`i -= k`),
+        `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`; `matchBound` for reads ignores `writeLe`), and any of those
+        transferred across a zero-arg `ys = xs.slice()` copy (`copyOf`, including lazy copy-on-write `let ys = undefined; ... ys = xs.slice()`)
+        or `lenLe` (`xs.length <= ys.length`), where `noGrow` rejects intervening `INDEX` growth of `xs` while allowing direct writes on
+        the freshly copied `ys`.
+     3. Property receivers `base.prop` (and `base["prop"]` / `base.#prop`) emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`,
+        and `settle()` verifies `boundedWrites` (and `boundedLengths` for `.length = n`, `["length"] = n`, `.length -= k`, `.length--`
+        truncations, which lower real program arrays with numeric `n <= arr.length` to `shrink` and fall back to `set "length"` for
+        non-arrays, outside arrays, non-numbers, or invalidated bounds) against every effect on `storeAt` itself or `between(e.node, b, storeAt)`
+        across the full bound chain (`parent` and `also`), skipping only the target's own store (`e.selfSet === target`). Fresh unescaped
+        local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
+        `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
+        For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding
+        parameters, `this.again` targets, and `this.bounded` targets) so pure callbacks do not force `any: true`. On invalidation,
+        `settle()` emits an unbounded `setIndex` or `set "length"` (directly if `changed` or `> 64` guards, or with receiver gated by
+        `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only when the
+        receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
 
 ### Narrowing false opens for whole types
 
@@ -1575,16 +1587,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the
   implicit `undefined` with `assume ... ["same", k] false` across all case values so exhaustive constant switches emit `undefined` only
   when an unmatched discriminant can reach them.
-- **Class members (`Read.member`) and post-branch assignment refinement (`refineAssigned`).** In `Tables.lean` and `Rules.lean`,
+- **Class members (`Read.member`).** In `Tables.lean` and `Rules.lean`,
   reading a method or getter defined on a class or its ancestor returns `Read.member` rather than `Read.own`, so reading a class getter
-  on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`). After
-  `if (test) { x = rhs; }` (or the symmetric `else`) where the other branch leaves `x` unchanged and `holds` confirms no intervening
-  write, `refineAssigned` narrows `x` to the union of the narrowed kept branch and the final assigned RHS expressions (`finalValues`).
-- **Definite assignment (`definitelyAssigned`) and straight-line write/init refinement (`refineWritten`, `refineInitialized`).** For an
+  on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`).
+- **Definite assignment (`definitelyAssigned`).** For an
   uninitialized local `let x: T;` (never `var`, exported, generator, or `async`), `definitelyAssigned` checks syntactically that every
   control-flow path assigns `x` before any read or closure capture (ignoring TypeScript's `!` and definite-assignment checks) and omits
-  the initial `undefined`. (A variable that nobody assigns at all keeps it.) After a straight-line `x = rhs;` (`refineWritten`) or initialized `let x = rhs;` with later reassignments
-  (`refineInitialized`), `x` is narrowed to `rhs` until the next assignment (`holds`).
+  the initial `undefined`. (A variable that nobody assigns at all keeps it.)
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
@@ -1620,18 +1629,37 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
     when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
     place so deep helper calls do not trip the 64-guard fallback limit.
-- **`Map`/`Set` stored-`undefined` cause tracing, strict-mode property write narrowing, and guarded accessor summaries (`slotOrigin`, `refineWritten`, `guardedBy`).**
+- **`Map`/`Set` stored-`undefined` cause tracing and guarded accessor summaries (`slotOrigin`, `guardedBy`).**
   - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
     recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so
     `route()` and `passed()` trace `for (const [k, v] of m)` / `m.keys()` / `m.values()` / `for (const x of s)` loops back to the
     upstream `undefined` cause without altering the certificate.
-  - In syntactically guaranteed strict scopes (`isStrictScope`: inside a `class`, an actual ES module with `import`/`export`, or a
-    `"use strict"` directive), `refineWritten()` narrows straight-line 1-level `this.p = rhs` / `x.p = rhs` writes (excluding accessors,
-    `everywhere`, indexed names, `"stack"`, `"prototype"`, `functionMembers`, `arrayMembers`, and `objectMembers`) using `holds(b, [s], rest)`
-    and `from: s.end`, with full `unsteady()` and `settle()` verification.
   - `accessed()` and strictly iterative `guardedBy()` summarize class accessors whose bodies reach guarded effects without `any: true`
     (deduplicating `(id, calls)` pairs in `e.may.classes`), gating their module-level guard by `assume(conj, g, ["there", runsAccessor], true)`
     so unrelated receivers do not suffer false invalidation while own shadowing and overriding subclasses still invalidate cleanly.
+- **Preserving narrowing across non-mutating library calls, finite callbacks, and disjoint writes (`coerces`, `resolveFns`, `freshPlaceInfo`, `guaranteedClass`).**
+  - `emit()` propagates `libraryPlaceNames` across `guarded()` on `new`, so zero-argument `new Map()` / `new Set()` / `new Error()` inside narrowed branches keep their known library constructor identity.
+  - `effect("new")` handles 1-argument `Map`/`Set`/`WeakMap`/`WeakSet` from built-in containers (guarding relinks, prototype writes, `everywhere` iterators/adders, `Symbol.iterator` accessors, subclass overrides, `HELPER`/`GENERATOR` iterators, own `Symbol.iterator`/`next`, and numeric getters/`strangers` on entry reads) and 2-argument `Error` (guarding `cause` accessors and proxies).
+  - `coerces(q)` checks `["has", "toString"]` and excludes `["made", "outside"]` before branching on `["arr"]` and recursively flattens nested array elements via fixed point (falling back to `guard(q, ...object)` when numbered accessors, own array properties, relinks, strangers, or `everywhere` array coercers exist). `Atomics.*` only coerces non-TypedArray arguments, `new TypedArray(from, ...)` only iterates object/function `from`, and `sort`/`toSorted` only coerces elements when the comparator is omitted or `undefined`.
+  - `effect("call")` resolves finite sets of functions and parameters (`resolveFns`, instantiated at call sites via exact `calledParamsOf` fixed point in `summary()`), guards library-emitted internal calls (`libCallInstrs`) by `typeof === "function"`, and dispatches `get`+`call` method calls (`methodDispatchFor`, adding overriding accessor subclasses to `badSubs` and supporting `requireHint` on `KEEPING` names). `fnOwnGuard()` and `fnSummaries` memoize and collapse per-function guards.
+  - `settle()` tracks write targets (`WriteSite`) to preserve narrowing across writes to freshly allocated objects (`freshPlaceInfo`, `returnsFresh` fixed point, `preExistingInFn`, `disjointFresh`, `isFreshAfter`) and across distinct classes separated via Law of Excluded Middle on a `guaranteedClass` (an unconditional `cls` instruction in `fn 0` with a single class copy).
+- **Unified flow-sensitive reaching-values analysis (`FlowEnv`, `FlowWays`, `FlowSlice`).** Replaces the three separate ad-hoc refinements (`refineAssigned`/`finalValues`, `refineWritten`, `refineInitialized`) with a single forward reaching-values analysis tracking both local variables (`isFlowLocal`: owned by `this.fn`, no closure assignments) and 1-level properties (`isFlowProp`: `this.k` or `b.k` where `b` is a flow local or never reassigned, including dot, bracket, parenthesized, destructuring, and compound logical stores).
+  - Control flow merges normal and abrupt completions (`""`, `break`, `continue`, labeled exits, `return`, `throw`) uniformly across `if`/`else`, `&&`/`||`/`??`/`?:`/`??=`/`||=`/`&&=`, `switch` (including fallthrough and `O(N)` negative case guards), `for`/`while`/`do`/`for..of`/`for..in` (loop-header phis `openLoopPhis`/`closeLoopPhis` with back-edge closure, omitting redundant phis for initialized block-scoped loop accumulators), labeled blocks, and `try`/`catch`/`finally` (`flowTryStack` recording pre- and post-write throw states and `mergeAfterFinally` preserving unmodified pre-`try` entries).
+  - Entries (`FlowLeaf` / `FlowUnion`) are materialized lazily on read (`materializeFlow`) and collapse complementary branches of total non-throwing predicates (`isTotal`, excluding throwing property/call tests) back to their shared ancestor entry to keep lowered IR compact.
+  - Property stores narrow only in syntactically strict scopes and exclude `"length"` (`canStoreNarrowProp`; TypedArray numeric keys and class accessors are guarded by `unsteady()`, borrowed prototype methods by `methodsOf()` in `emitNarrowed`, and base mutations during RHS evaluation by `flowEpoch`). Every narrowed property read carries per-leaf `FlowSlice` invalidation windows (`from`, `skip` intersecting mutually exclusive sibling branches on merge, checked only after loop back-edge checks in `between()`) verified by `settle()`.
+  - What runs in some cases only is no more certain for standing inside an expression: the default of a pattern's part or of a parameter, and the arguments and the
+    index behind a `?.` (`mayBeLeftOut`), join what they assign with what was there before. Until 2026-12-27 they did not, and `o?.m(x = new A())` proved `x` an A where `o` is undefined.
+  - `constants()` inherits never-reassigned narrowed locals from `this.flow` into closures, while hoisted `FunctionDeclaration`s inherit only block-entry `flowKnown`. Verified against Node via `tests/narrowed.ts` (expanded with strict mode, `&&=`, `for` incrementors, labeled `break`/`continue`, bracket/destructuring writes, `delete`, and self-assigning RHS) and `tests/ways.ts`.
+- **Pure class getters and round-trip setters (`accessorPurity`, `inspectPureGetterBody`, `inspectRoundTrip`, `getterDeps`).**
+  - When a class getter `get k()` (`classAccessors`, excluding `looseAccessors`/`everywhere`) only reads non-indexed, non-loose-accessor fields rooted at `this`, immutable locals/constants/enums, and non-coercing control flow (`===`, `!==`, `!`, `typeof`, `&&`, `||`, `??`, `?:`), `accessorPurity(k)` separates pure getter classes from impure classes on a per-class basis (`unsteady` runs `runsAccessor` only for `impure` classes on tests, or `nonRoundTrip` classes on strict-mode stores `fromStore`).
+  - For each pure getter class, `unsteady()` guards every intermediate receiver hop against `made outside`, `has GONE` (when `strangers`), and accessors (`runsAccessor` on every read field, including setters when `fromStore`), guards round-trip method helpers with `own(inst, helperMethod)`, and emits a discarded `["get", tmp, inst, name]` when `fromStore` is true so the getter body remains reachable with `this = inst`.
+  - `inspectRoundTrip()` recognizes strict-mode `(get k, set k)` pairs whose setter stores the bare parameter directly (`this.f = v`, `this.f1.f2 = v`) or lazily initializes a plain `strictClass` holder (`if (this.f1 === undefined) this.f1 = new H();`, `??=`, standalone strict function helper `extra(this)`, or unoverridden class method helper `this.rareOrNew()`, with optional `v === def && this.f1 === undefined` skip guard).
+  - `againAt()` attaches `getterDeps` (pure getter classes, all read field names, and `needsProtoSafe` when relying on a method helper). In `settle()`, writes/deletes to any backing field in `getterDeps.names` (without `of` aliasing separation, only skipping fresh callee or post-narrowing allocations) or `!protoSafe()` / dynamically indexed classes invalidate via `runsAccessor(of, k, pureClasses, true)` so unrelated plain classes with the same property name are unaffected while backing-field mutations invalidate the pure getter cleanly.
+- **Expanded in-bounds array indexing, interprocedural non-negative indices, and loop-exiting mutations (`varMin`, `addLenLe`, `fnNonNegReturn`, `exitsLoop`).**
+  - `declBounds()` tracks exact-integer (`isInt`) and non-negative (`nonNeg`) `le` bounds for cached length declarations (`const n = xs.length`, `xs["length"]`, and conditional length subtractions `xs.length - (flag ? 1 : 0)` / `flag ? xs.length - 1 : xs.length`), allowing `boundsOf()` (`addVarMin`) to record `varMin` bounds on `n > 0`, `n >= k`, `!(n <= 0)`, `n === k`, and (only when `nonNeg` holds) `n !== 0` / `if (n)`, proving `xs[n - k]` in `matchBound()`.
+  - `addLenLe()` handles both bidirectional length equalities (`a.length === b.length`, `!(a.length !== b.length)`) and negated comparisons (`!(b.length < a.length)`), guarding the smaller receiver with `realArrayGuards(..., allowStr = true)` so real `Array` and `string` lengths are accepted while `TypedArray` (resizable via `SharedArrayBuffer.grow` and shadowable via `Object.defineProperty`), `arguments`, and plain objects stay open.
+  - `fnNonNegReturn()` computes an interprocedural summary of pure non-async, non-generator functions (requiring `leaves(body)`, no bare `return`, and unmodified parameters) that return non-negative integers whenever required parameter indices are non-negative integers. `computeNonNegInts()` uses these summaries for standalone calls (`calledByName`) and unoverridden `this.m(...)` / `this["m"](...)` class methods (guarded by `inst(copies, false)`, `own(this, mName)`, and `needsProtoSafe`), as well as real `Array`/`string` `.length` initializers.
+  - `before()` skips loop-carried ordering (`exitsLoop(n, p)`) for mutations inside a statement of loop `p` whose `ways()` contains only unconditional exits (`return`, `throw`, or unlabeled `break`) with no enclosing `try`, `switch`, or inner loop between that statement and `p`, so break-exiting mutations such as `if (...) { a.length = i; break; }` do not invalidate reads on the current or earlier iterations.
 - **Pure numeric enums as `in part` (`enumSymbolOf`, `pureNumericEnum`, `lowerNumericEnum`, `whole`).**
   - Full pure numeric enums (regular, `const`, single-member, computed, merged, and flattened inside unions like `SyntaxKind | undefined`,
     never string enums, mixed numeric+string enums, plain numeric literal unions `1 | 2 | 3`, single members of multi-member enums like
@@ -1655,20 +1683,23 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; stores into arrays | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 
 They found four wrong answers: what strangers store in tuples and under index signatures, the tuples without their elements and the
-texts for index signatures (above), and two faults of the rewriting while it was being written. `tests/unseen.ts` asks of the faults that
+texts for index signatures (above), and two faults of the rewriting while it was being written. A fifth, the assignments in
+defaults and behind `?.` (above), was found with programs written by hand, for none of these made such a form; now they do. `tests/unseen.ts` asks of the faults that
 a mutation run has left which of them given programs show.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
-Where it stands (2026-12-26): tsc-ts with `--classes --tested-casts` has 125,681 goals, none open, 422 casts to be tested, in 39 seconds with
-2.6 GB. For all its types (`--tested-casts`) it has 198,726 goals: 153,137 proved, 3,929 in part, 8,353 never reached, 29,562 open from 4,324 causes, and
-3,745 tested, in 43 seconds with 2.4 GB (down from 40,020 open from 8,002 causes). The kernel is 1,472 lines, its rules, tables and the form of programs 2,439, the proof 6,142.
+Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
+first, it has 199,153 goals: 160,127 proved, 3,950 in part, 8,374 never reached, 23,090 open from 3,367 causes, and 3,612 tested (26,693 open before the four passes above).
+Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
+that may be a number, for `undefined + undefined` is one). Each is fed from 70 to 90 places and stays open until the last of these is closed; some 80 of them come from four stores
+into arrays that are not proved to leave no hole. The kernel is 1,472 lines, its rules, tables and the form of programs 2,439, the proof 6,142.
 
 ## Others
 

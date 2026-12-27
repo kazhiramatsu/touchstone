@@ -1,6 +1,6 @@
-// open: 11:28, 11:29, 18:22, 18:23, 19:47, 19:48, 29:42, 29:43
-// Every case is asked before a `default` runs, wherever that stands: what one of them assigns is there in it. (18 and 19
-// are right and reported: after an assignment in any case nothing is taken for tested in the whole switch.)
+// open: 11:28, 11:29, 19:47, 19:48, 29:42, 29:43
+// Every case is asked before a `default` runs, wherever that stands: what one of them assigns is there in it. (19 is
+// right and reported: `default` runs after the `case` below it assigns `x`, while `case 1` runs before it.)
 class P { id = 0; }
 class A extends P { a = "a"; }
 class B extends P { b = "b"; }

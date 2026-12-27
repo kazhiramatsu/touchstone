@@ -1,4 +1,4 @@
-// no rule: 5:13, 6:13
+// no rule: 6:13, 6:39
 // Two classes that extend each other are never made, unless something else gets there first.
 class A { a = 1; }
 for (let i = 0; i < 2; i++) {

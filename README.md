@@ -53,12 +53,12 @@ With `if (p instanceof A)` in front of the call everything is proved. A test of 
 
 Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an arbitrary index is within an array is a
 question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and
-pairs from `Map` and `Object.entries`), bounds-checked reads under `0 <= i < xs.length` (when `i` is a non-negative integer
-and nothing shrinks the array in between), and in-bounds writes under `0 <= i <= xs.length` (including `xs[0] = v`,
+pairs from `Map` and `Object.entries`), bounds-checked reads under `0 <= i < xs.length` (including cached lengths, length equalities,
+interprocedural non-negative integer helpers, and loop-exiting mutations when nothing shrinks the array in between), and in-bounds writes under `0 <= i <= xs.length` (including `xs[0] = v`,
 `xs[xs.length] = v`, and `xs[xs.length - k] = v`, which leave a dense array hole-free when nothing shrinks it before the store), while unchecked `xs[i]` stays open unless a test stands before it. The calls of a function are told apart (what one is given does not mix
-with what another is), but not without end, and not for a class that is declared in a function. A variable holds
-everything that is ever assigned to it, except where straight-line initialization, assignment, or definite assignment proves
-otherwise before the next write. An array has the first of its elements under their
+with what another is), but not without end, and not for a class that is declared in a function. Local variables and one-level
+properties (including pure class getters and round-trip setters) follow control-flow-sensitive reaching values across branches,
+loops, switches, and `try`/`catch`/`finally` until an intervening write or effect may invalidate them. An array has the first of its elements under their
 indices until something moves them, and a `Map` is one bag of keys and one of values. Of a number it is known which one
 it is, what tests have asked of it, and which of its bits `|`, `&`, `^` and `~` have left as they were, but of other
 arithmetic only that a number comes out: behind `if (type.flags & Flags.Union)` a class whose flags come from `flags * 2`
@@ -226,10 +226,11 @@ and it is no instance of a class: where one is asked for, the goal is open.
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 39 seconds:
-asked for its classes (`--classes`) nothing is open (125,681 goals), and 422 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
+asked for its classes (`--classes`) nothing is open (125,907 goals), and 414 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`) it has 198,726 goals in 43 seconds with 2.4 GB:
-153,137 proved, 3,929 in part, 8,353 never reached, 29,562 open from 4,324 causes, and 3,745 tested (down from 40,020 open from 8,002 causes).
+everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`), and with a further hundred lines changed so
+that each field of its checker has a value before the constructor calls anything, it has 199,153 goals in 55 seconds with 3.3 GB:
+160,127 proved, 3,950 in part, 8,374 never reached, 23,090 open from 3,367 causes, and 3,612 tested.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

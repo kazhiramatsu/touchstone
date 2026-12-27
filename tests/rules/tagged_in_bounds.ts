@@ -1,6 +1,6 @@
-// open: 8:60, 9:40
+// open: 9:40
 // A tag is called like any function, and what it does to an array ends what a test of the length has said.
-// (What `keeps` does is not known well enough: the first is open too, though nothing is missing there.)
+// (`xs` never leaves this block, so `keeps` cannot touch it; `ys` is closed over by `empties`, so the second stays open.)
 class A { a = 1; }
 const seen: unknown[] = [], xs: A[] = [new A(), new A()], ys: A[] = [new A(), new A()];
 const keeps = (q: TemplateStringsArray, ...r: number[]): void => { seen.push(q.length, r.length); };
