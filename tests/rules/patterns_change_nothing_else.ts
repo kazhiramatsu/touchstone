@@ -11,3 +11,4 @@ function go(o: O): string { if (o.dir === undefined) return ""; const n = uses("
 function set(o: O, v: string | undefined): void { o.dir = v; }
 const a: O = {};
 set(a, "x"); console.log(go(a)); set(a, undefined); console.log(go(a));
+// in part: 6:47
