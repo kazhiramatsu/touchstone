@@ -1,5 +1,5 @@
-# What is new on the branch `try` since `general`, in a few minutes: every program with the checker, and the faults that have been
-# added. Whether anything else has changed is what checks.yml says:    git push -f origin HEAD:try
+# What is new on the branch `try` since `general`, in a few minutes: every program with the checker, the faults that have been
+# added, and a few random programs. Whether anything else has changed is what checks.yml says:    git push -f origin HEAD:try
 name: try
 on:
   push:
@@ -12,6 +12,7 @@ permissions:
 env:
   TOUCHSTONE_JOBS: 4
   TOUCHSTONE_FRESH: 1
+  SEED: ${{ github.run_number }}
 
 jobs:
   try:
@@ -28,6 +29,7 @@ jobs:
           - { name: new faults in the checker (3), run: "python3 tests/mutants.py -j4 --shard 3/4 --since origin/general" }
           - { name: new faults in the checker (4), run: "python3 tests/mutants.py -j4 --shard 4/4 --since origin/general" }
           - { name: new faults in the kernel, run: "python3 kernel/tests/mutants.py -j4 --since origin/general" }
+          - { name: random programs, run: "node tests/fuzz.ts 100 $SEED && node tests/theirs.ts $SEED 60 && node tests/properties.ts 15 $SEED 150" }
           - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
     name: ${{ matrix.name }}
     steps:

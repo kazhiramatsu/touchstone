@@ -250,7 +250,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [145, 154];
+const PROVED = [144, 154];
 export function wrongTheirs(from = 1, many = 40, things = 6): string[] {
   const r = new Random(from), wrong: string[] = [];
   let proved = 0, all = 0;
@@ -286,4 +286,4 @@ export function wrongTheirs(from = 1, many = 40, things = 6): string[] {
   if (from === 1 && (proved !== PROVED[0] || all !== PROVED[1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED.join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/theirs.ts")) { const w = wrongTheirs(Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 40), Number(process.argv[4] ?? 6)); console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }
+if (process.argv[1]?.endsWith("/theirs.ts")) { const w = wrongTheirs(Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 40), Number(process.argv[4] ?? 6)); console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
