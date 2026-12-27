@@ -1,4 +1,4 @@
-// open: 7:123, 8:129, 9:171
+// open: 5:11, 7:123, 8:129, 9:171
 // The function that `JSON.parse` is given has as its `this` what holds the value, and may change it: each value is read when its
 // turn comes. What has been taken away meanwhile is undefined, and an object that was put there is gone through like the rest.
 class A { a = 1; }

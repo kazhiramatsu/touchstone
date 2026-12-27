@@ -1047,7 +1047,14 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       o.emit(["assume", inner, v, ["typeof", "object"], true]);
       o.emit(["copy", holder, inner]);
       o.emit(["copy", v, owned(o, holder)]);
-      o.emit(["call", v, f, holder, [prim(o, "str"), v, from]]);
+      const said = o.temp(), on = objectsOf(o, holder), none = o.temp(), less = o.temp();
+      o.emit(["call", said, f, holder, [prim(o, "str"), v, from]]);
+      o.emit(["copy", v, said]);
+      // (that may be something the program has had before: what is said is stored there, and undefined takes the property away)
+      o.emit(["defineIndex", on, prim(o, "str"), said]);
+      o.emit(["assume", none, said, ["typeof", "undefined"], true]);
+      o.emit(["assume", less, on, ["there", none], true]);
+      o.emit(["delete", less, null]);
     }
     o.emit(["copy", d, v]);
     return true;

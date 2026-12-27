@@ -1110,8 +1110,8 @@ MUTANTS = [
     ("a text of JSON has primitives in it alone", B, '  o.emit(["copy", v, holder]);\n  o.emit(["defineIndex", object, prim(o, "str"), v]);', '  o.emit(["defineIndex", object, prim(o, "str"), v]);'),
     ("an object out of a text of JSON is empty", B, '  o.emit(["defineIndex", object, prim(o, "str"), v]);\n  // (such a text', '  // (such a text'),
     ("a text that is written out is read without the reviver", B, 'if (said && by === undefined) try {', 'if (said) try {'),
-    ("what a reviver gives is not in the result", B, 'o.emit(["call", v, f, holder, [prim(o, "str"), v, from]]);', 'o.emit(["call", o.temp(), f, holder, [prim(o, "str"), v, from]]);'),
-    ("a reviver is called for nothing", B, 'o.emit(["call", v, f, holder, [prim(o, "str"), v, from]]);', 'o.emit(["call", v, f, undef(o), [prim(o, "str"), v, from]]);'),
+    ("what a reviver gives is not in the result", B, 'o.emit(["call", said, f, holder, [prim(o, "str"), v, from]]);', 'o.emit(["call", o.temp(), f, holder, [prim(o, "str"), v, from]]);\n      o.emit(["undef", said]);'),
+    ("a reviver is called for nothing", B, 'o.emit(["call", said, f, holder, [prim(o, "str"), v, from]]);', 'o.emit(["call", said, f, undef(o), [prim(o, "str"), v, from]]);'),
     ("a reviver is not told the text that a value was read from", B, '      o.emit(["define", from, "source", prim(o, "str")]);\n', ''),
     ("the name of what stands under a name that no program makes is not listed", B, '    each(k, own);\n', ''),
     ("such a name is listed only for a value and not for an accessor", B, '    for (const get of [true, false]) o.emit(["accessor", own, v, k, get]);\n    each(k, own);', '    each(k, own);'),
@@ -2302,6 +2302,8 @@ MUTANTS = [
     ('who calls `exec` calls that of a pattern', L, 'const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);', 'const prog = its.length ? { good: [], badSubs: [] } : this.methodDispatchFor(i[3], node, kept.length > 0);'),
     ('a symbol that is made there is none', L, '(i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other', '(i[0] === "prim" || i[0] === "const"))) other'),
     ('what is defined under a name that is worked out changes nothing', L, 'case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });', 'case "defineIndex": return undefined;'),
+    ('what a reviver makes of a value is stored in nothing of the program\'s', B, '      o.emit(["defineIndex", on, prim(o, "str"), said]);\n', ''),
+    ('undefined that a reviver gives takes nothing away', B, '      o.emit(["delete", less, null]);\n', ''),
 ]
 
 
