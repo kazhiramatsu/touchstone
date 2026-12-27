@@ -22,7 +22,8 @@ L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F = "src/lower.ts", "src/library.ts", 
 # (Six places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
-#  `protoSafe`: what has another thing above it is an instance of what that is one of, which the effects ask.)
+#  `protoSafe`: what has another thing above it is an instance of what that is one of, which the effects ask. And that a `var` is no
+#  candidate in `computeNonNegInts`.)
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -2129,6 +2130,19 @@ MUTANTS = [
     ('what an async `return` gives behind `yield*` goes nowhere', L, '      this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);\n', ''),
     ('a pattern of the rest has whatever it names', L, 'this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node);', ''),
     ('a `switch` that names every member of the type leaves nothing', L, 'this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', ''),
+    ('what comes from outside is asked for a private member', L, '    if (asked !== undefined && member && !this.returnsAbove(Number(member[1]))) {', '    if (asked !== undefined && member && !this.returnsAbove(Number(member[1])) && false) {'),
+    ('what a constructor returned has no private member', L, '    if (asked !== undefined && member && !this.returnsAbove(Number(member[1]))) {', '    if (asked !== undefined && member) {'),
+    ('a text finds nothing of what stands above an object', L, 'if (this.relinks || this.everywhere.size) return false;\n    const t = this.typeOf(e), other', 'if (this.everywhere.size) return false;\n    const t = this.typeOf(e), other'),
+    ('a text finds nothing of what the program has put on all objects', L, 'if (this.relinks || this.everywhere.size) return false;\n    const t = this.typeOf(e), other', 'if (this.relinks) return false;\n    const t = this.typeOf(e), other'),
+    ('what is no object of the program\'s gives nothing of its own by a text', L, 'const by = [rest, test(kept, ["made", "outside"], true)];', 'const by = [test(kept, ["made", "outside"], true)];'),
+    ('what an object keeps from outside is not found by a text', L, 'const by = [rest, test(kept, ["made", "outside"], true)];', 'const by = [rest];'),
+    ('what an accessor gives from outside is not found by a text', L, 'if (this.accessors.size) { const f = this.temp(e); this.emit(["accessor", f, q, null, true], e); by.push(f); }\n    }\n    const names', 'if (this.accessors.size) { const f = this.temp(e); this.emit(["accessor", f, q, null, true], e); void f; }\n    }\n    const names'),
+    ('a name that the program spells stands for the six alone', L, 'for (const k of names) { const f = this.temp(e); this.emit(["own", f, by_, k], e); by.push(f); }', 'for (const k of names) { const f = this.temp(e); this.emit(["own", f, by_, k], e); void f; }'),
+    ('what has no prototype finds `toString` by a text', L, 'theirs, test(literal, ["prop", BARE, ["truthy"]], false));', 'theirs, literal);'),
+    ('a function has no `call` for a text', L, '    give(this.handedOut(OF_FUNCTIONS), theirs, fn);\n', ''),
+    ('an array has no `push` for a text', L, '    give(this.handedOut(OF_ARRAYS), theirs, array);\n', ''),
+    ('what every object has does nothing where a text has named it', L, 'borrowed.get(`Object.prototype.${k}`)!.method(o, self, args, d);\n      // (`toLocale', 'void borrowed;\n      // (`toLocale'),
+    ('`toLocaleString` under a text calls nothing', L, '      o.emit(["call", d, own, self, []]);\n      o.emit(["assume", other', '      o.emit(["assume", other'),
 ]
 
 

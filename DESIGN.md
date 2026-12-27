@@ -449,7 +449,8 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   difference.
 - **A class is an object too**: it has properties and accessors, and those of the classes above it until something is
   stored on it. What is `static` is defined on its value by a function that runs once, with the class for its `this`.
-- **A private name is a name that only one class has**, so it needs no rule.
+- **A private name is a name that only one class has**, so it needs no rule. Nothing from outside has one (2026-12-28), but for what a
+  constructor of a class above has returned: `x.#k` throws there, and the lowering asks what remains (`emit`).
 - **A field is asked for what the object's own property holds** (`own`), an instruction that no program has. Asked by an
   ordinary read, a type would have run the getter of another class, and types are never evidence.
 - **Node reads by name what it prints**, and an accessor can have the name: the `href` of an object, as it might be a URL,
@@ -475,6 +476,13 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **An object may have something under a name that nobody knows**, as an array at an index: what comes from outside has
   properties without saying which, and `{ ...JSON.parse(s) }` takes them over. The certificate says of an object what may
   stand under any name, next to what stands under each that is known.
+- **What every object has is found by a text as well** (2026-12-28, `ofDictionary` in `src/lower.ts`). For the rules, `o[k]` with a text
+  gives something from outside there, and that is whatever has ever gone out: one object that was asked for a method's name mixed all of
+  hono's routers. The lowering lets that on only where the object may keep such a thing itself, an accessor of its own may give it, or the
+  program has put something above the object or on all objects. Else it says what stands there: one function for `toString` and the five
+  others that a text may name, which does what they do; one for what every function has and one for what every array has, which do what code
+  from outside does; and nothing for what `Object.create(null)` has made.
+
 - **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
   give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
   a random program found it.

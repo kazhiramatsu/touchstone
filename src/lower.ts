@@ -7,10 +7,10 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
+import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -229,9 +229,6 @@ interface Common { value: number; getter: number; setter: number }
 /** What the library has made and has only once: its own things, the prototypes of its classes, those classes and its functions. */
 const THEIR_OWN = ["shared", "theirs", "library"] as const;
 interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
-/** An object that has been made without a prototype, or left with none, has something under this name. (Only where the program
- *  stores to `__proto__`.) */
-const BARE = "\ue001bare";
 /** And here stands what has become the prototype of something from outside. */
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
@@ -1872,6 +1869,10 @@ class Lowering {
       }
     }
     // (what has no private member of the name takes none by a store: that is an error. An array of numbers would get one by a definition)
+    // (nor has what comes from outside one of a class of the program's: to ask it for that throws. An object that a constructor returned
+    //  has, for it stands for the instance of the class below)
+    const asked = i[0] === "set" ? 1 : i[0] === "get" || i[0] === "callm" ? 2 : undefined, member = asked === undefined ? null : /^\ue001(\d+)#/.exec(i[asked === 1 ? 2 : 3] as string);
+    if (asked !== undefined && member && !this.returnsAbove(Number(member[1]))) { const of = this.temp(node); this.emit(["assume", of, i[asked] as number, ["made", "outside"], false], node); i = (i as Instr[number][]).with(asked, of) as unknown as Instr; }
     if (i[0] === "set" && /^\ue001\d/.test(i[2])) { const of = this.temp(node); this.emit(["assume", of, i[1], ["made", "numbers"], false], node); i = i.with(1, of) as unknown as Instr; }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
@@ -7792,7 +7793,7 @@ class Lowering {
     const k = this.named(e.argumentExpression);
     if (e.expression.kind === K.SuperKeyword) { if (k !== undefined) this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
-    const d = this.temp(e), i = this.index(e.argumentExpression);
+    const i = this.index(e.argumentExpression), asked = this.temp(e), byText = k === undefined && this.asksByText(e.argumentExpression), d = byText ? this.temp(e) : asked;
     const known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     this.parts.set(e, { object: o, index: i });
     const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, this.methodsOf(of, k, to, e), k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
@@ -7814,8 +7815,75 @@ class Lowering {
       }
       this.bounded.push({ fn: this.fn, at: e, to: d, of: o, idx, bound });
     } else this.emit(raw(d, o), e);
-    if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
-    return this.alsoPut(d, k, e);
+    if (byText) this.ofDictionary(asked, d, o, i, e);
+    if (ts.isOptionalChain(e)) this.emit(["undef", asked], e);
+    return this.alsoPut(asked, k, e);
+  }
+  /** May what stands between the brackets be a text? (Where the program gives nothing another prototype, and puts nothing on that of all
+   *  objects.) */
+  private asksByText(e: ts.Expression): boolean {
+    if (this.relinks || this.everywhere.size) return false;
+    const t = this.typeOf(e), other = ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.ESSymbolLike | ts.TypeFlags.BooleanLike;
+    return !(t.isUnion() ? t.types : [t]).every((u) => u.flags & other);
+  }
+  /** What `o[k]` gives (`raw`), where k is a text. An object finds there, besides what it keeps itself, what every object has: `toString`
+   *  and five more; a function `call` as well, and an array `push`. The rules say of these that they come from outside, and with one of them
+   *  comes whatever has ever gone out. So what comes from outside goes on only where the thing keeps such a thing itself, and else those do.
+   *  (One that `Object.create(null)` has made finds none of them. And a text of the program's own may be one of the names that no text
+   *  made as it runs is taken for: what is there has more to it, and stays from outside. Which text it is shows where something is stored by
+   *  it.) */
+  private ofDictionary(d: number, raw: number, o: number, i: number, e: ts.Node): void {
+    const test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(e); this.emit(["assume", to, q, t, truth], e); return to; }, out = this.out(e);
+    const give = (q: number, ...there: number[]): void => { this.emit(["copy", d, there.reduce((v, t) => where(out, v, t), q)], e); };
+    this.emit(["assume", d, raw, ["made", "outside"], false], e);
+    const theirs = test(raw, ["made", "outside"], true), kept = this.temp(e);
+    const literal = test(o, ["made", "literal"], true), fn = test(o, ["made", "function"], true), array = test(test(test(o, ["arr"], true), ["made", "outside"], false), ["made", "numbers"], false);
+    // (of undefined and null nothing is read)
+    const rest = test(test(test(test(test(o, ["made", "literal"], false), ["made", "function"], false), ["arr"], false), ["typeof", "undefined"], false), ["same", this.nullVal(e)], false);
+    for (const m of ["outside", "numbers"] as const) this.emit(["assume", rest, test(o, ["arr"], true), ["made", m], true], e);
+    const by = [rest, test(kept, ["made", "outside"], true)];
+    for (const q of [literal, fn, array]) {
+      this.emit(["values", kept, q], e);
+      if (this.accessors.size) { const f = this.temp(e); this.emit(["accessor", f, q, null, true], e); by.push(f); }
+    }
+    const names = [...sharedNames].filter((k) => this.unmade.has(k));
+    if (names.length) {
+      const by_ = this.temp(e);
+      this.emit(["fn", by_, this.libraryCode(MADE, 0, false, () => {}, "objects")], e);
+      this.write(["setIndex", by_, i, by_], e);
+      for (const k of names) { const f = this.temp(e); this.emit(["own", f, by_, k], e); by.push(f); }
+    }
+    for (const q of by) give(theirs, q);
+    give(this.ofAllObjects(), theirs, test(literal, ["prop", BARE, ["truthy"]], false));
+    give(this.handedOut(OF_FUNCTIONS), theirs, fn);
+    give(this.handedOut(OF_ARRAYS), theirs, array);
+  }
+  private onlyOnce(name: string, body: (o: Out, self: number, args: number[], more: number | undefined, d: number) => void): number {
+    let q = this.onceMade.get(name);
+    if (q === undefined) {
+      this.onceMade.set(name, q = this.place(name, "value", this.file, undefined, 0));
+      const code = this.libraryCode(name, 0, true, (o, fn) => { const [args, more] = this.oneByOne([[], fn.rest!], this.file); body(o, fn.self, args, more, fn.ret); }, "nothing");
+      this.writing(0, () => this.emit(["fn", q!, code], this.file));
+    }
+    return q;
+  }
+  /** One function for all that every function has (`call`, `apply`, `bind`), and one for all that every array has: what they do for what they
+   *  are called on, and with what they are given, may be anything that code from outside does. */
+  private handedOut(name: string): number {
+    return this.onlyOnce(name, (o, self, args, more, d) => { const theirs = o.temp(); opaque(o, theirs); o.emit(["call", d, theirs, self, args, ...(more === undefined ? [] : [more])] as Instr); });
+  }
+  /** One function for the six that every object has and that a text may name. */
+  private ofAllObjects(): number {
+    return this.onlyOnce(OF_ALL, (o, self, args, _more, d) => {
+      for (const k of ["toString", "valueOf", "hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf"]) borrowed.get(`Object.prototype.${k}`)!.method(o, self, args, d);
+      // (`toLocaleString` calls the object's `toString`, and gives what that gives: a text, where that is the one every object has)
+      const own = o.temp(), literal = o.temp(), other = o.temp();
+      o.emit(["assume", literal, self, ["made", "literal"], true]);
+      o.emit(["own", own, literal, "toString"]);
+      o.emit(["call", d, own, self, []]);
+      o.emit(["assume", other, self, ["made", "literal"], false]);
+      o.emit(["callm", d, other, "toString", []]);
+    });
   }
   /** What an array, a text or a number has from the library under the name, where that is called with a `this` of its own
    *  (`xs.push.apply(xs, ys)`): these have nothing themselves. Gives the rest, which is asked for the name. */
@@ -8073,7 +8141,7 @@ class Lowering {
       o = this.givenThis(e, of.expression, o);
       const args = this.given(e), [fixed, more] = args;
       const d = this.temp(e), alias = this.libraryAlias(of.expression, k) ?? this.takenFrom(of.expression, k)?.split(".")[0];
-      if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, this.byName(of.expression, i, f, of)], of); }
+      if (i !== undefined) { o = this.ofPrimitives(o, args, d, e); f = this.temp(of); this.emit(["index", f, o, this.byName(of.expression, i, f, of)], of); if (this.asksByText(by as ts.Expression)) { const raw = f; this.ofDictionary(f = this.temp(of), raw, o, i, of); } }
       if (isReceiving(k)) {
         if (this.borrowedMethod(of.expression)) return this.withReceiver(k, o, args, e);
         // (a function has these from the library, or what the program has put there. Whatever else it is, a class with a

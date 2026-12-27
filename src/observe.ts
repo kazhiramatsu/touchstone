@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
@@ -533,7 +533,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   const made = (v: AVal): Sight[] => {
     switch (v[0]) {
       // (what settles a promise is a function that Node makes for it)
-      case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && name === MADE ? [["outside"]] : [["fn", own ?? name], ...(alike.get(v[1]) ?? [])]; }
+      case "fn": { const own = fns.get(v[1]), name = p.fns[v[1]]!.name; return own === undefined && [MADE, OF_ALL, OF_FUNCTIONS, OF_ARRAYS].includes(name) ? [["outside"]] : [["fn", own ?? name], ...(alike.get(v[1]) ?? [])]; }
       case "cls": return [["cls", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "proto": return [["proto", classes.get(v[1]) ?? p.classes[v[1]]!.name]];
       case "inst": case "obj": case "arr": {

@@ -440,7 +440,8 @@ function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Nod
     const is = proof.is(o.from);
     // (what a class of the library's does is told of where it was called, and what has been put together of where it was
     //  asked for)
-    if (!l.library.has(o.f)) node = l.at[o.f]![o.n]!;
+    // (nor of what the library has once for the whole program)
+    if (!l.library.has(o.f) && !ts.isSourceFile(l.at[o.f]![o.n]!)) node = l.at[o.f]![o.n]!;
     if (asked) { node = asked; asked = undefined; }
     if (is && "all" in is) { asked = node; continue; }
     if (o.from === 0) step("made", node);

@@ -440,6 +440,12 @@ function calledLater(o: Out, f: number, args: number[], more?: number): number {
 export const PROMISE = "Promise", RESOLVE = "\ue001resolve", REJECT = "\ue001reject";
 /** The name of a function that the library makes as it runs (`Out.code`): under Node it is one of Node's. */
 export const MADE = "(a function of the library's)";
+/** One of the functions that every object has, and that a text may name (`toString`, `valueOf`, `hasOwnProperty`, ...). */
+export const OF_ALL = "toString, or another that every object has";
+export const OF_FUNCTIONS = "call, or another that every function has", OF_ARRAYS = "push, or another that every array has";
+/** An object that has been left without a prototype has something under this name (only where the program stores to `__proto__`). One that has
+ *  been made without is born with it, and so the test whether something false stands there lets none of them through. */
+export const BARE = "\ue001bare";
 interface Settled { p: number; resolve: number; reject: number }
 /** A promise that the library makes, and its functions. */
 export function promised(o: Out): Settled {
@@ -1057,8 +1063,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   "Object.create": (o, [from, all], d, said) => {
-    o.emit(["obj", d]);
-    if (said[0] === null || from === undefined) o.relink(d, undefined); else below(o, d, from);
+    if (said[0] === null || from === undefined) {
+      o.emit(["obj", d, o.shape([BARE])]);
+      o.relink(d, undefined);
+    } else { o.emit(["obj", d]); below(o, d, from); }
     if (all !== undefined) defined(o, d, prim(o, "str"), undefined, owned(o, all));
     return true;
   },
