@@ -578,6 +578,11 @@ reads one text.
   run in the order of TypeScript's translation, which leaves out an import of which nothing is used as a value; Node's
   keeps it (`import { type T }`, `import {}`) and runs the module there. Where that module has not run yet and does
   something, which order is the program depends on who translates it, and that has no rule.
+- **A module that another requires** (2026-12-28). `export =` and `import x = require("./m")` are CommonJS: `x` is what `m` assigns, and as one
+  text it is another name of it. That is the same where the assignment is the last thing that runs in its module, where the requires stand
+  before all else, and where nobody can see that there are modules: `this`, `module`, `exports`, `require`, a circle that finds a module half
+  done, an `export =` with something behind it, a namespace or a list of names taken of what is assigned have no rule (`asRequired`). Node is
+  asked by a small loader (`src/modules.mjs`), since it runs no such file itself.
 - **An element of JSX is the call that it stands for** (`src/jsx.ts`, 2026-12-28): `<a b={c}>d</a>` is read as
   `(h("a", { b: c }, "d") as JSX.Element)`, with `h` for what `@jsx`, `jsxFactory` or `reactNamespace` names, by TypeScript's own rules. TypeScript
   asks an element what `JSX` declares, and neither what `h` takes nor what it gives: here the function's parameters are asked for what
@@ -1598,6 +1603,10 @@ Strangers store in the elements of a tuple as well, behind its named ones too, a
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
 elements that its type names. (`pair.reverse()`, which TypeScript lets through, breaks that promise.)
+What is exported is asked of the module and not of the words before a declaration (2026-12-28): `export *`, `export * as ns`, `export { ns }`,
+a namespace, a pattern, what is exported under another name or taken from another module, `export =`. Until then these were not
+looked at, and a function that only such a one hands out was wrongly said never to run. A name that is exported and that nobody can follow
+is refused ("an export that nobody could follow").
 What this does not do, and so assumes: that one object is handed over under two types that do not agree. TypeScript lets a
 `string[]` be a `(string | number)[]`, and whoever keeps both may break any promise that a library makes about it. That is a
 limit of the types and not of the search. A method that is found in an object from outside is code that nobody has read.

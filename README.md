@@ -237,7 +237,8 @@ changes nothing of the library's, and no class's prototype but one that the prog
 
 ## What it does not do yet
 
-It reads ES modules, those of the program as one text, and takes them as TypeScript translates them. JSX is the calls that it stands
+It reads ES modules, those of the program as one text, and takes them as TypeScript translates them; `export =` and `import x = require("./m")` too,
+where a module does nothing that depends on being required. JSX is the calls that it stands
 for, where the program names the function (`jsxFactory`, `@jsx h`, or a `React` that is imported). Where other tools are
 known to make something else of it, it has no rule: a power in an enum, a variable called `Infinity`, or a line without
 its `;` that goes on when Node blanks out the types below it.

@@ -1,7 +1,7 @@
 // One program from its source to its verdicts.
 import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
-import { joinOf, joined, tell } from "./bundle.ts";
+import { isJoined, joinOf, joined, tell } from "./bundle.ts";
 import { hasElements, typeText } from "./jsx.ts";
 import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { heldBack, stopping } from "./first.ts";
@@ -70,10 +70,10 @@ export function compilerOptions(file: string, tsconfig?: string | false): ts.Com
 export function load(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
   const opts = compilerOptions(file, text !== undefined && options?.text === undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
   const one = modulesWith(file, text, opts);
-  if (!one.source.statements.some((s) => (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier) && !hasElements(one.source)) return one;
+  if (!isJoined(one.source) && !hasElements(one.source)) return one;
   for (const leave = new Set<string>(); ;) {
     const all = joined(one.program, one.source, leave);
-    if (all.files.length === 1 && (all.elements || !hasElements(one.source))) return one;
+    if (all.files.length === 1 && (all.elements || !hasElements(one.source)) && !one.source.statements.some(ts.isExportAssignment)) return one;
     const whole = modulesWith(file, all.text, opts, all.elements ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     // (a function in an element has its parameters' types from what `JSX` says of the element. Where the call says something else of
     //  it, or nothing, what is asked of the function would be another question)

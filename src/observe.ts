@@ -13,7 +13,7 @@ import ts from "typescript";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
@@ -558,7 +558,7 @@ export type Keeper = <T>(by: readonly string[], make: () => T, sure: (made: T) =
 /** Runs the program under Node, as it is, with what stands where recorded, and as Node itself translates it. */
 export function record(r: Result, timeout = 20_000, keep: Keeper = (_by, make) => make()): Recording {
   const { text, spots, blind } = instrument(r), source = r.file.text, all = joinOf(r.file);
-  return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ({ ...ran(r, text, spots, timeout), ...(blind !== undefined && { blind }) }), (made) => made.failed === undefined && !made.changed);
+  return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ({ ...ran(r, text, spots, timeout), ...(blind !== undefined && { blind }) }), (made) => made.failed === undefined && !made.changed && !made.apart);
 }
 function ran(r: Result, text: string, spots: string[], timeout: number): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
@@ -574,7 +574,10 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
     // (with the tests it is another program than the one that Node or its modules would make of the text)
     const plain = run("plain.mjs", javascript(source)), own = r.lowered.tested ? undefined : nodes(source, "strip") ?? nodes(source, "transform"), self = own === undefined ? plain : run("own.mjs", own);
     // (what it prints may have a name in it that was given where they became one text)
-    const modules = !all || r.lowered.tested ? undefined : start("--import", MODULES, r.file.fileName), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
+    // (one alone may be no file, but a text that somebody has at hand)
+    const alone = all?.files.length === 1 ? join(dir, basename(r.file.fileName)) : r.file.fileName;
+    if (alone !== r.file.fileName) writeFileSync(alone, all!.files[0]!.text);
+    const modules = !all || r.lowered.tested ? undefined : start("--import", MODULES, alone), known = (t: unknown): string => String(t).replace(/[\w$]+/g, (w) => all?.names.get(w) ?? w);
     return { stood: stood.map((s) => { const i = s.indexOf(" "); return [spots[Number(s.slice(0, i))]!, JSON.parse(s.slice(i + 1)) as Sight]; }), held: held.map((s) => JSON.parse(s) as Recording["held"][number]),
       ...(threw && { threw }), ...(typeof stopped === "number" && { stopped: spots[stopped]! }), failed: undefined, ended: p.status === 0 ? undefined : error, changed: !threw && (plain.stdout !== p.stdout || plain.status !== p.status), otherwise: plain.stdout !== self.stdout || plain.status !== self.status,
       apart: modules !== undefined && (known(modules.stdout) !== known(plain.stdout) || modules.status !== plain.status) };

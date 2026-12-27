@@ -8,7 +8,7 @@
 import ts from "typescript";
 import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
-import { joinOf } from "./bundle.ts";
+import { declared, joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
 import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
@@ -1300,43 +1300,24 @@ class Lowering {
         if (p.flags & ts.SymbolFlags.Method) { for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, q, k, args, ...with_(more)]); continue; }
         const v = d(), setter = p.declarations?.find(ts.isSetAccessorDeclaration);
         if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) { this.emit(["get", v, q, k], node); hand(v, pt, node); for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, q, k, args, ...with_(more)]); }
-        const constant = ts.getCombinedModifierFlags(by as ts.Declaration) & ts.ModifierFlags.Readonly || (by && ts.isVariableDeclaration(by)) || p.flags & ts.SymbolFlags.Function || p.flags & ts.SymbolFlags.Class;
+        const constant = ts.getCombinedModifierFlags(by as ts.Declaration) & ts.ModifierFlags.Readonly || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
         if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor))) this.emit(["set", q, k, theirs(st, node)], node);
       }
     };
-    const visited = new Set<number>();
-    const runDecl = (d: ts.Declaration, sym?: ts.Symbol): void => {
+    // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
+    //  enum gives are numbers and texts, but where a namespace adds to it)
+    const runDecl = (s: ts.Symbol): void => {
+      const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
+      if (!d || !all.length || all.every(ts.isEnumDeclaration)) return;
       const q = this.variables.get(d);
-      if (q === undefined || visited.has(q)) return;
-      visited.add(q);
-      const s = sym ?? ((d as ts.NamedDeclaration).name ? this.checker.getSymbolAtLocation((d as ts.NamedDeclaration).name!) : undefined);
-      hand(q, s ? this.checker.getTypeOfSymbolAtLocation(s, d) : this.typeOf(d), d);
+      if (q === undefined) this.refuse(all[0]!, "an export that nobody could follow"); else hand(q, this.checker.getTypeOfSymbolAtLocation(s, all[0]!), all[0]!);
     };
     this.writing(0, () => {
       const join = joinOf(this.file);
-      if (join) {
-        for (const pos of join.exported) {
-          let n: ts.Node | undefined = this.nodeAt(pos);
-          while (n && !ts.isFunctionDeclaration(n) && !ts.isClassDeclaration(n) && !ts.isVariableDeclaration(n) && !ts.isVariableStatement(n) && !ts.isSourceFile(n)) n = n.parent;
-          if (n && ts.isVariableStatement(n)) { for (const vd of n.declarationList.declarations) runDecl(vd); }
-          else if (n && !ts.isSourceFile(n)) runDecl(n as ts.Declaration);
-        }
-        return;
-      }
-      const mod = this.checker.getSymbolAtLocation(this.file);
-      for (const raw of mod?.exports?.values() ?? []) {
-        const sym = raw.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(raw) : raw;
-        const d = key(sym);
-        if (d && d.getSourceFile() === this.file) {
-          if (ts.isExportAssignment(d)) {
-            const q = this.valueOf.get(d.expression);
-            if (q !== undefined && !visited.has(q)) { visited.add(q); hand(q, this.typeOf(d.expression), d); }
-          } else if (ts.isFunctionDeclaration(d) || ts.isClassDeclaration(d) || ts.isVariableDeclaration(d)) {
-            runDecl(d, sym);
-          }
-        }
-      }
+      if (join?.exported.size) for (const n of this.file.statements.flatMap((s) => declared(s))) if (join.exported.has(n.text)) runDecl(this.checker.getSymbolAtLocation(n)!);
+      const mod = join ? undefined : this.checker.getSymbolAtLocation(this.file);
+      for (const s of mod ? this.checker.getExportsOfModule(mod) : []) runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);
     });
   }
   /** The type with others in place of some of the types in it, or itself where none of these is in it. */
