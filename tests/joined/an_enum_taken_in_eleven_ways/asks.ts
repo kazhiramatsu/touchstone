@@ -1,0 +1,15 @@
+import type * as k from "./kinds.ts";
+import type Plain from "./kinds.ts";
+import type { Sort, all } from "./again.ts";
+import { type Kind as K3 } from "./kinds.ts";
+export type T1 = k.Kind.A | k.Two;
+export type T2 = k.Box<k.Kind.C>;
+export type T3 = Sort.A;
+export type T4 = all.Kind.B;
+export type T5 = K3.C | undefined;
+export type T6 = import("./kinds.ts").Kind.D;
+export type T7 = Plain["p"];
+export type T8 = k.Cls["n"];
+export type T9 = typeof k.Cls.s;
+export type T10 = { [key in K3.A | K3.B]: K3.A };
+export type T11 = K3 extends number ? K3.B : never;
