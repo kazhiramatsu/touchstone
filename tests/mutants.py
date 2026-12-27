@@ -36,7 +36,7 @@ MUTANTS = [
     ("the executor is not called", B, "    calledLater(o, executor!, [resolve, reject]);\n", ""),
     ("`finally` gives nothing on", B, 'const p = promised(o); o.emit(["set", p.p, VALUES, v!]); o.emit(["copy", r, p.p]);', 'const p = promised(o); o.emit(["copy", r, p.p]);'),
     ("what an async function returns settles nothing", L, "    else if (this.waiting !== undefined) settle(this.out(at), this.waiting, v);\n", "    else if (this.waiting !== undefined) void v;\n"),
-    ("what `Promise.all` is given is not waited for", B, 'o.emit(["putElem", all, made(o, eachAwaited(o, from))]);', 'o.emit(["putElem", all, made(o, iterate(o, from))]);'),
+    ("what `Promise.all` is given is not waited for", B, 'as(o, awaited(o, x)))]);', 'as(o, x))]);'),
     ("`Promise.resolve` of a promise gives a new one only", B, 'o.emit(["assume", mine, v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]);', 'void mine;'),
     ("a promise that a function of the library makes is taken for the result under Node", O, '? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];', '? [["inst", `${name} ${at}`]] : [["inst", name]];'),
     ("an array's `pop` leaves its elements as they are", B, "  pop: shrinks(moving(takes)), shift: shrinks(moving(takes)), at: takes,", "  pop: shrinks(takes), shift: shrinks(moving(takes)), at: takes,"),
@@ -2459,6 +2459,17 @@ MUTANTS = [
     ("a function whose rest is told apart by its type has it in no order", L, "        if (front) {\n          const all", "        if (false) {\n          const all"),
     ("what stands at an index of a rest is not in it", L, "fn.params.push(x); this.emit([\"define\", all, String(i), x], p); }", "fn.params.push(x); }"),
     ("a rest whose type tells the first apart has nothing behind them", L, "          this.emit([\"spread\", all, fn.rest, 0, front], p);\n", ""),
+    ("what `Promise.all` gives stands in no place of its own", B, "n = o.front(0);", "n = 0;"),
+    ("where a list lacks a promise `allSettled` still tells of one", B, "copied(o, none, as(o, awaited(o, x)))", "as(o, awaited(o, x))"),
+    ("what is no list hands `Promise.all` nothing", B, "copied(o, read(o, list, String(i)), read(o, rest, String(i))), none", "read(o, list, String(i)), none"),
+    ("`Promise.all` gives the first of a list once more behind", B, "o.emit([\"spread\", more, list, n, 0]);", "o.emit([\"spread\", more, list, 0, 0]);"),
+    ("`Promise.all` gives nothing behind the places that a type tells of", B, "    o.emit([\"spread\", all, behind, 0, n]);\n", ""),
+    ("`allSettled` tells of something behind the last", B, "where(o, as(o, awaited(o, x)), x)", "as(o, awaited(o, x))"),
+    ("`allSettled` tells by any text how a promise has settled", B, "o.emit([\"const\", is, \"str\", how]);", "o.emit([\"prim\", is, \"str\"]);"),
+    ("what `allSettled` tells of a promise gets its names afterwards", B, "[\"obj\", s, o.shape([\"status\", k])]", "[\"obj\", s]"),
+    ("what `withResolvers` gives gets its names afterwards", B, "[\"obj\", d, o.shape([\"promise\", \"resolve\", \"reject\"])]", "[\"obj\", d]"),
+    ("what `encodeInto` gives gets its names afterwards", B, "[\"obj\", d, o.shape([\"read\", \"written\"])]", "[\"obj\", d]"),
+    ("a promise gets the functions that settle it afterwards", B, "born: [RESOLVE, REJECT], ", ""),
 ]
 
 

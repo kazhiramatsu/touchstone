@@ -24,6 +24,8 @@ export interface Out {
   literalArg(idx: number): LiteralVal;
   /** The names that the type of this argument tells of. */
   told(idx: number): readonly string[];
+  /** How many elements from the beginning on the type of this argument tells apart. */
+  front(idx: number): number;
   /** Shared module-level `ArrayBuffer` standing for Node's `Buffer` slab pool. */
   poolBuffer(): number;
   emit(i: Instr): void;
@@ -564,12 +566,32 @@ function chained(o: Out, self: number, f: number, g: number, d: number): void {
 }
 /** What the promises that are iterated give, one by one. */
 function eachAwaited(o: Out, from: number): number { return awaited(o, iterate(o, from)); }
-/** The function of the library's: the promise in its first argument gives an array of what it is fulfilled with. */
-const allOf = (made: (o: Out, x: number) => number): LibraryCall => (o, [from], d) => {
+/** The function of the library's: the promise in its first argument gives an array of what it is fulfilled with. Of a list each of the first
+ *  ones, as many as its type tells of, gives what stands in its place: where one is not there nothing stands there either, and that reads as
+ *  undefined. What is no list has nothing in a place that is known. */
+const allOf = (as: (o: Out, x: number) => number): LibraryCall => (o, [from], d) => {
   if (from === undefined) from = undef(o);
-  const r = promised(o), all = o.temp();
-  o.emit(["arr", all]);
-  o.emit(["putElem", all, made(o, eachAwaited(o, from))]);
+  const r = promised(o), all = o.temp(), n = o.front(0);
+  if (n) {
+    const list = o.temp(), other = o.temp(), more = made(o), rest = o.temp(), behind = made(o);
+    o.emit(["assume", list, from, ["arr"], true]);
+    o.emit(["assume", other, from, ["arr"], false]);
+    o.emit(["spread", more, list, n, 0]);
+    o.emit(["putElem", more, iterate(o, other)]);
+    o.emit(["assume", rest, more, ["there", other], true]);
+    o.emit(["arr", all, n]);
+    for (let i = 0; i < n; i++) {
+      const x = copied(o, read(o, list, String(i)), read(o, rest, String(i))), none = o.temp();
+      o.emit(["assume", none, x, ["typeof", "undefined"], true]);
+      o.emit(["define", all, String(i), copied(o, none, as(o, awaited(o, x)))]);
+    }
+    const x = iterate(o, more);
+    o.emit(["putElem", behind, where(o, as(o, awaited(o, x)), x)]);
+    o.emit(["spread", all, behind, 0, n]);
+  } else {
+    o.emit(["arr", all]);
+    o.emit(["putElem", all, as(o, eachAwaited(o, from))]);
+  }
   o.emit(["set", r.p, VALUES, all]);
   o.emit(["copy", d, r.p]);
   return true;
@@ -577,7 +599,13 @@ const allOf = (made: (o: Out, x: number) => number): LibraryCall => (o, [from], 
 const settledAs = (o: Out, x: number): number => {
   const ok = o.temp(), no = o.temp(), caught = o.temp();
   o.emit(["catch", caught]);
-  for (const [s, k, v] of [[ok, "value", x], [no, "reason", caught]] as const) { o.emit(["obj", s]); o.emit(["set", s, "status", prim(o, "str")]); o.emit(["set", s, k, v]); }
+  for (const [s, how, k, v] of [[ok, "fulfilled", "value", x], [no, "rejected", "reason", caught]] as const) {
+    const is = o.temp();
+    o.emit(["const", is, "str", how]);
+    o.emit(["obj", s, o.shape(["status", k])]);
+    o.emit(["set", s, "status", is]);
+    o.emit(["set", s, k, v]);
+  }
   return copied(o, ok, no);
 };
 const oneOf = (rejects: boolean): LibraryCall => (o, [from], d) => {
@@ -602,7 +630,7 @@ export const promiseCalls = new Map<string, LibraryCall>(Object.entries({
   "Promise.all": allOf((_o, x) => x), "Promise.allSettled": allOf(settledAs), "Promise.race": oneOf(false), "Promise.any": oneOf(true),
   "Promise.withResolvers": (o, _args, d) => {
     const r = promised(o);
-    o.emit(["obj", d]);
+    o.emit(["obj", d, o.shape(["promise", "resolve", "reject"])]);
     for (const [k, v] of [["promise", r.p], ["resolve", r.resolve], ["reject", r.reject]] as const) o.emit(["set", d, k, v]);
     return true;
   },
@@ -2450,7 +2478,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     ] }],
   ["TextEncoder", { tagged: true, getters: [["encoding", gives("str")]], methods: [
     [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); makeNums(o, d); }]],
-    [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
+    [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d, o.shape(["read", "written"])]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
   ] }],
   ["TextDecoder", { tagged: true, ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, [_input, options], d) => { data(o, [options!]); o.emit(["prim", d, "str"]); }]],
@@ -2459,7 +2487,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["WeakSet", { tagged: true, ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (the executor runs at once, with the functions that settle the promise: they are made for it. Every promise is made
   //  so, and Node may hand any of them to a listener)
-  [PROMISE, { tagged: true, outside: true, statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
+  [PROMISE, { tagged: true, outside: true, born: [RESOLVE, REJECT], statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
     const resolve = o.temp(), reject = o.temp(), s: Settled = { p: self, resolve, reject };
     o.emit(["copy", o.promises(), self]);
     o.emit(["fn", resolve, o.code(1, (o, [v], d) => { settle(o, s, v!); o.emit(["undef", d]); })]);

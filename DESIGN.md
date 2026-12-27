@@ -419,6 +419,11 @@ A generator is iteration seen from the inside: what it yields is what its `next(
   promise has, and its `then` may be another's.
 - **Told apart** are a promise's `then`, `catch` and `finally` by the promise and by the instruction that calls them, where
   the methods of the other classes of the library's are by the object alone: what `then` gives depends on its function.
+- **What `Promise.all` and `Promise.allSettled` give of a list stands where its promise stood** (2026-12-28, `allOf` in `src/library.ts`), for as
+  many places as the list's type tells of: in `const [a, b] = await Promise.all([one(), two()])` each of the two may have been any of
+  the two, and undefined. As with a spread nothing is taken from the type: a place that the list lacks is undefined in what is given, and what
+  is behind them, or comes from something that is no list, stands in any place. What the library makes on the way (the two functions of a promise,
+  what `withResolvers` gives, what tells of a promise that has settled) has its names from the beginning on, and `status` says which.
 - **Under Node** a promise that no `new` of the program makes is Node's, and is compared by its class; the functions that
   settle one are Node's too, and are compared as something from outside.
 - **Asked of it**: a grammar of its own (`awaits`: what is waited for, settled, rejected and caught, and a property that is
