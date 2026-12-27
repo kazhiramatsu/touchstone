@@ -29,7 +29,7 @@ import { load } from "../src/check.ts";
 import { SYMBOLS, TO_STRING_TAG } from "../src/ir.ts";
 import { nodeClasses, standing } from "../src/node.ts";
 import { record } from "../src/observe.ts";
-import { ASYNC_GENERATOR, EACH, FLAGS, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
+import { ASYNC_GENERATOR, EACH, FLAGS, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, STACKS, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { confirms } from "./confirm.ts";
 import { expected, found, held, judge, shown, told } from "./held.ts";
@@ -158,7 +158,7 @@ piece("what Node asks", () => {
   //  into a `Map` is asked for when it is made)
   const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }" };
   for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
-    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : [...SHOWN.find(([k]) => k === name)?.[1] ?? [], ...(name === "RegExp" ? FLAGS : [])];
+    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : STACKS.includes(name) ? PRINTED : [...SHOWN.find(([k]) => k === name)?.[1] ?? [], ...(name === "RegExp" ? FLAGS : [])];
     if (is.join() !== [...own, ...symbols].sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
   }
   if (printed.join() !== [...PRINTED, ...symbols].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);

@@ -2376,6 +2376,7 @@ MUTANTS = [
     ("what is known of a variable that others may assign is forgotten at the next test", L, '      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);\n', '      } else if (this.isKept(q)) cur = q;\n'),
     ('asking for a field calls its getter', L, '        if (this.onlyAsks.has(i)) return;\n', ''),
     ('parentheses around a part of a pattern stand behind the assignment', L, '(steps(p) && p.operand === up)) ? p : up;', '(steps(p) && p.operand === up)) ? p : target;'),
+    ('a run stops at an element of a list that is spread', V, 'ts.isSpreadElement(its.node) || ', ''),
     # (what a test says past a `?.`)
     ("where `x?.k` has given nothing there is an x all the same", L, 'return missing ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),
     ("where `x?.k` is undefined or null there is an x all the same", L, 'return truth ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),

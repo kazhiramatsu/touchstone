@@ -747,6 +747,8 @@ TypeScript keeps to its types, so what is worth to be known is where it first do
 - A class of a function's own is another in each of its calls. A place outside of that function lets everything through.
 - **The comparison with Node ends there as well.** The recorder asks the same of what gets to such a place and of what is
   read from it, and at the first value that does not pass it writes down what it has and records no more. The place has to be an open one.
+  The elements of a list that is spread into a call are no such place, for nothing can be written between the list and them: where
+  the program's own function takes them its parameter has one.
   What a pattern takes apart in a list of parameters has no expression that could be asked: the recorder gives it a name
   there and takes it apart where the body begins.
 

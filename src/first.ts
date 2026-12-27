@@ -13,7 +13,7 @@
 //   the type does: a function is a `Record<string, T>` as long as nothing else stands in it, and where a dictionary is meant it is none.
 // - Undefined and null pass everywhere. TypeScript itself gives them where the types have none (`xs[i]`), programs test them, and to do anything
 //   with them throws, so that they do not get far.
-import type ts from "typescript";
+import ts from "typescript";
 import { target, tyAcceptsNullish, type Instr, type PKind, type Ty } from "./ir.ts";
 import type { Lowered, Place } from "./lower.ts";
 import type { Held, Proof } from "./prove.ts";
@@ -91,7 +91,8 @@ export function stopping(l: Lowered): Lowered {
     const f = home[q]!;
     // (what a field holds is asked of the objects, and nobody reads it from there. `this` is what the call hands over, or what a
     // constructor above has returned)
-    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || l.library.has(f)) continue;
+    // (nor could a test stand between a list that is spread and one of its elements: where the function is the program's its parameter has one)
+    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || ts.isSpreadElement(its.node) || l.library.has(f)) continue;
     // (nothing gets to the result of a function that only throws, and the array of the rest is one, whatever the call gave)
     if (!writes.has(q) && !fns[f]!.params.includes(q)) continue;
     const all = ways(p.types, its.goal);
