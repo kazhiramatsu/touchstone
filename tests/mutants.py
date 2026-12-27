@@ -259,7 +259,7 @@ MUTANTS = [
     ("what a function gives back belongs to the function around it", L, ": this.givenAbove(n), id);", ": this.givenAbove(n));"),
     ("the `this` of a class's fields belongs to the function around it", L, 'self = this.place("this", "this", node, goal, f);', 'self = this.place("this", "this", node, goal);'),
     ("`super(...)` runs the class's own constructor", L, "const above = this.classes[c]!.parent, of", "const above = c as number | null, of"),
-    ("`super(...)` after a class inside runs that one's", L, "making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);\n    return id;", "above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);\n    return id;"),
+    ("`super(...)` after a class inside runs that one's", L, "making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);\n    return id;", "above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);\n    return id;"),
     ("a place of another function is not noticed", C, "some((q) => !inside(f, home[q]!))", "some((q) => false && !inside(f, home[q]!))"),
     # how far calls are told apart
     ("a method's calls are one for all objects", P, 'object = made === undefined || this.aloof.has(f) || this.outer(from, self) ? undefined : whole;', 'object = undefined;'),
@@ -497,7 +497,7 @@ MUTANTS = [
     ("a setter changes nothing but what it is called", L, "is({ ...accessor(i[1], i[2], ts.isSetAccessor), names:", "is({ names:"),
     ("a getter gives the second time what it gave", L, "    for (const of of this.unsteady(o, name, e, true, by.fromStore === true)) this.emit(raw(d, of), e);\n", ""),
     ("what comes from outside gives the second time what it gave", L, 'const out = [part(["made", "outside"]), ...', "const out = [..."),
-    ("a tag read through a name is what it is now", L, "(this.asking || this.steady(is.q, whole, e)) ? is : undefined;", "true ? is : undefined;"),
+    ("a tag read through a name is what it is now", L, "(this.asking || (!this.isKept(is.q) && this.steady(is.q, whole, e))) ? is : undefined;", "true ? is : undefined;"),
     ("the `this` of a method is that of the one inside of it", L, "(is.q !== this.self || here(d) === here(e)) &&", ""),
     ("what is assigned behind a name's declaration changes nothing", L, "a.end <= d.pos || (a.pos >= e.end && !first(a) && !ts.findAncestor(a,", "a.end <= d.pos || (!ts.findAncestor(a,"),
     ("what runs first though it stands behind is taken to run later", L, "(a.pos >= e.end && !first(a) && !ts.findAncestor(a,", "(a.pos >= e.end && !ts.findAncestor(a,"),
@@ -1696,7 +1696,6 @@ MUTANTS = [
     # Task C: unified flow-sensitive reaching values for locals and 1-level properties
     ('flow isFlowLocal ignores home check', L, 'if (!this.pathOf.has(q) && this.flowRoot !== undefined && this.places[q]!.home === this.fn) {', 'if (!this.pathOf.has(q) && this.flowRoot !== undefined) {'),
     ('flow isFlowLocal ignores closure assignments', L, 'if (d !== undefined) ok = this.assignments(q).every((a) => owner(a) === this.flowRoot);', 'if (d !== undefined) ok = true;'),
-    ('flow isFlowPropBase allows closure-assigned base', L, 'return b === this.self || this.isFlowLocal(b) || this.assignments(b).length === 0;', 'return true;'),
     ('flow canStoreNarrowProp allows sloppy mode', L, 'return this.isStrictScope(node) && k !== "length";', 'return k !== "length";'),
     ('flow canStoreNarrowProp allows Array.length', L, 'return this.isStrictScope(node) && k !== "length";', 'return this.isStrictScope(node);'),
     ('flow property emitNarrowed omits methodsOf', L, 'else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, this.methodsOf(of, k, to, e), k]);', 'else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, of, k]);'),
@@ -1709,7 +1708,7 @@ MUTANTS = [
     ("what is spread behind `?.` is taken to run always", L, "  const p = ts.isSpreadElement(e.parent) ? e.parent.parent : e.parent;\n  if (ts.isBindingElement(p) || ts.isParameter(p)) return", "  const p = e.parent;\n  if (ts.isBindingElement(p) || ts.isParameter(p)) return"),
     ("what runs in some cases only leaves what it assigns", L, "    if (before) { this.flow = this.joinEnv(before, this.flow ?? null, e) ?? new Map(); this.lastCond = undefined; }\n", "    void before;\n"),
     ('flow flowWriteLocal skips killFlowBase', L, '    this.killFlowBase(this.flow, q);\n    if (this.isFlowLocal(q)) this.flow.set(q, { kind: "leaf", base: v, guards: [], place: v });', '    if (this.isFlowLocal(q)) this.flow.set(q, { kind: "leaf", base: v, guards: [], place: v });'),
-    ('flow flowWriteProp skips baseEpoch check', L, 'if (this.isFlowPropBase(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {', 'if (this.isFlowPropBase(b) && this.canStoreNarrowProp(k, targetNode)) {'),
+    ('flow flowWriteProp skips baseEpoch check', L, 'if (this.isFlowPropBase(b) && !this.isKept(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {', 'if (this.isFlowPropBase(b) && !this.isKept(b) && this.canStoreNarrowProp(k, targetNode)) {'),
     ('flow target skips flowWriteProp on bracket store', L, '        this.put(o, k, s, t);\n        if (base !== undefined) this.flowWriteProp(base, k, v, t, assignEndOf(t), baseEpoch);', '        this.put(o, k, s, t);'),
     ('flow using block exit skips killFlowProps', L, '    if (hasUsing) {\n      for (const env of exits.values()) this.killFlowProps(env);', '    if (false && hasUsing) {\n      for (const env of exits.values()) this.killFlowProps(env);'),
     ('flow openLoopPhis ignores base reassignment in loop', L, '        if (this.assignments(base).some((a) => inside(a, loopNode))) continue;\n        header.set(q, fe);', '        header.set(q, fe);'),
@@ -2363,6 +2362,21 @@ MUTANTS = [
     ("whoever calls the module calls nothing back that was not given to them", L, '...(this.libraryMode ? [this.callable] : [])', ''),
     ("what a caller hands over is another each time that it is read", L, '    if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);\n', ''),
     ("what a caller hands over calls back when it is read", L, 'ask(node, q, this.libraryMode && READING.has(i[0]));', 'ask(node, q);'),
+    # (variables that other functions assign)
+    ("what others may assign is as it was tested whatever has run", L, 'if (all.any || all.names.some((k) => k === kept || matchName(k, names)))', 'if (all.any || all.names.some((k) => matchName(k, names)))'),
+    ("nobody says that a variable is assigned", L, 'if (to !== undefined && this.kept.has(to)) all!', 'if (false) all!'),
+    ("the property of a variable that others may assign is one of the same object", L, '    if (kept.kept !== undefined) this.kept.add(base);\n', '    delete (kept as { kept?: string }).kept;\n'),
+    ("a constant tells of a variable that others may have assigned since", L, '(this.asking || (!this.isKept(is.q) && this.steady(is.q, whole, e)))', '(this.asking || this.steady(is.q, whole, e))'),
+    ("what is stored in a variable's property while another is put there is found there", L, 'if (this.isFlowPropBase(b) && !this.isKept(b) && ', 'if (this.isFlowPropBase(b) && '),
+    ("what is caught is there when all has run that is done with it", L, 'this.bindName(c.variableDeclaration.name, q, c.variableDeclaration);', 'this.bindName(c.variableDeclaration.name, q, c);'),
+    ("what a block gives back at its end leaves a variable", L, 'if (this.mayChange(q)) env.delete(q);', 'if (this.pathOf.has(q)) env.delete(q);'),
+    ("what a variable holds is read of the object that it held first", L, ': this.isKept(b) ? this.readKept(b, known, at) : this.materializeFlow(b, known, at); }', ': this.materializeFlow(b, known, at); }'),
+    ("what others may assign is not looked at", L, '      if (this.isKept(q)) return this.readKept(q, this.flow.get(q), at);\n', ''),
+    ("a variable is assigned before what it is assigned is worked out", L, 'node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any', 'node, any'),
+    ("`x ??= v` has assigned x where it has not", L, 'node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any', 'node: assignEndOf(node), any'),
+    ("what has not run behind a test changes a variable", L, 'this.mayChange(q) ? this.addEntrySkip(fe, sk) : fe', 'this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe'),
+    ("a loop that assigns a variable begins with whatever it is", L, '} else if (!this.isKept(q) && this.assignments(q).some(', '} else if (this.assignments(q).some('),
+    ("what is known of a variable that others may assign is forgotten at the next test", L, '      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);\n', '      } else if (this.isKept(q)) cur = q;\n'),
 ]
 
 

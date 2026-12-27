@@ -1335,7 +1335,6 @@
  "flow hoisted FunctionDeclaration leaks block flow": "rules/flow_control.ts",
  "flow isFlowLocal ignores closure assignments": "rules/accessors.ts",
  "flow isFlowLocal ignores home check": "rules/flow_control.ts",
- "flow isFlowPropBase allows closure-assigned base": "rules/flow_properties.ts",
  "flow joinFlowEntries subsumption ignores skip intersection": "rules/flow_properties.ts",
  "flow mergeAfterFinally ignores local assignment in finally": "rules/flow_control.ts",
  "flow narrowEnvByFacts collapses non-total test as partition": "rules/flow_control.ts",
@@ -2271,5 +2270,19 @@
  "what is there under any name says what stands under each": "rules/as_a_library_and_types_put_together.ts",
  "whoever calls the module calls nothing back that was not given to them": "rules/as_a_library_and_who_calls_back.ts",
  "what a caller hands over is another each time that it is read": "rules/as_a_library_and_a_property_tested.ts",
- "what a caller hands over calls back when it is read": "rules/as_a_library_and_a_property_tested.ts"
+ "what a caller hands over calls back when it is read": "rules/as_a_library_and_a_property_tested.ts",
+ "what others may assign is as it was tested whatever has run": "rules/variables_that_others_assign.ts",
+ "nobody says that a variable is assigned": "rules/variables_that_others_assign.ts",
+ "the property of a variable that others may assign is one of the same object": "rules/variables_that_others_assign.ts",
+ "a constant tells of a variable that others may have assigned since": "rules/variables_that_others_assign.ts",
+ "what is stored in a variable's property while another is put there is found there": "rules/variables_that_others_assign.ts",
+ "what a block gives back at its end leaves a variable": "rules/variables_that_others_assign.ts",
+ "what a variable holds is read of the object that it held first": "rules/variables_that_others_assign.ts",
+ "what others may assign is not looked at": "rules/variables_that_others_leave.ts",
+ "a variable is assigned before what it is assigned is worked out": "rules/variables_that_others_leave.ts",
+ "what has not run behind a test changes a variable": "rules/variables_that_others_leave.ts",
+ "a loop that assigns a variable begins with whatever it is": "rules/variables_that_others_assign.ts",
+ "what is known of a variable that others may assign is forgotten at the next test": "rules/variables_that_others_leave.ts",
+ "what is caught is there when all has run that is done with it": "rules/variables_that_others_assign.ts",
+ "`x ??= v` has assigned x where it has not": "rules/variables_that_others_leave.ts"
 }

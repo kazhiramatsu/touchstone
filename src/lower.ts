@@ -193,8 +193,8 @@ interface AccessorPurity {
   readonly hasRoundTripHelper: boolean;
 }
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
- *  instead, which gives it at `to`. */
-interface Again { fn: number; at: ts.Node; names: readonly string[]; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
+ *  instead, which gives it at `to`. `kept`: the variable that is read, or whose property it is, where another function may assign it. */
+interface Again { fn: number; at: ts.Node; names: readonly string[]; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -486,6 +486,17 @@ function exportedFrom(d: ts.Node): ts.ModuleDeclaration | undefined {
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is it the pattern on the left of an assignment? */
 const isTakenApart = (e: ts.Node): boolean => ts.isArrayLiteralExpression(e) || ts.isObjectLiteralExpression(e);
+/** The assignment of which it is what is assigned to, or itself, as a part of a pattern. */
+const assignEndOf = (target: ts.Node): ts.Node => {
+  let up = target;
+  while (up.parent && isAround(up.parent)) up = up.parent;
+  const p = up.parent;
+  return p && ((ts.isBinaryExpression(p) && p.left === up && stores(p.operatorToken.kind)) || (steps(p) && p.operand === up)) ? p : target;
+};
+/** `x ??= v` and the like, which assign only what they have asked for. */
+const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind);
+/** The name under which the effects tell that a variable has been assigned: no property has one like it. */
+const keptName = (q: number): string => `\ue001${q}`;
 /** What a loop works out before any round of it: what it begins with, or what it goes through. */
 const onlyOnce = (p: ts.Node): ts.Node | undefined => (ts.isForStatement(p) ? p.initializer : ts.isForOfStatement(p) || ts.isForInStatement(p) ? p.expression : undefined);
 /** Does what happens at `n` happen when `part`, a part of it, has been evaluated? */
@@ -836,6 +847,9 @@ class Lowering {
   private readonly flowEpoch = new Map<number, number>();
   /** Per-function cache of `isFlowLocal(q)`. */
   private flowLocalCache = new Map<number, boolean>();
+  private keptCache = new Map<number, boolean>();
+  /** The variables that others may assign of which something has been taken to be known somewhere. */
+  private readonly kept = new Set<number>();
   /** Condition split `{ t, f }` produced by lowering a boolean expression (`!`, `&&`, `||`, `?:`, `,`, parens). */
   private lastCond: { node: ts.Expression; t: FlowEnv | null; f: FlowEnv | null } | undefined;
   /** Outermost enclosing loop start position inside the active function (`-1` when not inside any loop). */
@@ -1051,6 +1065,7 @@ class Lowering {
     this.flowRoot = this.file;
     this.flowTryStack = [];
     this.flowLocalCache = new Map();
+    this.keptCache = new Map();
     this.lastCond = undefined;
     this.flowLoopStart = -1;
     this.block(this.file.statements);
@@ -3760,7 +3775,7 @@ class Lowering {
       const is = !part ? this.propertyOf(by, deep + 1) : ts.isObjectBindingPattern(part.parent) && !part.initializer && !part.dotDotDotToken && name && ts.isIdentifier(name) ? of(by, name.text, false) : undefined;
       // (a property of a variable may have changed since. What a function asks of what it is given it asks in the midst of the test)
       // (and the `this` there has to be the one here)
-      return is && !this.pathOf.has(is.q) && (is.q !== this.self || here(d) === here(e)) && (this.asking || this.steady(is.q, whole, e)) ? is : undefined;
+      return is && !this.pathOf.has(is.q) && (is.q !== this.self || here(d) === here(e)) && (this.asking || (!this.isKept(is.q) && this.steady(is.q, whole, e))) ? is : undefined;
     });
   }
   /** Is the variable at `e` what it was where `d` gave a name to one of its properties? Not if it is assigned between the two, or
@@ -4040,7 +4055,7 @@ class Lowering {
       // (whether there is something at all is asked everywhere. By which of several values it is a function chooses)
       const tells = chosen && paths.some((path) => path.some(({ test: t }) => t[0] === "value" || (t[0] === "same" && !this.nulls.has(t[1]))));
       // Flow-tracked locals and 1-level properties are tracked directly in `this.flow` unless needed for `chosen`.
-      if (this.flow && !chosen && (this.isFlowProp(q) || this.isFlowLocal(q))) continue;
+      if (this.flow && !chosen && (this.isFlowProp(q) || this.isFlowLocal(q) || this.isKept(q))) continue;
       if (!this.isRead(q, own) && !(chosen && own.some((n) => leavesInside(n) || hasNew(n)))) continue;
       const since = Math.min(...paths.flat().map((t) => t.from ?? 0));
       const until = this.holds(this.pathOf.get(q)?.base ?? q, tests, region);
@@ -4102,6 +4117,7 @@ class Lowering {
         const fe = this.flow.get(q);
         return fe ? this.materializeFlow(q, fe, at) : q;
       }
+      if (this.isKept(q)) return this.readKept(q, this.flow.get(q), at);
       if (this.isFlowProp(q)) {
         const fe = this.flow.get(q);
         if (!fe) return q;
@@ -4121,6 +4137,18 @@ class Lowering {
     this.againAt(q, at, r, d, (to) => ["copy", to, q], undefined, true);
     return d;
   }
+  /** The variable that other functions may assign, as a test or a store here has left it, and as it is where one may have run since. */
+  private readKept(q: number, fe: FlowEntry | undefined, at: ts.Node): number {
+    if (!fe) return q;
+    const d = this.temp(at), by = this.flowToRefined(q, fe, at);
+    this.emit(["copy", d, by.copy], at);
+    this.keptSince(q, by, d, at);
+    return d;
+  }
+  private keptSince(q: number, refined: Refined, to: number, at: ts.Node): void {
+    this.kept.add(q);
+    this.again.push({ fn: this.fn, at, names: [], kept: keptName(q), refined, to, raw: (to) => ["copy", to, q] });
+  }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
   private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number, allowPureGetter = false): void {
     const { base, names: pathNames } = this.pathOf.get(q)!, through = pathNames.length > 1 ? this.classAccessors.get(pathNames[0]!) : undefined;
@@ -4129,12 +4157,14 @@ class Lowering {
       this.emit(raw(other), at);
       this.emit(["assume", to, other, ["there", by], true], at);
     }
+    const kept = this.isKept(base) ? { kept: keptName(base) } : {};
+    if (kept.kept !== undefined) this.kept.add(base);
     if (allowPureGetter) {
       if (pathNames.length === 1 && of !== undefined) {
         const info = this.accessorPurity(pathNames[0]!);
         if (info.pureIds.length > 0 && (info.pureReadNames.length > 0 || (refined.fromStore === true && info.hasRoundTripHelper))) {
           this.again.push({
-            fn: this.fn, at, names: pathNames, refined, to, of, raw,
+            fn: this.fn, at, names: pathNames, ...kept, refined, to, of, raw,
             getterDeps: { name: pathNames[0]!, classes: info.pureIds, names: info.pureReadNames, needsProtoSafe: refined.fromStore === true && info.hasRoundTripHelper },
           });
           return;
@@ -4142,12 +4172,12 @@ class Lowering {
       } else {
         const extra = [...new Set(pathNames.flatMap((n) => this.accessorPurity(n).pureReadNames))];
         if (extra.length > 0) {
-          this.again.push({ fn: this.fn, at, names: [...new Set([...pathNames, ...extra])], refined, to, raw });
+          this.again.push({ fn: this.fn, at, names: [...new Set([...pathNames, ...extra])], ...kept, refined, to, raw });
           return;
         }
       }
     }
-    this.again.push({ fn: this.fn, at, names: pathNames, refined, to, ...(of !== undefined ? { of } : {}), raw });
+    this.again.push({ fn: this.fn, at, names: pathNames, ...kept, refined, to, ...(of !== undefined ? { of } : {}), raw });
   }
 
   // ----- unified flow-sensitive reaching-values analysis -----
@@ -4167,10 +4197,24 @@ class Lowering {
     this.flowLocalCache.set(q, ok);
     return ok;
   }
-  /** True when `b` can anchor a tracked 1-level property `b.k` in `this.flow` (`this`, flow local, or immutable `const`). */
+  /** Is it a variable that something else than the function here may assign: one from outside of it, or one that a function in it assigns?
+   *  Then what is known of it holds, as with a property, until something is called that does (`settle` asks). */
+  private isKept(q: number): boolean {
+    let is = this.keptCache.get(q);
+    if (is === undefined) {
+      const d = this.declaredAt.get(q);
+      this.keptCache.set(q, is = d !== undefined && this.flowRoot !== undefined && (ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d)) &&
+        !this.pathOf.has(q) && this.assignments(q).length > 0 && !this.isFlowLocal(q));
+    }
+    return is;
+  }
+  /** Of what is known of it has it to be asked whether it is so still: a property, or a variable that others may assign? */
+  private mayChange(q: number): boolean { return this.pathOf.has(q) || this.isKept(q); }
+  /** True when `b` can anchor a tracked 1-level property `b.k` in `this.flow` (`this`, any variable: of one that others may assign
+   *  `settle` asks whether they have). */
   private isFlowPropBase(b: number): boolean {
     if (this.pathOf.has(b)) return false;
-    return b === this.self || this.isFlowLocal(b) || this.assignments(b).length === 0;
+    return b === this.self || this.isFlowLocal(b) || this.assignments(b).length === 0 || this.isKept(b);
   }
   /** True when `q` is a canonical 1-level property path whose base is flow-tracked. */
   private isFlowProp(q: number): boolean {
@@ -4232,7 +4276,7 @@ class Lowering {
   }
   private addFlowSkip(env: FlowEnv, sk: ts.Node): FlowEnv {
     const out: FlowEnv = new Map();
-    for (const [q, fe] of env) out.set(q, this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe);
+    for (const [q, fe] of env) out.set(q, this.mayChange(q) ? this.addEntrySkip(fe, sk) : fe);
     return out;
   }
   private addFlowSkipWays(ways: FlowWays, sk: ts.Node): void {
@@ -4249,6 +4293,8 @@ class Lowering {
     const { skip: _, ...rest } = l;
     return skip?.length ? { ...rest, skip } : rest;
   }
+  /** The place of what a property is read of: the variable as it was known then. */
+  private flowBase(b: number, known: FlowEntry | undefined, at: ts.Node): number { return !known ? b : this.isKept(b) ? this.readKept(b, known, at) : this.materializeFlow(b, known, at); }
   /** Lazily materializes a `FlowEntry` into an IR place (emitting `assume`/`copy`/`get` only when actually read or capped). */
   private materializeFlow(q: number, fe: FlowEntry, at: ts.Node): number {
     if (fe.place !== undefined) return fe.place;
@@ -4268,7 +4314,7 @@ class Lowering {
       if (fe.baseEntry) return (fe.place = this.materializeFlow(q, fe.baseEntry, at));
       if (isProp && fe.base === q) {
         const part = this.partOfPlace.get(q)!;
-        const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, at) : part[0];
+        const basePlace = this.flowBase(part[0], fe.baseRef, at);
         const raw = this.temp(at);
         this.emit(["get", raw, basePlace, part[1]], at);
         return (fe.place = raw);
@@ -4281,7 +4327,7 @@ class Lowering {
       cur = this.materializeFlow(q, fe.parent, n);
       if (isProp) {
         const part = this.partOfPlace.get(q)!;
-        const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, n) : part[0];
+        const basePlace = this.flowBase(part[0], fe.baseRef, n);
         const mid = this.temp(n), slices = this.entrySlices(fe.parent), parentStore = this.entryFromStore(fe.parent);
         this.emit(["copy", mid, cur], n);
         for (const of of this.unsteady(basePlace, part[1], n, true, parentStore)) this.emit(["get", mid, of, part[1]], n);
@@ -4291,10 +4337,10 @@ class Lowering {
           chosen: false, tells: false, flow: true, slices, ...(parentStore ? { fromStore: true as const } : {}),
         }, mid, (to) => ["get", to, basePlace, part[1]], basePlace, true);
         cur = mid;
-      }
+      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);
     } else if (isProp && fe.base === q) {
       const part = this.partOfPlace.get(q)!;
-      const basePlace = fe.baseRef ? this.materializeFlow(part[0], fe.baseRef, n) : part[0];
+      const basePlace = this.flowBase(part[0], fe.baseRef, n);
       const getAt = g.propNode ?? n;
       cur = this.temp(getAt);
       this.emit(["get", cur, basePlace, part[1]], getAt);
@@ -4326,9 +4372,9 @@ class Lowering {
   private killFlowBase(env: FlowEnv, b: number): void {
     for (const q of [...env.keys()]) if (this.pathOf.get(q)?.base === b) env.delete(q);
   }
-  /** Removes every tracked property from `env` (e.g. across `await`, `yield`, or `using` block exit). */
+  /** Removes every tracked property, and variable that others may assign, from `env` (e.g. at a `using` block's exit). */
   private killFlowProps(env: FlowEnv): void {
-    for (const q of [...env.keys()]) if (this.pathOf.has(q)) env.delete(q);
+    for (const q of [...env.keys()]) if (this.mayChange(q)) env.delete(q);
   }
   /** True when `q` (a variable or property path) is mentioned anywhere reachable after `at` in `this.flowRoot`. */
   private isFlowUsedAfter(q: number, at: ts.Node): boolean {
@@ -4339,20 +4385,21 @@ class Lowering {
   }
   /** Records a direct write `q = v` to a local variable in `this.flow`. Never-reassigned locals (`const` / single-init `let`)
    *  already hold `v` in their own place `q` (preserving `places[q].goal`) and do not need an entry until tested. */
-  private flowWriteLocal(q: number, v: number, fromInit = false): void {
+  private flowWriteLocal(q: number, v: number, at: ts.Node, fromInit = false): void {
     this.flowEpoch.set(q, (this.flowEpoch.get(q) ?? 0) + 1);
     if (!this.flow) return;
     if (fromInit && !this.assignments(q).length) return;
     this.recordFlowThrow();
     this.killFlowBase(this.flow, q);
     if (this.isFlowLocal(q)) this.flow.set(q, { kind: "leaf", base: v, guards: [], place: v });
+    else if (this.isKept(q)) this.flow.set(q, { kind: "leaf", base: v, baseFrom: at.end, baseOrigins: [at], guards: [], fromStore: true, place: v });
     this.recordFlowThrow();
   }
   /** Records a direct store `b.k = v` in `this.flow` when narrowing is safe (unsafe stores are invalidated by `settle()`). */
   private flowWriteProp(b: number, k: string, v: number, targetNode: ts.Expression, assignNode: ts.Node, baseEpoch: number): void {
     if (!this.flow) return;
     this.recordFlowThrow();
-    if (this.isFlowPropBase(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {
+    if (this.isFlowPropBase(b) && !this.isKept(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {
       const q = this.paths.get(this.pathKey(b, k)) ?? this.ensurePropPath(b, k, targetNode);
       const baseRef = this.flow.get(b);
       this.flow.set(q, {
@@ -4430,7 +4477,7 @@ class Lowering {
     }
     if (!leaves.length) return undefined;
     if (leaves.length === 1) return leaves[0]!;
-    const isProp = this.pathOf.has(q);
+    const isProp = this.mayChange(q);
     if (isProp) {
       const origins = new Set<ts.Node>();
       for (const l of leaves) for (const o of this.entryOrigins(l)) origins.add(o);
@@ -4524,14 +4571,14 @@ class Lowering {
     const n = tests[0]!;
     for (const [q, paths] of facts) {
       const isLocal = this.isFlowLocal(q);
-      const isProp = !isLocal && this.isFlowProp(q);
-      if (!isLocal && !isProp) continue;
+      const isProp = !isLocal && this.isFlowProp(q), isKept = !isLocal && !isProp && this.isKept(q);
+      if (!isLocal && !isProp && !isKept) continue;
       const base = isProp ? this.pathOf.get(q)!.base : q;
       // (`x ??= v` asks the very thing that it assigns, and before it does)
       if (this.assignments(base).some((a) => tests.some((t) => a !== bare(t as ts.Expression) && inside(a, t)))) continue;
       if (!this.isFlowUsedAfter(q, n) && !this.isChoice(q)) continue;
       const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
-      const since = isProp ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
+      const since = isProp || isKept ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
       const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
       const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
       const propNode = rawProp && rawProp.end <= since ? rawProp : undefined;
@@ -4578,7 +4625,7 @@ class Lowering {
         const { base } = this.pathOf.get(q)!;
         if (this.assignments(base).some((a) => inside(a, loopNode))) continue;
         header.set(q, fe);
-      } else if (this.assignments(q).some((a) => inside(a, loopNode))) {
+      } else if (!this.isKept(q) && this.assignments(q).some((a) => inside(a, loopNode))) {
         // When every write to an initialized block-scoped local is inside this loop and nothing narrows it before entry,
         // its raw place `q` already holds the exact loop-header union (preserving `places[q].goal` and consequence chains).
         const decl = this.declaredAt.get(q);
@@ -6069,7 +6116,7 @@ class Lowering {
       this.emit(["assume", to, x, ["there", any], true], at);
     };
     const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed));
-    for (const { fn, at, names, refined, to, of, raw, getterDeps } of this.again) {
+    for (const { fn, at, names, kept, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
       const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
@@ -6090,8 +6137,8 @@ class Lowering {
           if (!this.between(e.node, refined, at)) continue;
         }
         const all = this.summary(e);
-        if (all.any || all.names.some((k) => matchName(k, names))) { changed = true; continue; }
-        for (const gn of all.guardedNames) if (matchName(gn.name, names)) guards.add(gn.guard());
+        if (all.any || all.names.some((k) => k === kept || matchName(k, names))) { changed = true; continue; }
+        for (const gn of all.guardedNames) if (gn.name === kept || matchName(gn.name, names)) guards.add(gn.guard());
         for (const w of all.writes) {
           if (!matchName(w.name, names)) continue;
           // Writes to freshly allocated objects in callees (or disjoint/after/vs-preexisting in the same fn) cannot alias `of`.
@@ -6355,8 +6402,10 @@ class Lowering {
       const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false): void => { if (q !== undefined) push(asked, node, { q, read }); };
       const rare = new Map<ts.Node, Set<Rare>>(), rarely = (which: Rare, node: ts.Node): void => { rare.set(node, (rare.get(node) ?? new Set()).add(which)); };
       code.forEach((i, n) => {
-        const node = at[n]!, e = this.effect(i, node, f);
+        const node = at[n]!, e = this.effect(i, node, f), to = instrTarget(i);
         if (e) all!.push(e);
+        // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
+        if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
         if (e?.any) return;
         // (`instanceof` hands something to code from outside where that has the class, and calls nobody else)
         if (i[0] === "lib" && !ts.isBinaryExpression(node)) called.add(node);
@@ -9012,7 +9061,7 @@ class Lowering {
       }
       const s = this.symbol(t);
       const v = value(), why = this.noVariable(t, s);
-      if (s && !why) { const q = this.variable(s); this.emit(["copy", q, v], t); this.flowWriteLocal(q, v); }
+      if (s && !why) { const q = this.variable(s); this.emit(["copy", q, v], t); this.flowWriteLocal(q, v, assignEndOf(t)); }
       // (what nothing declares is an error in a module, and a name on the global object where Node takes the text for a script)
       else if (!s && !(t.text in globalThis) && !this.meaning(t) && !ownSymbols.has(t.text) && !unmadeNames.has(t.text) && (this.isModule || !this.globalGoes)) { if (!this.isModule) this.putGlobal(t.text, v, t); }
       else if (t.text in globalThis || this.elsewhere(t, s) === undefined) this.refuse(t, `an assignment to ${t.text}, ${why}`);
@@ -9042,12 +9091,6 @@ class Lowering {
       this.superStore(i, this.stored(t, v), t);
       return v;
     }
-    const assignEndOf = (target: ts.Expression): ts.Node => {
-      let up: ts.Node = target;
-      while (isAround(up.parent)) up = up.parent;
-      const p = up.parent;
-      return (ts.isBinaryExpression(p) && p.left === up && stores(p.operatorToken.kind)) || (steps(p) && p.operand === up) ? p : target;
-    };
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`);
@@ -9292,7 +9335,7 @@ class Lowering {
     this.at.push([]);
     this.fnOf.set(n, id);
     const inherited = this.constants(n);
-    const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
+    const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
     this.fn = id;
     if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = home === undefined ? undefined : { parent: null, value: null, fixed: false, home: ["object", home] }; }
     this.refined = inherited;
@@ -9302,6 +9345,7 @@ class Lowering {
     this.flowRoot = n;
     this.flowTryStack = [];
     this.flowLocalCache = new Map();
+    this.keptCache = new Map();
     this.lastCond = undefined;
     this.flowLoopStart = -1;
     this.flowKnown = undefined;
@@ -9367,7 +9411,7 @@ class Lowering {
     this.generator = generator;
     this.waiting = waiting;
     this.asyncGenerator = asyncGenerator;
-    ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
+    ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
     return id;
   }
 
@@ -9679,7 +9723,7 @@ class Lowering {
     };
     const inBody = (f: number, fixed: boolean, write: (self: number) => void, root?: ts.Node): void => {
       const inherited = this.constants(root ?? n);
-      const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
+      const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
       this.fn = f;
       this.self = this.fns[f]!.self;
       this.refined = inherited;
@@ -9691,11 +9735,12 @@ class Lowering {
       this.flowRoot = root;
       this.flowTryStack = [];
       this.flowLocalCache = new Map();
+      this.keptCache = new Map();
       this.lastCond = undefined;
       this.flowLoopStart = -1;
       this.flowKnown = undefined;
       write(this.self);
-      ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
+      ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
     };
     const init = cls.init = body("fields", n, this.classGoal(id)), above = this.above, born = this.born(n);
     cls.born = [...born].map(spell);
@@ -10167,7 +10212,7 @@ class Lowering {
             const q = this.temp(c);
             this.take(c.variableDeclaration);
             this.emit(["catch", q], c);
-            this.bindName(c.variableDeclaration.name, q, c);
+            this.bindName(c.variableDeclaration.name, q, c.variableDeclaration);
           }
           const wCatch = throwFromTry ? this.statement(c.block) : (this.statement(c.block), new Map<string, FlowEnv>());
           if (catchThrows) {
@@ -10330,7 +10375,7 @@ class Lowering {
       if (s) {
         const q = this.variable(s);
         this.emit(["copy", q, v], at);          // (a name that is missing is an error of the parser's)
-        if (!hoist) this.flowWriteLocal(q, v, true);
+        if (!hoist) this.flowWriteLocal(q, v, at, true);
       }
       return;
     }

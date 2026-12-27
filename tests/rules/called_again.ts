@@ -1,6 +1,6 @@
-// open: 14:25, 14:26, 20:16, 20:98, 20:99, 26:11, 28:19, 28:20, 28:45, 28:46
-// What was tested of a variable from outside the function is gone when the function may run again in between. (26:11 is
-// right and reported, since nobody looks at what runs in between; 38:11 too, since a variable holds all it ever held.)
+// open: 14:25, 14:26, 20:16, 20:98, 20:99, 28:45, 28:46
+// What was tested of a variable from outside the function is gone when the function may run again in between. (In 26
+// it is still there.)
 class P { id = 0; }
 class A extends P { a = "a"; }
 class B extends P { b = "b"; }

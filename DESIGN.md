@@ -1739,6 +1739,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     index behind a `?.` (`mayBeLeftOut`), join what they assign with what was there before. Until 2026-12-27 they did not, and `o?.m(x = new A())` proved `x` an A where `o` is undefined.
   - Behind `x ??= v`, `x ||= v` and `x &&= v` a local is what was given or what has passed the test: these ask the very thing that they assign, and before they do.
   - `o.a.b` is narrowed where `a` is a field here and a getter in some other class: it is read again as it stands if a getter may have run for `a`. Two getters deep it is not.
+  - A variable that others may assign, one from outside of the function or one that a function in it assigns, is known in the same way (since 2026-12-28, `isKept`):
+    what a test or a store has left there holds until something runs that assigns it, which `settle` asks as it does for a property (the effects of a function
+    name the variables that it assigns, `keptName`). So `function f() { if (!kept) return 0; return kept.v }` is proved, and is not with `reset()` in between.
+    A property of such a variable (`kept.next`) is gone with either of the two. A `const` that holds what a property of it was says nothing of the variable later on.
+    Round a loop that assigns the variable nothing is known but what is tested in it. `ofOthers` in `tests/narrowed.ts` holds it to random functions.
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
     and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no
@@ -1850,7 +1855,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 
