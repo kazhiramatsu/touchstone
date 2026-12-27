@@ -2358,6 +2358,8 @@ MUTANTS = [
     # (as a library)
     ("an array that is handed over has its methods from somewhere", L, "theirs = this.libraryMode ? written(arrayCalls) : undefined;", "theirs = undefined;"),
     ("what may be no array has an array's methods alone", L, '        this.emit(["copy", own, other], e);\n        o = own;\n', "        o = own;\n"),
+    ("of an intersection the first type that has the name says what stands there", L, '      if (!this.sharesNames(t)) {', '      if (true) {'),
+    ("what is there under any name says what stands under each", L, '      && (t.types.some((u) => this.checker.getIndexInfosOfType(u).length) || t.types', '      && (t.types'),
 ]
 
 

@@ -2739,6 +2739,13 @@ class Lowering {
     else if (numIdx && !skipCallOnly && !(numIdx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) this.unsaid.add(t);
     return ["obj", props, idx];
   }
+  /** Is this an intersection of types of objects without more (`{ a: A } & { a: B }`), several of which have something under the same name?
+   *  (Or anything under any name: that of the others is then more than this one says.) */
+  private sharesNames(t: ts.IntersectionType): boolean {
+    const seen = new Set<string>();
+    return t.types.every((u) => u.flags & ts.TypeFlags.Object && !u.getCallSignatures().length && !u.getConstructSignatures().length && this.checker.getIndexInfosOfType(u).every((i) => i.type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && !this.checker.isArrayLikeType(u))
+      && (t.types.some((u) => this.checker.getIndexInfosOfType(u).length) || t.types.some((u) => this.checker.getPropertiesOfType(u).some((p) => seen.has(p.name) || !seen.add(p.name))));
+  }
   /** Lowers any TypeScript type into an interned `TypeId` in `this.types` (0 = `any`/`unknown`/`void`). */
   private lowerType(t: ts.Type): number {
     const cached = this.tsTypeIds.get(t);
@@ -2935,9 +2942,25 @@ class Lowering {
       const plain = t.types.filter((u) => u.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike)), wrapped = plain.map((u) => this.checker.getApparentType(u));
       if (plain.length && t.types.some((u) => u.flags & ts.TypeFlags.Object && this.checker.getPropertiesOfType(u).some((p) => !(p.flags & ts.SymbolFlags.Optional) && !wrapped.some((w) => this.checker.getPropertyOfType(w, p.name)))))
         return this.looseTy(t, this.types[this.interTy(plain.map((u) => this.lowerType(u)))]!);
-      const id = this.interTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));
-      this.tsTypeIds.set(t, id);
-      return id;
+      if (!this.sharesNames(t)) {
+        const id = this.interTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));
+        this.tsTypeIds.set(t, id);
+        return id;
+      }
+      // (what stands under a name that several of them have is of all that they say of it: of `{ kind: string } & { kind: "c" }` that is "c".
+      //  So it is one type with the names of all of them)
+      const slot = this.types.length, name = this.checker.typeToString(t);
+      this.types.push(["any"]);
+      this.tsTypeIds.set(t, slot);
+      this.typeNames.set(slot, name);
+      const ids = t.types.map((u) => this.lowerType(u)), one = ids.every((id) => this.types[id]![0] === "obj" && !this.looseBy.has(id));
+      if (one) this.types[slot] = this.buildObjTy(t);
+      else {
+        const id = this.interTy(ids, name), loose = this.looseBy.get(id);
+        this.types[slot] = this.types[id]!;
+        if (loose) this.looseBy.set(slot, loose);
+      }
+      return slot;
     }
     // Tuple types
     if (this.checker.isTupleType(t)) {
