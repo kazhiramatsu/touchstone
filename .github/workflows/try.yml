@@ -38,6 +38,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci
+      # (a type of which its classes say that they are; nothing of it runs)
+      - if: matrix.large
+        run: |
+          curl -sSfL -o types.tgz https://registry.npmjs.org/@scriptc/types/-/types-0.4.0.tgz
+          echo "3c539b98582baaca7bfece8a788680b95035ea9c835d6ad2840b260202e7ecdad70c86f4913233bd56de520526f09f66d254fc6d64694b910a742afae7722bc9  types.tgz" | sha512sum -c
+          mkdir -p tsc-ts/node_modules/@scriptc/types && tar xzf types.tgz -C tsc-ts/node_modules/@scriptc/types --strip-components=1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: ~/.elan, key: "elan-${{ hashFiles('kernel/lean-toolchain') }}" }
       - name: Lean
