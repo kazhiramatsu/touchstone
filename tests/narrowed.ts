@@ -300,7 +300,7 @@ function ${name}(p: any, q: any): void { "use strict"; let o: any = new ${cls()}
 
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [53, 122], indices: [51, 135], calls: [59, 234], objects: [84, 140], near: [113, 243], order: [26, 190], deep: [53, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent };
+const PROVED = { values: [62, 122], indices: [51, 135], calls: [59, 234], objects: [104, 140], near: [113, 243], order: [26, 190], deep: [53, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;

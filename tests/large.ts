@@ -7,8 +7,8 @@
 // itself, in which for all its types so much comes together that there is no answer.)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, type GoalResult } from "../src/check.ts";
-import { report } from "../src/report.ts";
+import { check, position, type GoalResult } from "../src/check.ts";
+import { asked, causes, report } from "../src/report.ts";
 
 const root = process.argv[2];
 if (root === undefined) { console.error("node tests/large.ts DIR"); process.exit(2); }
@@ -30,4 +30,12 @@ const before = JSON.parse(readFileSync(new URL("large.json", import.meta.url), "
 console.log(`${r.goals.length} goals`);
 for (const v of VERDICTS) console.log(`${String(counts[v]).padStart(7)}  ${v}${before[v] === undefined ? "" : `  (${before[v]} before)`}`);
 console.log(JSON.stringify(counts));
-if (counts.proved! < (before.proved ?? 0) || counts.open! > (before.open ?? Infinity)) process.exit(1);
+if (counts.proved! < (before.proved ?? 0) || counts.open! > (before.open ?? Infinity)) {
+  // (where to look: what most of the others are open because of)
+  console.log("open because of:");
+  for (const { goal, rest } of causes(r).slice(0, 60)) {
+    console.log(`${String(rest.length + 1).padStart(7)}  ${position(goal.place.node)}  ${asked(r, goal.place.goal!).slice(0, 80)}`);
+    for (const s of goal.strays.slice(0, 2)) console.log(`           ${s.name}, ${s.route.slice(-3).map((x) => `${x.what} ${position(x.node)}`).join(", ")}`.slice(0, 400));
+  }
+  process.exit(1);
+}
