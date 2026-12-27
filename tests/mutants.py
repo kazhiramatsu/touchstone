@@ -2413,7 +2413,7 @@ if "--take" in args:
         hints.update((k, v) for k, v in json.loads(pathlib.Path(f).read_text()).items() if v != was.get(k))
     write_hints()
     sys.exit()
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V)}
+sources = {path: (HERE / path).read_text() for path in {m[1] for m in MUTANTS}}
 todo, unseen, stale, anyway = queue.Queue(), [], [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     # (the others are looked for all the same: a run takes long)
