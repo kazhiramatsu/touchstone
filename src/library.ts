@@ -1348,7 +1348,7 @@ interface ArrayOut extends Out { receiver?: number }
 export type ArrayCall = (o: ArrayOut, a: number, args: number[], d: number) => void;
 
 /** One of its elements, or undefined: there may be none. */
-const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
+export const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
 /** Its elements change places. */
 const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
 export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };

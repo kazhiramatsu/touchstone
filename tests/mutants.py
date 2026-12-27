@@ -2327,6 +2327,12 @@ MUTANTS = [
     ('nothing but objects of the program\'s is copied by its descriptors', C, 'stray = strays || copiedFrom.some((q) => holds(proof, q, (v) => !made(v)))', 'stray = strays'),
     ('an instance of a class below one of the library\'s has nothing from there', C, '(v[0] === "inst" && ownsAll(p, v[1]) && !unreadAbove.has(v[1]))', 'v[0] === "inst"'),
     ('accessors under names that nobody knows are copied under none', L, '    if (this.looseAccessors.all === undefined && calls.some((n) => this.copiesOwn(n))) this.describes = true;\n', ''),
+    ('the folder of an entry is a text', N, 'copied(o, prim(o, "str"), noTexts(o, args.slice(0, 1)))', 'prim(o, "str")'),
+    ('the arguments of a program that has not begun are texts', N, '  o.emit(["putElem", read(o, errInst, "spawnargs"), noTexts(o, more !== undefined ? [...args, more] : args, true)]);\n', ''),
+    ('the arguments of another program are texts', N, 'for (const x of [child, error]) o.emit(', 'for (const x of [error]) o.emit('),
+    ('the arguments that an error tells of are texts', N, 'for (const x of [child, error]) o.emit(', 'for (const x of [child]) o.emit('),
+    ('nobody says why a program was given up', N, '      if (args.length > 1 || more !== undefined) o.emit(["define", error, "cause", foreign(o)]);\n', ''),
+    ('a program that is started by hand keeps a list of its own', N, '        o.emit(["set", self, "spawnargs", list]);\n', ''),
 ]
 
 

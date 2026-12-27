@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import { DISPOSE, type PKind } from "./ir.ts";
-import { cloned, copied, data, forgets, freshArrayBuffer, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, others, ownly, prim, read, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
+import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, others, ownly, prim, read, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
@@ -109,6 +109,18 @@ function freshSystemError(o: Out, gate?: number): number {
   o.emit(["define", e, "path", str]);
   o.emit(["define", e, "spawnargs", listOf(o, str)]);
   return e;
+}
+
+/** What of the values (or of what stands in the lists) is no text, and what is from outside may be anything: Node says that a program's
+ *  arguments and a folder's name are texts, and gives back what it was given. */
+function noTexts(o: Out, vs: readonly number[], listed = false): number {
+  const d = o.temp();
+  for (const v of vs) {
+    const list = o.temp();
+    if (listed) o.emit(["assume", list, v, ["arr"], true]);
+    o.emit(["assume", d, listed ? element(o, list) : v, ["typeof", "string"], false]);
+  }
+  return d;
 }
 
 /** A fresh plain object with born properties all holding `number` (`cpuUsage`, `threadCpuUsage`, `memoryUsage`). */
@@ -241,7 +253,15 @@ export const nodeClasses = new Map<string, LibraryClass>([
       }, true]],
       [["kill"], [1, (o, _s, args, d) => { data(o, args); o.emit(["prim", d, "bool"]); }]],
       [["ref", "unref", DISPOSE], returnsUndef],
-      [["spawn"], [1, (o, _s, args, d) => { data(o, args); o.emit(["outside", d]); }]],
+      // (it keeps the very list that it is given)
+      [["spawn"], [1, (o, self, args, d) => {
+        const list = o.temp();
+        o.emit(["assume", list, read(o, args[0]!, "args"), ["arr"], true]);
+        o.emit(["set", self, "spawnargs", list]);
+        o.emit(["set", read(o, self, CHILD_ERR), "spawnargs", list]);
+        data(o, args);
+        o.emit(["outside", d]);
+      }]],
       [["setMaxListeners"], returnsSelf],
       [["removeListener", "off"], [2, (o, self, [ev, fn], d) => {
         if (ev !== undefined) o.emit(["coerce", ev]);
@@ -342,7 +362,7 @@ const readdirSyncCall: LibraryCall = (o, args, d, _said, more) => {
     if (enc !== "buf") o.emit(["prim", name, "str"]);
     if (enc !== "str") o.emit(["copy", name, freshBuffer(o)]);
     const dt = o.temp();
-    o.emit(["new", dt, o.classOf("node:fs.Dirent"), [name, prim(o, "num"), prim(o, "str")]]);
+    o.emit(["new", dt, o.classOf("node:fs.Dirent"), [name, prim(o, "num"), copied(o, prim(o, "str"), noTexts(o, args.slice(0, 1)))]]);
     o.emit(["putElem", arr, dt]);
   }
   o.emit(["copy", d, arr]);
@@ -408,6 +428,7 @@ const spawnSyncCall: LibraryCall = (o, args, d, _said, more) => {
   for (const s of SIGNALS) o.emit(["const", sigOrNull, "str", s]);
   o.emit(["null", sigOrNull]);
   const errInst = freshSystemError(o);
+  o.emit(["putElem", read(o, errInst, "spawnargs"), noTexts(o, more !== undefined ? [...args, more] : args, true)]);
 
   // Branch 1: spawn succeeded (exited normally, by signal, timeout, or maxBuffer)
   const outPlace = makeCaptured(outMode), errPlace = makeCaptured(errMode);
@@ -484,7 +505,13 @@ export const nodeCalls = new Map<string, LibraryCall>([
     spawnSync: spawnSyncCall,
     spawn: (o, args, d, _said, more) => {
       data(o, more !== undefined ? [...args, more] : args);
-      o.emit(["new", d, o.classOf("node:child_process.ChildProcess"), []]);
+      const child = o.temp();
+      o.emit(["new", child, o.classOf("node:child_process.ChildProcess"), []]);
+      const error = read(o, child, CHILD_ERR), others = noTexts(o, more !== undefined ? [...args, more] : args, true);
+      for (const x of [child, error]) o.emit(["putElem", read(o, x, "spawnargs"), others]);
+      // (whoever gives up through a signal says why, and that may be anything)
+      if (args.length > 1 || more !== undefined) o.emit(["define", error, "cause", foreign(o)]);
+      o.emit(["copy", d, child]);
       return true;
     },
     ...all(unless("numbers", "str", "undef", "null"), "execSync", "execFileSync"),
