@@ -2122,6 +2122,10 @@ MUTANTS = [
     ('an error of what a spread gives runs nothing', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && lib !== "AggregateError") {'),
     ('what an error of several says is no text', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && i[4] === undefined) {'),
     ('a Map that is cleared beside a method of the program\'s keeps its size', L, 'names: SIZED.has(i[3]) ? ["size"] : [],\n            calls: prog.good', 'names: [],\n            calls: prog.good'),
+    ('null does not come through a test for a class or null', L, 'if (tyAcceptsNullish(prog, goal, "null")) this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);\n    return d;', 'return d;'),
+    ('null comes through every test for a class', L, 'if (tyAcceptsNullish(prog, goal, "null")) this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);\n    return d;', 'this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);\n    return d;'),
+    ('undefined does not come through a test for a class or undefined', L, 'if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);', ''),
+    ('undefined comes through every test for a class', L, 'if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);', 'this.emit(["assume", d, q, ["typeof", "undefined"], true], e);'),
 ]
 
 
