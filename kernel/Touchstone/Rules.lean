@@ -160,13 +160,14 @@ def _root_.Touchstone.Prim.word (q : Prim) : Nat := (q.int.map bits32).getD (Num
 def _root_.Touchstone.Prim.says (q : Prim) : Numeric → Bool
   | .bits mask is => decide (q.word &&& mask = is)
   | .least n => (q.int.map fun m => decide (n ≤ m)).getD (Numbers.least q.text n)
+  | .whole => (q.int.map isInt32).getD false
 
 /-- May the value come out of the test as `truth`? Undefined and null are 0 to `&`; to `>=` undefined is NaN (always false)
-and null is 0. (What is no number is made one first, and nobody says which.) -/
+and null is 0; and neither is the number that `|` makes of it. (What is no number is made one first, and nobody says which.) -/
 def mayNumber (v : Value) (t : Numeric) (truth : Bool) : Bool :=
   match v with
-  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ => !truth
-  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth
+  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ | .whole => !truth
+  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth | .whole => !truth
   | prim q => if q.kind = .num then q.says t == truth else true
   | _ => true
 
@@ -178,9 +179,9 @@ def hasWord (v : Value) (m : Nat) : Prop :=
   | prim q => q.kind = .num → m = q.word
   | _ => True
 
-/-- May `q` come of the two? A number that has the bits which they make; a bigint of two bigints. -/
+/-- May `q` come of the two? The number that has the 32 bits which they make; a bigint of two bigints. -/
 def _root_.Touchstone.Bitwise.Gives (op : Bitwise) (v w : Value) (q : Prim) : Prop :=
-  (q.made .num = true ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ q.word = op.of m n) ∨
+  (q.made .num = true ∧ ∃ m n, v.hasWord m ∧ w.hasWord n ∧ op.of m n < 4294967296 ∧ q = .ofWord (op.of m n)) ∨
   (v.sort.mayBig = true ∧ w.sort.mayBig = true ∧ q.made .big = true)
 
 /-- Does a concrete value match one non-`any` inhabitant of a type contract? -/
@@ -1057,6 +1058,7 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
     | .ctor cs => v.sort.isOneOf cs = true
     | .prim k => ∃ q, v = .prim q ∧ q.kind = k
     | .lit q => v = .prim q ∧ q.kind ≠ .sym
+    | .like ts => ∃ q, v = .prim q ∧ q.kind = .num ∧ ∀ t ∈ ts, q.says t.1 = t.2
     | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
     | .arr elem =>
         ((∃ len a n j, v = .arr len a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧

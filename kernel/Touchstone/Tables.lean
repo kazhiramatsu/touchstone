@@ -598,6 +598,7 @@ def inhabitFrom (p : Program) : Nat → TypeId → Bool × List Inhabit
     | .undef => (false, [.undef])
     | .null => (false, [.null])
     | .prim k => (false, [.prim k])
+    | .like _ => (false, [.prim .num])
     | .lit q => (false, if q.kind = .sym then [.prim .sym] else [.const q])
     | .union ts =>
         ts.foldl (fun (a, vs) t => let (a', vs') := inhabitFrom p fuel t; (a || a', vs ++ vs')) (false, [])
@@ -724,6 +725,7 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
       | .undef, .undef | .null, .null => true
       | .prim k1, .prim k2 => k1 == k2
       | .lit q, .prim k => q.kind == k
+      | .like _, .prim k => k == .num
       | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
       | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _, .object => true
       | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)

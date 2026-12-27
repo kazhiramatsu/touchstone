@@ -8,7 +8,7 @@
 // truth.
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
-import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
+import { ANY_NAME, NUMBERED, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test } from "./ir.ts";
 import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
@@ -616,6 +616,7 @@ class Prover {
           case "ctor": return a[0] === "cls" && t[1].includes(a[1]);
           case "prim": return (a[0] === "prim" || a[0] === "const") && a[1] === t[1];
           case "lit": return a[0] === "const" && a[1] === t[1] && a[2] === t[2] && t[1] !== "sym";
+          case "like": return t[1].length > 0 && covers(["prim", "num", ...t[1]] as unknown as AVal, a);
           case "cls":
             if (a[0] === "inst") return isOne(a, t[1]) === true;
             if (a[0] === "typed") return this.t.subTy(a[1], tid);
@@ -854,19 +855,27 @@ class Prover {
     return o;
   }
   private put(h: Holder, v: number, from: Holder = 0): void { this.come(h, v, 0, from); }
-  /** The value comes there: by an edge, or an origin (`by`), or as the instruction puts it there, from another holder or not. */
-  private come(h: Holder, v: number, by: number, from: Holder = 0): void {
+  /** What an operator makes of the two, that goes bit by bit. (Of flags it makes one number after the other: these are counted with those of
+   *  which only something is known. Where it makes one of the two again, no more come of it.) */
+  private combined(h: Holder, op: Bitwise, a: AVal, b: AVal): void {
+    const v = bitwise(op, a, b), of = (w: AVal): boolean => w[0] === "const" && v[0] === "const" && w[1] === "num" && w[2] === v[2];
+    this.come(h, this.val(v), 0, 0, !(of(a) || of(b)));
+  }
+  /** The value comes there: by an edge, or an origin (`by`), or as the instruction puts it there, from another holder or not. `made`: it is
+   *  one of those that an operator makes. */
+  private come(h: Holder, v: number, by: number, from: Holder = 0, made = false): void {
     const whole = this.whole[v]!;
     if (whole !== v) {
       if (this.values.has(h, v)) return;
-      const a = this.vals[v]!, known = answers(a) !== undefined, number = a[1] === "num";
+      const a = this.vals[v]!, known = made || answers(a) !== undefined, number = a[1] === "num";
       if (this.values.has(h, whole)) v = whole; else {
         const likes = this.likes.get(h);
         // (a number is there already among those like it)
-        if (number && likes?.some((l) => this.covers(l, v))) return;
+        if (number && likes?.some((l) => answers(this.vals[l]!) && this.covers(l, v))) return;
+        if (made && this.values.has(h, v)) return;
         // (where there are many, what they have in common is known of one more)
         if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.values.all(h).reduce<AVal>((all, w) => { const b = this.vals[w]!; return (b[0] === "const" || b[0] === "prim") && b[1] === "num" ? either(all, b) : all; }, a)) : whole;
-        if (answers(this.vals[v]!) && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
+        if ((made || answers(this.vals[v]!)) && this.vals[v]!.length > 2 && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
       }
     }
     this.add(h, v, by, from);
@@ -1777,7 +1786,7 @@ class Prover {
         const d = this.to(i[1]), op = i[4];
         this.cross(this.to(i[2]), this.to(i[3]), (v, w) => {
           const a = this.vals[v]!, b = this.vals[w]!;
-          this.put(d, this.val(bitwise(op, a, b)));
+          this.combined(d, op, a, b);
           if (mayBig(a) && mayBig(b)) this.put(d, this.val(["prim", "big"]));
         });
         return;
@@ -1790,7 +1799,7 @@ class Prover {
         this.cross(o, this.to(i[4]), (v, w) => {
           if (!ruled(v)) return;
           const b = this.vals[w]!, st = this.t.store(this.vals[v]!, k), to = st === "field" || st === "typedStore" ? [d, this.fieldOf(v, k)] : [d];
-          const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.put(h, this.val(bitwise(op, a, b))); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "big"])); } };
+          const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.combined(h, op, a, b); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "big"])); } };
           const made = (u: number): number => this.val(bitwise(op, this.vals[u]!, b)), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "big"]) : -1);
           if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, this.turn(made)); if (mayBig(b)) this.lay(h, t, this.turn(big)); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
             this.gap(`reading .${k} of ${this.name(v)}`);

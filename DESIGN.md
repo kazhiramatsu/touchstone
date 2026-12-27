@@ -1693,8 +1693,16 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     never string enums, mixed numeric+string enums, plain numeric literal unions `1 | 2 | 3`, single members of multi-member enums like
     `SyntaxKind.Identifier`, or proper member subsets) lower to `["prim", "num"]` as `least` and the exact union of their numeric member
     literals as `all` (`looseBy` with `whole: false`).
-  - Consequently, places receiving only exact enum members remain `proved`, places receiving arbitrary numbers (such as bitwise flag
-    combinations `flags | NodeFlags.X` or `kind | 0`) become `in part` (never `proved`, including inside library generic arguments via
+  - **Flags** (`flagsOf`): where a member is written with `<<` or `|`, and each bit of every member is a member by itself, `all` is not the
+    literals but `["like", answers]`: a whole number of 32 bits with no other bits than those. TypeScript gives `A | B` the type `number`
+    and takes that for the enum, so a program cannot be meant otherwise. An enum that only has 0, 1, 2, 4 written out is not taken for
+    flags: nothing says that it is no list of sizes.
+  - Of `|`, `&` and `^` the rules said which bits the result has, not that it is the whole number with these bits (`Gives`, `Prim.ofWord`). With
+    that the kernel has the number itself where all bits are known (`kind | 0`, `result &= related`), and otherwise `whole` beside the bits.
+    What a loop puts together would be a number for each set of flags: the prover counts those that an operator makes with those of which
+    only something is known, and goes on with what they have in common after eight (`combined`, `FEW`).
+  - Consequently, places receiving only exact enum members remain `proved`, places receiving other numbers (`kind + 1`, a number that was
+    read from somewhere) become `in part` (never `proved`, including inside library generic arguments via
     `hasNumericEnum` and nested `looseBy` wrappers such as `IteratorResult<[string, SyntaxKind]>` via transitive `whole()` expansion),
     and places receiving non-numbers or unexpected `undefined`/`null` remain `open`. Keeping `whole: false` preserves soundness in
     `--library` mode (`contract()`), where external TypeScript callers may pass any `number` to a numeric enum parameter.
@@ -1738,7 +1746,7 @@ Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907
 first, it has 199,152 goals: 161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested (26,693 open before the passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
 that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array (counted at 23,001).
-The kernel is 1,476 lines, its rules, tables and the form of programs 2,441, the proof 6,157.
+The kernel is 1,482 lines, its rules, tables and the form of programs 2,457, the proof 6,211.
 
 ## Others
 

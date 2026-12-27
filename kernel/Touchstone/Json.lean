@@ -60,6 +60,7 @@ def prim (k t : Json) : M Prim := do pure ⟨← kind k, ← t.getStr?⟩
 def numeric : List Json → M Numeric
   | [.str "bits", m, i] => do pure (.bits (← nat m) (← nat i))
   | [.str "least", n] => do pure (.least (← n.getInt?))
+  | [.str "whole"] => pure .whole
   | j => throw s!"not what a number is asked: {(Json.arr j.toArray).compress}"
 
 /-- What a number was asked, and what came out: `[true, "bits", 4, 4]`. -/
@@ -228,6 +229,7 @@ def ty (j : Json) : M Ty := do
   | [.str "object"] => pure .object
   | [.str "prim", k] => pure (.prim (← kind k))
   | [.str "lit", k, t] => pure (.lit (← prim k t))
+  | [.str "like", ts] => pure (.like (← list answer ts))
   | [.str "cls", cs] => pure (.cls (← list nat cs) none)
   | [.str "cls", cs, sh] => pure (.cls (← list nat cs) (← opt sh))
   | [.str "arr", elem] => pure (.arr (← nat elem))
@@ -340,6 +342,9 @@ def row (op : String) (rest : List Json) : Json := .arr (.str op :: rest).toArra
 def ofNumeric : Numeric → List Json
   | .bits m i => [.str "bits", ofNat m, ofNat i]
   | .least n => [.str "least", .num ⟨n, 0⟩]
+  | .whole => [.str "whole"]
+
+def ofAnswer (t : Answer) : Json := .arr (.bool t.2 :: ofNumeric t.1).toArray
 
 def ofBitwise (op : Bitwise) : Json := .str ((bitwiseNames.find? (·.2 = op)).map (·.1) |>.getD "?")
 
@@ -433,6 +438,7 @@ def ofTy : Ty → Json
   | .object => row "object" []
   | .prim k => row "prim" [ofKind k]
   | .lit q => row "lit" [ofKind q.kind, .str q.text]
+  | .like ts => row "like" [.arr (ts.map ofAnswer).toArray]
   | .cls cs none => row "cls" [ofNats cs]
   | .cls cs (some sh) => row "cls" [ofNats cs, ofNat sh]
   | .arr elem => row "arr" [ofNat elem]

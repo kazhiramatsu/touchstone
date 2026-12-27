@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
@@ -2563,6 +2563,16 @@ class Lowering {
       (m.flags & ts.TypeFlags.Enum) !== 0;
     return members.every(isNum) ? members : undefined;
   }
+  /** The bits of the members, where these are flags: one of them is written with a shift or as others put together, and there is no bit in them
+   *  that is not one's own. What is put together of flags is one of the enum as well: so TypeScript takes it, and so it is meant. */
+  private flagsOf(members: readonly ts.Type[]): number | undefined {
+    const values = members.map((m) => (m.flags & ts.TypeFlags.NumberLiteral ? (m as ts.NumberLiteralType).value : NaN));
+    if (values.some((v) => (v | 0) !== v && v >>> 0 !== v)) return undefined;
+    const written = (e: ts.Expression): boolean => (ts.isParenthesizedExpression(e) ? written(e.expression) : ts.isBinaryExpression(e) && (e.operatorToken.kind === K.LessThanLessThanToken || e.operatorToken.kind === K.BarToken));
+    if (!this.enumSymbolOf(members[0]!)?.declarations?.some((d) => ts.isEnumDeclaration(d) && d.members.some((m) => m.initializer && written(m.initializer)))) return undefined;
+    const alone = values.filter((v) => ((v >>> 0) & ((v >>> 0) - 1)) === 0).reduce((all, v) => (all | v) >>> 0, 0);
+    return values.every((v) => (v & ~alone) === 0) ? alone : undefined;
+  }
   /** Lowers a full pure numeric enum as `number` (`least`) with its exact member literals as `all` (`whole: false` so `--library` callers may pass any number). */
   private lowerNumericEnum(t: ts.Type, members: readonly ts.Type[]): number {
     const cached = this.tsTypeIds.get(t);
@@ -2574,8 +2584,8 @@ class Lowering {
         exactIds.push(this.internTy(["lit", "num", s], s));
       }
     }
-    const name = this.checker.typeToString(t);
-    const exact = exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
+    const name = this.checker.typeToString(t), flags = this.flagsOf(members);
+    const exact = flags !== undefined ? this.internTy(["like", [...(flags === 0xffffffff ? [] : [[true, "bits", ~flags >>> 0, 0] as Answer]), [true, "whole"]]], name) : exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
     const id = this.types.push(["prim", "num"]) - 1;
     this.tsTypeIds.set(t, id);
     this.typeNames.set(id, name);

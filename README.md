@@ -68,10 +68,13 @@ may still stand.
 
 Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
 (an iterator, a `PropertyDescriptor`), a function that is the library's own, a text or a number with a brand
-(`string & { __brand: "path" }` says that it has a property, and none has it), and a pure numeric enum where a non-member
-number (such as `flags | NodeFlags.X`) arrives. There a part is asked for — that it is a text, an object of the library's of
-that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", while
-string enums, mixed enums, plain numeric literal unions (`1 | 2 | 3`), non-numbers, and unexpected `undefined` stay "open".
+(`string & { __brand: "path" }` says that it has a property, and none has it), and a pure numeric enum where a number
+arrives that is no member (`Kind.A + 1`). There a part is asked for — that it is a text, an object of the library's of
+that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", and so does what is
+put together of flags (`flags | NodeFlags.X`): where one member of an enum is written with a shift or as others put together, and none
+has a bit that is no flag of its own, the type is taken to mean every whole number of 32 bits that has only bits of its members. With
+string enums, mixed enums, plain unions of numbers (`1 | 2 | 3`), with what is no number, and with an unexpected `undefined` the
+answer stays "open".
 The exit status is that of an open goal.
 
 A function type is asked for a function only. What a call of it gives is asked at the call ("what comes of `f(x)`"), and

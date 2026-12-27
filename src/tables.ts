@@ -275,6 +275,7 @@ export class Tables {
         case "undef": return { hasAny: false, vals: [["undef"]] };
         case "null": return { hasAny: false, vals: [["null"]] };
         case "prim": return { hasAny: false, vals: [["prim", t[1]]] };
+        case "like": return { hasAny: false, vals: [["prim", "num"]] };
         case "lit": return { hasAny: false, vals: [t[1] === "sym" ? ["prim", "sym"] : ["const", t[1], t[2]]] };
         case "union": {
           let hasAny = false;
@@ -413,6 +414,7 @@ export class Tables {
       if (tx[0] === "null" && ty[0] === "null") return true;
       if (tx[0] === "prim" && ty[0] === "prim") return tx[1] === ty[1];
       if (tx[0] === "lit" && ty[0] === "prim") return tx[1] === ty[1];
+      if (tx[0] === "like" && ty[0] === "prim") return ty[1] === "num";
       if (tx[0] === "lit" && ty[0] === "lit") return tx[1] === ty[1] && tx[2] === ty[2] && tx[1] !== "sym";
       if (ty[0] === "object") return tx[0] === "object" || tx[0] === "cls" || tx[0] === "arr" || tx[0] === "tuple" || tx[0] === "obj" || tx[0] === "fn";
       if (tx[0] === "cls" && ty[0] === "cls") return tx[1].every((c) => ty[1].some((d) => this.isSub(c, d)));
@@ -578,7 +580,7 @@ const same = (t: Answer, u: Answer): boolean => t.length === u.length && t.every
 /** The bits of `m` that the mask has. */
 const cut = (m: number, mask: number): number => (m & mask) >>> 0;
 const int = (a: AVal): number | undefined => (a[0] === "const" && a[1] === "num" && /^-?\d+$/.test(a[2]) && Number.isSafeInteger(Number(a[2])) ? Number(a[2]) : undefined);
-const says = (n: number, t: Numeric): boolean => (t[0] === "bits" ? cut(n, t[1]) === t[2] : n >= t[1]);
+const says = (n: number, t: Numeric): boolean => (t[0] === "bits" ? cut(n, t[1]) === t[2] : t[0] === "least" ? n >= t[1] : (n | 0) === n);
 /** May one number give both answers? */
 function agree(t: Answer, u: Answer): boolean {
   if (t[1] === "bits" && u[1] === "bits") {
@@ -586,6 +588,7 @@ function agree(t: Answer, u: Answer): boolean {
     const [yes, no] = t[0] ? [t, u] : [u, t];
     return !yes[0] || !(cut(yes[2], no[2]) === no[2] && cut(yes[3], no[2]) === no[3]);
   }
+  if (t[1] === "whole" && u[1] === "whole") return t[0] === u[0];
   return !(t[1] === "least" && u[1] === "least" && t[0] !== u[0]) || (t[0] ? t[2] < u[2] : u[2] < t[2]);
 }
 /** Does a number that gives the first answer give the second? */
@@ -604,8 +607,9 @@ export const covers = (by: AVal, a: AVal): boolean => (answers(by) ?? []).every(
 /** One answer more: what is known of the bits goes together, and of two bounds the nearer one stays. */
 function add(t: Answer, ts: readonly Answer[]): Answer[] {
   const i = ts.findIndex((u) => t[0] === u[0] && t[1] === u[1] && (t[0] || t[1] === "least")), u = ts[i];
-  if (!u) return ts.some((u) => same(t, u)) ? [...ts] : [...ts, t];
-  return ts.with(i, t[1] === "bits" && u[1] === "bits" ? [true, "bits", (u[2] | t[2]) >>> 0, (u[3] | t[3]) >>> 0] : [t[0], "least", (t[0] ? Math.max : Math.min)(u[2], t[2])]) as Answer[];
+  if (t[1] === "bits" && u?.[1] === "bits") return ts.with(i, [true, "bits", (u[2] | t[2]) >>> 0, (u[3] | t[3]) >>> 0]);
+  if (t[1] === "least" && u?.[1] === "least") return ts.with(i, [t[0], "least", (t[0] ? Math.max : Math.min)(u[2], t[2])]);
+  return ts.some((u) => same(t, u)) ? [...ts] : [...ts, t];
 }
 /** The same number when it has given the answer. */
 export function withAnswer(a: AVal, t: Answer): AVal {
@@ -618,12 +622,12 @@ function wordOf(a: AVal): [mask: number, is: number] {
   const n = int(a), t = answers(a)?.find((t) => t[0] && t[1] === "bits") as [true, "bits", number, number] | undefined;
   return n !== undefined ? [0xffffffff, n >>> 0] : t ? [t[2], t[3]] : [0, 0];
 }
-/** The number that comes of the two. */
+/** The number that comes of the two: that one where all of its bits are known. */
 export function bitwise(op: Bitwise, a: AVal, b: AVal): AVal {
   const [m, i] = wordOf(a), [n, j] = wordOf(b), zeros = [(m ^ i) >>> 0, (n ^ j) >>> 0] as const;
   // (0 and anything is 0, 1 or anything is 1)
   const is = cut(op === "or" ? i | j : op === "and" ? i & j : i ^ j, op === "xor" ? m & n : 0xffffffff), mask = (op === "xor" ? m & n : is | (op === "or" ? zeros[0] & zeros[1] : zeros[0] | zeros[1])) >>> 0;
-  return mask === 0 ? ["prim", "num"] : like([[true, "bits", mask, is]]);
+  return mask === 0xffffffff ? ["const", "num", String(is | 0)] : like([...(mask === 0 ? [] : [[true, "bits", mask, is] as Answer]), [true, "whole"]]);
 }
 /** What both numbers are: no more is said of either than holds of both. */
 export function either(a: AVal, b: AVal): AVal {
@@ -636,7 +640,7 @@ export function either(a: AVal, b: AVal): AVal {
  *  is 0. */
 export function mayNumber(a: AVal, t: Numeric, truth: boolean): boolean {
   if (a[0] === "undef") return t[0] === "bits" ? (t[2] === 0) === truth : !truth;
-  if (a[0] === "null") return t[0] === "bits" ? (t[2] === 0) === truth : (t[1] <= 0) === truth;
+  if (a[0] === "null") return t[0] === "bits" ? (t[2] === 0) === truth : t[0] === "least" ? (t[1] <= 0) === truth : !truth;
   const n = int(a);
   return n !== undefined ? says(n, t) === truth : answers(a)?.every((u) => agree(u, [truth, ...t])) ?? true;
 }

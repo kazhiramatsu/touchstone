@@ -54,6 +54,14 @@ inductive Made where
   | shared
   deriving DecidableEq, Repr
 
+/-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, `x >= n`, and `(x | 0) === x`: is it a
+whole number of 32 bits, as the operators make them that go bit by bit? -/
+inductive Numeric where
+  | bits (mask is : Nat)
+  | least (n : Int)
+  | whole
+  deriving DecidableEq, Repr, Hashable
+
 /-- What a declared TypeScript type asks of a value.
 Types live in `Program.types`, referenced by `TypeId` so recursive interfaces are finite graphs. -/
 inductive Ty where
@@ -64,6 +72,9 @@ inductive Ty where
   | object
   | prim (k : PKind)
   | lit (q : Prim)
+  /-- A number that gives all of these answers. (What the members of an enum of flags are put together to is one that has no other bits
+  than theirs.) -/
+  | like (ts : List (Numeric × Bool))
   /-- Nominal class instances (optional `shape` describes declared members for external `typed` values). -/
   | cls (cs : List ClassId) (shape : Option TypeId := none)
   | arr (elem : TypeId)
@@ -80,14 +91,14 @@ inductive Ty where
   | inter (ts : List TypeId)
   deriving BEq, DecidableEq, Repr
 
-/-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, and `x >= n`. -/
-inductive Numeric where
-  | bits (mask is : Nat)
-  | least (n : Int)
-  deriving DecidableEq, Repr, Hashable
-
 /-- What 32 bits keep of a whole number. -/
 def bits32 (m : Int) : Nat := (m % 4294967296).toNat
+
+/-- Has it no more than 32 bits, one of them for the sign? -/
+def isInt32 (m : Int) : Bool := decide (-2147483648 ≤ m) && decide (m < 2147483648)
+
+/-- The number that has these 32 bits. -/
+def Prim.ofWord (w : Nat) : Prim := ⟨.num, (if w < 2147483648 then (w : Int) else (w : Int) - 4294967296).repr⟩
 
 /-- The answer of a number that is a whole one. -/
 def Prim.answer (q : Prim) (t : Numeric) : Option Bool :=
@@ -95,6 +106,7 @@ def Prim.answer (q : Prim) (t : Numeric) : Option Bool :=
     match t with
     | .bits mask is => decide (bits32 m &&& mask = is)
     | .least n => decide (n ≤ m)
+    | .whole => isInt32 m
 
 /-- An operator that goes bit by bit: `|`, `&`, `^`. (`~x` is `x ^ -1`.) -/
 inductive Bitwise where

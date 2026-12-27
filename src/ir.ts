@@ -2,8 +2,8 @@
 
 export type PKind = "num" | "str" | "bool" | "big" | "sym";
 
-/** What a number is asked: `(x & mask) === is`, as 32 bits, and `x >= least`. */
-export type Numeric = ["bits", mask: number, is: number] | ["least", n: number];
+/** What a number is asked: `(x & mask) === is`, as 32 bits, `x >= least`, and `(x | 0) === x`: is it a whole number of 32 bits? */
+export type Numeric = ["bits", mask: number, is: number] | ["least", n: number] | ["whole"];
 /** What a number was asked, and what came out. */
 export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
@@ -25,6 +25,8 @@ export type Ty =
   | ["object"]
   | ["prim", PKind]
   | ["lit", PKind, string]
+  /** a number that gives all of these answers */
+  | ["like", Answer[]]
   | ["cls", number[], number?]
   | ["arr", number]
   | ["tuple", number[], number | null]
@@ -355,6 +357,7 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "object": return "object";
     case "prim": return { num: "number", str: "string", bool: "boolean", big: "bigint", sym: "symbol" }[t[1]];
     case "lit": return t[1] === "str" ? JSON.stringify(t[2]) : t[1] === "big" ? `${t[2]}n` : t[2];
+    case "like": return "number";
     case "arr": return `${formatTy(p, t[1], names, copies, new Set(seen))}[]`;
     case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
     case "obj": {

@@ -1,4 +1,5 @@
 import Touchstone.Kernel
+import Std.Data.String.ToInt
 /-!
 # The kernel leaves out nothing the rules allow
 
@@ -110,6 +111,7 @@ theorem agree_says {q : Prim} {t u : Answer} (ht : q.says t.1 = t.2) (hu : q.say
         simp only [agree, decide_eq_true_eq]
         rw [← h1, ← h2, Nat.and_assoc, Nat.and_assoc, Nat.and_comm m n]
     | least n => cases q.says (.bits m i) <;> cases q.says (.least n) <;> rfl
+    | whole => cases q.says (.bits m i) <;> cases q.says .whole <;> rfl
   | least m => cases u with
     | bits n j => cases q.says (.least m) <;> cases q.says (.bits n j) <;> rfl
     | least n =>
@@ -118,6 +120,11 @@ theorem agree_says {q : Prim} {t u : Answer} (ht : q.says t.1 = t.2) (hu : q.say
       · exact least _ _ h2 h1
       · exact least _ _ h1 h2
       · rfl
+    | whole => cases q.says (.least m) <;> cases q.says .whole <;> rfl
+  | whole => cases u with
+    | bits n j => cases q.says .whole <;> cases q.says (.bits n j) <;> rfl
+    | least n => cases q.says .whole <;> cases q.says (.least n) <;> rfl
+    | whole => simp [agree]
 
 theorem implies_says {q : Prim} {t u : Answer} (h : implies t u = true) (ht : q.says t.1 = t.2) : q.says u.1 = u.2 := by
   unfold implies at h
@@ -604,6 +611,23 @@ theorem asked_names {a : AVal} {v : Value} {n : Numeric} {t : Bool} (ha : Names 
       exact ⟨Or.inr (Or.inr ⟨q, _, rfl, rfl, hm, add_says h hs⟩), trivial⟩
   · exact ha
 
+/-- The number with these 32 bits is a whole one, and has them. -/
+theorem ofWord_int {w : Nat} (h : w < 4294967296) :
+    ∃ i, (Prim.ofWord w).int = some i ∧ isInt32 i = true ∧ bits32 i = w := by
+  refine ⟨if w < 2147483648 then (w : Int) else (w : Int) - 4294967296, ?_, ?_, ?_⟩
+  · simp only [Prim.int, Prim.ofWord, ite_true, Int.toInt?_repr, Option.filter_some]
+    rw [ite_eq_left]
+    simp only [decide_eq_true_eq]
+    split <;> omega
+  · simp only [isInt32, Bool.and_eq_true, decide_eq_true_eq]
+    split <;> omega
+  · simp only [bits32]
+    split <;> omega
+
+theorem ofWord_says {w : Nat} (h : w < 4294967296) : (Prim.ofWord w).word = w ∧ (Prim.ofWord w).says .whole = true := by
+  obtain ⟨i, hi, h32, hw⟩ := ofWord_int h
+  exact ⟨by simp [Prim.word, hi, hw], by simp [Prim.says, hi, h32]⟩
+
 /-- What is known of the bits of a value's name is so of whatever an operator makes of the value. -/
 theorem word_names {a : AVal} {v : Value} {w : Nat} (ha : Names c a v) (h : v.hasWord w) : w &&& a.word.1 = a.word.2 := by
   obtain ⟨⟨hv, _⟩ | ⟨q, hv, hc⟩ | ⟨q, ts, hv, hc, hm, hs⟩, _⟩ := ha
@@ -635,18 +659,34 @@ theorem bitsOk_in {op : Bitwise} {S T D : List AVal} {v w : Value} {q : Prim} (h
   obtain ⟨a, ha, hna⟩ := hv
   obtain ⟨b, hb, hnb⟩ := hw
   obtain ⟨hn, hbig⟩ := h a ha b hb
-  rcases hq with ⟨hm, m, n, h1, h2, hq⟩ | ⟨h1, h2, hq⟩
+  rcases hq with ⟨hm, m, n, h1, h2, hlt, hq⟩ | ⟨h1, h2, hq⟩
   · rcases hn with hn | hn
     · exact ⟨_, hn, names_prim hm⟩
     refine In.sub ⟨_, List.mem_singleton_self _, ?_⟩ hn
+    have hk := known_of op (word_names hna h1) (word_names hnb h2)
+    obtain ⟨hw, h32⟩ := ofWord_says hlt
+    subst hq
     simp only [AVal.bitwise]
     split
-    · exact names_prim hm
-    · refine ⟨Or.inr (Or.inr ⟨q, _, rfl, rfl, hm, ?_⟩), trivial⟩
-      intro u hu
-      rw [List.mem_singleton.mp hu]
-      simp only [Prim.says, hq, decide_eq_true_eq]
-      exact known_of op (word_names hna h1) (word_names hnb h2)
+    · -- (all of its bits are known)
+      rename_i hz
+      rw [hz] at hk
+      have : (4294967295 : Nat) = 2 ^ 32 - 1 := by decide
+      rw [this, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)] at hk
+      rw [← hk]
+      exact ⟨Or.inr (Or.inl ⟨_, rfl, rfl⟩), trivial⟩
+    · split
+      · refine ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl, hm, ?_⟩), trivial⟩
+        intro u hu
+        rw [List.mem_singleton.mp hu]
+        exact h32
+      · refine ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl, hm, ?_⟩), trivial⟩
+        intro u hu
+        rcases List.mem_cons.mp hu with rfl | hu
+        · simp only [Prim.says, hw, decide_eq_true_eq]
+          exact hk
+        · rw [List.mem_singleton.mp hu]
+          exact h32
   · rcases hbig with hbig | hbig
     · exact ⟨_, hbig, names_prim hq⟩
     · rw [hna.sort, hnb.sort, h1, h2] at hbig; cases hbig
@@ -5917,6 +5957,20 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       · cases v <;> simp [Cert.name] at hnm
       · cases hne; exact ⟨hq', hns⟩
       · cases hnm
+    | like ts =>
+      simp only [hty] at hs ⊢
+      cases a <;> simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.any_eq_true, Bool.false_eq_true] at hs
+      · rcases hnv.1 with ⟨hnm, _⟩ | ⟨q', hq', hne⟩ | ⟨_, _, _, hnm, _⟩
+        · cases v <;> simp [Cert.name] at hnm
+        · cases hne; exact ⟨_, hq', hs.1, fun t ht => answer_says (hs.2 t ht)⟩
+        · cases hnm
+      · rcases hnv.1 with ⟨hnm, _⟩ | ⟨_, _, hne⟩ | ⟨q', us, hq', hnm, hm, hu⟩
+        · cases v <;> simp [Cert.name] at hnm
+        · cases hne
+        · cases hnm
+          refine ⟨_, hq', made_kind hm, fun t ht => ?_⟩
+          obtain ⟨u, hu', hi⟩ := hs t ht
+          exact implies_says hi (hu u hu')
     | cls cs _ =>
       simp only [hty] at hs ⊢
       cases a <;> simp only [Bool.false_eq_true] at hs

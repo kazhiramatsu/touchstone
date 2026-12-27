@@ -48,6 +48,7 @@ def agree : Answer → Answer → Bool
   | (.bits m i, true), (.bits n j, true) => decide (i &&& n = j &&& m)
   | (.bits m i, true), (.bits n j, false) | (.bits n j, false), (.bits m i, true) => !(decide (m &&& n = n) && decide (i &&& n = j))
   | (.least m, true), (.least n, false) | (.least n, false), (.least m, true) => decide (m < n)
+  | (.whole, a), (.whole, b) => a == b
   | _, _ => true
 
 /-- Does a number that gives the first answer give the second? -/
@@ -110,8 +111,8 @@ def whole : AVal → AVal
 
 def mayNumber (a : AVal) (t : Numeric) (truth : Bool) : Bool :=
   match a with
-  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ => !truth
-  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth
+  | undef => match t with | .bits _ is => decide (is = 0) == truth | .least _ | .whole => !truth
+  | null => match t with | .bits _ is => decide (is = 0) == truth | .least n => decide (n ≤ 0) == truth | .whole => !truth
   | const q => (q.answer t).getD truth == truth
   | like ts => ts.all (agree · (t, truth))
   | _ => true
@@ -164,10 +165,10 @@ def word : AVal → Nat × Nat
   | like ts => bitsIn ts
   | _ => (0, 0)
 
-/-- The number that comes of the two. -/
+/-- The number that comes of the two: that one where all of its bits are known. -/
 def bitwise (op : Bitwise) (a b : AVal) : AVal :=
   let z := op.known a.word b.word
-  if z.1 = 0 then .prim .num else .like [(.bits z.1 z.2, true)]
+  if z.1 = 4294967295 then .const (.ofWord z.2) else if z.1 = 0 then .like [(.whole, true)] else .like [(.bits z.1 z.2, true), (.whole, true)]
 
 /-- Does indexing array `a` by constant numeric index `j` definitely hit an initial element `k < len`? -/
 def arrHit (a j : AVal) : Option Key :=
@@ -1271,6 +1272,11 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .lit q =>
       match a with
       | .const r => r == q && q.kind != .sym
+      | _ => false
+  | .like ts =>
+      match a with
+      | .const q => q.kind == .num && ts.all fun t => q.answer t.1 == some t.2
+      | .like us => ts.all fun t => us.any (implies · t)
       | _ => false
   | .cls cs _ =>
       match a with

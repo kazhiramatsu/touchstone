@@ -161,6 +161,7 @@ function ir(r: Random): { program: Program; places: number } {
     ["obj", [["k", false, 5], ["m", true, 6]], null], ["obj", [], 5],
     ["union", [5, 1]], ["fn", 0, [5], null, 6], ["inter", [13, 14]],
     ...(classes ? Array.from({ length: classes }, (_, c): Ty => ["cls", [c]]) : []),
+    ["like", [[true, "bits", 6, 0], [true, "whole"]]], ["like", [[r.chance(0.5), "least", 1]]],
   ];
   const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), home, shapes: [[], [r.pick(KEYS)], [r.pick(KEYS), r.pick(KEYS)]], types };
   for (let c = 0; c < classes; c++) {
@@ -174,7 +175,7 @@ function ir(r: Random): { program: Program; places: number } {
     const q = (): number => (r.chance(0.75) ? f * per + r.below(per) : r.below(places)), qs = (): number[] => Array.from({ length: r.below(3) }, q), k = (): string => r.pick(KEYS);
     // (what a call hands over as an array, and where the rest of it goes, has to be one that the program makes)
     const list = f * per + r.below(per), given = (): Args => (r.chance(0.2) ? [qs(), list] : [qs()]), bag = f * per + r.below(per), small = (): number => r.below(3);
-    const numeric = (): Numeric => { const mask = 1 + r.below(7); return r.chance(0.5) ? ["least", r.below(4) - 1] : ["bits", mask, mask & r.below(8)]; };
+    const numeric = (): Numeric => { const mask = 1 + r.below(7); return r.chance(0.2) ? ["whole"] : r.chance(0.5) ? ["least", r.below(4) - 1] : ["bits", mask, mask & r.below(8)]; };
     const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["truthy"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], () => ["prop", k(), r.pick([["truthy"], ["arr"], ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], ["inst", q()]])]])();
     const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "5", "2.5", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : kind === "big" ? r.pick(["0", "1", "-1"]) : "s");
     const make = (): Instr => r.pick<() => Instr>([
