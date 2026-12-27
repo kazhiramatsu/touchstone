@@ -32,3 +32,6 @@ const marks = new Map<string, Fl>([["a", Fl.F0], ["b", Fl.F1], ["c", Fl.F2], ["d
 const kinds = new Uint16Array([3, 39, 40]), t1 = (kinds[1]! | 0) as Syn, t2: Syn = text(39) as Syn, t3 = text(0) as Syn | undefined, g1: Gap = text(21) as Gap;
 const no = [tries(() => (kinds[2]! | 0) as Syn), tries(() => text(-1) as Syn), tries(() => text(1.5) as Syn), tries(() => text("3") as Syn), tries(() => text(null) as Syn), tries(() => text(20) as Gap)];
 console.log(k, s1, s2, s3, s4, s5, s6, i1, above, o1, o2, o3, o4, o5, o6, f1, f2, t1, t2, t3, g1, no.join());
+// What is asked of a variable is known of the property that it has been read from.
+const ofPart = (a: { s: number }): Syn => { const { s } = a; if ((s | 0) === s && s >= Syn.A0 && s <= Syn.A39) { const s1: Syn = s; return s1; } return Syn.A0; };
+console.log(ofPart({ s: Number(text("5")) }), ofPart({ s: Number(text("0.5")) }));
