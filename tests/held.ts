@@ -64,7 +64,7 @@ export const told = (r: Result): string => r.goals.filter((g) => g.verdict === "
 
 /** What is wrong with the answer for the program whose casts are tests: those let through no more than the casts do, so what
  *  has been proved without them is proved with them; and it runs as the answer says. (`then`: what the program says itself of
- *  the casts that have to be tested, and of the goals that are open all the same.) */
+ *  the casts that have to be tested, and of the goals that are open all the same, or proved in part.) */
 function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: Shown | undefined, then: string | undefined): string[] {
   const seen = run?.tested;
   const t = checkSource(program, source, Infinity, { tested: true }), key = (res: Result, g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${formatTy(res.lowered.program, g.place.goal!, res.lowered.typeNames, res.lowered.copies)}`;
@@ -75,7 +75,7 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };
   const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined && !fields(g.place.goal!)) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !open.has(key(t, g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
-  const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
+  const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${of("in part") && `; in part: ${of("in part")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
   if (seen?.failed) return [...wrong, `with its casts as tests it does not run: ${seen.failed}`];
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
