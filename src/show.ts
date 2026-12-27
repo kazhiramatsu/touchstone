@@ -40,7 +40,7 @@ export function show(l: Lowered): string {
       case "shrink": return `shrink ${p(i[1])}`;
       case "define": return `${p(i[1])}.${i[2]} := ${p(i[3])}`;
       case "preset": return `${p(i[1])}.${i[2]} := ${p(i[3])} (the library's)`;
-      case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}`;
+      case "getter": case "setter": return `${p(i[1])}.${i[2]} ${i[0] === "getter" ? "from" : "to"} ${p(i[3])}${i[0] === "setter" && i[4] ? " (beside a getter)" : ""}`;
       case "getSuper": return `${p(i[1])} = ${p(i[3])}.${i[4]} this ${p(i[2])}`;
       case "index": return `${p(i[1])} = ${p(i[2])}[${p(i[3])}]${i[4] ? " (in bounds)" : ""}`;
       case "setIndex": return `${p(i[1])}[${p(i[2])}] = ${p(i[3])}`;

@@ -1660,7 +1660,8 @@ class Prover {
     // (what has accessors of its own)
     if (!bag(a)) return;
     for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, into(k)); }
-    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h)) this.put(into(k), this.flat[0]!);
+    // (what has a setter gives undefined to whoever copies it, unless a getter came with that)
+    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h) && (k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(into(k), this.flat[0]!);
   }
   /** The constructor that makes an instance of the class runs on it. */
   private construct(c: number, v: number, n: number, args: Args, from?: Holder, at?: Holder, found?: number): void {
@@ -1993,7 +1994,7 @@ class Prover {
       } return;
       case "getter": case "setter": for (const v of this.fresh(this.to(i[1]))) {
         if (isOutside(this.vals[v]!)) { this.goes(this.to(i[3])); continue; }
-        if (i[0] === "setter") this.markDeleted(v, i[2]);
+        if (i[0] === "setter" && !i[4]) this.markDeleted(v, i[2]);
         if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
         this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, this.turn((f) => (this.vals[f]![0] === "fn" ? f : -1), "function"));
       } return;

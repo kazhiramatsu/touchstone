@@ -886,7 +886,7 @@ MUTANTS = [
     ("`new.target` is undefined in a constructor", L, "        if (this.making === undefined && !made) return this.undef(e);\n", "        if (!made) return this.undef(e);\n"),
     ("`Reflect.construct` hands no arguments on", B, 'o.emit(["new", d, f, [], applied(o, list)]);', 'o.emit(["new", d, f, []]);'),
     ("`Reflect.construct` leaves out whose instance it makes", B, '    if (by === undefined) return true;\n    const theirs', '    if (o !== undefined) return true;\n    const theirs'),
-    ("the methods of an object have no `super`", L, "this.functionOf(p, undefined, d)], p);", "this.functionOf(p)], p);"),
+    ("the methods of an object have no `super`", L, "this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);", "this.itsOwn(p, d, key, this.functionOf(p), e.properties);"),
     ("`super` in an object finds nothing that all objects have", L, "this.emit(objectMembers.has(k) ? [\"get\", d, theirs, k] : [\"undef\", d], e);", "this.emit([\"undef\", d], e);"),
     ("`super` in an object finds something under every name", L, "if (theirs !== undefined) this.emit(objectMembers.has(k) ? [\"get\", d, theirs, k] : [\"undef\", d], e);", "if (theirs !== undefined && objectMembers.has(k)) this.emit([\"get\", d, theirs, k], e);"),
     ("`super.valueOf()` in an object gives nothing", L, 'all?.method(this.out(e), this.self, this.oneByOne(args, e)[0], d); return', 'if (k !== "valueOf") all?.method(this.out(e), this.self, this.oneByOne(args, e)[0], d); return'),
@@ -2431,6 +2431,17 @@ MUTANTS = [
     ("`Object.assign` makes properties where there is a setter", B, 'by = o.settable.size ? to : other;', 'by = other;'),
     ("a name that only the type of the first tells of is no name for `Object.assign`", B, '[to, ...from].flatMap((_, i) => o.told(i))', 'from.flatMap((_, i) => o.told(i + 1))'),
     ("a name that need not be there is not told of", L, 'k === undefined || k === "__proto__" || namesElement(k) ? [] : [k];\n    }))];', 'k === undefined || p.flags & ts.SymbolFlags.Optional || k === "__proto__" || namesElement(k) ? [] : [k];\n    }))];'),
+    ("a setter that is written beside a getter is said to stand alone", L, "this.besideGetter(p, k, all) ? [\"setter\", o, k, f, true] : [\"setter\", o, k, f], p);", "[\"setter\", o, k, f], p);"),
+    ("a setter alone is said to stand beside a getter", L, "this.besideGetter(p, k, all) ? [\"setter\", o, k, f, true] : [\"setter\", o, k, f], p);", "[\"setter\", o, k, f, true], p);"),
+    ("a getter is beside a setter whatever is spread between them", L, "[k, undefined].includes(q.name && this.nameOf(q.name))", "q.name ? [k, undefined].includes(this.nameOf(q.name)) : false"),
+    ("a getter is beside a setter whatever has a name that is worked out between them", L, "[k, undefined].includes(q.name && this.nameOf(q.name))", "q.name ? this.nameOf(q.name) === k : true"),
+    ("a getter of the instances is beside a setter of the class", L, "all.filter((q) => modified(q, K.StaticKeyword) === modified(p, K.StaticKeyword)), at", "[...all], at"),
+    ("a getter after a setter is not beside it", L, "[others.slice(0, at).reverse(), others.slice(at + 1)].some", "[others.slice(0, at).reverse()].some"),
+    ("a getter before a setter is not beside it", L, "[others.slice(0, at).reverse(), others.slice(at + 1)].some", "[others.slice(at + 1)].some"),
+    ("a setter that stands alone takes nothing away", P, "if (i[0] === \"setter\" && !i[4]) this.markDeleted(v, i[2]);", ""),
+    ("a setter that stands alone gives a copy nothing", P, "(k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(into(k), this.flat[0]!);", "false) this.put(into(k), this.flat[0]!);"),
+    ("a setter alone under any name gives a copy nothing", P, "(k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(", "(k === ANY_NAME ? false : this.isDeleted(u, k))) this.put("),
+    ("a setter that says that it is beside a getter loses that where its name is spelled anew", L, "return i[4] ? [\"setter\", i[1], spell(i[2]), i[3], true] : [\"setter\", i[1], spell(i[2]), i[3]];", "return [\"setter\", i[1], spell(i[2]), i[3]];"),
 ]
 
 

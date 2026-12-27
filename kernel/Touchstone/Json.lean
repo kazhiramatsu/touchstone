@@ -151,6 +151,7 @@ def instr (j : Json) : M Instr := do
   | [.str "preset", o, .str k, s] => pure (.preset (← nat o) k (← nat s))
   | [.str "getter", o, .str k, s] => pure (.getter (← nat o) k (← nat s))
   | [.str "setter", o, .str k, s] => pure (.setter (← nat o) k (← nat s))
+  | [.str "setter", o, .str k, s, .bool b] => pure (.setter (← nat o) k (← nat s) b)
   | [.str "getSuper", d, o, u, .str k] => pure (.getSuper (← nat d) (← nat o) (← nat u) k)
   | [.str "index", d, o, i] => pure (.index (← nat d) (← nat o) (← nat i) false)
   | [.str "index", d, o, i, .bool b] => pure (.index (← nat d) (← nat o) (← nat i) b)
@@ -410,7 +411,7 @@ def ofInstr : Instr → Json
   | .define o k s => row "define" [ofNat o, .str k, ofNat s]
   | .preset o k s => row "preset" [ofNat o, .str k, ofNat s]
   | .getter o k s => row "getter" [ofNat o, .str k, ofNat s]
-  | .setter o k s => row "setter" [ofNat o, .str k, ofNat s]
+  | .setter o k s b => row "setter" (if b then [ofNat o, .str k, ofNat s, .bool true] else [ofNat o, .str k, ofNat s])
   | .getSuper d o u k => row "getSuper" [ofNat d, ofNat o, ofNat u, .str k]
   | .index d o i b => row "index" (if b then [ofNat d, ofNat o, ofNat i, .bool true] else [ofNat d, ofNat o, ofNat i])
   | .setIndex o i s b => row "setIndex" (if b then [ofNat o, ofNat i, ofNat s, .bool true] else [ofNat o, ofNat i, ofNat s])

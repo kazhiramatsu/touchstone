@@ -301,6 +301,9 @@ def deletedOf (c : Cert) (a : AVal) : List (Option Key) := c.deleted.getD a []
 def isDeleted (c : Cert) (a : AVal) (k : Key) : Bool :=
   let ds := c.deletedOf a
   ds.contains none || ds.contains (some k)
+/-- May it be without a getter where it has a setter under the name? (`anyName`, `numbered`: under one of those that are meant.) -/
+def mayLackGetter (c : Cert) (a : AVal) (k : Key) : Bool :=
+  if k = anyName ∨ k = numbered then !(c.deletedOf a).isEmpty else c.isDeleted a k
 def isShrunk (c : Cert) (a : AVal) : Bool := c.shrunk.contains a
 
 /-- Whose place `q` is for the code of a context: its own, or that of one around it. -/
@@ -997,7 +1000,8 @@ def copiedOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
         | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (keptAt c t e.1)
         | none => true
     | _ => true) &&
-  (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&
+  (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || !c.mayLackGetter u e.1 ||
+    (keptAt c t e.1).contains .undef) &&
   (u.sort != .prim .str || (c.elemsOf t).contains (.prim .str)) &&
   (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&
   (u.sort != .nums || sub (c.comes p) (c.elemsOf t))
@@ -1129,8 +1133,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .preset o k s => (c.seen p x o).all fun a => a.sort.bag && sub (c.seen p x s) (c.fieldOf a k)
   | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.getterAt a k)
-  | .setter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
-      (!a.sort.bag || (c.deletedOf a).contains (some k) || (c.deletedOf a).contains none) &&
+  | .setter o k s beside => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else
+      (beside || !a.sort.bag || (c.deletedOf a).contains (some k) || (c.deletedOf a).contains none) &&
       accessorOn p a.sort k && sub ((c.seen p x s).filter isFn) (c.setterAt a k)
   | .getSuper d o u k => (c.seen p x u).all fun b => b.sort.upper && (c.seen p x o).all fun a => superOk p c x n b a k d
   | .index d o i inBounds =>
@@ -1475,7 +1479,7 @@ def Instr.reads : Instr → List PlaceId
   | .cls _ _ sup => sup.toList
   | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ | .protoOf _ s | .target _ s | .delete s _ | .shrink s | .elem _ s | .values _ s | .coerce s | .throw s => [s]
   | .assume _ s t _ => s :: t.reads
-  | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
+  | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s _ | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
   | .getSuper _ o u _ => [o, u]
   | .index _ o i _ => [o, i]
   | .setIndex o i s _ | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]

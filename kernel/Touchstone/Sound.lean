@@ -3387,12 +3387,25 @@ theorem assignOk_getter {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} {k : K
 
 /-- And where it has a setter of its own there is a property. -/
 theorem assignOk_setter {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} {k : Key} {g : AVal} (ht : t.sort.isObj = true)
-    (h : assignOk p c x n t u but = true) (hk : k ∉ but) (hg : g ∈ c.setterAt u k) : In c (c.fieldOf t k) .undef := by
+    (h : assignOk p c x n t u but = true) (hk : k ∉ but) (hg : g ∈ c.setterAt u k) (hd : c.isDeleted u k = true) :
+    In c (c.fieldOf t k) .undef := by
   have h := (assignOk_parts h).1
   simp only [copiedOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.contains_iff_mem, bne_iff_ne] at h
   obtain ⟨j, S, hS, _, hj⟩ := under_entry hg
-  exact kept_in ht hj ⟨_, (h.1.1.1.2 _ hS).resolve_left
-    (fun hb => hj.elim (fun hj => hk (hj ▸ hb.1.1)) (·.elim hb.1.2 (hb.2 ·.1))), names_undef⟩
+  have hl : c.mayLackGetter u j = true := by
+    have hne : (!(c.deletedOf u).isEmpty) = true := by
+      simp only [Cert.isDeleted, Bool.or_eq_true, List.contains_iff_mem] at hd
+      rcases hd with hd | hd <;> exact by simpa using List.ne_nil_of_mem hd
+    unfold Cert.mayLackGetter
+    split
+    · exact hne
+    · rename_i hn
+      rcases hj with rfl | hj | hj
+      · exact hd
+      · exact absurd (Or.inl hj) hn
+      · exact absurd (Or.inr hj.1) hn
+  exact kept_in ht hj ⟨_, ((h.1.1.1.2 _ hS).resolve_left (fun hb => hb.elim
+    (fun hb => hj.elim (fun hj => hk (hj ▸ hb.1.1)) (·.elim hb.1.2 (hb.2 ·.1))) (fun hb => by simp [hl] at hb))), names_undef⟩
 
 /-- The activation that an accepted call makes runs in the context that the call enters. -/
 theorem called {a e : Act} {n : Option Nat} {f : FnId} {v : Value} {args : Args} {d : Option PlaceId}
@@ -4127,7 +4140,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have h := this b hb
     have hno : b.sort.isOutside = false := by rw [hnb.sort]; exact bag_not_outside hbag
-    simp only [hno, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    simp only [hno, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', false_or] at h
     have h1 := h.1.1
     rw [hnb.sort, hbag, hnb.name (bag_ne_prim hbag)] at h1
     rcases h1 with (h1 | h1) | h1
@@ -5688,14 +5701,16 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hw := see hy ihw
     rw [Cert.ctx, ← hnu.whole] at hw
     exact into_obj hnb hv (hr _ _ hfe (by rw [hnb.sort]; exact hv) hw)
-  | assignSetter _ hin _ _ _ hk hv ihr iho ihs ihg =>
+  | assignSetter _ hin _ _ _ _ hd hk hv ihr iho ihs ihg ihd =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     obtain ⟨u, hu, hnu⟩ := see ihr ihs
     have hg := ihg.2.2
     rw [← hnu.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hg
-    exact into_obj hnb hv (assignOk_setter (by rw [hnb.sort]; exact hv) ((this b hb).2 u hu) hk hg)
+    have hdel := deleted_isDeleted ihd hd
+    rw [← hnu.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hdel
+    exact into_obj hnb hv (assignOk_setter (by rw [hnb.sort]; exact hv) ((this b hb).2 u hu) hk hg hdel)
   | assignChar _ hin _ _ hs _ hw hv ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this

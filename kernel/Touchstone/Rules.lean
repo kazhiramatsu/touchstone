@@ -481,7 +481,8 @@ inductive May (p : Program) : Fact → Prop where
   -- an array that may have been shrunk (`pop`, `shift`, `splice`, `.length = 0`) loses its initial-length guarantee without becoming sparse
   | deleteOwn {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
       v.sort.bag = true ∨ v.sort.isArr = true → May p (deleted v k)
-  | deleteSetter {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+  /-- (a property that was there has no value any more, but for one that a getter given with it gives) -/
+  | deleteSetter {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s false) → May p (p.holds a o v) →
       v.sort.bag = true → May p (deleted v (some k))
   | deleteAccessorIndex {a n o i s v} : May p (runs a) → p.instr a.fn n = some (.accessorIndex o i s false) →
       May p (p.holds a o v) → v.sort.bag = true → May p (deleted v none)
@@ -533,11 +534,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
   | getterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.getter o k s) → May p (p.holds a o v) →
       accessorOn p v.sort k = false → v.sort.isOutside = false → May p unknown
-  | setterMade {a n o k s v g e} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+  | setterMade {a n o k s b v g e} : May p (runs a) → p.instr a.fn n = some (.setter o k s b) → May p (p.holds a o v) →
       accessorOn p v.sort k = true → May p (p.holds a s (.fn g e)) → May p (hasSetter v k g e)
-  | setterOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+  | setterOut {a n o k s b v w} : May p (runs a) → p.instr a.fn n = some (.setter o k s b) → May p (p.holds a o v) →
       May p (p.holds a s w) → v.sort.isOutside = true → May p (gone w)
-  | setterUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s) → May p (p.holds a o v) →
+  | setterUnknown {a n o k s b v} : May p (runs a) → p.instr a.fn n = some (.setter o k s b) → May p (p.holds a o v) →
       accessorOn p v.sort k = false → v.sort.isOutside = false → May p unknown
   | getterOwn {o k g e} : May p (hasGetter o k g e) → May p (getter o k g e)
   | setterOwn {o k g e} : May p (hasSetter o k g e) → May p (setter o k g e)
@@ -866,10 +867,10 @@ inductive May (p : Program) : Fact → Prop where
   | assignGets {a n o s but v u k g e fn w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → May p (hasGetter u k g e) → k ∉ but → p.fns[g]? = some fn →
       May p (p.holds (.call a (some n) g e u) fn.ret w) → v.sort.isObj = true → May p (field v k w)
-  /-- a property that can only be stored is there as well, and undefined -/
-  | assignSetter {a n o s but v u k g e} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
-      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasSetter u k g e) → k ∉ but → v.sort.isObj = true →
-      May p (field v k .undef)
+  /-- a property that can only be stored is there as well, and undefined (where the setter came without a getter: `deleteSetter`) -/
+  | assignSetter {a n o s but v u k g e d} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
+      May p (p.holds a o v) → May p (p.holds a s u) → May p (hasSetter u k g e) → May p (deleted u d) →
+      (d = some k ∨ d = none) → k ∉ but → v.sort.isObj = true → May p (field v k .undef)
   | assignChar {a n o s but v u k w} : May p (runs a) → p.instr a.fn n = some (.assign o s but) →
       May p (p.holds a o v) → May p (p.holds a s u) → u.sort = .prim .str → isIndex k = true → w.anyOf .str = true →
       v.sort.isObj = true → May p (field v k w)

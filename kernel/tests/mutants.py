@@ -108,7 +108,7 @@ MUTANTS = [
     ('what an accessor gives in a spread is gone', '        | some fn => sub (c.seen p (c.enterAt x (some n) g i u.whole) fn.ret) (keptAt c t e.1)', '        | some _ => true'),
     ("behind a setter alone is the library's function", '  | .library => some (.undef :: .outside :: (heldOf', '  | .library => some (.outside :: (heldOf'),
     ("a spread runs no accessor", "    | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&\n", "    | .fn g i =>\n"),
-    ('what can only be stored is not there', '  (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || (keptAt c t e.1).contains .undef) &&', '  true &&'),
+    ('what can only be stored is not there', '  (c.settersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || !c.mayLackGetter u e.1 ||\n    (keptAt c t e.1).contains .undef) &&', '  true &&'),
     ("data from outside has no properties", '  (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&', '  true &&'),
     # (what comes with a type may have more than that tells of)
     ("what is copied under a number may stand under the numbers that the other object lists as well", ' else if k = Cert.numbered then cat (c.elemsOf t) (c.numberedOf t) else c.fieldOf t k', ' else c.fieldOf t k'),
@@ -307,7 +307,7 @@ MUTANTS = [
     ("nothing from outside is of a class that has gone out", '      a.sort.isOutside && (c.gone p).any (·.sort = e.sort)\n', '      false\n'),
     ("what something from outside is given has not gone out", 'if a.sort.isOutside then sub (c.seen p x s) (c.outs p) && (!a.sort.isTyped', 'if a.sort.isOutside then (!a.sort.isTyped'),
     ("a getter that something from outside is given has not gone out", '  | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else\n', '  | .getter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then true else\n'),
-    ("a setter that something from outside is given has not gone out", '  | .setter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else\n', '  | .setter o k s => (c.seen p x o).all fun a => if a.sort.isOutside then true else\n'),
+    ("a setter that something from outside is given has not gone out", '  | .setter o k s beside => (c.seen p x o).all fun a => if a.sort.isOutside then sub (c.seen p x s) (c.outs p) else\n', '  | .setter o k s beside => (c.seen p x o).all fun a => if a.sort.isOutside then true else\n'),
     ("what something from outside is given under a made name has not gone out", '  | .defineIndex o i s => (c.seen p x o).all fun a =>\n      (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) && (', '  | .defineIndex o i s => (c.seen p x o).all fun a =>\n      ('),
     ("an accessor that something from outside is given under a made name has not gone out", '  | .accessorIndex o i s get => (c.seen p x o).all fun a =>\n      (!a.sort.isOutside || sub (c.seen p x s) (c.outs p)) &&\n      (get || !a.sort.bag || (c.deletedOf a).contains none) && (c.seen p x i).all fun j => coercible c [j] &&', '  | .accessorIndex o i s get => (c.seen p x o).all fun a =>\n      (get || !a.sort.bag || (c.deletedOf a).contains none) && (c.seen p x i).all fun j => coercible c [j] &&'),
     ("what is stored on something from outside has not gone out", '  | .out => sub (c.seen p x s) (c.outs p)\n  | .typedStore', '  | .out => true\n  | .typedStore'),
@@ -434,6 +434,10 @@ MUTANTS = [
     ('storing an array element by key does not mark it sparse', '          | some ks => ks.all fun k => storeOk p c x n a k s && (!a.sort.isArr || !(namesElement k || k == "length") || (c.deletedOf a).contains none)', '          | some ks => ks.all fun k => storeOk p c x n a k s'),
     ('storing an array under any name does not mark it sparse', '    | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none', '    | .arr _ _ => takesAny c a (c.seen p x s)'),
     ('defining an array property by index does not mark it sparse', '      coercible c [j] && (!a.sort.isArr || (c.deletedOf a).contains none) &&', '      coercible c [j] &&'),
+    ('a setter alone leaves the getter where it was', '      (beside || !a.sort.bag || (c.deletedOf a).contains (some k) || (c.deletedOf a).contains none) &&\n', ''),
+    ('a setter alone is taken for one beside a getter where it is said', '      (beside || !a.sort.bag ||', '      (true || !a.sort.bag ||'),
+    ('a setter under any name that lacks a getter gives a copy nothing', '  if k = anyName ∨ k = numbered then !(c.deletedOf a).isEmpty else c.isDeleted a k', '  c.isDeleted a k'),
+    ('a setter that lacks a getter gives a copy nothing', '|| !c.mayLackGetter u e.1 ||', '|| !(e.1 == Cert.anyName) ||'),
 ]
 
 

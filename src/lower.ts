@@ -408,7 +408,8 @@ function spelled(i: Instr): Instr {
     case "delete": return ["delete", i[1], i[2] === null ? null : spell(i[2])];
     case "set": return ["set", i[1], spell(i[2]), i[3]];
     case "update": return ["update", i[1], i[2], spell(i[3]), i[4], i[5]];
-    case "define": case "preset": case "getter": case "setter": return [i[0], i[1], spell(i[2]), i[3]];
+    case "define": case "preset": case "getter": return [i[0], i[1], spell(i[2]), i[3]];
+    case "setter": return i[4] ? ["setter", i[1], spell(i[2]), i[3], true] : ["setter", i[1], spell(i[2]), i[3]];
     case "getSuper": return ["getSuper", i[1], i[2], i[3], spell(i[4])];
     case "callm": { const [op, d, o, k, ...args] = i; return [op, d, o, spell(k), ...args]; }
     case "callSuper": { const [op, d, o, c, k, ...args] = i; return [op, d, o, c, spell(k), ...args]; }
@@ -2090,7 +2091,7 @@ class Lowering {
         return;
       case "getter": case "setter":
         if (!is(i[2])) break;
-        this.write([i[0], others(i[1]), i[2], i[3]], node);
+        this.write(i[0] === "setter" && i[4] ? ["setter", others(i[1]), i[2], i[3], true] : [i[0], others(i[1]), i[2], i[3]], node);
         there(i[3], theirs(i[1]), this.commonAt(i[2])[i[0]]);
         return;
       case "delete": this.write(i[2] !== null && is(i[2]) ? ["delete", others(i[1]), i[2]] : i, node); return;
@@ -7786,7 +7787,7 @@ class Lowering {
       const f = this.temp(e);
       this.emit(["fn", f, this.libraryCode(MADE, 0, false, () => {})], e);
       this.emit(["getter", d, "callee", f], e);
-      this.emit(["setter", d, "callee", f], e);
+      this.emit(["setter", d, "callee", f, true], e);
     });
     return d;
   }
@@ -7887,9 +7888,21 @@ class Lowering {
       else if (ts.isShorthandPropertyAssignment(p)) {
         const q = this.identifier(p.name);
         this.emit(["define", d, key, q], p);
-      } else this.emit([ts.isMethodDeclaration(p) ? "define" : ts.isGetAccessor(p) ? "getter" : "setter", d, key, this.functionOf(p, undefined, d)], p);
+      } else this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);
     }
     return d;
+  }
+  /** The object gets the method or the accessor `p` of its own, one of those that are written there (`all`). */
+  private itsOwn(p: ts.MethodDeclaration | ts.AccessorDeclaration, o: number, k: string, f: number, all: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]): void {
+    this.emit(ts.isMethodDeclaration(p) ? ["define", o, k, f] : ts.isGetAccessor(p) ? ["getter", o, k, f] : this.besideGetter(p, k, all) ? ["setter", o, k, f, true] : ["setter", o, k, f], p);
+  }
+  /** Does a getter come with the setter? Not where something between the two may be given the name: a value that takes the place of the getter
+   *  leaves the setter without one. */
+  private besideGetter(p: ts.SetAccessorDeclaration, k: string, all: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]): boolean {
+    const others = all.filter((q) => modified(q, K.StaticKeyword) === modified(p, K.StaticKeyword)), at = others.indexOf(p);
+    // (one whose name is not known here may be of that name, too)
+    const next = (those: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]) => those.find((q) => [k, undefined].includes(q.name && this.nameOf(q.name)));
+    return [others.slice(0, at).reverse(), others.slice(at + 1)].some((those) => { const q = next(those); return q?.name !== undefined && ts.isGetAccessor(q) && this.nameOf(q.name) === k; });
   }
   /** The place of the function that a method or an accessor is, of an object (`home`) or of a class, there (`fixed`) of that
    *  itself and not of its instances. */
@@ -9845,7 +9858,7 @@ class Lowering {
       }
       this.take((m as ts.MethodDeclaration).questionToken);
       if (!m.body) { this.takeAll(m); continue; }
-      if (fixed) { this.emit([ts.isMethodDeclaration(m) ? "define" : ts.isGetAccessor(m) ? "getter" : "setter", d, k, this.functionOf(m, id)], m); continue; }
+      if (fixed) { this.itsOwn(m as ts.MethodDeclaration | ts.AccessorDeclaration, d, k, this.functionOf(m, id), n.members); continue; }
       const there = cls.members.findIndex(([name]) => name === spell(k)), old = cls.members[there], half = ts.isGetAccessor(m) ? 2 : 3;
       // (two of another kind are an error of the binder's)
       if (old && ts.isMethodDeclaration(m)) { this.refuse(m, "a method written twice"); continue; }
@@ -9882,7 +9895,7 @@ class Lowering {
       for (const m of n.members) if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword) && this.fnOf.has(m)) {
         const f = this.temp(m);
         this.emit(["fn", f, this.fnOf.get(m)!], m);
-        this.emit([ts.isMethodDeclaration(m) ? "define" : ts.isGetAccessor(m) ? "getter" : "setter", o, this.privateName(m.name)!, f], m);
+        this.itsOwn(m, o, this.privateName(m.name)!, f, n.members);
       }
     }
     for (const [c, q] of made.size ? made : [[id, d] as const]) {
