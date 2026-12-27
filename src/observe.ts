@@ -23,7 +23,7 @@ import { KNOWN_PATHS, STANDING, nodeCalls, oneName } from "./node.ts";
 import { position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
-import { answers, arrayKeeps, mayNumber, namesElement } from "./tables.ts";
+import { answers, arrayKeeps, namesElement, says } from "./tables.ts";
 import { javascript, nodes } from "./translations.ts";
 
 /** Something that is written in the text, by where it stands. */
@@ -569,7 +569,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
  *  holds of it; and the other way round.) */
 function among(v: Sight, vs: Sight[]): boolean {
   const same = (a: Sight): boolean => a.length === v.length && a.every((x, i) => x === v[i]);
-  if (v[0] === "const") return vs.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1] && (answers(a as AVal) ?? []).every(([b, ...t]) => mayNumber(v as AVal, t, b))));
+  if (v[0] === "const") return vs.some((a) => same(a) || (a[0] === "prim" && a[1] === v[1] && (answers(a as AVal) ?? []).every(([b, ...t]) => says(Number(v[2]), t) === b)));
   if (v[0] === "prim") return vs.some((a) => (a[0] === "prim" || a[0] === "const") && a[1] === v[1]);
   // (for the constructor of the class, which runs for it, it is an instance as any other)
   if (v[0] === "below") return vs.some((a) => a[0] === "outside" || (a[0] === "inst" && `${a[1]} `.startsWith(`${v[1]} `)));

@@ -1,4 +1,4 @@
-// open: 12:41, 13:41, 14:41, 15:41, 16:42, 17:42, 18:74, 24:68, 26:70, 30:86, 31:82, 35:119, 39:60, 40:62, 44:7, 44:13, 47:99, 47:99, 47:118, 47:118
+// open: 12:41, 13:41, 14:41, 15:41, 16:41, 17:42, 18:42, 19:74, 25:68, 27:70, 31:86, 32:82, 36:119, 40:60, 41:62, 45:7, 45:13, 48:99, 48:99, 48:118, 48:118
 // What an `if` or a declaration says of a length, with another operator in the same place, says something else or nothing.
 class A { n = 1; }
 const make = (k: number): A[] => { const all: A[] = []; for (let i = 0; i < k; i++) all.push(new A()); return all; };
@@ -10,6 +10,7 @@ const ways = (xs: A[]): string => {
   for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
     if (i + j < xs.length) out += xs[i + j].n;
     if (i - j < xs.length) try { out += xs[i - j].n; } catch { out += "-"; }
+    if (i - j < xs.length) try { out += xs[i + j].n; } catch { out += "-"; }
     if (i * j < xs.length) try { out += xs[i * j].n; } catch { out += "-"; }
     if (i + j < xs.length) try { out += xs[i - j].n; } catch { out += "-"; }
     if (i + 1 < xs.length) try { out += xs[i - 1].n + xs[i + 1].n; } catch { out += "-"; }

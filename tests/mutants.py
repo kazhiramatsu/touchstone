@@ -19,9 +19,10 @@ import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threadin
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts"
-# (Four places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
+# (Five places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
-#  `isSharedPrototype`, and that an array is not given a name of Node's a second time in `showThemselves`.)
+#  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
+#  `protoSafe`: what has another thing above it is an instance of what that is one of, which the effects ask.)
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -2114,7 +2115,6 @@ MUTANTS = [
     ('what takes a parameter apart is not looked at', L, 'for (const e of [p.initializer, ts.isIdentifier(p.name) ? undefined : p.name]) if (e && !this.harmless(e, stands(null))) whole = false;', 'for (const e of [p.initializer]) if (e && !this.harmless(e, stands(null))) whole = false;'),
     ('what is done with a thing on its way to the class above is not looked at', L, '(base.whole && handed !== undefined)', 'base.whole'),
     ('a parameter that is a property keeps nothing', L, 'if (params.has(p)) it.holding.add(k);', ''),
-    ('a thing keeps its prototype', L, 'if (this.relinks || this.proxies || this.strangers || this.userProto', 'if (this.proxies || this.strangers || this.userProto'),
     ('whatever a function begins with makes it strict', L, 'if (st.expression.text === "use strict") return true;', 'return true;'),
     ('what `&&=` assigns is there', L, 'gives = ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(bare(e.left))', 'gives = ts.isBinaryExpression(e) && ts.isIdentifier(bare(e.left))'),
     ('a `var` has its number from the beginning', L, 'n.initializer && ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.BlockScoped) !== 0) {\n        if (!(ts.isVariableStatement(n.parent.parent)', 'n.initializer && ts.isVariableDeclarationList(n.parent)) {\n        if (!(ts.isVariableStatement(n.parent.parent)'),

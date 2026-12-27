@@ -1,6 +1,6 @@
-// open: 27:74, 27:84, 27:101, 27:106, 27:134, 27:144, 28:62, 28:92, 28:123, 28:154, 28:186
-// in part: 22:7, 22:25, 22:39, 22:56, 22:102, 22:174, 27:7, 27:45, 27:50, 27:51, 28:25, 28:26
-// tested: 27:50, 27:51, 27:84, 27:106, 27:144, 28:25, 28:26, 28:62, 28:92, 28:123, 28:154, 28:186; in part: 22:7, 22:25, 22:39, 22:56, 22:102, 22:174, 27:7, 27:51, 28:26
+// open: 29:74, 29:84, 29:101, 29:106, 29:134, 29:144, 30:62, 30:92, 30:123, 30:154, 30:186
+// in part: 24:7, 24:25, 24:39, 24:56, 24:102, 24:174, 29:7, 29:45, 29:50, 29:51, 30:25, 30:26
+// tested: 29:50, 29:51, 29:84, 29:106, 29:144, 30:25, 30:26, 30:62, 30:92, 30:123, 30:154, 30:186; in part: 24:7, 24:25, 24:39, 24:56, 24:102, 24:174, 29:7, 29:51, 30:26
 // An enum with more members than a place holds one by one: it is asked for as the whole numbers from the first member to the last.
 const enum Syn {
   A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19,
@@ -18,12 +18,14 @@ const tries = (f: () => unknown): unknown => { try { return f(); } catch (e) { r
 const find = (word: string): Syn => (words.get(word) ?? Syn.A0) | 0;
 const k = find("b" + text(3)), s1: Syn = k | 0, s2: Syn = 0 | k, s3: Syn = k ^ 0, s4: Syn = k & -1, s5: Syn = -1 & k, s6: Syn = 0 ^ k;
 const inner = (k: Syn): Syn => (k >= Syn.A5 && k <= Syn.A20 ? k : Syn.A0), i1 = inner(k), above: Syn = k > Syn.A30 ? k : Syn.A30;
+// (a number of which nobody has said more than that it is one of them)
+const p = Number(text("7")); if ((p | 0) === p && p >= Syn.A0 && p <= Syn.A39) { const p1: Syn = p | 0, p2: Syn = p & -1; console.log(p1, p2); }
 // (these may be others)
 const o1: Syn = k | 64, o2: Syn = ~k, o3: Syn = k + 1, o4: Syn = 64 ^ k, part = Number(text("1.5")), o5: Syn = part >= 0 && part <= 39 ? part : Syn.A0, twenty: number = 20, o6: Gap = twenty;
 // (flags, of which none is known to be there: what is said of them is that they are whole, and have no other bits)
 const enum Fl { F0 = 1 << 0, F1 = 1 << 1, F2 = 1 << 2, F3 = 1 << 3, F4 = 1 << 4, F5 = 1 << 5, F6 = 1 << 6, F7 = 1 << 7, F8 = 1 << 8, F9 = 1 << 9, F10 = 1 << 10, F11 = 1 << 11 }
-const marks = new Map<string, Fl>([["a", Fl.F0], ["b", Fl.F1], ["c", Fl.F2], ["d", Fl.F3], ["e", Fl.F4], ["f", Fl.F5], ["g", Fl.F6], ["h", Fl.F7], ["i", Fl.F8], ["j", Fl.F9], ["k", Fl.F10], ["l", Fl.F11]]), f1: Fl = (marks.get("" + text("c")) ?? Fl.F0) | 0;
+const marks = new Map<string, Fl>([["a", Fl.F0], ["b", Fl.F1], ["c", Fl.F2], ["d", Fl.F3], ["e", Fl.F4], ["f", Fl.F5], ["g", Fl.F6], ["h", Fl.F7], ["i", Fl.F8], ["j", Fl.F9], ["k", Fl.F10], ["l", Fl.F11]]), f1: Fl = (marks.get("" + text("c")) ?? Fl.F0) | 0, f2: Fl = f1 | (marks.get("" + text("d")) ?? Fl.F0);
 // What comes from outside is tested by its first and its last member, or by each.
 const kinds = new Uint16Array([3, 39, 40]), t1 = (kinds[1]! | 0) as Syn, t2: Syn = text(39) as Syn, t3 = text(0) as Syn | undefined, g1: Gap = text(21) as Gap;
 const no = [tries(() => (kinds[2]! | 0) as Syn), tries(() => text(-1) as Syn), tries(() => text(1.5) as Syn), tries(() => text("3") as Syn), tries(() => text(null) as Syn), tries(() => text(20) as Gap)];
-console.log(k, s1, s2, s3, s4, s5, s6, i1, above, o1, o2, o3, o4, o5, o6, f1, t1, t2, t3, g1, no.join());
+console.log(k, s1, s2, s3, s4, s5, s6, i1, above, o1, o2, o3, o4, o5, o6, f1, f2, t1, t2, t3, g1, no.join());

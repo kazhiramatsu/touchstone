@@ -580,7 +580,8 @@ const same = (t: Answer, u: Answer): boolean => t.length === u.length && t.every
 /** The bits of `m` that the mask has. */
 const cut = (m: number, mask: number): number => (m & mask) >>> 0;
 const int = (a: AVal): number | undefined => (a[0] === "const" && a[1] === "num" && /^-?\d+$/.test(a[2]) && Number.isSafeInteger(Number(a[2])) ? Number(a[2]) : undefined);
-const says = (n: number, t: Numeric): boolean => (t[0] === "bits" ? cut(n, t[1]) === t[2] : t[0] === "least" ? n >= t[1] : (n | 0) === n);
+/** Does the number itself give the answer? */
+export const says = (n: number, t: Numeric): boolean => (t[0] === "bits" ? cut(n, t[1]) === t[2] : t[0] === "least" ? n >= t[1] : (n | 0) === n);
 /** May one number give both answers? */
 function agree(t: Answer, u: Answer): boolean {
   if (t[1] === "bits" && u[1] === "bits") {

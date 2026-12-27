@@ -851,7 +851,6 @@
  "a text with a property that it may lack has a brand": "rules/names_of_a_kind_of_text.ts",
  "a text's method by a name that nobody knows is given what the program made without a word": "rules/methods_named_like_a_functions.ts",
  "a thenable is not asked": "rules/async_generators.ts",
- "a thing keeps its prototype": "rules/an_index_from_another_prototype.ts",
  "a thing of the library's as a value is something from outside like any other": "refused/functions_that_do_more.ts",
  "a thing of the library's asks itself for nothing else": "rules/asked_for_something_else.ts",
  "a thing of the library's makes no text of what is stored there": "rules/stored_in_a_thing_of_the_library.ts",
