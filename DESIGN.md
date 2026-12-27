@@ -1707,7 +1707,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 
@@ -1716,6 +1716,16 @@ texts for index signatures (above), and two faults of the rewriting while it was
 defaults and behind `?.` (above), was found with programs written by hand, for none of these made such a form; now they do. The next
 four were found by `tests/snippets/`: a change of what is known between two places is to be run against that before anything else.
 `tests/unseen.ts` asks of the faults that a mutation run has left which of them given programs show.
+
+Which lines of `src/lower.ts` all of these reach is told by Node's own coverage (`NODE_V8_COVERAGE`). On 2026-12-27 `tests/narrowed.ts` got three
+more kinds of programs (`lengths`, `held`, `sent`) for what none had reached, and they found two more wrong answers and a program without one:
+
+- What `Math.min` gives was wrongly taken for a whole number, so with `const n = Math.min(xs.length - 1, x)` and x = 0.5 the element `xs[n]` was
+  proved to be there. It is no more than each argument, and whole only where each is (`isInt`, and `decLt` only of a variable that is the length less something).
+- Two calls that come to one store have each its own guard (`edgeGuard`: which of the methods of that name runs), and only the first was kept. Where that
+  one never runs, the store was wrongly left out. The guards are joined now (`orGuard`).
+- The prover takes the answer to a test of a property over from another step that has asked the same (`Refusal`), but that second step was not asked again when the property was
+  deleted later. The kernel refused the certificate, so nothing wrong was said, but nothing at all either.
 
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.

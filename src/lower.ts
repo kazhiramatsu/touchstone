@@ -189,6 +189,7 @@ type BoundKind =
   | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true }
   | { kind: "varMin"; varPlace: number; min: number }
   | { kind: "writeLe"; idx: number; idxUntil: number }
+  /** (a whole number, below the length: as an index it is one of the array's if it is not negative) */
   | { kind: "decLt"; varPlace: number; varUntil: number }
   | { kind: "copyOf"; src: ArrRef; srcUntil: number; dstPlace: number }
   | { kind: "lenLe"; other: ArrRef; otherUntil: number }
@@ -4946,7 +4947,7 @@ class Lowering {
           if (initSub.u !== undefined) {
             for (const parent of this.bounds) {
               if (parent.mayBeNaN || !this.boundLive(parent, initSub.leftEnd)) continue;
-              if ((parent.spec.kind === "le" || parent.spec.kind === "decLt") && parent.spec.varPlace === initSub.u || (parent.spec.kind === "lt" && parent.spec.idx === initSub.u && parent.spec.offsetVar === undefined)) {
+              if (((parent.spec.kind === "le" && parent.spec.isInt) || parent.spec.kind === "decLt") && parent.spec.varPlace === initSub.u || (parent.spec.kind === "lt" && parent.spec.idx === initSub.u && parent.spec.offsetVar === undefined)) {
                 const au = this.holds(parent.arr.base, tests, region);
                 if (au !== undefined) this.bounds.push({ arr: parent.arr, arrUntil: Math.min(parent.arrUntil, au), from: init.end, tests, region, parent, spec: { kind: "decLt", varPlace, varUntil: Infinity } });
               }
@@ -4964,7 +4965,7 @@ class Lowering {
           });
           if (allLe) {
             const au = this.holds(initLen.arr.base, tests, region);
-            if (au !== undefined) this.bounds.push({ arr: initLen.arr, arrUntil: au, from: initLen.at.end, tests, region, spec: { kind: "le", varPlace, varUntil: Infinity } });
+            if (au !== undefined) this.bounds.push({ arr: initLen.arr, arrUntil: au, from: initLen.at.end, tests, region, spec: { kind: "le", varPlace, varUntil: Infinity, isInt: true } });
             continue;
           }
         }
@@ -5000,10 +5001,11 @@ class Lowering {
         }
         return undefined;
       };
+      // (`exact`: the variable is `arg` itself. What `Math.min` gives may be another argument, and that need not be whole)
       const addFromArg = (arg: ts.Expression, exact: boolean): void => {
         const ls = parseLenSub(arg);
         if (ls) {
-          if (ls.minSub >= 1) addDecLt(ls.arr, ls.from);
+          if (ls.minSub >= 1 && exact) addDecLt(ls.arr, ls.from);
           else addLe(ls.arr, ls.from, undefined, exact ? true : undefined, exact && this.parseLenOf(bare(arg)) !== undefined ? true : undefined);
           return;
         }
@@ -5012,7 +5014,7 @@ class Lowering {
           const tLs = parseLenSub(ab.whenTrue), fLs = parseLenSub(ab.whenFalse);
           if (tLs && fLs && tLs.arr.key === fLs.arr.key) {
             const from = Math.max(tLs.from, fLs.from), minSub = Math.min(tLs.minSub, fLs.minSub);
-            if (minSub >= 1) addDecLt(tLs.arr, from);
+            if (minSub >= 1 && exact) addDecLt(tLs.arr, from);
             else addLe(tLs.arr, from, undefined, exact ? true : undefined);
             return;
           }
@@ -5123,7 +5125,7 @@ class Lowering {
         const nonNegs = this.computeNonNegInts(scope), limitDecl = this.declaredAt.get(limitPlace);
         const limitInfo = limitDecl ? nonNegs.get(limitDecl) : undefined;
         const mayBeNaN = limitInfo === undefined;
-        this.bounds.push({ arr, arrUntil: startParent ? Math.min(startParent.arrUntil, au) : au, from: f.pos, tests: [f], region: rest, ...(startParent ? { parent: startParent } : {}), guards: [...arrGuards, this.nonNumGuard(this.fn, limit, f), ...(limitInfo?.guards ?? [])], ...(limitInfo?.needsProtoSafe ? { needsProtoSafe: true } : {}), ...(mayBeNaN ? { mayBeNaN: true } : {}), spec: { kind: "le", varPlace: limitPlace, varUntil: vu } });
+        this.bounds.push({ arr, arrUntil: startParent ? Math.min(startParent.arrUntil, au) : au, from: f.pos, tests: [f], region: rest, ...(startParent ? { parent: startParent } : {}), guards: [...arrGuards, this.nonNumGuard(this.fn, limit, f), ...(limitInfo?.guards ?? [])], ...(limitInfo?.needsProtoSafe ? { needsProtoSafe: true } : {}), ...(mayBeNaN ? { mayBeNaN: true } : {}), spec: { kind: "le", varPlace: limitPlace, varUntil: vu, ...(mayBeNaN ? {} : { isInt: true, nonNeg: true }) } });
       }
     }
   }
@@ -5679,6 +5681,18 @@ class Lowering {
         const n = this.places[q1]!.node;
         place = this.place("", "value", n, undefined, 0);
         this.writing(0, () => this.emit(["assume", place!, s2, ["there", s1], true], n));
+      }
+      return place;
+    };
+  }
+  /** Something stands there if it does at one of the two. */
+  private orGuard(g1: Guard, g2: Guard): Guard {
+    let place: number | undefined;
+    return () => {
+      if (place === undefined) {
+        const qs = [g1, g2].map((g) => { const q = g(), h = this.places[q]!.home; return h === 0 ? q : this.shared(h, g); });
+        place = this.place("", "value", this.places[qs[0]!]!.node, undefined, 0);
+        this.writing(0, () => { for (const q of qs) this.emit(["copy", place!, q], this.places[q]!.node); });
       }
       return place;
     };
@@ -6387,6 +6401,27 @@ class Lowering {
     };
   }
   private readonly touchedAt = new Map<Touched, number>();
+  /** Gathers what is stored in what, each with the guard that says whether that call is made; of a name that is stored in many
+   *  things only the name is kept, in one of the other two. */
+  private gathering(names: Set<string>, guardedNames: { name: string; guard: Guard }[]): { add: (w: WriteSite) => void; all: Map<string, WriteSite> } {
+    const all = new Map<string, WriteSite>(), ofName = new Map<string, number>();
+    const add = (w: WriteSite): void => {
+      if (names.has(w.name)) return;
+      const k = `${w.name}|${w.target}|${w.fn}|${w.edgeGuard ? 1 : 0}`, same = all.get(k);
+      // (another call may come to the same store, and has a guard of its own)
+      if (same) { if (same.edgeGuard && w.edgeGuard && same.edgeGuard !== w.edgeGuard) all.set(k, { ...same, edgeGuard: this.orGuard(same.edgeGuard, w.edgeGuard) }); return; }
+      const cnt = (ofName.get(w.name) ?? 0) + 1;
+      if (cnt > 8 || all.size >= 48) {
+        if (w.edgeGuard) { guardedNames.push({ name: w.name, guard: w.edgeGuard }); return; }
+        names.add(w.name);
+        for (const [k, was] of all) if (was.name === w.name) all.delete(k);
+        return;
+      }
+      ofName.set(w.name, cnt);
+      all.set(k, w);
+    };
+    return { add, all };
+  }
   /** The same with all that the functions do which it calls (instantiating parameter-held callbacks at call sites). */
   private summary(e: Effect): Summary {
     const known = this.summaries.get(e);
@@ -6427,25 +6462,8 @@ class Lowering {
       activeFnKeys.add(rootKey);
       const met = new Set<string>([`${rootFn}|${envKey(rootEnv)}`]), fnGuardsAdded = new Set<number>();
       const nameSet = new Set<string>(), guardedNames: { name: string; guard: Guard }[] = [];
-      const writeMap = new Map<string, WriteSite>(), writeCountByName = new Map<string, number>();
+      const { add: addWrite, all: writeMap } = this.gathering(nameSet, guardedNames);
       const guardSet = new Set<Guard>(), touched = this.touching();
-      const addWrite = (w: WriteSite): void => {
-        if (nameSet.has(w.name)) return;
-        const wk = `${w.name}|${w.target}|${w.fn}|${w.edgeGuard ? 1 : 0}`;
-        if (writeMap.has(wk)) return;
-        const cnt = (writeCountByName.get(w.name) ?? 0) + 1;
-        if (cnt > 8 || writeMap.size >= 48) {
-          if (!w.edgeGuard) {
-            nameSet.add(w.name);
-            for (const [k, existing] of writeMap) if (existing.name === w.name) writeMap.delete(k);
-          } else {
-            guardedNames.push({ name: w.name, guard: w.edgeGuard });
-          }
-          return;
-        }
-        writeCountByName.set(w.name, cnt);
-        writeMap.set(wk, w);
-      };
       const visitFn = (f: number, env: ReadonlyMap<number, readonly number[] | undefined>, d: number): boolean => {
         if (!fnGuardsAdded.has(f)) {
           fnGuardsAdded.add(f);
@@ -6519,26 +6537,9 @@ class Lowering {
       if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };
       const nameSet = new Set<string>(eff.names);
       const guardedNames: { name: string; guard: Guard }[] = [];
-      const writeMap = new Map<string, WriteSite>(), writeCountByName = new Map<string, number>();
+      const { add: addWrite, all: writeMap } = this.gathering(nameSet, guardedNames);
       const guardSet = new Set<Guard>(), touched = this.touching();
       if (eff.paramCalls?.length && eff.paramFallback) guardSet.add(eff.paramFallback);
-      const addWrite = (w: WriteSite): void => {
-        if (nameSet.has(w.name)) return;
-        const wk = `${w.name}|${w.target}|${w.fn}|${w.edgeGuard ? 1 : 0}`;
-        if (writeMap.has(wk)) return;
-        const cnt = (writeCountByName.get(w.name) ?? 0) + 1;
-        if (cnt > 8 || writeMap.size >= 48) {
-          if (!w.edgeGuard) {
-            nameSet.add(w.name);
-            for (const [k, existing] of writeMap) if (existing.name === w.name) writeMap.delete(k);
-          } else {
-            guardedNames.push({ name: w.name, guard: w.edgeGuard });
-          }
-          return;
-        }
-        writeCountByName.set(w.name, cnt);
-        writeMap.set(wk, w);
-      };
       if (eff.writes) for (const w of eff.writes) addWrite(w);
       for (const g of eff.guards) guardSet.add(g);
       if (eff.theirs) guardSet.add(eff.theirs);

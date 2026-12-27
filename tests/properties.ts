@@ -129,8 +129,10 @@ function ofPrograms(seed: number): void {
     // (one of the two may just have had room to tell its calls apart, and the other not: then none are told apart in either. Nor
     //  where the types say which are, as they do when there was no room for the first way)
     const alike = (it: string, of: "seen" | "nodes"): string | undefined => {
-      const b = values(it), [x, y] = !b || (b.way === all.way && b.way !== 1) ? [all, b] : [values(plain, 0), values(it, 0)];
-      return x && y ? lacks(x, y, of, true) : "something has no rule";
+      const b = values(it), held = (x: Answer | undefined, y: Answer | undefined): string | undefined => (x && y ? lacks(x, y, of, true) : "something has no rule"), coarse = (): string | undefined => held(values(plain, 0), values(it, 0));
+      // (what a type asks is read once more, and how many calls are told apart depends on how much a function does: if the two are alike where
+      //  none are, that is all there is to it)
+      return !b || (b.way === all.way && b.way !== 1) ? held(all, b) && coarse() : coarse();
     };
     const e = alike(erased(text), "nodes");
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);

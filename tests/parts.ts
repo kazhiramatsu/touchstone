@@ -334,6 +334,9 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random programs know of an index"() { return wrongNarrowed("near"); },
   "what random programs do in another order"() { return wrongNarrowed("order"); },
   "what random objects have two steps down"() { return wrongNarrowed("deep"); },
+  "what random programs know of a length"() { return wrongNarrowed("lengths"); },
+  "what random accessors keep in another object"() { return wrongNarrowed("held"); },
+  "what random methods write that only the object chooses"() { return wrongNarrowed("sent"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },
   "array-returning helper split"() {

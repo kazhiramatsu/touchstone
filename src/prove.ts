@@ -101,7 +101,7 @@ interface Way {
 }
 /** A test has not let the value through: nor does it while all that it has looked at together holds as many values as it did, and,
  *  where it lacked something that a prototype may get, no prototype has got anything for the first time (`woken`). */
-interface Refusal { v: number; on: Holder[]; many: number; lacks: boolean; woken: number }
+interface Refusal { v: number; on: Holder[]; born: number[]; many: number; lacks: boolean; woken: number }
 /** What a step has asked of values, of how many it has, and those of them that have not come through. */
 interface Asked { ask: number; done: number; refused: Refusal[] }
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 32, typed: true, room: 40_000_000 },
@@ -1320,23 +1320,24 @@ class Prover {
 
   // ----- what the operations do -----
 
+  /** The step begins anew when the object loses something that it was born with. */
+  private losing(v: number): void {
+    let ws = this.bornWaiters.get(v);
+    if (!ws) this.bornWaiters.set(v, (ws = new Set()));
+    ws.add(this.now);
+    if (this.refusal) { this.refusal.lacks = true; this.refusal.born.push(v); }
+  }
   /** Has this born property possibly been deleted, replaced by a setter, or escaped? */
   private isDeleted(v: number, k: string): boolean {
     const ds = this.deleted.get(v);
     if (ds && (ds.has(null) || ds.has(k))) return true;
-    let ws = this.bornWaiters.get(v);
-    if (!ws) this.bornWaiters.set(v, (ws = new Set()));
-    ws.add(this.now);
-    if (this.refusal) this.refusal.lacks = true;
+    this.losing(v);
     return false;
   }
   private isSparse(v: number): boolean {
     const ds = this.deleted.get(v);
     if (ds && ds.size > 0) return true;
-    let ws = this.bornWaiters.get(v);
-    if (!ws) this.bornWaiters.set(v, (ws = new Set()));
-    ws.add(this.now);
-    if (this.refusal) this.refusal.lacks = true;
+    this.losing(v);
     return false;
   }
   private markDeleted(v: number, k: string | null): void {
@@ -1355,10 +1356,7 @@ class Prover {
   }
   private isShrunk(v: number): boolean {
     if (this.values.has(this.shrunk, v) || this.deleted.get(v)?.has(null)) return true;
-    let ws = this.bornWaiters.get(v);
-    if (!ws) this.bornWaiters.set(v, (ws = new Set()));
-    ws.add(this.now);
-    if (this.refusal) this.refusal.lacks = true;
+    this.losing(v);
     return false;
   }
   private markShrunk(v: number): void {
@@ -1751,8 +1749,8 @@ class Prover {
     if (ask !== 0 && this.passed.has(ask, v)) { this.put(d, v, s); return undefined; }
     let of = this.refusals.get(ask);
     const known = of?.get(v);
-    if (known && this.stands(known)) { for (const h of known.on) this.reads(h); if (known.lacks) this.lacks(); return known; }
-    const r = this.refusal = { v, on: [], many: 0, lacks: false, woken: this.woken }, may = this.passes(v, t, truth, es);
+    if (known && this.stands(known)) { for (const h of known.on) this.reads(h); for (const o of known.born) this.losing(o); if (known.lacks) this.lacks(); return known; }
+    const r = this.refusal = { v, on: [], born: [], many: 0, lacks: false, woken: this.woken }, may = this.passes(v, t, truth, es);
     this.refusal = undefined;
     if (may) { if (ask !== 0) this.passed.add(ask, v); this.put(d, v, s); return undefined; }
     if (ask !== 0) { if (!of) this.refusals.set(ask, (of = new Map())); of.set(v, r); }
