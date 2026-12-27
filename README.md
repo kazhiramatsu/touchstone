@@ -111,9 +111,10 @@ A large program has casts that nothing can show to hold. With this option touchs
 of the program if `x as A`, with a class A, throws a `TypeError` where x is no A, and not null or undefined, and (outside
 `--classes`) if `x!` throws a `TypeError` where x is null or undefined? Then a wrong value ends there
 and spoils no place after it. The casts and non-null assertions that can throw are listed, and the others are proved like everything else. The same
-goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. The exit
-status counts these as no open goals. The cast test is `instanceof`, which a prototype can deceive: a cast that lets through what
-was made with `Object.create(A.prototype)` is open.
+goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. Outside
+`--classes` a cast to an enum of numbers is a test as well: `JSON.parse(text) as Kind` throws where it is none of the members, or,
+for flags, where it has a bit that no member has. The exit status counts these as no open goals. The test for a class is
+`instanceof`, which a prototype can deceive: a cast that lets through what was made with `Object.create(A.prototype)` is open.
 
 `--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, `$isA` gives back what it is given or
 throws, and a tested `x!` becomes `(x ?? $isNonNull())!`, where `$isNonNull` throws the engine's `TypeError` without

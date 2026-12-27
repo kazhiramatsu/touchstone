@@ -136,6 +136,13 @@ export function withTests(r: Result): Written {
   const tests = new Map<string, string>(), put: { at: number; kind: 0 | 1 | 2; start: number; end: number; outerEnd: number; text: string; semi?: boolean }[] = [];
   const without: Written["without"] = [];
   let many = 0;
+  const around = (cast: ts.Node, of: ts.Expression, f: string): void => {
+    const start = of.getStart(file);
+    put.push({ at: start, kind: 2, start, end: of.end, outerEnd: cast.end, text: `${f}(` }, { at: of.end, kind: 0, start, end: of.end, outerEnd: cast.end, text: ")" });
+    many++;
+  };
+  // (a test throws the library's TypeError, by its name)
+  const itsName = (): void => { if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError"); };
   const one = (place: Place): void => {
     if (place.kind === "nonnull") {
       const nn = place.node as ts.NonNullExpression;
@@ -155,7 +162,23 @@ export function withTests(r: Result): Written {
     }
     // (the classes are asked for in the order of their numbers, which is that of the statements that make them: where an
     //  instance of one is asked for, those before it have been made)
-    const of = tested(place.node as ts.Expression, l), cls = place.goal !== undefined ? classGoals(l.program, place.goal) : undefined;
+    const of = tested(place.node as ts.Expression, l);
+    if (place.numbers) {
+      const { members, flags, undef, null: nil } = place.numbers, key = JSON.stringify(place.numbers), what = (l.typeNames.get(place.goal!) ?? "").match(/[A-Za-z_]\w*/g)?.filter((k) => k !== "undefined" && k !== "null").slice(0, 3) ?? ["Number"];
+      itsName();
+      let f = tests.get(key);
+      if (f === undefined) {
+        f = `${$}is${what.join("Or")}`;
+        while ([...tests.values()].includes(f)) f += "_";
+        tests.set(key, f);
+        const asked = [...(undef ? ["x === undefined"] : []), ...(nil ? ["x === null"] : []), ...members.map((k) => `x === ${k}`), ...flags.map((b) => `typeof x === "number" && (x | 0) === x && (x & ${~b}) === 0`)];
+        const text = `function ${f}<T>(x: T | {} | undefined | null): T${undef ? " | undefined" : ""}${nil ? " | null" : ""} { if (${asked.join(" || ")}) return x as any; throw new TypeError("no ${what.join(" or ")}"); }`;
+        put.push({ at: file.end, kind: 1, start: file.end, end: file.end, outerEnd: file.end, text: `\n${text}\n` });
+      }
+      around(place.node, of, f);
+      return;
+    }
+    const cls = place.goal !== undefined ? classGoals(l.program, place.goal) : undefined;
     if (!cls) throw new NoPlace("its type is not a class");
     const goal = [...new Set(cls.filter((c) => !below(c, cls)).map((c) => l.copies.get(c) ?? c))], all = goal.map((c) => named(decls.get(c)));
     // (the function stands where all of them can be named, and has to be seen from here)
@@ -174,8 +197,7 @@ export function withTests(r: Result): Written {
     //  throws its TypeError there as well)
     const u = tyAcceptsNullish(l.program, place.goal!, "undef"), nu = tyAcceptsNullish(l.program, place.goal!, "null");
     const early = all.some((c) => !after(place.node, c, calls)), key = goal.join(" ") + (early ? " early" : "") + (u ? " u" : "") + (nu ? " n" : "");
-    // (the test throws the library's TypeError, by its name)
-    if (declared.has("TypeError") || assigned.has("TypeError")) throw new NoPlace("something else has the name TypeError");
+    itsName();
     let f = tests.get(key);
     if (f === undefined) {
       const names = all.map((c) => c.name);
@@ -193,9 +215,7 @@ export function withTests(r: Result): Written {
       const pos = inner ? inner.by.end : file.end;
       put.push({ at: pos, kind: 1, start: pos, end: pos, outerEnd: pos, text: `\n${text}\n` });
     }
-    const start = of.getStart(file);
-    put.push({ at: start, kind: 2, start, end: of.end, outerEnd: place.node.end, text: `${f}(` }, { at: of.end, kind: 0, start, end: of.end, outerEnd: place.node.end, text: ")" });
-    many++;
+    around(place.node, of, f);
   };
   for (const { verdict, place } of r.goals) if (verdict === "tested" || (verdict === "open" && isTest(place, l.program))) try { one(place); } catch (e) { if (!(e instanceof NoPlace)) throw e; without.push({ node: place.node, why: e.message }); }
   // closes before standalone defs before opens; among closes inner first; among opens outer first

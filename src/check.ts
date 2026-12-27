@@ -375,13 +375,15 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   let unlike: string | undefined;
   const results = goals.map(({ id, goal }, j): GoalResult => {
     const tid = goal[1], cls = classGoals(p, tid);
-    const here = proof.at(id), none = here.filter(({ id: vid }) => !proof.satisfies(vid, tid));
+    // (a cast to an enum that is a test asks for all that the type says)
+    const ns = places[id]!.numbers, exact = (ns && lowered.whole.get(tid)) ?? tid;
+    const here = proof.at(id), least = here.filter(({ id: vid }) => !proof.satisfies(vid, tid)), none = exact === tid ? least : here.filter(({ id: vid }) => !proof.satisfies(vid, exact));
     // (a cast that is a test throws what `instanceof` finds none of the classes in: a class's prototype has that of the class
     //  above, and the program may have made it the prototype of anything)
     const nonNull = places[id]!.kind === "nonnull";
-    const past = lowered.tested && isTest(places[id]!, p) ? (nonNull ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none) : none, all = past.length ? past : none;
-    if (verdict.proved[j] !== (none.length === 0)) unlike ??= position(places[id]!.node);
-    if (verdict.proved[j]) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
+    const past = lowered.tested && isTest(places[id]!, p) ? (nonNull || ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none) : none, all = past.length ? past : none;
+    if (verdict.proved[j] !== (least.length === 0) || (exact !== tid && verdict.proved[j] && wholly.has(id) !== (none.length === 0))) unlike ??= position(places[id]!.node);
+    if (verdict.proved[j] && (!none.length || !ns)) return { id, place: places[id]!, verdict: here.length === 0 ? "unreached" : !lowered.theirAsking.has(id) && lowered.whole.has(tid) && !wholly.has(id) ? "in part" : "proved", strays: [], others: 0, after: undefined };
     wrong.set(places[id]!, { id, all, values: new Set(all.map((s) => s.value.join(" "))) });
     // (several calls and several places may bring what has one name: one thing to say)
     const told: Stray[] = [], names = new Set<string>();
@@ -409,7 +411,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
 }
 
 /** Is it the place of a cast, a non-null assertion, or what a call gives for a T, where a program may test it? */
-export const isTest = (p: Place, prog?: Program): boolean => p.kind === "nonnull" || ((p.kind === "claim" || p.kind === "given") && (prog === undefined || (p.goal !== undefined && classGoals(prog, p.goal) !== undefined)));
+export const isTest = (p: Place, prog?: Program): boolean => p.kind === "nonnull" || ((p.kind === "claim" || p.kind === "given") && (prog === undefined || p.numbers !== undefined || (p.goal !== undefined && classGoals(prog, p.goal) !== undefined)));
 
 /** The nearest goal before on the value's way that does not let it through either. */
 function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {

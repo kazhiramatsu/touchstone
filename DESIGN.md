@@ -598,6 +598,12 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   write targets (`x! = v`, `x!++`, `[x!] = ...`, `delete a.b!`), `typeof`/`extends` operands, and callees (`a.b!()`, `` a.b!`t` ``,
   `super.m!()`, `new C!()`, where calling/constructing nullish already throws) — are excluded by the same shared `canTestNonNull`
   predicate in both lowering and `--write`, so the checked assumptions and emitted checks match identically.
+- **A cast to an enum of numbers is a test too** (2026-12-27, not under `--classes`): `numbersOf` says what comes through, which is
+  each member, or for flags every whole number of their bits, and undefined and null where the type has them. An enum with a member
+  that is worked out is none, for nobody has said which numbers those are. Such a cast asks for all that the type says, where a
+  goal of an enum is otherwise content with a number: `Number(text) as Kind` was proved in part and is now tested, and what comes
+  after it is proved. `--write` has it as `x === 0 || x === 1` and `typeof x === "number" && (x | 0) === x && (x & ~F) === 0`; for
+  that the lowering reads `(x | 0) === x` as what it says of x.
 - **That makes large programs possible.** A cast lets everything through, so one that cannot be shown to hold spoils all that
   comes after it, also where no value ever comes that should not: in tsc-ts everything came together until there was no
   room. With the tests the search ends by itself after ten seconds.

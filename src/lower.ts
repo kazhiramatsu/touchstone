@@ -29,7 +29,11 @@ export interface Place {
   goal: number | undefined;
   /** The function whose place it is: there is one in each call of it. */
   home: number;
+  /** Of a cast to an enum that is a test: what it lets through. */
+  numbers?: Numbers;
 }
+/** The members of an enum, and what is put together of flags (the bits that these have). */
+export interface Numbers { members: readonly string[]; flags: readonly number[]; undef: boolean; null: boolean }
 
 export interface Lowered {
   program: Program;
@@ -2591,7 +2595,23 @@ class Lowering {
     this.typeNames.set(id, name);
     this.looseBy.set(id, { all: exact, whole: false, name });
     this.looseEnums.add(id);
+    if (exactIds.length === members.length) this.members.set(id, flags ?? exactIds.map((i) => (this.types[i] as Extract<Ty, ["lit", ...unknown[]]>)[2]));
     return id;
+  }
+  /** Of each enum of which every member is known: these, or the bits of its flags. */
+  private readonly members = new Map<number, number | string[]>();
+  /** What a test at run time lets through for a type of enums, undefined and null. */
+  private numbersOf(goal: number): Numbers | undefined {
+    const members = new Set<string>(), flags: number[] = [];
+    let undef = false, nil = false;
+    const look = (id: number): boolean => {
+      const m = this.members.get(id), t = this.types[id]!;
+      if (typeof m === "number") flags.push(m); else if (m) for (const k of m) members.add(k);
+      else if (t[0] === "undef") undef = true; else if (t[0] === "null") nil = true;
+      else return t[0] === "union" && t[1].every(look);
+      return true;
+    };
+    return look(goal) && members.size + flags.length > 0 ? { members: [...members], flags, undef, null: nil } : undefined;
   }
   /** Does `tid` contain any loose numeric enum type (outside function signatures)? */
   private hasNumericEnum(tid: number): boolean {
@@ -3626,6 +3646,9 @@ class Lowering {
     if (op === K.AmpersandToken) { const m = masked(c); return m && said(m[0], ["bits", m[1], 0], !truth, false); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
+      // (`(x | 0) === x`)
+      const cut = (e: ts.Expression, x: ts.Expression): boolean => ts.isBinaryExpression(e) && e.operatorToken.kind === K.BarToken && this.constantOf(e.right) === 0 && ts.isIdentifier(bare(e.left)) && ts.isIdentifier(x) && this.symbol(bare(e.left) as ts.Identifier) === this.symbol(x);
+      if ((op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken) && (cut(l, r) || cut(r, l))) return said(cut(l, r) ? r : l, ["whole"], same === truth, false);
       const m = masked(l) ?? masked(r), n = this.constantOf(masked(l) ? r : l);
       return m && typeof n === "number" && (n | 0) === n ? said(m[0], ["bits", m[1], n >>> 0], same === truth, false) : undefined;
     }
@@ -6936,9 +6959,29 @@ class Lowering {
     }
     return q;
   }
+  /** All of these numbers. */
+  private placeOfNumbers(members: readonly string[], e: ts.Node): number {
+    const key = `= ${members.join(" ")}`;
+    let q = this.placesOfAny.get(key);
+    if (q === undefined) {
+      this.placesOfAny.set(key, q = this.place("", "value", e, undefined, 0));
+      this.writing(0, () => { for (const k of members) this.emit(["const", q!, "num", k], e); });
+    }
+    return q;
+  }
   /** What comes past a cast, if that is a test. */
   private passed(q: number, goal: number, e: ts.Node): number {
     if (!this.tested) return q;
+    const ns = this.places[q]!.numbers;
+    if (ns) {
+      const d = this.temp(e), only = (of: number, test: Test, to = this.temp(e)): number => { this.emit(["assume", to, of, test, true], e); return to; };
+      if (ns.members.length) only(q, ["same", this.placeOfNumbers(ns.members, e)], d);
+      // (that a text has these bits may be true as well)
+      for (const f of ns.flags) only(only(only(q, ["typeof", "number"]), ["value", "whole"]), ["value", "bits", ~f >>> 0, 0], d);
+      if (ns.undef) only(q, ["typeof", "undefined"], d);
+      if (ns.null) only(q, ["same", this.nullVal(e)], d);
+      return d;
+    }
     const cs = this.classGoalsOf(goal);
     if (!cs || !cs.length) return q;
     const d = this.temp(e);
@@ -7013,7 +7056,8 @@ class Lowering {
         const s = this.expr(c.expression), goal = this.goalOf(this.checker.getTypeFromTypeNode(c.type));
         if (this.lastCond && this.lastCond.node === c.expression) this.lastCond.node = e;
         if (goal === undefined) return s;
-        const d = this.claim(e, goal);
+        const d = this.claim(e, goal), numbers = this.tested && !this.onlyClasses ? this.numbersOf(goal) : undefined;
+        if (numbers) this.places[d] = { ...this.places[d]!, numbers };
         this.emit(["copy", d, s], e);
         this.claims.set(e, d);
         return this.passed(d, goal, e);
@@ -9813,8 +9857,17 @@ export function gives(f: ts.FunctionDeclaration): boolean {
   const x = f.parameters[0]?.name;
   if (!f.body || f.parameters.length !== 1 || !ts.isIdentifier(x!) || f.asteriskToken || f.modifiers) return false;
   const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; }, isX = (e: ts.Expression): boolean => { e = bare(e); return ts.isIdentifier(e) && e.text === x.text; };
+  const isNumber = (e: ts.Expression): boolean => ts.isNumericLiteral(e) || (ts.isPrefixUnaryExpression(e) && e.operator === K.MinusToken && ts.isNumericLiteral(e.operand));
+  // (what is asked of a number, once it is one: with anything else `|` and `&` may run code)
+  const ofBits = (e: ts.Expression): boolean => ts.isBinaryExpression(e) && (e.operatorToken.kind === K.AmpersandAmpersandToken ? ofBits(e.left) && bits(e.right)
+    : e.operatorToken.kind === K.EqualsEqualsEqualsToken && ts.isTypeOfExpression(e.left) && isX(e.left.expression) && ts.isStringLiteral(e.right) && e.right.text === "number");
+  const bits = (e: ts.Expression): boolean => {
+    if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.EqualsEqualsEqualsToken) return false;
+    const l = bare(e.left);
+    return ts.isBinaryExpression(l) && isX(l.left) && isNumber(l.right) && (l.operatorToken.kind === K.BarToken ? isX(e.right) : l.operatorToken.kind === K.AmpersandToken && isNumber(e.right));
+  };
   const asks = (e: ts.Expression): boolean => ts.isBinaryExpression(e) && (e.operatorToken.kind === K.BarBarToken ? asks(e.left) && asks(e.right)
-    : isX(e.left) && (e.operatorToken.kind === K.InstanceOfKeyword ? ts.isIdentifier(e.right) : e.operatorToken.kind === K.EqualsEqualsEqualsToken && (e.right.kind === K.NullKeyword || (ts.isIdentifier(e.right) && e.right.text === "undefined"))));
+    : ofBits(e) || isX(e.left) && (e.operatorToken.kind === K.InstanceOfKeyword ? ts.isIdentifier(e.right) : e.operatorToken.kind === K.EqualsEqualsEqualsToken && (isNumber(e.right) || e.right.kind === K.NullKeyword || (ts.isIdentifier(e.right) && e.right.text === "undefined"))));
   const fine = (s: ts.Statement): boolean => ts.isReturnStatement(s) ? s.expression !== undefined && isX(s.expression)
     : ts.isIfStatement(s) ? asks(s.expression) && !s.elseStatement && fine(s.thenStatement)
       : ts.isTryStatement(s) ? s.tryBlock.statements.every(fine) && s.catchClause?.block.statements.length === 0 && !s.finallyBlock

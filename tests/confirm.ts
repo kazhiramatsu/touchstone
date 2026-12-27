@@ -42,10 +42,15 @@ const functions = [
   IS_A.replace("if (x instanceof A) return x as any;", "try { if (x instanceof A) return x as any; } catch { } finally { return 1 as any; }"),
   NON.replace("while (true)", "while (false)"), NON.replace("null as any", "v as any"), NON.replace(").$", ")?.$"), NON.replace("(): never", "(x = f()): never"), NON.replace("while", "f(); while"),
 ];
+/** What asks for numbers and bits is one, and what is none for all that it looks like it. */
+const IS_E = IS_A.replace("x instanceof A", 'x === null || x === 0 || x === -2 || typeof x === "number" && (x | 0) === x && (x & -8) === 0');
+const noNumbers = [["typeof x", "typeof v"], ['"number"', '"object"'], ['typeof x === "number" && ', ""], [' && (x | 0) === x && ', ' || '], ["(x | 0) === x", "(x | v) === x"], ["(x | 0) === x", "(x | 0) === v"], ["(x | 0) === x", "(x | 0) === f()"], ["(x | 0)", "(v | 0)"],
+  ["(x | 0)", "(x + 0)"], ["(x & -8) === 0", "(x & -8) === v"], ["(x & -8)", "(v & -8)"], ["(x & -8)", "(x & v)"], ["=== -2", "=== -v"], ["=== -2", "== -2"], ["=== 0 || x", "=== v || x"], ["x === 0", "v === 0"]].map(([a, b]) => IS_E.replace(a!, b!));
 export function confirms(): string[] {
   const wrong: string[] = [];
+  if (why(P, `${P}\n${IS_E}\n`) !== undefined) wrong.push(`a test for numbers: ${why(P, `${P}\n${IS_E}\n`)}`);
   for (const [a, b, no] of texts) { const is = why(P + a, W + b); if (no ? is === undefined || !no.test(is) : is !== undefined) wrong.push(`${JSON.stringify(b)}: ${is}`); }
-  for (const f of functions) { const is = why(P, `${P}\n${f}\n`); if (!is || !/is no test/.test(is)) wrong.push(`${JSON.stringify(f)}: ${is}`); }
+  for (const f of [...functions, ...noNumbers]) { const is = why(P, `${P}\n${f}\n`); if (!is || !/is no test/.test(is)) wrong.push(`${JSON.stringify(f)}: ${is}`); }
   if (why(P, `${P}\n${IS_A}\n\n${IS_A}\n`) === undefined) wrong.push("a function that is there twice");
   if (why(P, `${P}\n/* */${IS_A}\n`) === undefined) wrong.push("something beside a function that has been added");
   if (why(P, `${P}(`) !== "it is no TypeScript") wrong.push("what cannot be read");

@@ -226,6 +226,7 @@ export function $T(at, cs, v) {
     throw new TypeError("what is said to stand here does not");
   }
   if (v === undefined ? cs.includes("undefined") : v === null ? cs.includes("null") : false) return v;
+  if (typeof v === "number") for (let i = 0; i < cs.length; i++) if (cs[i] === "= " + v || (cs[i].startsWith("& ") && (v | 0) === v && (v & +cs[i].slice(2)) === 0)) return v;
   for (let p = typeof v === "object" || typeof v === "function" ? proto(v) : null; p !== null; p = proto(p)) {
     const c = getOf(protos, p)?.split(" ")[0];
     for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;
@@ -467,6 +468,7 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   for (const [c, of] of l.copies) names.set(c, names.get(of)!);
   return new Map(l.places.flatMap((p): [ts.Node, string[]][] => {
     if (p.kind === "nonnull") return [[p.node, ["!"]]];
+    if (p.numbers) return [[p.node, [...p.numbers.members.map((k) => `= ${k}`), ...p.numbers.flags.map((f) => `& ${~f}`), ...(p.numbers.undef ? ["undefined"] : []), ...(p.numbers.null ? ["null"] : [])]]];
     const cs = (p.kind === "claim" || p.kind === "given") && p.goal !== undefined ? classGoals(l.program, p.goal) : undefined;
     if (!cs) return [];
     const allowed = classes.flatMap((k, c) => (cs.some((g) => isSub(c, g)) ? [names.get(c) ?? k.name] : []));
