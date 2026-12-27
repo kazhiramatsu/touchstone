@@ -1,10 +1,11 @@
 // How much of a large program is proved? tsc-ts is the compiler of TypeScript in TypeScript, of 180,000 lines.
 //
-//    node tests/large.ts DIR       (DIR holds https://github.com/kazhiramatsu/tsc-ts, as checks.yml has it)
+//    node tests/large.ts DIR       (DIR holds the branch `touchstone` of https://github.com/kazhiramatsu/tsc-ts, as checks.yml has it)
 //
 // It says how many goals have which answer, and of which types those are that are proved in part. What it had to say of that version is
-// written in large.json: with less that is proved, or more that is open, it fails.
-import { readFileSync, writeFileSync } from "node:fs";
+// written in large.json: with less that is proved, or more that is open, it fails. (That branch says more to the checker than tsc-ts
+// itself, in which for all its types so much comes together that there is no answer.)
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, type GoalResult } from "../src/check.ts";
 import { report } from "../src/report.ts";
@@ -13,22 +14,6 @@ const root = process.argv[2];
 if (root === undefined) { console.error("node tests/large.ts DIR"); process.exit(2); }
 // (its own main module begins threads, which are programs of their own: this one does without)
 const entry = join(root, "packages/tsc-ts/src/main.single.ts");
-writeFileSync(entry, `import { dirname } from 'node:path';
-import { runServer } from './api/server.js';
-import { markMemory, mark } from './compiler/timeline.js';
-import { runTsc, watching } from './drivers/node-system.js';
-import './drivers/lowering.js';
-
-const isNode = (): boolean => /(^|[/\\\\])node(\\.exe)?$/.test(process.execPath);
-const defaultLibraryPath = process.env.TSC_TS_LIB_DIR ?? dirname(isNode() ? (process.argv[1] ?? '.') : process.execPath);
-const args = process.argv.slice(2);
-const status = args[0] === '--api' ? runServer(args.slice(1), defaultLibraryPath) : runTsc(args, defaultLibraryPath);
-if (status !== watching) {
-  markMemory();
-  mark('exit');
-  process.exit(status);
-}
-`);
 
 const begin = performance.now(), r = check(entry, Infinity, { tested: true });
 console.log(`${Math.round((performance.now() - begin) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB`);
