@@ -802,7 +802,7 @@ MUTANTS = [
     ('`Reflect.deleteProperty` by another name deletes nothing', L, '      if (lib === "Reflect.deleteProperty") this.deleted.add(undefined);\n', ''),
     ("a class's name that a definition gives is not read where an instance is shown", L, '      if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && (k ?? "name") === "name" || lib === "Object.defineProperties") this.staticName = true;\n', ''),
     ("the symbols that a function by another name lists are not the iterator's", L, '        if (described) { this.describes = true; loose(undefined); }\n      }\n      this.symbolsListed(lib);\n', '        if (described) { this.describes = true; loose(undefined); }\n      }\n'),
-    ("what a getter of an instance's own gives is not asked for its field", L, '      this.emit(["copy", q, r], by);\n    }\n  }', '    }\n  }'),
+    ("what a getter of an instance's own gives is not asked for its field", L, '      this.emit(["copy", q, r], by);\n    }\n    for (const i of code', '    }\n    for (const i of code'),
     ("a function of Promise's as a value is called with the library's class for its this", L, '/Array\\.(from|of)$|^Promise\\./.test(path)', '/Array\\.(from|of)$/.test(path)'),
     ("Symbol has no iterator", T, 'new Set([...ownSymbols, "iterator"])', 'new Set([...ownSymbols])'),
     ("a declaration that takes its value apart runs nothing", U, 'declarations.every((d) => ts.isIdentifier(d.name) && (!d.initializer', 'declarations.every((d) => (!d.initializer'),
@@ -2356,7 +2356,7 @@ MUTANTS = [
     # (as a library)
     ("an array that is handed over has its methods from somewhere", L, "theirs = this.libraryMode ? written(arrayCalls) : undefined;", "theirs = undefined;"),
     ("what may be no array has an array's methods alone", L, '        this.emit(["copy", own, other], e);\n        o = own;\n', "        o = own;\n"),
-    ("of an intersection the first type that has the name says what stands there", L, '      if (!this.sharesNames(t)) {', '      if (true) {'),
+    ("of an intersection the first type that has the name says what stands there", L, '      if (this.merged > 1000 || !this.sharesNames(t)) {', '      if (true) {'),
     ("what is there under any name says what stands under each", L, '      && (t.types.some((u) => this.checker.getIndexInfosOfType(u).length) || t.types', '      && (t.types'),
     ("whoever calls the module calls nothing back that was not given to them", L, '...(this.libraryMode ? [this.callable] : [])', ''),
     ("what a caller hands over is another each time that it is read", L, '    if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);\n', ''),
@@ -2376,6 +2376,8 @@ MUTANTS = [
     ("what has not run behind a test changes a variable", L, 'this.mayChange(q) ? this.addEntrySkip(fe, sk) : fe', 'this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe'),
     ("a loop that assigns a variable begins with whatever it is", L, '} else if (!this.isKept(q) && this.assignments(q).some(', '} else if (this.assignments(q).some('),
     ("what is known of a variable that others may assign is forgotten at the next test", L, '      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);\n', '      } else if (this.isKept(q)) cur = q;\n'),
+    ('asking for a field calls its getter', L, '        if (this.onlyAsks.has(i)) return;\n', ''),
+    ('parentheses around a part of a pattern stand behind the assignment', L, '(steps(p) && p.operand === up)) ? p : up;', '(steps(p) && p.operand === up)) ? p : target;'),
     # (what a test says past a `?.`)
     ("where `x?.k` has given nothing there is an x all the same", L, 'return missing ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),
     ("where `x?.k` is undefined or null there is an x all the same", L, 'return truth ? out : this.linksOf(e, out);', 'return this.linksOf(e, out);'),

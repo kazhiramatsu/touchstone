@@ -486,12 +486,12 @@ function exportedFrom(d: ts.Node): ts.ModuleDeclaration | undefined {
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is it the pattern on the left of an assignment? */
 const isTakenApart = (e: ts.Node): boolean => ts.isArrayLiteralExpression(e) || ts.isObjectLiteralExpression(e);
-/** The assignment of which it is what is assigned to, or itself, as a part of a pattern. */
+/** The assignment of which it is what is assigned to, or itself with the parentheses around it, as a part of a pattern. */
 const assignEndOf = (target: ts.Node): ts.Node => {
   let up = target;
   while (up.parent && isAround(up.parent)) up = up.parent;
   const p = up.parent;
-  return p && ((ts.isBinaryExpression(p) && p.left === up && stores(p.operatorToken.kind)) || (steps(p) && p.operand === up)) ? p : target;
+  return p && ((ts.isBinaryExpression(p) && p.left === up && stores(p.operatorToken.kind)) || (steps(p) && p.operand === up)) ? p : up;
 };
 /** `x ??= v` and the like, which assign only what they have asked for. */
 const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind);
@@ -850,6 +850,8 @@ class Lowering {
   private keptCache = new Map<number, boolean>();
   /** The variables that others may assign of which something has been taken to be known somewhere. */
   private readonly kept = new Set<number>();
+  /** The instructions that only ask what a field holds, and may call a getter for it: nothing of that happens where the program runs. */
+  private readonly onlyAsks = new Set<Instr>();
   /** Condition split `{ t, f }` produced by lowering a boolean expression (`!`, `&&`, `||`, `?:`, `,`, parens). */
   private lastCond: { node: ts.Expression; t: FlowEnv | null; f: FlowEnv | null } | undefined;
   /** Outermost enclosing loop start position inside the active function (`-1` when not inside any loop). */
@@ -2789,6 +2791,8 @@ class Lowering {
   /** How many types stand inside of one another now, and how many of them inside of another one of the same declaration. */
   private typesUnder = 0;
   private typesAgain = 0;
+  /** So many intersections have been read as one type with the names of all their parts. */
+  private merged = 0;
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
   private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string }>();
@@ -2964,13 +2968,15 @@ class Lowering {
       const plain = t.types.filter((u) => u.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike)), wrapped = plain.map((u) => this.checker.getApparentType(u));
       if (plain.length && t.types.some((u) => u.flags & ts.TypeFlags.Object && this.checker.getPropertiesOfType(u).some((p) => !(p.flags & ts.SymbolFlags.Optional) && !wrapped.some((w) => this.checker.getPropertyOfType(w, p.name)))))
         return this.looseTy(t, this.types[this.interTy(plain.map((u) => this.lowerType(u)))]!);
-      if (!this.sharesNames(t)) {
+      // (a type can stand for a hundred thousand of them: from some on each is only what its parts are)
+      if (this.merged > 1000 || !this.sharesNames(t)) {
         const id = this.interTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));
         this.tsTypeIds.set(t, id);
         return id;
       }
       // (what stands under a name that several of them have is of all that they say of it: of `{ kind: string } & { kind: "c" }` that is "c".
       //  So it is one type with the names of all of them)
+      this.merged++;
       const slot = this.types.length, name = this.checker.typeToString(t);
       this.types.push(["any"]);
       this.tsTypeIds.set(t, slot);
@@ -6410,6 +6416,7 @@ class Lowering {
       const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false): void => { if (q !== undefined) push(asked, node, { q, read }); };
       const rare = new Map<ts.Node, Set<Rare>>(), rarely = (which: Rare, node: ts.Node): void => { rare.set(node, (rare.get(node) ?? new Set()).add(which)); };
       code.forEach((i, n) => {
+        if (this.onlyAsks.has(i)) return;
         const node = at[n]!, e = this.effect(i, node, f), to = instrTarget(i);
         if (e) all!.push(e);
         // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
@@ -9867,7 +9874,7 @@ class Lowering {
   /** Asks for what the object's own property holds, be it nothing. (What an accessor of the name gives is asked of that.)
    *  Without a name: for what it holds under any symbol. */
   private askField(name: string, by: ts.Declaration, goal: number, o: number, k: string | undefined, definite = false, hasAcc = k !== undefined && (this.accessors.has(k) || this.looseAccessors.has(k))): void {
-    const q = this.place(name, "field", by, goal);
+    const q = this.place(name, "field", by, goal), { code } = this.fns[this.fn]!, from = code.length;
     if (k !== undefined && !definite && !hasAcc) {
       this.emit(["get", q, o, k], by);
     } else {
@@ -9881,6 +9888,7 @@ class Lowering {
       this.emit(["call", r, g, o, []], by);
       this.emit(["copy", q, r], by);
     }
+    for (const i of code.slice(from)) this.onlyAsks.add(i);
   }
   /** Asks for what the class's fields hold: those that it writes, those that an interface of its name declares or inherits,
    *  and a base class's where they have another type here (`class Names extends Box<Name>`). What the base class has been

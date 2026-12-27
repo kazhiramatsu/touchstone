@@ -1751,6 +1751,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     name the variables that it assigns, `keptName`). So `function f() { if (!kept) return 0; return kept.v }` is proved, and is not with `reset()` in between.
     A property of such a variable (`kept.next`) is gone with either of the two. A `const` that holds what a property of it was says nothing of the variable later on.
     Round a loop that assigns the variable nothing is known but what is tested in it. `ofOthers` in `tests/narrowed.ts` holds it to random functions.
+    What the checker itself asks runs nothing: a field is also asked for what a getter would give that the library had put there, and since that
+    is a call in the rules, a field with a type wrongly counted as one that calls every getter of its name (`onlyAsks`).
   - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
     `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
     nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.
