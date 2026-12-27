@@ -235,7 +235,8 @@ program("for await", (m) => {
     "((n = 0): any => ({ [Symbol.asyncIterator]: () => ({ next: () => ({ then(ok: any): void { ok({ value: K, done: n++ > 1 }); } }) }), [Symbol.iterator]: () => [K].values() }))()", "{ [Symbol.asyncIterator]: K }", "{ [Symbol.asyncIterator]: null, [Symbol.iterator]: () => [K].values() }"])
     for (const end of ["console.log(typeof x);", "{ console.log(typeof x); break; }", "throw x;"]) m.line(`for await (const x of ${m.args([from])} as any) ${end}`);
 });
-program("the constants", (m) => { for (const c of libraryConstants.keys()) m.line(`console.log("${c}", typeof ${c}, ${c} === ${c});`); });
+// (`RegExp.$&` is no name that could be written so)
+program("the constants", (m) => { for (const c of libraryConstants.keys()) { const it = c.replace(/\.([^\w.]*[^\w.$][^\w.]*)$/, '["$1"]'); m.line(`console.log(${JSON.stringify(c)}, typeof ${it}, ${it} === ${it});`); } });
 
 // ----- Node's -----
 
