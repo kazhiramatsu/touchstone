@@ -2,7 +2,7 @@
 """Do the tests find a fault in what no proof covers: the lowering, and the way from the kernel's answer to the report?
 Each mutant is the checker with one fault; a program of tests/ has to show it.
 
-    python3 tests/mutants.py [-jN] [--random] [--shard I/N] [--by TEST] [NAME...]
+    python3 tests/mutants.py [-jN] [--random] [--shard I/N] [--by TEST] [--since COMMIT] [NAME...]
     python3 tests/mutants.py --take FILE...
                                                   (kernel/tests/mutants.py does the same for the kernel's proof)
 
@@ -11,6 +11,7 @@ Each mutant is the checker with one fault; a program of tests/ has to show it.
 the search for one begins there: that takes two seconds and not the whole of the tests.
 --by refused/prototypes.ts: those that this test has seen, for when it has been changed. (What is added to a test may hide what
 it saw: a step that a fault leaves out is taken after all for another line's sake.)
+--since general: those that are new since that commit, or say something else.
 --take: what the hosted run's shards have found out about that (`gh run download ID -p 'seen-*' -D DIR`) goes into the file.
 
 Works on copies. Exit status 1 when a fault goes unseen."""
@@ -1761,6 +1762,14 @@ MUTANTS = [
     ('declBounds uses loop body instead of whole for statement', L, 'this.declBounds(f.initializer, [f.initializer], [f]);', 'this.declBounds(f.initializer, [f.initializer], [f.statement]);'),
     ('element omits unsteady guards for property receiver', L, '      if (bound.arr.prop !== undefined) {\n        const baseExpr = (this.nonNullUnwrap(e.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;', '      if (false && bound.arr.prop !== undefined) {\n        const baseExpr = (this.nonNullUnwrap(e.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;'),
     ('settle bounded ignores property mutations', L, "changed = all.any || all.names.some((k) => props.includes(k));", "changed = all.any;"),
+    ("an array made of its length has no holes", B, '  o.emit(["putElem", d, hole]);\n  return true;', "  return true;"),
+    ("an array made of one thing does not have it", B, '  o.emit(["define", d, "0", one]);\n  o.emit(["putElem", d, hole]);', '  o.emit(["putElem", d, hole]);'),
+    ("a group that takes no part in a split gives a text", B, ' o.emit(["putElem", r, u]); } o.emit(["copy", d, r]); },', ' } o.emit(["copy", d, r]); },'),
+    ("a trap that is told a symbol stores nothing under it on an array", C, "  const told = p.fns.some(", "  const told = false && p.fns.some("),
+    ("an accessor stands under no name that is made as it runs", C, 'i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" ? i[2] : undefined;\n    return k', 'i[0] === "setIndex" || i[0] === "defineIndex" ? i[2] : undefined;\n    return k'),
+    ("an array is no name that is made of its elements", C, "|| isOutside(v))) || list(v) || (given && object(v))) ? [", "|| isOutside(v))) || (given && object(v))) ? ["),
+    ("an object is no name that its `toString` gives", C, "|| isOutside(v))) || list(v) || (given && object(v))) ? [", "|| isOutside(v))) || list(v)) ? ["),
+    ("a name that the library makes of a text is none that the program has", C, "holds(proof, k, (v) => (made && ((v[0]", "holds(proof, k, (v) => (false && ((v[0]"),
     ("a cast to an enum is no test", L, 'numbers = this.tested && !this.onlyClasses ? this.numbersOf(goal) : undefined;', 'numbers: Numbers | undefined = undefined;'),
     ("a test for an enum is one though a member is not known", L, "    if (exactIds.length === members.length) this.members.set(", "    this.members.set("),
     ("a test for an enum lets undefined through that it does not have", L, 'if (t[0] === "undef") undef = true; else', 'undef = true; if (t[0] === "undef") undef = true; else'),
@@ -2083,10 +2092,21 @@ MUTANTS = [
     ('whoever imports it stores nothing under any name', L, '        if (!isReadonly) this.emit(["setIndex", q, k, theirs(u, node)], node);\n', ''),
     ('a while loop that is left by a break has asked its question', L, 'if (![...ways(s.statement).keys()].some((k) => k.startsWith("break"))) {', 'if (true) {'),
 ]
+
+
+def before(commit):
+    """The faults that the file had in that commit."""
+    was = subprocess.run(["git", "show", f"{commit}:tests/mutants.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+    names = {}
+    exec(was[was.index("L, B, T"):was.index("\n]\n", was.index("MUTANTS = [")) + 3], names)
+    return set(names["MUTANTS"])
+
+
 args = [a for a in sys.argv[1:] if a != "--random"]
+old = before(args.pop(args.index("--since") + 1)) if "--since" in args else set()
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
 tests = [args.pop(n + 1) for n in reversed(range(len(args))) if args[n] == "--by"]
-wanted = [a for a in args if not a.startswith("-j") and a not in ("--shard", "--by")]
+wanted = [a for a in args if not a.startswith("-j") and a not in ("--shard", "--by", "--since")]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 random_only = "--random" in sys.argv
 # (tests/sparing.ts says why)
@@ -2115,7 +2135,7 @@ for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
         stale.append(name)
         print(f"{path} no longer has the text this fault changes: {name} ({sources[path].count(text)})", flush=True)
-    elif n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
+    elif (name, path, text, fault) not in old and n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
         todo.put((name, path, text, fault))
 
 

@@ -245,6 +245,9 @@ which may have programs that `~/dev/garnet`'s checkout, on another branch, has n
 red on one of them. The tests share their work among processes (`tests/share.ts`), and what a program has shown under Node is kept as long as
 it would be recorded in the same way (`tests/kept.ts`). So are the kernel's answers, by the kernel and all that it was sent.
 
+What has just been written is asked in a few minutes, beside the checks of a push and without ending them (`.github/workflows/try.yml`):
+`git push -f origin HEAD:try` runs the programs of the tests, the faults that are new since `general`, and tsc-ts.
+
 Before a version is called done, by hand: `gh workflow run mutation.yml -f since=COMMIT`, with the commit that was last looked
 at in this way. It takes hours, and leaves room for the checks of a push. A change to the text that no test notices
 either needs a test, or the code can go, or it is written down with its reason (`npx mutator accept KEY... --reason "..."`).

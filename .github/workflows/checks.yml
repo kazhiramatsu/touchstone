@@ -3,6 +3,7 @@
 name: checks
 on:
   push:
+    branches-ignore: [try]
     paths-ignore: ["**/*.md", "LICENSE"]
   workflow_dispatch:
 concurrency:

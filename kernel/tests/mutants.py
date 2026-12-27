@@ -2,7 +2,8 @@
 """Does the proof hold the kernel to the rules?  Each mutant is a fault a hand-written kernel could have (the first
 four are the ones that its first version did have): the kernel with the fault must not be provable.
 
-    python3 tests/mutants.py [-jN] [--shard I/N] [NAME...]   (-jN: N faults at a time; --shard 2/3: the second third)
+    python3 tests/mutants.py [-jN] [--shard I/N] [--since COMMIT] [NAME...]
+          (-jN: N faults at a time; --shard 2/3: the second third; --since: those that are new since that commit)
 
 Works on copies of the project; nothing here is changed. Exit status 1 when a faulty kernel is proved."""
 import pathlib, queue, shutil, subprocess, sys, tempfile, threading
@@ -408,9 +409,20 @@ MUTANTS = [
     ('storing an array under any name does not mark it sparse', '    | .arr _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none', '    | .arr _ => takesAny c a (c.seen p x s)'),
     ('defining an array property by index does not mark it sparse', '      coercible c [j] && (!a.sort.isArr || (c.deletedOf a).contains none) &&', '      coercible c [j] &&'),
 ]
+
+
+def before(commit):
+    """The faults that the file had in that commit."""
+    was = subprocess.run(["git", "show", f"{commit}:./tests/mutants.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+    names = {}
+    exec(was[was.index("K = "):was.index("\n]\n", was.index("MUTANTS = [")) + 3], names)
+    return set(names["MUTANTS"])
+
+
 args = sys.argv[1:]
+old = before(args.pop(args.index("--since") + 1)) if "--since" in args else set()
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
-wanted = [a for a in args if not a.startswith("-j") and a != "--shard"]
+wanted = [a for a in args if not a.startswith("-j") and a not in ("--shard", "--since")]
 jobs = max([int(a[2:]) for a in args if a.startswith("-j")], default=1)
 source = (HERE / K).read_text()
 todo, survived, stale = queue.Queue(), [], []
@@ -419,7 +431,7 @@ for n, (name, text, fault) in enumerate(MUTANTS):
     if source.count(text) != 1:
         stale.append(name)
         print(f"the kernel no longer has the text this mutant changes: {name}", flush=True)
-    elif n % shares == share - 1 and (not wanted or any(w in name for w in wanted)):
+    elif (name, text, fault) not in old and n % shares == share - 1 and (not wanted or any(w in name for w in wanted)):
         todo.put((name, text, fault))
 
 

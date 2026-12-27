@@ -1,0 +1,50 @@
+# What is new on the branch `try` since `general`, in a few minutes: every program with the checker, and the faults that have been
+# added. Whether anything else has changed is what checks.yml says:    git push -f origin HEAD:try
+name: try
+on:
+  push:
+    branches: [try]
+concurrency:
+  group: try
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  TOUCHSTONE_JOBS: 4
+  TOUCHSTONE_FRESH: 1
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the tests, run: "npx tsc -p . && node tests/run.ts" }
+          - { name: new faults in the checker, run: "python3 tests/mutants.py -j4 --since origin/general" }
+          - { name: new faults in the kernel, run: "python3 kernel/tests/mutants.py -j4 --since origin/general" }
+          - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - if: matrix.large
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: kazhiramatsu/tsc-ts, ref: 8c3ea9120920323977d3d05b3d428344f48e2687, path: tsc-ts, sparse-checkout: packages/tsc-ts/src }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: npm }
+      - run: npm ci
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.elan, key: "elan-${{ hashFiles('kernel/lean-toolchain') }}" }
+      - name: Lean
+        run: |
+          if [ ! -x ~/.elan/bin/lake ]; then
+            curl -sSfL -o elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz" | sha256sum -c
+            tar xzf elan.tar.gz && ./elan-init -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: cd kernel && lake build
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
