@@ -734,6 +734,7 @@ class Lowering {
   /** Does it name `bind`? Does it give something an accessor by a descriptor under a name that is worked out? */
   private binds = false;
   private describes = false;
+  private callableAt: number | undefined;
   private redefines = false;
   /** Has every descriptor of a length a `value`, as one can see? */
   private sized = true;
@@ -1192,6 +1193,7 @@ class Lowering {
       let at = held.get(t);
       if (at === undefined) this.writing(0, () => { held.set(t, at = this.temp(node)); use(at, t, node); });
       this.emit(["copy", at!, q], node);
+      this.emit(["copy", this.callable, q], node);
     };
     const called = (sig: ts.Signature, node: ts.Node, i: (d: number, args: number[], more: number | undefined, self: number) => Instr): void => {
       const { selfArg, args, more } = makeSigArgs(sig, node), d = this.temp(node), gives = sig.getReturnType(), goal = this.goalOf(gives);
@@ -1412,12 +1414,14 @@ class Lowering {
     }
     return this.nobodysAt;
   }
+  /** What whoever calls the module has got hold of without being given it: what is exported, and what that gives. */
+  private get callable(): number { return this.callableAt ??= this.place("", "value", this.file, undefined, 0); }
   /** What the program has made and the library, or code from outside, has got hold of: it may call that whenever it runs itself. (Where
    *  the program makes proxies all that they have got hold of: a proxy is something from outside too, and so may its target be.) */
   private get ours(): number {
     if (this.oursAt === undefined) {
       const n = this.file, all = this.oursAt = this.place("", "value", n, undefined, 0);
-      this.writing(0, () => { for (const q of [this.gone, this.keeps]) { const s = this.temp(n); this.emit(["assume", s, q, ["has", "toString"], true], n); this.emit(this.proxies ? ["copy", all, s] : ["assume", all, s, ["made", "outside"], false], n); } });
+      this.writing(0, () => { for (const q of [this.gone, this.keeps, ...(this.libraryMode ? [this.callable] : [])]) { const s = this.temp(n); this.emit(["assume", s, q, ["has", "toString"], true], n); this.emit(this.proxies ? ["copy", all, s] : ["assume", all, s, ["made", "outside"], false], n); } });
     }
     return this.oursAt;
   }

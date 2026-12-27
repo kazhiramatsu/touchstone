@@ -1290,7 +1290,7 @@ MUTANTS = [
     ("an accessor from outside of a thing of the program's is nobody's code", L, '          if (this.strangers) this.emit(["assume", s, q, ["has", GONE], true], node);\n', ''),
     ("what is called and asked for something calls nothing that the library keeps", L, '        if (called) this.emit(["copy", at, this.ours], node);\n', ''),
     ("all that has gone out is something to call", L, '    if (!asked.length) return () => this.ours;\n', '    if (!asked.length) return () => this.gone;\n'),
-    ("what code from outside has got hold of nobody else may call", L, 'for (const q of [this.gone, this.keeps]) { const s', 'for (const q of [this.keeps]) { const s'),
+    ("what code from outside has got hold of nobody else may call", L, 'for (const q of [this.gone, this.keeps, ', 'for (const q of [this.keeps, '),
     ("`instanceof` asks a proxy for nothing", L, '      for (const q of [l, r]) this.lookedInto(e, q);\n', ''),
     ("`instanceof` does not ask the class from outside", L, '      for (const q of [l, r]) this.lookedInto(e, q);\n', '      this.lookedInto(e, l);\n'),
     ("`in` asks a proxy for nothing", L, '      this.lookedInto(e, this.expr(e.right));\n', '      this.expr(e.right);\n'),
@@ -2360,6 +2360,7 @@ MUTANTS = [
     ("what may be no array has an array's methods alone", L, '        this.emit(["copy", own, other], e);\n        o = own;\n', "        o = own;\n"),
     ("of an intersection the first type that has the name says what stands there", L, '      if (!this.sharesNames(t)) {', '      if (true) {'),
     ("what is there under any name says what stands under each", L, '      && (t.types.some((u) => this.checker.getIndexInfosOfType(u).length) || t.types', '      && (t.types'),
+    ("whoever calls the module calls nothing back that was not given to them", L, '...(this.libraryMode ? [this.callable] : [])', ''),
 ]
 
 
