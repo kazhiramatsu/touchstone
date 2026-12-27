@@ -106,7 +106,7 @@ function ${name}(u: any, w: any): void { ${x} = u; const o = new ${C}(), d = new
 /** One of the ways in which it is known that an index is one of an array's, or that a store leaves no hole in it, with something else in between. */
 function ofNear(r: Random, name: string, site: (e: string) => string): string {
   const pick = picks(r), array = (): string => pick("xs", "xs", "ys", "zs");
-  const effect = (): string => pick(`${array()}.pop();`, `${array()}.pop();`, `${array()}.push(a());`, `${array()}.length = 0;`, `${array()} = make();`, `${pick("xs = ys;", "ys = xs;", "zs = xs;", "xs = zs;")}`, "i++;", "i--;", "i = u;", "i += 0.5;", "m--;", "m = u;", "f();", "f();", `${array()}.shift();`, `${array()}.splice(0, 1);`, `${array()}[${pick("i", "u", "m", "0", "i + 1", `${array()}.length`)}] = a();`,
+  const effect = (): string => pick(`${array()}.pop();`, `${array()}.pop();`, `${array()}.push(a());`, `${array()}.length = 0;`, `${array()} = make();`, `${pick("xs = ys;", "ys = xs;", "zs = xs;", "xs = zs;")}`, "i++;", "i--;", "i = u;", "i += 0.5;", "m--;", "m = u;", "f();", "f();", `cut(${array()});`, `cut(${array()});`, `${array()}.shift();`, `${array()}.splice(0, 1);`, `${array()}[${pick("i", "u", "m", "0", "i + 1", `${array()}.length`)}] = a();`,
     `${array()}.length = ${pick("m", "u", `${array()}.length - 1`, `${array()}.length + 1`)};`, `${array()}.length -= ${pick("1", "u", "-1")};`, `${array()}.length++;`, `delete ${array()}[0];`, `(${array()} as any)[c() ? "length" : "0"] = 1;`, `keep = ${array()};`, "keep.pop();", "keep.length = 5;", `for (i of [1, 7]) c();`, `[i] = [${pick("u", "m", "0")}];`, `for (${array()}[0] of [a()]) c();`, () => `if (c()) { ${effect()} }`, () => `for (const z of [1, 2]) { ${effect()} }`, () => `try { if (c()) throw 1; ${effect()} } catch { ${effect()} }`);
   // (most of the gaps stay empty, or nothing would be proved)
   const gap = (loop = false): string => (r.below(9) ? "" : loop && r.below(3) === 0 ? pick("if (c()) continue;", "if (c()) break;", "if (c()) return;", () => `if (c()) { ${effect()} ${pick("break;", "return;", "continue;")} }`) : effect());
@@ -125,7 +125,7 @@ function ofNear(r: Random, name: string, site: (e: string) => string): string {
     () => `{ const got: A[] = [a(), ${pick("a()", "...xs")}]; ${pick("keep = got;", "", "", "const g = (): void => { got.pop(); };", "out(got);")} ${E()} ${ask(`got[${pick("0", "1", "got.length - 1")}]`)} }`);
   return `function ${name}(u: any): void { "use strict"; const make = (): A[] => { const all: A[] = []; for (const k of [1, 2, 3]) if (c()) all.push(a()); return all; }; let xs = make(), ys = c() ? make() : xs.slice(), zs = make(), keep: any = [], i = 0, m = ${pick("xs.length", "ys.length", "2", "u")}, rounds = 0; const out = (z: any): void => { if (c()) z.pop(); }, p = xs.length ? xs[0] : a();
 function next(k: number): number { ${next()} }
-const more = (): boolean => rounds++ > 20, f = (): void => { ${pick("", "", effect, effect)} }; ${Array.from({ length: 3 }, one).join(" ")} void [m, i, keep, zs, ys, p, f, out, next]; }\n${name}(n());`;
+const more = (): boolean => rounds++ > 20, cut = (q: any): void => { ${pick("q.pop();", "q.length = 0;", "q.pop();", "q.splice(0, 1);", "keep.pop();", "q = q.slice(); q.pop();", "delete q[0];", "const all = [q, ys]; all[0].pop();")} }, f = (): void => { ${pick("", "", effect, effect)} }; ${Array.from({ length: 3 }, one).join(" ")} void [m, i, keep, zs, ys, p, f, cut, out, next]; }\n${name}(n());`;
 }
 
 /** One with several names for a few objects, whose `k` is a field or an accessor over one: what is stored through one name is there under
@@ -178,9 +178,27 @@ function ofOrder(r: Random, name: string, site: (e: string) => string): string {
 function ${name}(p: any, q: any): void { "use strict"; let x: any = ${pick("p", "a()")}; const s: any = ${made()}, z: any = ${pick(made, made, "s", () => `c() ? s : ${made()}`)}; ${pick("", "s.n = q;", "s.n = q;", "z.n = s;")} const loud = (o: any): boolean => { o.e = ${value()}; return true; }, swap = (): void => { ${x()} = ${value()}; }; ${list(0, 4)} }\n${name}(v(), v());`;
 }
 
+/** What hangs two steps below a name, where the first step is a field in one class and a getter in another; and what `??=` and the like give. */
+function ofDeep(r: Random, name: string, site: (e: string) => string): string {
+  const pick = picks(r), n = name.slice(1), F = `F${n}`, G = `G${n}`, last = `last${n}`, mixed = r.below(3) > 0, cls = (): string => (mixed ? pick(F, F, G) : F);
+  const value = (): string => pick("a()", "a()", "v()", "undefined"), it = (): string => pick("o", "o", "o", "p"), step = (): string => pick("w", "w", "w", "u"), deep = (o = it()): string => `${o}.${step()}.${pick("t", "t", "t", "s")}`;
+  const part = (): string => pick(`{ t: ${value()}, s: ${value()} }`, `{ t: ${value()}, s: ${value()} }`, `${it()}.w`, last), place = (): string => pick("x", "x", "y", deep, deep);
+  const sets = (): string => pick(() => `${deep()} = ${value()}`, () => `${deep()} = ${value()}`, () => `${it()}.${step()} = ${part()}`, () => `${it()}.go()`, () => `${pick("o", "p")} = c() ? ${it()} : new ${cls()}()`, () => `x = ${value()}`, "swap()", () => `loud(${it()})`, () => `${last} = ${it()}.w`, () => `${last}.t = ${value()}`, gives);
+  const gives = (): string => `${place()} ${pick("??=", "??=", "||=", "&&=")} ${pick(value, value, () => `(${sets()}, ${value()})`)}`;
+  const gap = (): string => pick("", "", () => `${sets()};`), test = (e: string): string => pick(`${e} !== undefined`, `${e} !== undefined`, `${e} instanceof A`, `${e} instanceof A`, `!(${e} instanceof A)`, () => `(${sets()}, ${e} instanceof A)`, () => `${e} instanceof A && ${pick("c()", `(${sets()}, c())`)}`);
+  const one = (depth: number): string => (depth > 1 || r.below(4) ? pick(() => { const e = deep(); return `if (${test(e)}) { ${gap()} ${site(e)} }`; }, () => { const e = deep(); return `if (${test(e)}) { ${gap()} ${site(e)} ${gap()} ${site(e)} }`; }, () => { const e = place(); return `${e} ${pick("??=", "??=", "||=")} ${pick("a()", "a()", value)}; ${gap()} ${site(e)}`; }, () => { const e = place(); return `${e} &&= ${value()}; if (${e}) { ${gap()} ${site(e)} }`; }, () => `${sets()};`, () => `if (${test(deep())}) return;`) : pick(
+    () => `for (let i = 0; i < 2; i++) { ${list(depth + 1)} }`, () => `if (${test(deep())}) { ${list(depth + 1)} } else { ${list(depth + 1)} }`, () => `try { ${list(depth + 1)} } catch { ${list(depth + 1)} }`, () => `{ const o: any = new ${cls()}(); ${list(depth + 1)} }`));
+  const list = (depth: number, many = 1 + r.below(3)): string => Array.from({ length: many }, () => one(depth)).join(" ");
+  const got = (): string => pick("return this.q;", "return this.q;", "return this.q;", "return c() ? this.q : { t: a(), s: a() };", `return ${last};`, "const q = this.q; this.q = { t: undefined, s: a() }; return q;", "if (c()) this.q.t = undefined; return this.q;", "return { t: v(), s: a() };");
+  return `let ${last}: any = { t: a(), s: a() };
+class ${F} { w: any = { t: ${value()}, s: ${value()} }; u: any = ${pick("{ t: a(), s: a() }", last)}; go(): void { ${pick("", "this.w = { t: undefined, s: a() };", "this.w.t = undefined;", `${last}.t = undefined;`)} } }
+class ${G} { q: any = { t: ${value()}, s: ${value()} }; get w(): any { ${got()} } set w(z: any) { ${pick("this.q = z;", "this.q = z;", "", `${last} = z;`)} } u: any = { t: a(), s: ${value()} }; go(): void { ${pick("", "this.q = { t: undefined, s: a() };", "this.q.t = undefined;")} } }
+function ${name}(p: any, q: any): void { "use strict"; let o: any = new ${cls()}(), x: any = p, y: any = q; p = ${pick("o", () => `new ${cls()}()`)}; const swap = (): void => { x = undefined; y = ${value()}; }, loud = (z: any): boolean => { z.w.t = ${value()}; return true; }; ${list(0, 6)} void [x, y, swap, loud]; }\n${name}(v(), v());`;
+}
+
 /** So many places are proved, of so many, among those that get nothing but an A in any run here. Where it is less than it was,
  *  the lowering says less: is it meant? */
-const PROVED = { values: [53, 122], indices: [51, 135], calls: [59, 234], objects: [84, 140], near: [109, 257], order: [26, 190] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder };
+const PROVED = { values: [53, 122], indices: [51, 135], calls: [59, 234], objects: [84, 140], near: [127, 268], order: [26, 190], deep: [53, 153] }, MANY = { values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50 }, OF = { values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
@@ -201,4 +219,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order", "deep"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); }

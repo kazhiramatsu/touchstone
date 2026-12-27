@@ -230,7 +230,7 @@ asked for its classes (`--classes`) nothing is open (125,907 goals), and 414 of 
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
 everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`), and with a further hundred lines changed so
 that each field of its checker has a value before the constructor calls anything, it has 199,153 goals in 55 seconds with 3.3 GB:
-160,127 proved, 3,950 in part, 8,374 never reached, 23,090 open from 3,367 causes, and 3,612 tested.
+160,216 proved, 3,950 in part, 8,374 never reached, 23,001 open from 3,346 causes, and 3,612 tested.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

@@ -531,6 +531,21 @@ theorem mayEq_names {a b : AVal} {v w : Value} {t : Bool} (ha : Names c a v) (hb
         | exact absurd ⟨_, rfl⟩ hw
         | (simp_all [Cert.name, AVal.mayEq, Value.mayEq]; done)
 
+theorem maySame_names {a b : AVal} {v w : Value} {t : Bool} (ha : Names c a v) (hb : Names c b w)
+    (h : v.mayEq w t = true) (hs : t = true → v.sort.isArr = true → w.sort.isArr = true → v = w) : a.maySame b t = true := by
+  simp only [AVal.maySame, mayEq_names ha hb h, Bool.true_and]
+  cases t with
+  | false => rfl
+  | true =>
+    by_cases hv : v.sort.isArr = true
+    · by_cases hw : w.sort.isArr = true
+      · have he := hs rfl hv hw
+        subst he
+        have np : ∀ q, v ≠ .prim q := fun q e => by subst e; simp [Value.sort, VSort.isArr] at hv
+        simp [ha.name np, hb.name np]
+      · simp [hb.sort, hw]
+    · simp [ha.sort, hv]
+
 theorem mayTruthy_names {a : AVal} {v : Value} {t : Bool} (ha : Names c a v) (h : v.mayTruthy t = true) :
     a.mayTruthy t = true := by
   obtain ⟨⟨ha, _⟩ | ⟨q, hv, ha⟩ | ⟨q, ts, hv, ha, _, _⟩, _⟩ := ha
@@ -3423,12 +3438,12 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hg : g ∈ c.gone p := by simpa [Cert.ctx, Cert.gone] using hg
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true]
     exact Or.inr ⟨by rw [hnb.sort, hv], g, hg, by rw [hng.sort, hne.sort]⟩
-  | assumeSame _ hin _ _ hm ihr ihs ihq =>
+  | assumeSame _ hin _ _ hm hs ihr ihs ihq =>
     have h := hi ihr hin
     obtain ⟨a, ha, hna⟩ := see ihr ihs
     obtain ⟨e, he, hne⟩ := see ihr ihq
     simp only [instrOk, passed, Bool.and_eq_true] at h
-    refine put ihr (In.sub ⟨_, List.mem_flatMap.mpr ⟨a, ha, List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, mayEq_names hna hne hm⟩, rfl⟩⟩, ?_⟩ h.2)
+    refine put ihr (In.sub ⟨_, List.mem_flatMap.mpr ⟨a, ha, List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, maySame_names hna hne hm hs⟩, rfl⟩⟩, ?_⟩ h.2)
     split
     · rename_i hb; subst hb; exact meet_names hna hne hm
     · exact hna

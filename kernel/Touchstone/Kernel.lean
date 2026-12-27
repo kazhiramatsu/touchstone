@@ -130,6 +130,10 @@ def mayEq (a b : AVal) (truth : Bool) : Bool :=
   | undef, _ | _, undef | null, _ | _, null | const _, _ | _, const _ | like _, _ | _, like _ | prim _, _ | _, prim _ => !truth
   | _, _ => true
 
+/-- May `a === b` come out as `truth`, where an array is no other array? -/
+def maySame (a b : AVal) (truth : Bool) : Bool :=
+  a.mayEq b truth && (!truth || !a.sort.isArr || !b.sort.isArr || decide (a = b))
+
 def mayTruthy (a : AVal) (truth : Bool) : Bool :=
   match a with
   | undef | null => !truth
@@ -962,7 +966,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
       a.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .tag k q => !(gettersAll p c a k).isEmpty ||
       ((readAll p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
-  | .same q => (c.seen p x q).any (a.mayEq · b)
+  | .same q => (c.seen p x q).any (a.maySame · b)
   | .value t => a.mayNumber t b
   | .there q => !(c.seen p x q).isEmpty
   | .number k t => !(gettersAll p c a k).isEmpty || ((readAll p c a k).getD []).any (·.mayNumber t b)
@@ -984,7 +988,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
 
 /-- What is left of the values when the test has come out as `b`. -/
 def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test → List AVal
-  | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.mayEq · b)).map fun e => if b then a.meet e else a
+  | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.maySame · b)).map fun e => if b then a.meet e else a
   | .value t => (S.filter (·.mayNumber t b)).map (·.asked (t, b))
   | t => S.filter (mayPass p c x b · t)
 

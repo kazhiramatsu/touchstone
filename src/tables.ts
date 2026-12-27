@@ -711,3 +711,6 @@ export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
   if (pa || pb || a[0] === "undef" || b[0] === "undef" || a[0] === "null" || b[0] === "null") return !truth;
   return true;
 }
+/** The same where an array is no other array. */
+export const maySame = (a: AVal, b: AVal, truth: boolean): boolean =>
+  mayEq(a, b, truth) && (!truth || a[0] !== "arr" || b[0] !== "arr" || (a[1] === b[1] && a[2] === b[2]));

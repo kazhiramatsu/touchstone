@@ -982,7 +982,16 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "JSON.stringify": (o, [v, by], d) => {
     if (v !== undefined) serialized(o, v, by);
     o.emit(["prim", d, "str"]);
-    o.emit(["undef", d]);
+    // (there is no text for undefined, a function and a symbol, nor where a `toJSON` or the function that is asked gives one of these)
+    const none = o.temp(), asked = o.temp();
+    if (v === undefined || by !== undefined) o.emit(["undef", none]);
+    else {
+      for (const t of ["undefined", "function", "symbol"]) o.emit(["assume", none, v, ["typeof", t], true]);
+      o.emit(["get", asked, v, "toJSON"]);
+      o.emit(["assume", none, asked, ["typeof", "function"], true]);
+    }
+    o.emit(["undef", asked]);
+    o.emit(["assume", d, asked, ["there", none], true]);
     return true;
   },
   // (listing them asks no getter for its value)

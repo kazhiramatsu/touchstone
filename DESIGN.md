@@ -48,7 +48,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 360 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 369 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -1567,7 +1567,11 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         across the full bound chain (`parent` and `also`), skipping only the target's own store (`e.selfSet === target`).
         A length that is stored in each round of a loop is not one of these where the bound was asked in front of the loop (`runsAgain`): the round
         before may have left a smaller one, and what the array is made longer by is not there. (Found 2026-12-27 by `tests/narrowed.ts`; until then it
-        was wrongly proved to have no holes.) Fresh unescaped
+        was wrongly proved to have no holes.)
+        What an effect does to an array says something of a bound only if that array is one of the bound's (`touched`, `sameArray`): the summary of a
+        call says where the arrays stand that it puts something into, takes something out of or cuts, and the bound holds unless one of its own may be
+        among them, which the prover answers. An array that is made has one name, so two with different names are never the same (`maySame` in the
+        kernel). Without that `log.push(s)` in a call took away what was known of every other array. Fresh unescaped
         local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
         `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
         For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding
@@ -1653,6 +1657,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Property stores narrow only in syntactically strict scopes and exclude `"length"` (`canStoreNarrowProp`; TypedArray numeric keys and class accessors are guarded by `unsteady()`, borrowed prototype methods by `methodsOf()` in `emitNarrowed`, and base mutations during RHS evaluation by `flowEpoch`). Every narrowed property read carries per-leaf `FlowSlice` invalidation windows (`from`, `skip` intersecting mutually exclusive sibling branches on merge, checked only after loop back-edge checks in `between()`) verified by `settle()`.
   - What runs in some cases only is no more certain for standing inside an expression: the default of a pattern's part or of a parameter, and the arguments and the
     index behind a `?.` (`mayBeLeftOut`), join what they assign with what was there before. Until 2026-12-27 they did not, and `o?.m(x = new A())` proved `x` an A where `o` is undefined.
+  - Behind `x ??= v`, `x ||= v` and `x &&= v` a local is what was given or what has passed the test: these ask the very thing that they assign, and before they do.
+  - `o.a.b` is narrowed where `a` is a field here and a getter in some other class: it is read again as it stands if a getter may have run for `a`. Two getters deep it is not.
+  - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - Four more ways in which a store between a test and a read was wrongly left out, found on the same day by the random snippets and by `ofOrder` in `tests/narrowed.ts`:
     - What a function makes is fresh to that function only. The answer was kept without the function that asks, and a closure that stores into what the function around it has made
       was taken for one that makes its own.
@@ -1695,7 +1702,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; stores into arrays; what runs in another order than it stands | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 
@@ -1709,10 +1716,10 @@ A tsconfig is taken for what finds the modules and for the two options that make
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
 Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
-first, it has 199,153 goals: 160,127 proved, 3,950 in part, 8,374 never reached, 23,090 open from 3,367 causes, and 3,612 tested (26,693 open before the four passes above).
+first, it has 199,153 goals: 160,216 proved, 3,950 in part, 8,374 never reached, 23,001 open from 3,346 causes, and 3,612 tested (26,693 open before the four passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
-that may be a number, for `undefined + undefined` is one). Each is fed from 70 to 90 places and stays open until the last of these is closed; some 80 of them come from four stores
-into arrays that are not proved to leave no hole. The kernel is 1,472 lines, its rules, tables and the form of programs 2,439, the proof 6,142.
+that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array.
+The kernel is 1,476 lines, its rules, tables and the form of programs 2,441, the proof 6,157.
 
 ## Others
 
