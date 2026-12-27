@@ -1,4 +1,4 @@
-// open: 11:1, 11:76, 12:1, 12:81, 13:1, 13:73, 14:1, 14:64, 15:81, 16:1, 16:109, 17:1, 17:79, 18:1, 18:86, 20:1, 20:101, 22:88
+// open: 11:1, 11:76, 12:1, 12:81, 13:1, 13:73, 14:1, 14:64, 15:81, 16:1, 16:109, 17:1, 17:79, 18:1, 18:86, 20:1, 20:101, 22:88, 24:135
 // Behind `x ??= v`, `x ||= v` and `x &&= v` a variable is what has been given or what has passed the test.
 class N { k = 1; }
 const out: any[] = [], some = (v: any): any => v;
@@ -20,4 +20,7 @@ function thrown(): N { throw new Error("x"); }
 function meanwhile(c: any): N { let r: any = c; if (typeof r === (r = undefined, "object")) { const s: N = r; return s; } return new N(); }
 out.push(meanwhile(new N()));
 for (const f of [nothing, inside, after, and, rounds, closed, maybe, caught]) out.push(f(undefined));
+// (parentheses and casts say nothing else of it)
+function around(c: any): N { let r: any = c, q: any = c, p: any = c; (r) ??= new N(); (q as any) ||= new N(); (p)! &&= new N(); const s: N = r, t: N = q; if (p) { const u: N = p; out.push(u); } out.push(s); return t; }
+out.push(around(undefined), around(0), around(new N()));
 export {};

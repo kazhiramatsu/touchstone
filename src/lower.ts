@@ -1525,7 +1525,8 @@ class Lowering {
       // (a function of the library's that is named but not called where it stands)
       if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
-      const text = this.textIn(n);
+      // (parentheses around it do not read it once more)
+      const text = isAround(n) ? undefined : this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.overwritten.add(of); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
@@ -4188,7 +4189,7 @@ class Lowering {
       if (!isLocal && !isProp) continue;
       const base = isProp ? this.pathOf.get(q)!.base : q;
       // (`x ??= v` asks the very thing that it assigns, and before it does)
-      if (this.assignments(base).some((a) => tests.some((t) => a !== t && inside(a, t)))) continue;
+      if (this.assignments(base).some((a) => tests.some((t) => a !== bare(t as ts.Expression) && inside(a, t)))) continue;
       if (!this.isFlowUsedAfter(q, n) && !this.isChoice(q)) continue;
       const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
       const since = isProp ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
