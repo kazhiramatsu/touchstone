@@ -1,4 +1,5 @@
-// open: 7:1, 7:21, 8:50, 9:41
+// open: 8:1, 8:21, 9:50, 10:41
+// first: 8:1, 8:21, 9:50, 10:41
 // Who deletes something of `this` deletes it of what the constructor above has returned.
 class A { a = 1; }
 const show = (x: unknown): void => { console.log(typeof x); };

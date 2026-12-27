@@ -51,8 +51,9 @@ function written(t: Result): { result: Result; without: Written["without"]; text
 }
 /** The same from a file, once the program has run. What it shows depends on these sources, and on Node. (There is none for a
  *  recorder with a fault in it: then the program runs, or every such fault would be seen by a file that is not there.) */
+const STOPS = "../src/first.ts";      // (it says at what the run stops, where the program is run until something goes wrong)
 const RECORDERS = ["../src/observe.ts", "../src/translations.ts", "lies.ts"], CACHE = here("../node_modules/.cache/touchstone");
-const file = (h: Held): string => join(CACHE, `${RECORDERS.reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(RECORDER).update(h.text).update((h.modules ?? []).join("\n"))).digest("hex").slice(0, 32)}.json`);
+const file = (h: Held): string => join(CACHE, `${[...RECORDERS, ...(FIRST.test(h.text) ? [STOPS] : [])].reduce((a, f) => a.update(readFileSync(here(f))), createHash("sha256").update(process.version).update(RECORDER).update(h.text).update((h.modules ?? []).join("\n"))).digest("hex").slice(0, 32)}.json`);
 export function keep(h: Held): void {
   if (existsSync(file(h))) return;
   mkdirSync(CACHE, { recursive: true });

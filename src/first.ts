@@ -89,10 +89,11 @@ export function stopping(l: Lowered): Lowered {
   const place = (f: number, node: ts.Node, of?: Place): number => { home.push(f); return places.push(of ?? { name: "", kind: "value", node, goal: undefined, home: f }) - 1; };
   for (const [q, its] of l.places.entries()) {
     const f = home[q]!;
-    // (what a field holds is asked of the objects, and nobody reads it from there. `this` is what the call hands over)
-    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || fns[f]!.self === q || l.library.has(f)) continue;
-    // (nothing gets to the result of a function that only throws)
-    if (!writes.has(q) && !fns[f]!.params.includes(q) && fns[f]!.rest !== q) continue;
+    // (what a field holds is asked of the objects, and nobody reads it from there. `this` is what the call hands over, or what a
+    // constructor above has returned)
+    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || l.library.has(f)) continue;
+    // (nothing gets to the result of a function that only throws, and the array of the rest is one, whatever the call gave)
+    if (!writes.has(q) && !fns[f]!.params.includes(q)) continue;
     const all = ways(p.types, its.goal);
     if (!all || !all.every((w) => w.every((t) => t[0] !== "inst" || knows(f, t[1])))) continue;
     const fn = fns[f]!, code: Instr[] = [], first = place(f, its.node, its);
@@ -101,7 +102,6 @@ export function stopping(l: Lowered): Lowered {
     if (resultless.has(q)) resultless.add(first);
     for (const [g, n] of writes.get(q) ?? []) { const i = fns[g]!.code[n]!; fns[g]!.code[n] = [i[0], first, ...i.slice(2)] as unknown as Instr; }
     fn.params = fn.params.map((x) => (x === q ? first : x));
-    if (fn.rest === q) fn.rest = first;
     const none = place(f, its.node);
     code.push(["null", none], ["assume", q, first, ["typeof", "undefined"], true], ["assume", q, first, ["same", none], true]);
     for (const w of all) {

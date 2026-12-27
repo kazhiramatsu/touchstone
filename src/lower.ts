@@ -8549,8 +8549,7 @@ class Lowering {
         const each = this.oneByOne(args, e)[0];
         if (k === "exec") patternExec(this.out(e), each, d, baseInfo);
         else pattern(this.out(e), o, each, d);
-        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
-        return d;
+        return d;      // (one that has just been made is there, with the methods of all)
       }
       // what is an array runs the array's method, a string its own, and something from outside what it may have; the rest
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
