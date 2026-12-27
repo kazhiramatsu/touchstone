@@ -1660,6 +1660,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Behind `x ??= v`, `x ||= v` and `x &&= v` a local is what was given or what has passed the test: these ask the very thing that they assign, and before they do.
   - `o.a.b` is narrowed where `a` is a field here and a getter in some other class: it is read again as it stands if a getter may have run for `a`. Two getters deep it is not.
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
+  - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
+    and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no
+    iterator; `split` by a pattern that is written there without a group gives texts alone; such a pattern, an `ArrayBuffer` and a `SharedArrayBuffer` are objects;
+    `ConcatArray<T>` is an array. An abstract accessor is no field that somebody would have to fill, and of a branded text (`string & { __brand: "path" }`), which
+    nothing can be, it is asked that it is a text: that is proved in part.
   - Four more ways in which a store between a test and a read was wrongly left out, found on the same day by the random snippets and by `ofOrder` in `tests/narrowed.ts`:
     - What a function makes is fresh to that function only. The answer was kept without the function that asks, and a closure that stores into what the function around it has made
       was taken for one that makes its own.
@@ -1716,9 +1721,9 @@ A tsconfig is taken for what finds the modules and for the two options that make
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
 Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
-first, it has 199,153 goals: 160,216 proved, 3,950 in part, 8,374 never reached, 23,001 open from 3,346 causes, and 3,612 tested (26,693 open before the four passes above).
+first, it has 199,152 goals: 161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested (26,693 open before the passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
-that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array.
+that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array (counted at 23,001).
 The kernel is 1,476 lines, its rules, tables and the form of programs 2,441, the proof 6,157.
 
 ## Others

@@ -1,4 +1,5 @@
-// open: 4:11, 5:11, 6:20, 7:7, 8:32, 9:7, 9:42, 10:5
+// open: 5:11, 6:11, 8:7, 9:32, 10:7, 10:42, 11:5
+// in part: 7:20
 // A match is an array from outside. The array given to concat can have a string made by a class, or things of the program's: what
 // it gives has all of them.
 class A { a = 0; }

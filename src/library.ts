@@ -633,12 +633,16 @@ const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "
 /** What such an array is filled with: what can be iterated gives, or what is there under the indices. It becomes a number. */
 export function numbers(o: Out, from: number): number { const x = elements(o, from); o.emit(["coerce", x]); return x; }
 /** What `Array.from` takes: what iterating gives, and of what cannot be iterated the elements under their indices, as many
- *  as its `length` says. (Whatever has an iterator may give none by its name, as an accessor without a getter does, and then
- *  it is taken by its indices: so is everything here.) */
+ *  as its `length` says, which need not be there. (Whatever has an iterator may give none by its name, as an accessor without a
+ *  getter does, and then it is taken by its indices. An array and a string have one, and the same is under their indices.) */
 function elements(o: Out, from: number): number {
-  const x = iterate(o, from);
-  o.emit(["coerce", read(o, from, "length")]);
-  o.emit(["index", x, from, prim(o, "num")]);
+  const x = iterate(o, from), other = o.temp(), rest = o.temp(), none = o.temp();
+  o.emit(["assume", rest, from, ["arr"], false]);
+  o.emit(["assume", other, rest, ["typeof", "string"], false]);
+  o.emit(["assume", none, read(o, other, ITERATOR), ["truthy"], false]);
+  const like = where(o, other, none);
+  o.emit(["coerce", read(o, like, "length")]);
+  o.emit(["index", x, like, prim(o, "num")]);
   return x;
 }
 /** Each value that an object has itself, with what its own accessors give. */
@@ -848,7 +852,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
  *  would find. (A number inherits from one, and no rule tells one from another.) */
 export const theirOwn = (o: Out, d: number): void => o.emit(["protoOf", d, prim(o, "num")]);
 /** An object that holds nothing of the program's, even when read through another name. */
-const opaque = (o: Out, d: number): void => o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
+export const opaque = (o: Out, d: number): void => o.emit(["assume", d, foreign(o), ["made", "outside"], true]);
 /** These constructors take copies of bytes and texts, and may keep what a function or an instance of a class of the program's is in:
  *  a signal, a body that gives its parts one after another. */
 const webObject: LibraryCall = (o, args, d) => {
@@ -1106,7 +1110,6 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Array.from": (o, [from, f, self], d) => {
     if (from === undefined) return false;
     const x = elements(o, from);
-    o.emit(["undef", x]);
     const y = f === undefined ? x : o.temp();
     if (f !== undefined) {
       // (it may be undefined, and then there are the elements themselves)
@@ -1175,7 +1178,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, RegExp: regexp(false), Proxy: proxied,
   Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
-  ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", d, args]); return true; }])),
+  ...Object.fromEntries(["ArrayBuffer", "SharedArrayBuffer"].map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["lib", o.temp(), args]); opaque(o, d); return true; }])),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer; primitives only undergo ToIndex)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => {
     if (from !== undefined) {

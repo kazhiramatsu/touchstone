@@ -99,7 +99,12 @@ class Types {
       // (the one member of an enum is the enum, and so are all of them)
       case "lit": return x === literal(t[1]) || (t[1] === "One.a" && is(["enum", "One"], x));
       case "union": return t[1].some((u) => is(u, x)) || (["a", "b", "c"].every((k) => t[1].some((u) => u[0] === "lit" && u[1] === `E.${k}`)) && is(["enum", "E"], x));
-      case "inter": return t[1].includes("any") || t[1].every((u) => is(u, x));
+      case "inter": {
+        // (no text and no number has a `k`: of what is said to be one that has it, only the first is asked)
+        const plain = t[1].filter((u) => ["string", "number", "boolean", "bigint"].includes(u as string) || ["lit", "enum", "template"].includes(u[0]));
+        const branded = least && plain.length > 0 && t[1].some((u) => u[0] === "obj" && (u[1] as [string, boolean, Ty][]).some(([, optional]) => !optional));
+        return t[1].includes("any") || (branded ? plain : t[1]).every((u) => is(u, x));
+      }
       case "tuple": {
         if (!Array.isArray(x)) return false;
         const at = t[1].findIndex(([, how]) => how === "..."), behind = at < 0 ? 0 : t[1].length - at - 1;

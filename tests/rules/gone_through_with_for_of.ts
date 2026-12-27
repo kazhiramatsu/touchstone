@@ -1,4 +1,4 @@
-// open: 16:7, 16:53
+// open: 
 // What goes through a collection or a generator gives what is in it, and not what comes when it is done. (A pair has no length here.)
 class A { a = 1; }
 const m = new Map<string, A>([["a", new A()]]), xs = [new A()], s = new Set([new A()]);

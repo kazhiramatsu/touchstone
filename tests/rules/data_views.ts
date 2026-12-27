@@ -1,4 +1,4 @@
-// open: 4:7, 5:35, 5:83, 6:17, 6:65, 8:27, 9:7, 10:7, 10:34, 11:21
+// open: 5:35, 5:83, 6:17, 6:65, 8:27, 9:7, 10:7, 10:34, 11:21
 // A view keeps the buffer, and takes the position, length and value as numbers or bigints.
 class A { a = 1; }
 const buffer = new ArrayBuffer(16);
@@ -19,4 +19,4 @@ console.log(new Own(buffer));
 // The same buffer through a typed array has elements and through a DataView has none.
 const bytes = new Uint8Array(buffer);
 console.log(bytes[0], (view as any)[0], ArrayBuffer.isView(bytes));
-// in part: 20:7, 21:13
+// in part: 4:7, 20:7, 21:13

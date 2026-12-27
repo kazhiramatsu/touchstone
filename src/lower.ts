@@ -10,7 +10,7 @@ import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREA
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import { readByNode } from "./translations.ts";
@@ -523,6 +523,8 @@ export function canTestNonNull(e: ts.NonNullExpression): boolean {
 }
 /** The expression in them. */
 const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
+/** Is this a pattern that is written there without a group? (A parenthesis among other characters counts as one.) */
+const groupless = (e: ts.Node): boolean => ts.isRegularExpressionLiteral(e) && !/\((?!\?(?:[:=!]|<[=!]))/.test(e.text.replace(/\\./g, ""));
 /** What stands in parentheses: the same value, and the same reference (`(a.b)()` calls b with a). */
 const inParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
 /** The names of what lists all the names that a thing has, and not those alone that are counted. */
@@ -2659,6 +2661,10 @@ class Lowering {
       return id;
     }
     if (t.isIntersection()) {
+      // (a brand on a text says that it has a property which no text has: of `string & { __brand: "path" }` it is asked that it is a text)
+      const plain = t.types.filter((u) => u.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike)), wrapped = plain.map((u) => this.checker.getApparentType(u));
+      if (plain.length && t.types.some((u) => u.flags & ts.TypeFlags.Object && this.checker.getPropertiesOfType(u).some((p) => !(p.flags & ts.SymbolFlags.Optional) && !wrapped.some((w) => this.checker.getPropertyOfType(w, p.name)))))
+        return this.looseTy(t, this.types[this.interTy(plain.map((u) => this.lowerType(u)))]!);
       const id = this.interTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));
       this.tsTypeIds.set(t, id);
       return id;
@@ -2705,6 +2711,15 @@ class Lowering {
       this.typeNames.set(slot, this.checker.typeToString(t));
       const elem = this.checker.getTypeArguments(t as ts.TypeReference)[0] ?? t.getNumberIndexType();
       this.types[slot] = ["arr", elem ? this.lowerType(elem) : 0];
+      return slot;
+    }
+    // (what `concat` takes: an array, or an array of numbers where these are asked for)
+    if (this.isDefaultLibOnly(sym) && sym?.name === "ConcatArray") {
+      const slot = this.types.push(["any"]) - 1, elem = this.checker.getTypeArguments(t as ts.TypeReference)[0]!, name = this.checker.typeToString(t);
+      this.tsTypeIds.set(t, slot);
+      this.typeNames.set(slot, name);
+      const array = this.internTy(["arr", this.lowerType(elem)], name);
+      this.types[slot] = elem.flags & ts.TypeFlags.Number ? ["union", [array, this.madeTy("numbers")]] : this.types[array]!;
       return slot;
     }
     // Nominal classes declared in the program (or `declare class`)
@@ -6831,14 +6846,14 @@ class Lowering {
     return [fixed, more];
   }
   /** The arguments one by one, for a function of the library's: of those that a spread hands over the first, and then what any
-   *  of the others may be. */
-  private oneByOne([fixed, more]: Args, at: ts.Node): [args: number[], more: number | undefined] {
+   *  of the others may be. (Where all of them are treated `alike` there is no first: it would be undefined where there is none.) */
+  private oneByOne([fixed, more]: Args, at: ts.Node, alike = false): [args: number[], more: number | undefined] {
     if (more === undefined) return [fixed, undefined];
-    const x = this.temp(at), others = this.temp(at);
+    const x = this.temp(at), others = this.temp(at), apart = alike ? 0 : APART;
     this.emit(["arr", others], at);
-    this.emit(["spread", others, more, APART, 0], at);
+    this.emit(["spread", others, more, apart, 0], at);
     this.emit(["elem", x, others], at);
-    return [[...fixed, ...Array.from({ length: APART }, (_, i) => { const a = this.temp(at); this.emit(["get", a, more, String(i)], at); return a; }), x], x];
+    return [[...fixed, ...Array.from({ length: apart }, (_, i) => { const a = this.temp(at); this.emit(["get", a, more, String(i)], at); return a; }), x], x];
   }
   /** Puts the elements of a literal, or arguments, into the array: each at its index, until there is a spread. */
   private fill(d: number, xs: readonly ts.Expression[]): void {
@@ -6986,7 +7001,7 @@ class Lowering {
       case K.TrueKeyword: return this.constant("bool", "true", e);
       case K.FalseKeyword: return this.constant("bool", "false", e);
       case K.NullKeyword: return this.nullVal(e);
-      case K.RegularExpressionLiteral: { const d = this.temp(e); this.emit(["outside", d], e); return d; }
+      case K.RegularExpressionLiteral: { const d = this.temp(e); opaque(this.out(e), d); return d; }
       case K.TemplateExpression: {
         const t = e as ts.TemplateExpression;
         this.take(t.head);
@@ -8024,7 +8039,10 @@ class Lowering {
         const there = (q: number): number => where(this.out(e), q, a);
         this.emit(["assume", a, o, test, true], e);
         if (method) {
-          method(this.out(e), a, this.oneByOne(args, e)[0].map(there), r);
+          const each = this.oneByOne(args, e, true)[0], by = argumentsOf(e)[0];
+          // (between the finds of a pattern without a group there are texts alone, as between those of a text)
+          if (k === "split" && by && each.length && groupless(bare(by))) each[0] = this.prim("str", e);
+          method(this.out(e), a, each.map(there), r);
           // (its result apart: what the library makes for the method it goes on writing to)
           if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);
           this.emit(["copy", d, there(r)], e);
@@ -9193,7 +9211,7 @@ class Lowering {
     const itself = this.typeOf(n).getSymbol();                       // (an expression has the type of the class, not of an instance)
     for (const p of itself ? this.checker.getPropertiesOfType(this.checker.getDeclaredTypeOfSymbol(itself)) : []) {
       const d = key(p) ?? n;                                         // (`Record<"a", A>` declares none)
-      if (ts.isMethodSignature(d) || ts.isMethodDeclaration(d) || (ts.isAccessor(d) && d.body)) continue;      // (its functions ask for what they give and get)
+      if (ts.isMethodSignature(d) || ts.isMethodDeclaration(d) || (ts.isAccessor(d) && (d.body || modified(d, K.AbstractKeyword)))) continue;      // (its functions ask for what they give and get, those of a class below if it has none)
       if (this.program.isSourceFileDefaultLibrary(d.getSourceFile())) continue;      // (what the library's classes have themselves is theirs to give)
       const goal = asks(p), same = above?.getProperty(p.name), own = d.parent === n || d.parent.parent === n;      // (or its constructor's)
       const name = (d as ts.NamedDeclaration).name as ts.PropertyName | undefined, symbol = String(p.escapedName).startsWith("__@");

@@ -67,7 +67,8 @@ may still stand.
 ### What is proved in part
 
 Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
-(an iterator, a `PropertyDescriptor`), a function that is the library's own, and a pure numeric enum where a non-member
+(an iterator, a `PropertyDescriptor`), a function that is the library's own, a text or a number with a brand
+(`string & { __brand: "path" }` says that it has a property, and none has it), and a pure numeric enum where a non-member
 number (such as `flags | NodeFlags.X`) arrives. There a part is asked for — that it is a text, an object of the library's of
 that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", while
 string enums, mixed enums, plain numeric literal unions (`1 | 2 | 3`), non-numbers, and unexpected `undefined` stay "open".
@@ -229,8 +230,8 @@ Large programs are possible where their casts are taken for tests. A TypeScript 
 asked for its classes (`--classes`) nothing is open (125,907 goals), and 414 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
 everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`), and with a further hundred lines changed so
-that each field of its checker has a value before the constructor calls anything, it has 199,153 goals in 55 seconds with 3.3 GB:
-160,216 proved, 3,950 in part, 8,374 never reached, 23,001 open from 3,346 causes, and 3,612 tested.
+that each field of its checker has a value before the constructor calls anything, it has 199,152 goals in 55 seconds with 3.3 GB:
+161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.
