@@ -2256,5 +2256,10 @@
  "without a prototype there an instance inherits from its own class alone": "rules/constructed_as_what_has_no_prototype.ts",
  "write allows non-null helper name collision": "rules/non_null_assertions_tested.ts",
  "write omits non-null test helper": "rules/non_null_assertions_tested.ts",
- "write skips ASI semicolon before non-null wrapper": "rules/non_null_assertions_tested.ts"
+ "write skips ASI semicolon before non-null wrapper": "rules/non_null_assertions_tested.ts",
+ "what a reviver goes through has the methods of a class among it": "rules/a_reviver_leaves_the_methods.ts",
+ "a method that has been made one of what is listed stays for a reviver": "rules/what_a_reviver_makes_of_the_programs_own.ts",
+ "who defines something by a descriptor lists nothing": "rules/what_a_reviver_makes_of_the_programs_own.ts",
+ "who defines all of a thing by descriptors lists nothing": "rules/a_method_that_is_listed_by_all.ts",
+ "`defineProperty` as a value lists nothing": "rules/a_method_that_is_listed_by_value.ts"
 }

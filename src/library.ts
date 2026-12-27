@@ -43,6 +43,8 @@ export interface Out {
   readonly binds: boolean;
   /** Was the program seen to give something an accessor by a descriptor under a name that is worked out? */
   readonly describes: boolean;
+  /** Does it define anything by a descriptor? (Only so does a method of a class come to be listed.) */
+  readonly redefines: boolean;
   /** Is this `Object.create(above, Object.getOwnPropertyDescriptors(from))`? And the names under which something has an accessor of its own. */
   copied(): { from: number; names: readonly string[] } | undefined;
   /** Those of the names that no text spells which is made as the program runs under which it may store something: it has them
@@ -1049,13 +1051,16 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       o.emit(["assume", inner, v, ["typeof", "object"], true]);
       o.emit(["copy", holder, inner]);
       o.emit(["copy", v, owned(o, holder)]);
-      const said = o.temp(), on = objectsOf(o, holder), none = o.temp(), less = o.temp();
+      const said = o.temp(), on = objectsOf(o, holder), none = o.temp(), listed = o.temp(), less = o.temp();
       o.emit(["call", said, f, holder, [prim(o, "str"), v, from]]);
       o.emit(["copy", v, said]);
       // (that may be something the program has had before: what is said is stored there, and undefined takes the property away)
       o.emit(["defineIndex", on, prim(o, "str"), said]);
       o.emit(["assume", none, said, ["typeof", "undefined"], true]);
-      o.emit(["assume", less, on, ["there", none], true]);
+      // (only what is listed has its turn. Of a class's prototype that is no method, unless the program has defined one anew: what
+      //  else it was given may be missing anyway)
+      if (o.redefines) o.emit(["copy", listed, on]); else o.emit(["assume", listed, on, ["made", "prototype"], false]);
+      o.emit(["assume", less, listed, ["there", none], true]);
       o.emit(["delete", less, null]);
     }
     o.emit(["copy", d, v]);
