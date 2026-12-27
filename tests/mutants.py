@@ -2126,6 +2126,11 @@ MUTANTS = [
     ('null comes through every test for a class', L, 'if (tyAcceptsNullish(prog, goal, "null")) this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);\n    return d;', 'this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);\n    return d;'),
     ('undefined does not come through a test for a class or undefined', L, 'if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);', ''),
     ('undefined comes through every test for a class', L, 'if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);', 'this.emit(["assume", d, q, ["typeof", "undefined"], true], e);'),
+    ('what `return` gives behind `yield*` goes nowhere', L, '    this.emit(["set", g, RETURNED, returned], e);\n', ''),
+    ('what an async `return` gives behind `yield*` goes nowhere', L, '      this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);\n', ''),
+    ('`super` has something under every name that is made', L, '      this.emit(["undef", d], e);\n      for (const c of this.everywhere) this.emit(["getSuper"', '      for (const c of this.everywhere) this.emit(["getSuper"'),
+    ('a pattern of the rest has whatever it names', L, 'this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node);', ''),
+    ('a `switch` that names every member of the type leaves nothing', L, 'this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', ''),
 ]
 
 
