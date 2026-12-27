@@ -910,7 +910,8 @@ each of the library's is printed in `tests/run.ts` now, and the names that Node 
 And a grammar of random things to print (`shown`: accessors, methods and values under those names, on what is printed, on what
 that holds, on the prototypes of both and on their classes) found two more in its first minutes, published as well:
 
-- **`%o` shows a class with its `prototype`, and that with its `constructor`**, and asks both what it asks of everything.
+- **`%o` shows a class with its `prototype`, and that with its `constructor`**, and asks both what it asks of everything. (Later the
+  same grammar found that it does so where an object inherits from the class itself: it shows what stands on that with the object.)
 - **An object is shown with the first class on the way up whose name is not ""**, one that an accessor called `constructor` hides
   included, and what that class gives for its name becomes a text. The rules asked the class that the object itself finds.
 

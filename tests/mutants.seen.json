@@ -20,6 +20,7 @@
  "`%o` shows nothing of what stands on the prototypes": "rules/shown_from_prototypes.ts",
  "`%o` shows the nearest prototype only": "rules/name_of_the_class_above.ts",
  "`%o` shows what `%O` does": "rules/shown_from_prototypes.ts",
+ "`%o` shows what inherits from a class without that one's prototype": "rules/shown_with_the_class_it_inherits_from.ts",
  "`+` runs no toString": "rules/conversions.ts",
  "`-0` is the text `0`": "rules/constants_below_zero.ts",
  "`-2n` is `2n`": "rules/constants_below_zero.ts",

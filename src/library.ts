@@ -230,11 +230,12 @@ export function show(o: Out, vs: number[], hidden = false): void {
   const all = copied(o, ...vs), up = hidden || o.relinks || o.named || instances ? chain(o, all) : all;
   o.emit(["values", all, all]);
   o.shown([all]);
-  // (a class is shown with its `prototype` then, that with its `constructor`, and both are looked at as everything else is)
+  // (a class is shown with its `prototype` then, that with its `constructor`, and both are looked at as everything else is. What
+  //  inherits from the class itself is shown with that `prototype` too)
   if (hidden) {
     const protos = o.temp();
     o.emit(["assume", protos, all, ["made", "prototype"], true]);
-    for (const v of [prototypes(o, all), read(o, protos, "constructor")]) o.emit(["copy", all, v]);
+    for (const v of [prototypes(o, copied(o, all, up)), read(o, protos, "constructor")]) o.emit(["copy", all, v]);
     o.emit(["values", all, up]);
   }
   if (o.relinks) o.emit(["copy", all, unnamed(o, up)]);
