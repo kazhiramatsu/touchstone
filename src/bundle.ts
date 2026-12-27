@@ -541,7 +541,12 @@ export function joined(program: ts.Program, entry: ts.SourceFile): Joined {
 }
 
 /** Does the name stand where TypeScript reads a type? */
-const isOfType = (n: ts.Node): boolean => ts.isPartOfTypeNode(n) || ts.findAncestor(n, (p) => ts.isTypeQueryNode(p) || (ts.isExpression(p) && !ts.isPropertyAccessExpression(p) && !ts.isIdentifier(p) ? "quit" : false)) !== undefined;
+const isOfType = (n: ts.Node): boolean => {
+  // (`Kind.A` in a type is one, and so is the `Kind`: TypeScript says it only of the whole)
+  let whole = n;
+  while ((ts.isQualifiedName(whole.parent) && whole.parent.left === whole) || (ts.isPropertyAccessExpression(whole.parent) && whole.parent.expression === whole)) whole = whole.parent;
+  return ts.isPartOfTypeNode(whole) || ts.findAncestor(n, (p) => ts.isTypeQueryNode(p) || (ts.isExpression(p) && !ts.isPropertyAccessExpression(p) && !ts.isIdentifier(p) ? "quit" : false)) !== undefined;
+};
 /** Is the name on the left of an assignment, or in a pattern there? */
 function isWritten(n: ts.Expression): boolean {
   const p = n.parent;

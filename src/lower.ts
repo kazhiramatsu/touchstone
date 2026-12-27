@@ -1063,6 +1063,7 @@ class Lowering {
     });
     this.emitLibraryEntry();
     this.foundAbove();
+    this.writing(0, () => this.refuseUnfound());
     for (const [c, cs] of this.ctorsOf) for (let d = 0; d < this.classes.length; d++) if (this.isBelow(d, c)) cs.push(...[...this.copiesOf(d)].filter((e) => !cs.includes(e)));
     for (const [names, cs] of this.instancesOf) cs.push(...names.flatMap((k) => { const c = this.libraryIds.get(k); return c === undefined ? [] : [c]; }));
     if (this.onlyClasses) for (const [id, q] of this.places.entries()) {
@@ -1784,6 +1785,16 @@ class Lowering {
     const then = joinOf(this.file)?.then ?? this.checker.getSymbolAtLocation(this.file)?.exports?.get(ts.escapeLeadingUnderscores("then"))?.declarations?.[0]?.getStart(this.file);
     if (then !== undefined) this.emit(["norule", "an export with the name `then`"], this.nodeAt(then));
     for (const d of [...parseDiagnostics, ...bindDiagnostics.filter((d) => !this.redeclared.has(this.nodeAt(d.start ?? 0)))]) this.emit(["norule", `what TypeScript calls an error: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`], this.nodeAt(d.start ?? 0));
+  }
+  /** A type that TypeScript does not find is `any` to it: nothing would be asked of what stands there, and nobody would say so. (It is looked for
+   *  when all else has been written, for TypeScript names the parts of a union in the order in which it has met them.) */
+  private refuseUnfound(): void {
+    const walk = (n: ts.Node): void => {
+      if ((ts.isTypeReferenceNode(n) || ts.isTypeQueryNode(n) || ts.isImportTypeNode(n) || ts.isIndexedAccessTypeNode(n) || (ts.isExpressionWithTypeArguments(n) && ts.isPartOfTypeNode(n)))
+        && (this.checker.getTypeFromTypeNode(n) as { intrinsicName?: string }).intrinsicName === "error") this.emit(["norule", `the type ${this.textOf(n)}, which TypeScript does not find`], n);
+      ts.forEachChild(n, walk);
+    };
+    walk(this.file);
   }
   /** The smallest node that has the position. */
   private nodeAt(pos: number): ts.Node {

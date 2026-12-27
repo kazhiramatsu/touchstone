@@ -514,6 +514,10 @@ reads one text.
   number behind them. Nothing is printed anew, for the types and casts are what is asked, and what Node makes of the
   lines is compared. Where a name may mean another thing than in its module, an inner one, an enum's member or a global, it
   is another name as well.
+- **A type that TypeScript does not find is refused** (`refuseUnfound`, 2026-12-27). To TypeScript it is `any`, so nothing was asked where it
+  stands. That was no matter of programs with errors alone: where a module has an enum with `import type` and names a member of it in a
+  type (`type Few = Kind.A | Kind.B`), the one text called it by a name that nothing declares, and what stood at a `Few` was wrongly
+  proved whatever it was. The name is right now (`isOfType` in `src/bundle.ts`), and one that got lost another way would be told.
 - **What one text cannot say is refused**: a namespace as a value, or one whose function looks at its `this` (by a
   `this` parameter too, and in what a class in it runs as it is made), and `import()` of what may be a module of the program's or of Node's. A module of which only types are
   used does not run, and stands in front: what in it would do something that anyone could see has no rule. The modules
