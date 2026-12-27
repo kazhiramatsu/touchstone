@@ -506,8 +506,9 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **A getter and a setter that are written together are one property** (2026-12-28, `beside` of the instruction `setter`): a setter takes the
   place of what stood under its name, so the kernel's `deleteSetter` has a read give undefined there, and that was so of every `{ get v() { … },
   set v(x) { … } }`. The lowering now says where a getter comes with the setter (`besideGetter`), and there nothing is taken away. It does not
-  say so where something between the two is spread, or has a name that is worked out: that may have taken the getter's place. Of a pair that
-  `Object.defineProperty` gives nothing is said yet.
+  say so where something between the two is spread, or has a name that is worked out: that may have taken the getter's place. What `Object.defineProperty`
+  defines has the descriptor's `value` only where that may have no function under `get` (`none` in `defined`, asked of what stands there and
+  not of the text), and it is undefined where the descriptor has a setter alone: so nothing has to be taken away for that one either.
 - **What is spread before a name that is written out is gone there** (2026-12-28): `{ ...state, kind: "busy" }` has no other `kind`. The
   copy leaves the name out, which it can for `{ a, ...rest } = o` anyway; that the name is read all the same, and an accessor runs, is a
   step of its own. Nobody sees the object before it is whole, so nobody can tell.

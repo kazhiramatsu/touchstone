@@ -1467,9 +1467,13 @@ export function copying(o: Out, from: number): void {
 function defined(o: Out, to: number, key: number, k: string | undefined, desc: number): void {
   const counted = read(o, desc, "enumerable");
   read(o, desc, "configurable");
-  const value = read(o, desc, "value");
+  const given = read(o, desc, "value");
   read(o, desc, "writable");
   const get = read(o, desc, "get"), set = read(o, desc, "set");
+  // (where there is a getter the property has no value: one that is said as well is an error)
+  const none = o.temp(), value = o.temp();
+  o.emit(["assume", none, get, ["typeof", "function"], false]);
+  o.emit(["assume", value, given, ["there", none], true]);
   let at = objectsOf(o, to);
   // (the length of an array is there from the beginning: it becomes another number, and who gives it an accessor gets an error)
   if (k === "length") {
@@ -1512,7 +1516,8 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
     o.gives(mine, at);
     o.emit(["assume", list, at, ["there", mine], true]);
     ofArrays(o, on, list, key, k, mine, which);
-    o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : [which, on, k, mine]);
+    // (beside a setter stands the getter, or undefined as the value from above)
+    o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : which === "getter" ? ["getter", on, k, mine] : ["setter", on, k, mine, true]);
     o.emit(["assume", its, o.theirs(at), ["there", mine], true]);
     o.emit(["assume", known, its, ["made", "outside"], false]);
     refusedWhere(o, known, "an accessor of an object of the library's");

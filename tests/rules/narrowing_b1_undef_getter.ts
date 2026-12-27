@@ -1,4 +1,4 @@
-// open: 10:9, 15:11
+// open: 15:11
 // Getter named `"undefined"` accessed via `o[k]` where `k` can be `undefined` must invalidate narrowing.
 class T { constructor(readonly v: number) {} }
 class Box { item: T | undefined = new T(1); }

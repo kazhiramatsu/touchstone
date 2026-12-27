@@ -1,4 +1,4 @@
-// open: 10:9, 13:10, 14:11
+// open: 14:11
 // Numbered element getter defined via `Object.defineProperty` must invalidate narrowing on `arr.join`.
 class T { constructor(readonly v: number) {} }
 class Box { item: T | undefined = new T(1); }

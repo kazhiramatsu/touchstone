@@ -1057,7 +1057,7 @@ MUTANTS = [
     ('whose instance is printed is asked of its nearest class only', B, 'read(o, copied(o, all, up), "constructor"), ["typeof", "function"], true]', 'read(o, all, "constructor"), ["typeof", "function"], true]'),
     ("nobody asks whose instance is what a coder is shown as", B, '    if (made !== undefined) instance(o, it, made);\n', ''),
     ("what a coder is shown as holds nothing", B, ' if (made !== undefined) o.emit(["define", it, k, x]);', ''),
-    ('a descriptor gives no accessor under a name that is worked out', B, 'o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : [which, on, k, mine]);', 'if (k !== undefined) o.emit([which, on, k, mine]);'),
+    ('a descriptor gives no accessor under a name that is worked out', B, 'o.emit(k === undefined ? ["accessorIndex", on, key, mine, which === "getter"] : which', 'if (k !== undefined) o.emit(which'),
     ("one of the library's classes has no tag", B, '["WeakMap", { tagged: true, ', '["WeakMap", { '),
     ('a date is asked for one of its two texts', B, 'for (const k of ["toString", "valueOf"]) o.emit(["callm", r, self, k, []]);', 'for (const k of ["toString"]) o.emit(["callm", r, self, k, []]);'),
     ('a date becomes something', B, 'for (const t of ["undefined", "string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", d, r, ["typeof", t], true]);', 'for (const t of ["string", "number", "boolean", "bigint", "symbol"]) o.emit(["assume", d, r, ["typeof", t], true]);'),
@@ -2445,6 +2445,9 @@ MUTANTS = [
     ("an element that is replaced leaves a hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "true) this.markDeleted(v, null);"),
     ("an element past the end that is stored leaves no hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "this.isShrunk(v)) this.markDeleted(v, null);"),
     ("an element that is replaced in an array made shorter leaves no hole", P, "(arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null);", "arrHit(this.vals[v]!, a) === undefined) this.markDeleted(v, null);"),
+    ("a property with a getter has the descriptor's value as well", B, "o.emit([\"assume\", value, given, [\"there\", none], true]);", "o.emit([\"copy\", value, given]);"),
+    ("a property without a getter has not the descriptor's value", B, "o.emit([\"assume\", none, get, [\"typeof\", \"function\"], false]);", "o.emit([\"assume\", none, get, [\"typeof\", \"function\"], true]);"),
+    ("a setter that a descriptor gives stands alone", B, "[\"setter\", on, k, mine, true]", "[\"setter\", on, k, mine]"),
 ]
 
 

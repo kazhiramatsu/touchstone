@@ -79,7 +79,7 @@ export type Instr =
   // (what the library has given one of its classes before the program runs: the program's own definitions there have no rule)
   | ["preset", number, string, number]
   | ["getter", number, string, number]
-  /** (`true`: a getter is given under the same name with it, and nothing else in between) */
+  /** (`true`: what a read gives there is given with it, a getter or undefined as a value, and nothing else in between) */
   | ["setter", number, string, number, boolean?]
   /** `super.k`, with `this` at `i[2]`: what the thing at `i[3]` has, from which the home of the method inherits; and the call */
   | ["getSuper", number, number, number, string]

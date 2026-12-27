@@ -223,7 +223,7 @@ inductive Instr where
   | shrink (o : PlaceId)
   /-- the function at `s` gives the property (`{ get k() { } }`), or is given what is stored there -/
   | getter (o : PlaceId) (k : Key) (s : PlaceId)
-  /-- (`beside`: a getter is given under the same name with it, and nothing else in between) -/
+  /-- (`beside`: what a read gives there is given with it, a getter or undefined as a value, and nothing else in between) -/
   | setter (o : PlaceId) (k : Key) (s : PlaceId) (beside : Bool := false)
   /-- `super.k`: what the thing at `u` has under the name, read for the one at `o`, which is `this` for its getter -/
   | getSuper (d o u : PlaceId) (k : Key)
