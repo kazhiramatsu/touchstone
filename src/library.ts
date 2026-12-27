@@ -20,6 +20,8 @@ export interface Out {
   readonly named: boolean;
   /** The names under which the program has an accessor somewhere. */
   readonly accessors: { has(k: string): boolean; readonly size: number };
+  /** And under which of them something may have a setter. */
+  readonly settable: { readonly size: number };
   /** The library's symbols that the program names, by their names here. */
   readonly symbols: ReadonlySet<string>;
   /** The names under which the program deletes something, undefined among them where one is worked out. */
@@ -634,6 +636,20 @@ const print: LibraryCall = (o, args, d, [first]) => {
   return true;
 };
 
+/** What `console.dir` shows, as `console.log` does. Of what it is told besides, five things ask more of the object than that, or call something for
+ *  it: only with one of these does it go out. */
+const dir: LibraryCall = (o, [v, how], d) => {
+  if (v !== undefined) show(o, [v], false);
+  if (v !== undefined && how !== undefined) {
+    const own = o.temp(), x = o.temp(), more = o.temp();
+    o.emit(["obj", own]); o.emit(["assign", own, how, []]); o.emit(["values", x, own]); o.emit(["coerce", x]);
+    for (const k of ["showHidden", "customInspect", "getters", "sorted", "stylize"]) o.emit(["assume", more, read(o, own, k), ["truthy"], true]);
+    o.emit(["lib", o.temp(), [where(o, v, more), where(o, how, more)]]);
+  }
+  o.emit(["undef", d]);
+  return true;
+};
+
 /** The arrays that hold numbers and nothing else. (Those that hold bigints have no rule.) */
 const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array"];
 /** What such an array is filled with: what can be iterated gives, or what is there under the indices. It becomes a number. */
@@ -955,7 +971,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   },
   "Response.redirect": (o, args, d) => { coerce(o, args.slice(0, 2)); opaque(o, d); return true; },
   "Response.error": (o, _args, d) => { opaque(o, d); return true; },
-  "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print,
+  "console.log": print, "console.error": print, "console.warn": print, "console.info": print, "console.debug": print, "console.dir": dir,
   String: toString,
   Number: toNumber,
   Boolean: isIt,
@@ -1019,7 +1035,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     for (const s of from) {
       copying(o, s);
       const name = alsoSymbols(o, listed(o, s), s);
-      if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
+      if (o.settable.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);
       o.emit(["setIndex", other, name, owned(o, s)]);
     }
     for (const t of ["object", "function"]) o.emit(["assume", d, to, ["typeof", t], true]);

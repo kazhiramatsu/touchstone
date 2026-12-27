@@ -541,18 +541,19 @@ class Prover {
         return a[0] === "cls" ? classesUp(a[1]).flatMap((q) => fieldOf(q, k)) : fieldOf(v, k);
       };
       const inherited = (v: number, k: string): number[] => protosAbove(v).flatMap((q) => fieldOf(q, k));
-      const madeBy = (m: [number, number] | undefined): number[] => m ? (ix.evals.get(m[0]) ?? []).map((e) => idOf(["fn", m[1], e])).filter((i) => i >= 0) : [];
-      const getterAt = (v: number, k: string): number[] => {
+      // (a method or a getter of a class that nobody has read stands nowhere, and is there all the same)
+      const madeBy = (m: [number, number] | undefined): AVal[] => m ? (ix.evals.get(m[0]) ?? []).map((e): AVal => ["fn", m[1], e]) : [];
+      const getterAt = (v: number, k: string): AVal[] => {
         const l = ix.getters.get(v) ?? [];
-        return [...lookup(l, k), ...lookup(l, ANY_NAME), ...(namesElement(k) ? lookup(l, NUMBERED) : [])];
+        return [...lookup(l, k), ...lookup(l, ANY_NAME), ...(namesElement(k) ? lookup(l, NUMBERED) : [])].map((i) => cert.vals[i]!);
       };
-      const gettersOf = (v: number, k: string): number[] => {
+      const gettersOf = (v: number, k: string): AVal[] => {
         const a = cert.vals[v]!;
         if (a[0] === "inst" || a[0] === "proto") return [...madeBy(this.t.getter(a[1], k)), ...getterAt(v, k), ...protosAbove(v).flatMap((q) => getterAt(q, k))];
         if (a[0] === "cls") return classesUp(a[1]).flatMap((q) => getterAt(q, k));
         return getterAt(v, k);
       };
-      const gettersAll = (v: number, k: string): number[] => [v, ...foundOf(v)].flatMap((b) => gettersOf(b, k));
+      const gettersAll = (v: number, k: string): AVal[] => [v, ...foundOf(v)].flatMap((b) => gettersOf(b, k));
       const inhabitAVals = (tid: number): AVal[] => {
         const { hasAny, vals } = this.t.inhabitOf(tid);
         return [...(hasAny ? ix.comes.map((i) => cert.vals[i]!) : []), ...vals];
@@ -576,7 +577,7 @@ class Prover {
           case "member": {
             const m = a[0] === "inst" || a[0] === "proto" ? madeBy(this.t.method(a[1], k)) : [];
             const del = (v >= 0 && isDel(v, k)) || ((a[0] === "inst" || a[0] === "proto") && this.t.chain(a[1]).some((c) => { const p = idOf(["proto", c]); return p >= 0 && isDel(p, k); }));
-            return [...(del ? [["undef"] as AVal] : []), ...toV(m), ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
+            return [...(del ? [["undef"] as AVal] : []), ...m, ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
           }
           case "born": {
             const h = v >= 0 ? toV(heldOf(v, k)) : [];
@@ -655,8 +656,7 @@ class Prover {
               if (!S) return false;
               if (!S.every((w) => (opt && w[0] === "undef") || ok(w, pt))) return false;
               const gs = v >= 0 ? gettersAll(v, k) : [];
-              return gs.every((gid) => {
-                const g = cert.vals[gid]!;
+              return gs.every((g) => {
                 if (g[0] !== "fn") return false;
                 const fn = this.p.fns[g[1]];
                 if (!fn) return false;
@@ -704,8 +704,7 @@ class Prover {
             const out: [AVal, number][] = [];
             for (const [k, , pt] of t[1]) {
               for (const w of readAll(a, k) ?? []) out.push([w, pt]);
-              if (v >= 0) for (const gid of gettersAll(v, k)) {
-                const g = cert.vals[gid]!;
+              if (v >= 0) for (const g of gettersAll(v, k)) {
                 if (g[0] === "fn") {
                   const fn = this.p.fns[g[1]];
                   if (fn) for (const R of ix.everywhere.get(fn.ret) ?? []) for (const w of R) out.push([cert.vals[w]!, pt]);

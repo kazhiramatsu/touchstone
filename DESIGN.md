@@ -486,6 +486,12 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
   give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
   a random program found it.
+- **A copy has the names that the type of what is copied says** (2026-12-28, `keepsNames` in `src/lower.ts`): `{ ...o, n: 1 }`,
+  `Object.assign({}, o)`, `const { n, ...rest } = o`. The kernel knows of an object which names it has from its beginning on, and of a copy
+  it knew none, so every type of a copy stayed open: tsc-ts has hardly any, ordinary programs have them everywhere. The type is no proof
+  that the name is there, so the lowering reads the name of `o` and stores what comes: undefined where an object of a literal lacks it, and
+  undefined for all that no literal has made, whose names may be its class's, an array's or somebody else's. A name is left out where
+  `defineProperty` may have hidden it from a spread, and with `Object.assign` where a setter above the object may take the value.
 
 ## The library, Node, and names that nobody knows
 

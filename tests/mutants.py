@@ -399,7 +399,7 @@ MUTANTS = [
     ("a pattern that is written there may be no object", L, "const d = this.temp(e); opaque(this.out(e), d); return d; }", 'const d = this.temp(e); this.emit(["outside", d], e); return d; }'),
     ("nobody asks what a buffer is given how large it may become", B, 'o.emit(["lib", o.temp(), args]); opaque(o, d); return true;', "opaque(o, d); return true;"),
     ('`Object.assign` stores nothing but in literals', B, '      o.emit(["setIndex", other, name, owned(o, s)]);\n', ''),
-    ('`Object.assign` makes properties where there is a setter', B, 'if (o.accessors.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
+    ('`Object.assign` makes properties where there is a setter', B, 'if (o.settable.size) o.emit(["setIndex", literal, name, owned(o, s)]); else o.emit(["assign", literal, s, []]);', 'o.emit(["assign", literal, s, []]);'),
     ('`Object.assign` gives a primitive back as it is', B, '    o.emit(["copy", d, wrapper]);\n', '    o.emit(["copy", d, alone]);\n'),
     ('`Object.values` runs no accessor', B, 'o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },\n  "Object.entries"', '{ const x = o.temp(); o.emit(["values", x, v]); o.emit(["copy", d, listOf(o, x)]); } return true; },\n  "Object.entries"'),
     ("an object with any prototype is an object without one", B, '} else { o.emit(["obj", d]); below(o, d, from); }', '} else { o.emit(["obj", d]); o.relink(d, undefined); }'),
@@ -1071,7 +1071,7 @@ MUTANTS = [
     ("a symbol of the library's has no other name", L, 'n.parent.argumentExpression === n)) this.aliased.add(k);', 'n.parent.argumentExpression === n)) void k;'),
     ('nobody sees that the program names `bind`', L, 'n.text === "bind") this.binds = true;', 'n.text === "bind") this.binds = false;'),
     ('nobody sees that a descriptor is asked for that may have an accessor', L, '/^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;', '/^getOwnPropertyDescriptors?$/.test(n.text)) asked = false;'),
-    ('an accessor under a name that is worked out has none', L, 'if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined);', 'if (k === undefined) continue;'),
+    ('an accessor under a name that is worked out has none', L, 'if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined, settable);', 'if (k === undefined) continue;'),
     ("a name that is worked out is a number's", L, '=== "Symbol" ? NUMBERED : undefined);', '=== "Symbol" ? NUMBERED : NUMBERED);'),
     ('a variable that changes is what it was given first', L, '(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) !== 0 && ', ''),
     ('a descriptor that is not written out gives no accessor', L, 'return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !["get"', 'return e === undefined || !ts.isObjectLiteralExpression(e) || e.properties.every((p) => !ts.isSpreadAssignment(p) && !["get"'),
@@ -1582,7 +1582,7 @@ MUTANTS = [
     ("what a constructor has returned gets no fields of the class below", L, '      this.emit(["call", this.temp(n), t, o, []], n);\n      for', '      for'),
     ("what a constructor has returned gets no private method", L, "if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name)", "if (ts.isAccessor(m) && ts.isPrivateIdentifier(m.name)"),
     ("what a constructor has returned gets no private accessor", L, "if ((ts.isMethodDeclaration(m) || ts.isAccessor(m)) && ts.isPrivateIdentifier(m.name)", "if (ts.isMethodDeclaration(m) && ts.isPrivateIdentifier(m.name)"),
-    ("a private getter gives the same as before on what a constructor has returned", L, "      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k);\n", ""),
+    ("a private getter gives the same as before on what a constructor has returned", L, "      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k, settable);\n", ""),
     ("`new.target` asks the `this` that the constructor above gave", L, 'this.emit(["target", d, self], e);', 'this.emit(["target", d, this.self], e);'),
     ("a parameter's property goes to the instance only", L, 'this.emit(["set", this.self, p.name.text, q], p);', 'this.emit(["set", self, p.name.text, q], p);'),
     ("`Reflect.construct` gives the instance, whatever the constructor returns", B, "    o.instead(d, f);\n", ""),
@@ -2163,6 +2163,24 @@ MUTANTS = [
     ('under Node what comes is not asked', O, '  if (!fits(v, after[q])) stop(q);\n', ''),
     ('a text finds nothing in a function of the library\'s', L, 'test(test(o, ["made", "function"], true), ["made", "library"], true), test(kept', 'test(kept'),
     ('`toLocaleString` calls the program\'s `toString` for anything', L, 'o.emit(["call", d, own, literal, []]);\n      o.emit(["assume", other, self', 'o.emit(["call", d, own, self, []]);\n      o.emit(["assume", other, self'),
+    ('a spread keeps the names that something has from its class', L, '      this.emit(["copy", v, none], n);\n', ''),
+    ('a spread finds what `defineProperty` has made', L, 'this.hidden.add(k);\n', 'void k;\n'),
+    ('a spread finds nothing that `defineProperty` has made', L, '!(n.arguments[2] && isListed(bare(n.arguments[2])))', 'true'),
+    ('a spread finds what `defineProperties` has made', L, 'if (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) this.hidden.add(undefined);', ''),
+    ('a spread has the names that may be there', L, 'const k = p.flags & ts.SymbolFlags.Optional || ', 'const k = '),
+    ('a spread has the names that one of the types has', L, '.filter((k) => all.every((ks) => ks.has(k)))', ''),
+    ('the rest of a pattern has what stands in the pattern', L, '.filter((k) => !taken.some((x) => spell(x) === k))', ''),
+    ('the rest of a pattern has what a worked out name has taken', L, 'parts.some((x) => typeof x.key === "object" && !("from" in x.key)) ? [] : ', ''),
+    ('the object that `Object.assign` fills has no names of what it is given', L, '    if (into) for (const from of call.arguments.slice(1)) giving(from, true);\n', ''),
+    ('a getter that is written in an object may be missing', L, '      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) continue;\n      born.add(k);', '      if (ts.isPropertyAssignment(p) && isPrototype(p.name)) continue;\n      if (!ts.isAccessor(p)) born.add(k);'),
+    ('a method that nobody has read is not there', P, '(ix.evals.get(m[0]) ?? []).map((e): AVal => ["fn", m[1], e])', '(ix.evals.get(m[0]) ?? []).map((e): AVal => ["fn", m[1], e]).filter((v) => idOf(v) >= 0)'),
+    ('`Object.assign` minds getters', B, 'if (o.settable.size) o.emit(["setIndex", literal', 'if (o.accessors.size) o.emit(["setIndex", literal'),
+    ('`Object.assign` makes a name for which there is a setter above', L, ' && !(set && this.settable.has(k))', ''),
+    ('`console.dir` asks nothing of what it shows', B, '  if (v !== undefined) show(o, [v], false);\n', ''),
+    ('`console.dir` reads nothing of what it is told', B, 'o.emit(["obj", own]); o.emit(["assign", own, how, []]);', 'o.emit(["obj", own]);'),
+    ('`console.dir` calls nothing for the depth', B, ' o.emit(["values", x, own]); o.emit(["coerce", x]);', ' void x;'),
+    ('`console.dir` keeps the thing whatever it is told', B, '    o.emit(["lib", o.temp(), [where(o, v, more), where(o, how, more)]]);\n', ''),
+    ('`console.dir` calls nothing of the thing\'s when it is told to', B, '["showHidden", "customInspect", ', '["showHidden", '),
 ]
 
 
@@ -2200,7 +2218,7 @@ if "--take" in args:
         hints.update((k, v) for k, v in json.loads(pathlib.Path(f).read_text()).items() if v != was.get(k))
     write_hints()
     sys.exit()
-sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F)}
+sources = {path: (HERE / path).read_text() for path in (L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V)}
 todo, unseen, stale, anyway = queue.Queue(), [], [], {}
 for n, (name, path, text, fault) in enumerate(MUTANTS):
     # (the others are looked for all the same: a run takes long)

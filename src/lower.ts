@@ -487,6 +487,8 @@ const isFunction = (n: ts.Node): n is ts.FunctionLikeDeclaration => ts.isFunctio
 /** What NaN is in a test of a number: no number is less than this but NaN (and what is below every safe integer). */
 const NAN: Numeric = ["least", -(2 ** 53)];
 /** Is there a cast among what is around the expression? */
+/** Does what is written there, as `defineProperty` is told it, say that a spread finds the property? */
+const isListed = (e: ts.Expression): boolean => ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !ts.isComputedPropertyName(p.name)) && e.properties.some((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "enumerable" && bare(p.initializer).kind === K.TrueKeyword);
 const claimsAround = (e: ts.Expression): boolean => { for (let x: ts.Node = e; isAround(x); x = x.expression) if ("type" in x) return true; return false; };
 /** What leaves nothing at run time around the expression in it: parentheses and casts. */
 export const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression | ts.TypeAssertion | ts.NonNullExpression | ts.SatisfiesExpression =>
@@ -712,6 +714,10 @@ class Lowering {
   private sized = true;
   /** Has a class a static `name`? */
   private staticName = false;
+  /** What `Object.assign` puts into an object that is written there: under which names its arguments surely have something. */
+  private readonly assigning = new Map<ts.CallExpression, { to: number; from: ts.Expression; ks: string[] }[]>();
+  /** Names that something has of which a spread may know nothing: what has been defined so and not said to be enumerable. */
+  private readonly hidden = new Set<string | undefined>();
   /** Does the program throw anything itself? */
   private throws = false;
   /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
@@ -837,6 +843,8 @@ class Lowering {
   private within = 0;
   /** The names that have an accessor somewhere: a method called by such a name may be what a getter gives. */
   private readonly accessors = new Names();
+  /** Of these, those that something may have a setter for. */
+  private readonly settable = new Names();
   /** The classes that have an accessor of the name for their instances; and the names that something else has one of, or a class
    *  that works them out. */
   private readonly classAccessors = new Map<string, ts.ClassLikeDeclaration[]>();
@@ -1609,21 +1617,23 @@ class Lowering {
     // (what such an object inherits is what the program puts on the function's `prototype`)
     if (makers.some((e) => !e || this.libraryPath(e) === undefined && this.classNamed(e) === undefined)) this.constructs = this.relinks = true;
     described ||= asked && accessors.length > 0;
-    const loose = (k: string | undefined): void => { this.accessors.add(k); this.looseAccessors.add(k); };
+    const loose = (k: string | undefined, settable = true): void => { this.accessors.add(k); this.looseAccessors.add(k); if (settable) this.settable.add(k); };
     // (what everything may have under such a name may be an accessor, and comes to be another while nobody stores to the object)
-    this.everywhere.forEach(loose);
+    this.everywhere.forEach((k) => { loose(k); });
     for (const n of accessors) {
-      const k = this.nameOf(n), c = n.parent.parent;
+      const k = this.nameOf(n), c = n.parent.parent, settable = ts.isSetAccessor(n.parent);
       // (an abstract one is only said: there is nothing to run)
       if (ts.isClassLike(c) && !ambient(c) && modified(n.parent, K.AbstractKeyword)) continue;
-      if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined);
+      if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined, settable);
       // (what stands for an instance gets these as its own)
-      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k);
-      else if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) { this.accessors.add(k); push(this.classAccessors, k, c); } else loose(k);
+      else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k, settable);
+      else if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) { this.accessors.add(k); if (settable) this.settable.add(k); push(this.classAccessors, k, c); } else loose(k, settable);
     }
     // (what the library gives an accessor of its own)
     for (const n of calls) {
       const lib = this.libraryPath(bare(n.expression)), key = n.arguments.slice(0, 2).some(ts.isSpreadElement) ? undefined : n.arguments[1], k = key && this.keyOf(key);
+      if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && !(n.arguments[2] && isListed(bare(n.arguments[2])))) this.hidden.add(k);
+      if (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) this.hidden.add(undefined);
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty") {
         if (k !== undefined && SIZES.has(k) && !this.hasValue(n.arguments[2])) this.sized = false;
         if (k !== undefined) loose(k); else if (described && !this.givesValue(n.arguments[2])) { this.describes = true; loose(key && this.workedOut(key)); }
@@ -1640,6 +1650,7 @@ class Lowering {
       if (lib === "Reflect.deleteProperty") this.deleted.add(undefined);
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") {
         this.staticName = true;
+        this.hidden.add(undefined);
         if (described) { this.describes = true; loose(undefined); }
       }
       this.symbolsListed(lib);
@@ -2128,7 +2139,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes,
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), classOf: (name) => this.libraryClass(name), names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes,
       unmade: this.unmade, proxies: this.proxies, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
@@ -6857,6 +6868,7 @@ class Lowering {
     const before = this.flow && this.flowLive && mayBeLeftOut(e) ? this.cloneEnv(this.flow) : undefined;
     const q = this.value(e);
     this.valueOf.set(e, q);
+    for (const { to, from, ks } of (ts.isCallExpression(e) && this.assigning.get(e)) || []) this.keepsNames(to, this.valueOf.get(from) ?? this.undef(from), ks, e);
     // (what it assigns is assigned only where it runs)
     if (before) { this.flow = this.joinEnv(before, this.flow ?? null, e) ?? new Map(); this.lastCond = undefined; }
     return q;
@@ -7413,24 +7425,61 @@ class Lowering {
     return id;
   }
 
+  /** The names of what everything of the type has. (Where it may be undefined or a primitive that is nothing.) */
+  private namesOf(t: ts.Type): string[] {
+    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;
+    if (t.isUnion()) { const all = t.types.map((u) => new Set(this.namesOf(u))); return [...all[0]!].filter((k) => all.every((ks) => ks.has(k))); }
+    if (!(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || this.hidden.has(undefined)) return [];
+    return this.checker.getPropertiesOfType(t).flatMap((p) => {
+      const k = p.flags & ts.SymbolFlags.Optional || String(p.escapedName).startsWith("__#") ? undefined : this.lowerPropName(p);
+      return k === undefined || !k.startsWith("\ue000") && k !== p.name || k === "__proto__" || objectMembers.has(k) || namesElement(k) || this.hidden.has(k) ? [] : [k];
+    });
+  }
+  /** An object has these names from its beginning on, for what is spread into it has them, as its type says. That is read there: an object
+   *  that lacks one gives undefined, and anything but an object of the program's may lack them all, or have them from its class. */
+  private keepsNames(d: number, of: number, names: readonly string[], n: ts.Node): void {
+    if (!names.length) return;
+    const literal = this.temp(n), other = this.temp(n);
+    this.emit(["assume", literal, of, ["made", "literal"], true], n);
+    this.emit(["assume", other, of, ["made", "literal"], false], n);
+    const none = where(this.out(n, true), this.undef(n), other);
+    for (const k of names) {
+      const v = this.temp(n);
+      this.emit(["get", v, literal, k], n);
+      this.emit(["copy", v, none], n);
+      this.emit(["define", d, k, v], n);
+    }
+  }
+
   private object(e: ts.ObjectLiteralExpression): number {
     const d = this.temp(e);
     this.makers.set(e, "obj");
-    const born = new Set<string>(), accessors = new Set<string>();
+    // (a getter has the name from the beginning on as well. What only a setter has reads as undefined)
+    // (a name that has only a setter there gives undefined: the rule for accessors says so)
+    const born = new Set<string>();
     for (const p of e.properties) {
       if (ts.isSpreadAssignment(p)) continue;
       const k = this.nameOf(p.name);
       if (k === undefined || ts.isPrivateIdentifier(p.name)) continue;
       if (ts.isPropertyAssignment(p) && isPrototype(p.name)) continue;
-      if (ts.isGetAccessor(p) || ts.isSetAccessor(p)) accessors.add(k);
-      else born.add(k);
+      born.add(k);
     }
-    for (const k of accessors) born.delete(k);
+    // (and what is spread into it has the names that its type says, or says at its place that it has not)
+    const given: [k: string, from: ts.Expression][] = [], giving = (from: ts.Expression, set = false): void => { for (const k of this.namesOf(this.typeOf(from))) if (!born.has(k) && !(set && this.settable.has(k))) given.push([k, from]); };
+    e.properties.forEach((p) => { if (ts.isSpreadAssignment(p)) giving(p.expression); });
+    let whole: ts.Expression = e;
+    while (isAround(whole.parent)) whole = whole.parent;
+    const call = whole.parent, into = ts.isCallExpression(call) && call.arguments[0] === whole && !call.arguments.some(ts.isSpreadElement) && this.libraryPath(call.expression) === "Object.assign";
+    // (`Object.assign` gives a value to the setter that it finds above the object, and the object has no such name then)
+    if (into) for (const from of call.arguments.slice(1)) giving(from, true);
+    const last = new Map(given), sources = new Map<ts.Expression, string[]>();
+    for (const [k, from] of last) { born.add(k); push(sources, from, k); }
+    if (into) this.assigning.set(call as ts.CallExpression, [...sources].filter(([from]) => from.parent === call).map(([from, ks]) => ({ to: d, from, ks })));
     const sh = this.shapeOf(born);
     this.emit(sh === 0 ? ["obj", d] : ["obj", d, sh], e);
     for (const p of e.properties) {
       this.take(p);
-      if (ts.isSpreadAssignment(p)) { const of = this.receiver(p.expression, "{ ... }"); copying(this.out(p, true), of); this.emit(["assign", d, of, []], p); continue; }
+      if (ts.isSpreadAssignment(p)) { const of = this.receiver(p.expression, "{ ... }"); copying(this.out(p, true), of); this.emit(["assign", d, of, []], p); this.keepsNames(d, of, sources.get(p.expression) ?? [], p); continue; }
       const key = this.key(p.name);
       if (key === undefined && ts.isComputedPropertyName(p.name)) {
         this.take(p.name);
@@ -8661,9 +8710,11 @@ class Lowering {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
         if (other === undefined) {
+          const taken = parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : [])), names = parts.some((x) => typeof x.key === "object" && !("from" in x.key)) ? [] : [...new Set(types.map((t) => this.namesOf(t)).reduce((a, b) => a.filter((k) => b.includes(k))))].filter((k) => !taken.some((x) => spell(x) === k)), sh = this.shapeOf(names);
           copying(this.out(node, true), o);
-          this.emit(["obj", q], node);
-          this.emit(["assign", q, o, parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : []))], node);
+          this.emit(sh === 0 ? ["obj", q] : ["obj", q, sh], node);
+          this.emit(["assign", q, o, taken], node);
+          this.keepsNames(q, o, names, node);
         } else {
           this.emit(["arr", q], node);
           this.emit(["spread", q, there, key.from, 0], node);
