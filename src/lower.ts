@@ -8266,8 +8266,8 @@ class Lowering {
     let mine = this.temp(e), none = o;
     for (const t of things) { this.emit(["assume", mine, o, t, true], e); none = test(none, t, false); }
     this.emit(["copy", rest, none], e);
-    // (of what is not the program's nobody knows what it has itself, and an array has a rule of its own for its elements)
-    for (const t of [["made", "outside"], ["arr"], ["made", "numbers"], ["made", "library"], ["made", "theirs"], ["made", "shared"]] as Test[]) { this.emit(["assume", rest, mine, t, true], e); mine = test(mine, t, false); }
+    // (of what is the library's nobody knows what it has itself, and an array has a rule of its own for its elements)
+    for (const t of [["arr"], ["made", "numbers"], ["made", "library"], ["made", "theirs"], ["made", "shared"]] as Test[]) { this.emit(["assume", rest, mine, t, true], e); mine = test(mine, t, false); }
     this.emit(["values", d, mine], e);
     // (a getter is asked, and where there is a setter alone it is undefined)
     if (this.accessors.size) {
