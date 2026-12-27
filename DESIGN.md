@@ -217,6 +217,13 @@ one that is not proved is tested and falls back to the property's name. That clo
 here) and costs nothing where the proof holds. Or it tests the casts that are listed under `--tested-casts` ("Casts that are
 tests" below), with a TypeError where JavaScript goes on, and believes all else.
 
+Speed is no reason for it. With every test of a receiver left out garnet runs 0 to 3% fewer instructions on five real programs (measured on
+2026-12-28), so the proofs could give no more than that. What is left is that its answers are right. Of the nine programs under garnet's
+`tests/open_cases/typed_receivers/`, whose answers are wrong because a value is not of its type, `touchstone premises` names the call that
+breaks the type in eight. In the ninth no call hands over anything wrong: a `B` comes out of an array that one variable holds as `A[]` and another
+as `P[]`, and `show()` is called on it. That `check` says, of the variable and of the receiver. A compiler that takes the method by the
+receiver's type needs those goals too, and not only those of the arguments.
+
 ## Measured
 
 | | |
