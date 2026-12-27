@@ -5758,7 +5758,7 @@ class Lowering {
         emitGuarded(to, at, guards, raw);
       });
     }
-    const checkBound = (fn: number, at: ts.Node, bound: Bound, selfSet?: ts.Node): { changed: boolean; guards: Set<number> } => {
+    const checkBound = (fn: number, at: ts.Node, bound: Bound, selfSet?: ts.Node, cuts = false): { changed: boolean; guards: Set<number> } => {
       const guards = new Set<number>();
       let changed = false;
       const chain: Bound[] = [];
@@ -5776,6 +5776,8 @@ class Lowering {
           else if (this.unmade.has("prototype")) guards.add(this.protoGuardFn());
         }
       });
+      // (a length that is stored again may have been a smaller one in between: what it is then made longer by is not there)
+      if (cuts && chain.some((b) => this.runsAgain(at, b.tests))) changed = true;
       if (changed) return { changed: true, guards };
       // A fresh unescaped local array with no dependency on another array's length cannot be shrunk by external calls.
       const singleFresh = noGrowBounds.length === 0 && bound.arr.prop === undefined && chain.every((b) => b.arr.key === bound.arr.key)
@@ -5858,7 +5860,7 @@ class Lowering {
       });
     }
     for (const { fn, at, target, of, val, bound } of this.boundedLengths) {
-      const { changed, guards } = checkBound(fn, at, bound, target);
+      const { changed, guards } = checkBound(fn, at, bound, target, true);
       if (!changed && !guards.size) continue;
       this.writing(fn, () => {
         if (changed) { this.emit(["set", of, "length", val], at); return; }
@@ -5910,6 +5912,16 @@ class Lowering {
         : ts.isForInStatement(p) || ts.isForOfStatement(p) ? are([p.initializer], [p.expression])
         : ts.isForStatement(p) ? are([p.incrementor], [p.statement]) && (!at || isIn(at, [p.incrementor]))
         : ts.isCaseBlock(p) && are(p.clauses.flatMap((c) => [...c.statements]), p.clauses.map((c) => (ts.isCaseClause(c) ? c.expression : undefined)))) return true;
+    }
+    return false;
+  }
+  /** May `at` run in one round after the other without the tests in between? */
+  private runsAgain(at: ts.Node, tests: readonly ts.Node[]): boolean {
+    for (let p = at.parent; p && !isFunction(p); p = p.parent) {
+      if (!ts.isIterationStatement(p, false)) continue;
+      const once = onlyOnce(p);
+      if (tests.every((t) => inside(t, p) && !(once && inside(t, once)))) return false;
+      if (!(once && inside(at, once)) && !this.exitsLoop(at, p)) return true;
     }
     return false;
   }

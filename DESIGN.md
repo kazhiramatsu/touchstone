@@ -1563,7 +1563,10 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         and `settle()` verifies `boundedWrites` (and `boundedLengths` for `.length = n`, `["length"] = n`, `.length -= k`, `.length--`
         truncations, which lower real program arrays with numeric `n <= arr.length` to `shrink` and fall back to `set "length"` for
         non-arrays, outside arrays, non-numbers, or invalidated bounds) against every effect on `storeAt` itself or `between(e.node, b, storeAt)`
-        across the full bound chain (`parent` and `also`), skipping only the target's own store (`e.selfSet === target`). Fresh unescaped
+        across the full bound chain (`parent` and `also`), skipping only the target's own store (`e.selfSet === target`).
+        A length that is stored in each round of a loop is not one of these where the bound was asked in front of the loop (`runsAgain`): the round
+        before may have left a smaller one, and what the array is made longer by is not there. (Found 2026-12-27 by `tests/narrowed.ts`; until then it
+        was wrongly proved to have no holes.) Fresh unescaped
         local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
         `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
         For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding
