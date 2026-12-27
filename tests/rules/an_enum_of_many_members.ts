@@ -1,6 +1,6 @@
-// open: 29:74, 29:84, 29:101, 29:106, 29:134, 29:144, 30:62, 30:92, 30:123, 30:154, 30:186
-// in part: 24:7, 24:25, 24:39, 24:56, 24:102, 24:174, 29:7, 29:45, 29:50, 29:51, 30:25, 30:26
-// tested: 29:50, 29:51, 29:84, 29:106, 29:144, 30:25, 30:26, 30:62, 30:92, 30:123, 30:154, 30:186; in part: 24:7, 24:25, 24:39, 24:56, 24:102, 24:174, 29:7, 29:51, 30:26
+// open: 32:74, 32:84, 32:101, 32:106, 32:134, 32:144, 33:62, 33:92, 33:123, 33:154, 33:186
+// in part: 27:7, 27:25, 27:39, 27:56, 27:102, 27:174, 32:7, 32:45, 32:50, 32:51, 33:25, 33:26
+// tested: 32:50, 32:51, 32:84, 32:106, 32:144, 33:25, 33:26, 33:62, 33:92, 33:123, 33:154, 33:186; in part: 27:7, 27:25, 27:39, 27:56, 27:102, 27:174, 32:7, 32:51, 33:26
 // An enum with more members than a place holds one by one: it is asked for as the whole numbers from the first member to the last.
 const enum Syn {
   A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19,
@@ -20,6 +20,9 @@ const k = find("b" + text(3)), s1: Syn = k | 0, s2: Syn = 0 | k, s3: Syn = k ^ 0
 const inner = (k: Syn): Syn => (k >= Syn.A5 && k <= Syn.A20 ? k : Syn.A0), i1 = inner(k), above: Syn = k > Syn.A30 ? k : Syn.A30;
 // (a number of which nobody has said more than that it is one of them)
 const p = Number(text("7")); if ((p | 0) === p && p >= Syn.A0 && p <= Syn.A39) { const p1: Syn = p | 0, p2: Syn = p & -1; console.log(p1, p2); }
+// (nine tests let different ones through to where another is: what they have in common is that they are of the enum)
+let z: Syn = Syn.A1; const y = Number(text("7")) | 0; if (y >= 2 && y <= 10) z = y; if (y >= 3 && y <= 11) z = y; if (y >= 4 && y <= 12) z = y; if (y >= 5 && y <= 13) z = y; if (y >= 6 && y <= 14) z = y; if (y >= 7 && y <= 15) z = y;
+if (y >= 8 && y <= 16) z = y; if (y >= 9 && y <= 17) z = y; if (y >= 10 && y <= 18) z = y; if (y >= 11 && y <= 19) z = y; const z1: Syn = z; console.log(z1);
 // (these may be others)
 const o1: Syn = k | 64, o2: Syn = ~k, o3: Syn = k + 1, o4: Syn = 64 ^ k, part = Number(text("1.5")), o5: Syn = part >= 0 && part <= 39 ? part : Syn.A0, twenty: number = 20, o6: Gap = twenty;
 // (flags, of which none is known to be there: what is said of them is that they are whole, and have no other bits)

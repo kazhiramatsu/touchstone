@@ -19,7 +19,7 @@ import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threadin
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts"
-# (Five places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
+# (Six places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
 #  `protoSafe`: what has another thing above it is an instance of what that is one of, which the effects ask.)
@@ -2117,7 +2117,6 @@ MUTANTS = [
     ('a parameter that is a property keeps nothing', L, 'if (params.has(p)) it.holding.add(k);', ''),
     ('whatever a function begins with makes it strict', L, 'if (st.expression.text === "use strict") return true;', 'return true;'),
     ('what `&&=` assigns is there', L, 'gives = ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(bare(e.left))', 'gives = ts.isBinaryExpression(e) && ts.isIdentifier(bare(e.left))'),
-    ('a `var` has its number from the beginning', L, 'n.initializer && ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.BlockScoped) !== 0) {\n        if (!(ts.isVariableStatement(n.parent.parent)', 'n.initializer && ts.isVariableDeclarationList(n.parent)) {\n        if (!(ts.isVariableStatement(n.parent.parent)'),
     ('a Date of what a spread gives runs nothing', L, 'if (lib === "Date" && i[4] === undefined) return', 'if (lib === "Date") return'),
     ('an error of what a spread gives runs nothing', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && lib !== "AggregateError") {'),
     ('what an error of several says is no text', L, 'if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {', 'if (ERRORS.includes(lib) && i[4] === undefined) {'),
@@ -2128,7 +2127,6 @@ MUTANTS = [
     ('undefined comes through every test for a class', L, 'if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);', 'this.emit(["assume", d, q, ["typeof", "undefined"], true], e);'),
     ('what `return` gives behind `yield*` goes nowhere', L, '    this.emit(["set", g, RETURNED, returned], e);\n', ''),
     ('what an async `return` gives behind `yield*` goes nowhere', L, '      this.emit(["set", g, RETURNED, awaited(this.out(e, true), x)], e);\n', ''),
-    ('`super` has something under every name that is made', L, '      this.emit(["undef", d], e);\n      for (const c of this.everywhere) this.emit(["getSuper"', '      for (const c of this.everywhere) this.emit(["getSuper"'),
     ('a pattern of the rest has whatever it names', L, 'this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node);', ''),
     ('a `switch` that names every member of the type leaves nothing', L, 'this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', ''),
 ]

@@ -7760,7 +7760,6 @@ class Lowering {
     if (k === undefined) {
       const i = this.index((e as ts.ElementAccessExpression).argumentExpression);
       if (above === undefined || (above.fixed && above.value === null)) return this.refuse(e, "super's property by a computed name");
-      this.emit(["undef", d], e);
       for (const c of this.everywhere) this.emit(["getSuper", d, this.self, this.nullVal(e), c], e);
       this.overs(d, above, i, true, [], e);
       // (a getter there runs for the thing above as well, which is more than is true)
