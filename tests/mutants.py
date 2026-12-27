@@ -18,7 +18,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts"
 # (Six places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
@@ -2337,6 +2337,20 @@ MUTANTS = [
     ('the arguments that an error tells of are texts', N, 'for (const x of [child, error]) o.emit(', 'for (const x of [child]) o.emit('),
     ('nobody says why a program was given up', N, '      if (args.length > 1 || more !== undefined) o.emit(["define", error, "cause", foreign(o)]);\n', ''),
     ('a program that is started by hand keeps a list of its own', N, '        o.emit(["set", self, "spawnargs", list]);\n', ''),
+    # (src/premises.ts: what a proof about a function takes for granted)
+    ("what the kernel says of a call is not looked at", Q, "goal === undefined || !verdict.proved[goal]", "goal === undefined"),
+    ("a call that hands over nothing keeps to the types", Q, '(from === "nothing" ? !t.may && !tyAcceptsNullish(l.program, t.ty, "undef") :', '(from === "nothing" ? false :'),
+    ("what may be left out has to be handed over", Q, '(from === "nothing" ? !t.may && !tyAcceptsNullish', '(from === "nothing" ? !tyAcceptsNullish'),
+    ("code from outside is not among those that call", Q, "for (const { x, n } of outer.has(y) ? [{ x: 0, n: null }] : entered.get(y) ?? [])", "for (const { x, n } of entered.get(y) ?? [])"),
+    ("of a parameter only that is asked of which there is a rule", Q, "const ty = l.whole.get(place.goal) ?? place.goal;", "const ty = place.goal;"),
+    ("nobody asks what a call hands over for `this`", Q, 'if (place.home !== f || place.goal === undefined || (place.kind !== "parameter" && !(place.kind === "this" && q === fns[f]!.self))) return [];', 'if (place.home !== f || place.goal === undefined || place.kind !== "parameter") return [];'),
+    ("a parameter that is proved in part has all that its type says", Q, 'verdicts.get(t.q) !== "proved" && verdicts.get(t.q) !== "unreached"', 'verdicts.get(t.q) === "open"'),
+    ("a setter's call does not say what it hands over", Q, '    case "set": return { self: i[1], given: handsOn(i) };\n', ""),
+    ("a constructor's call does not say what it hands over", Q, '    case "new": case "super": return i[4] === undefined ? { given: i[3] } : undefined;\n', ""),
+    ("what stands at a call without its own word for it is that of a parameter", Q, "return at(x, from).every((v) => all.has(v)) ? { t, from, goal: wants(from, t.may ? maybe(t.ty) : t.ty) } : { t, from: \"unknown\" };", "return { t, from: \"unknown\" };"),
+    ("a function is called what its own text says alone", Q, "  return by ? { name: by.getText(), at: by } : { name, at: n };", "  return { name, at: n };"),
+    ("what is not known to be of the type is said not to be", Q, "...(proof.satisfies(h.id, t.place.goal!) && { unclear: true as const }), ", ""),
+    ("beside something from outside every primitive is told", Q, "bad = out ? [out, ...all.filter((h) => ![\"outside\", \"undef\", \"null\", \"prim\", \"const\"].includes(h.value[0]))] : all;", "bad = all;"),
     # (bigints)
     ("a number comes of bigints too", P, "return !(isBig(w) || joins &&", "return !(joins &&"),
     ("the bits of a bigint make a number", P, "    if (isBig(a) || isBig(b)) return;\n", ""),
@@ -2453,8 +2467,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # (what the programs do under Node is written down once: it is not the checker's affair)
     subprocess.run(["node", "tests/keep.ts"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, check=True)
     # (a test that fails anyway would see every fault)
-    if not random_only and subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs), "TOUCHSTONE_ANSWERS": "keep"}, capture_output=True).returncode:
-        sys.exit("the tests fail without a fault too")
+    if not random_only:
+        sound = subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs), "TOUCHSTONE_ANSWERS": "keep"}, capture_output=True, text=True)
+        if sound.returncode:
+            sys.exit(f"the tests fail without a fault too:\n{(sound.stdout + sound.stderr)[-3000:]}")
     threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
     for t in threads:
         t.start()

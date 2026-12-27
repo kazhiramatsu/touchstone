@@ -41,6 +41,22 @@ tests/open/wrong_downcast_to_parameter.ts: 20 goals, 14 proved, 2 never reached,
 With `if (p instanceof A)` in front of the call everything is proved. A test of a tag does as well: behind
 `if (node.kind === Kind.Call)` the cast `node as Call` is proved when no other class's constructor stores that kind.
 
+## For a proof about a function
+
+A tool that proves a function against a contract, "for every `x: bigint` ...", takes for granted that whoever calls it hands over
+a bigint. TypeScript does not see to that. `premises` says of each function whether every call in the program does, and if not,
+which do not. Then a contract that has been proved holds at the others.
+
+```
+$ node src/cli.ts premises tests/commands/premises/entry.ts
+  `magnitude` kept.ts:1:17: its types are kept by 1 of 2 calls, and not by
+      entry.ts:5:19
+        `x` has to be bigint, and can be -5: made entry.ts:3:31, kept in .by entry.ts:5:29
+```
+
+With `--library` the exported functions are also called by somebody who keeps to their types, for a module that has no program around
+it. `--json` gives the same to another tool.
+
 ## What it answers
 
 | | |

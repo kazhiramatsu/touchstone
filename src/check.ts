@@ -439,7 +439,7 @@ function kept(k: string): string {
 }
 
 /** The way to the place at the node. */
-function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Node): Step[] {
+export function route(l: Lowered, proof: Proof, v: number, origin: Origin, node: ts.Node): Step[] {
   const steps: Step[] = [], step = (what: string, node: ts.Node): void => { const s = steps.at(-1); if (s?.what !== what || s.node !== node) steps.push({ what, node }); };
   // (what the library's iterators give holds the value under a name that nobody has written)
   const own = (of: number): boolean => { const a = proof.cert.vals[of]!; return a[0] === "obj" && l.library.has(proof.madeAt(a[1]).f); };

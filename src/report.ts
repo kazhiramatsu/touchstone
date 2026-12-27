@@ -2,6 +2,7 @@
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 import { formatTy } from "./ir.ts";
+import type { Breach, Premise } from "./premises.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", nonnull: "the assertion", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in" };
 
@@ -68,4 +69,26 @@ function entry(path: string, r: Result): object {
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
       strays: g.strays.map((s) => ({ value: s.name, route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
+}
+
+/** The functions of a program, each with the calls that do not keep to its types. */
+export function premisesReport(name: string, r: Result, all: readonly Premise[]): string {
+  const holds = all.filter((p) => p.verdict === "holds"), open = all.filter((p) => p.verdict === "open"), never = all.filter((p) => p.verdict === "unreached"), list = (ps: readonly Premise[]): string => ps.map((p) => `\`${p.name}\` ${p.at}`).join(", ");
+  const out = [`${name}: ${all.length} ${all.length === 1 ? "function" : "functions"}, ${holds.length} called only with what the types say${open.length ? `, ${open.length} also with something else` : ""}${never.length ? `, ${never.length} never called` : ""}`];
+  const says = (b: Breach): string[] => (b.hands.length ? b.hands.slice(0, 5).map((h) => `        \`${b.parameter}\` has to be ${b.asks}, ${h.nothing ? "and nothing is handed over" : h.unclear ? `and whether ${h.value} is that is not known` : `and can be ${h.value}`}${h.route.length ? `: ${h.route.length > 8 ? [...h.route.slice(0, 4), "...", ...h.route.slice(-3)].join(", ") : h.route.join(", ")}` : ""}`)
+    : [`        \`${b.parameter}\` has to be ${b.asks}: this call cannot be told from others`]).concat(b.hands.length > 5 ? [`        and ${b.hands.length - 5} more`] : []);
+  for (const p of open) {
+    const bad = p.calls.filter((c) => !c.keeps);
+    out.push("", `  \`${p.name}\` ${p.at}: its types are kept by ${p.calls.length - bad.length} of ${p.calls.length} ${p.calls.length === 1 ? "call" : "calls"}, and not by`);
+    for (const c of bad.slice(0, 20)) out.push(`      ${c.at ?? "code from outside"}`, ...c.breaks.flatMap(says));
+    if (bad.length > 20) out.push(`      and ${bad.length - 20} more`);
+  }
+  if (holds.length) out.push("", `  only with what the types say: ${list(holds)}`);
+  if (never.length) out.push("", `  never called: ${list(never)}`);
+  if (r.lowered.promised) out.push("", "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them");
+  return named(r, out.join("\n"));
+}
+export function premisesOf(path: string, r: Result, all: readonly Premise[]): object {
+  const { gaps, fault } = json(path, r) as { gaps: unknown; fault: unknown };
+  return { ...(JSON.parse(named(r, JSON.stringify({ file: path, status: r.status === "cannot tell" ? r.status : all.some((p) => p.verdict === "open") ? "open" : "holds", functions: all }))) as object), fault, gaps };
 }

@@ -652,6 +652,32 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   looked through like `x ?? f()` (`givenBack`), but not where `instanceof` may run code of the program's (a
   `[Symbol.hasInstance]`, a proxy).
 
+## What a proof takes for granted
+
+`premises` answers for each function whether the calls keep to the types of its parameters (2026-12-28). Verifiers of functions in
+TypeScript prove a contract for every input of the declared types, and say so: a call that hands over something else is outside of
+what they have proved. A compiler that reads a parameter by its type believes the same. Whether it is so only the whole program says,
+and that is what touchstone has always asked, place by place. This is the same answer by the function and by the call, and it is what
+touchstone is for from here on; that every program of others gets an answer is no goal any more.
+
+- **"Holds" is the kernel's word** (`src/premises.ts`). Either the goal of the parameter is proved, or for each call that of the place
+  that it hands over: the kernel takes any place with any type for a goal, so it is asked of these too. The types are whole here: a
+  parameter that is proved in part is not one that a proof may rely on (`` `id-${string}` ``: of `"id-1"` it says that it does not know).
+- **The calls come from the certificate**: what enters each context of the function, and by which instruction. Where that does not
+  say what each parameter gets (a spread, `f.call(o, x)`, `Reflect.apply`), what stands at the parameter in that context counts, and the
+  call is never said to keep to the types, unless the parameter is proved. When something is wrong at a parameter and no call has
+  brought it there, that is a fault of touchstone and no answer.
+- **`this` is asked for as well**, where the function has a type for it.
+- **What it does not say**: that a result keeps to its type (`check` does), that the built-ins are the original ones, that there is
+  enough stack, or anything of numbers beyond their types. And the two proofs are not one: that a function's contract holds at a call which
+  keeps to its types is said by neither kernel, but by whoever reads both answers.
+
+Two things came out of trying it on several hundred small programs that were written for such a verifier. **Of bigints comes a bigint**:
+arithmetic had given "a number" beside it whatever stood there, and a bigint and a number throw. The rules `opNum`, `opAdd` and
+`Bitwise.Gives` say so now, and the kernel is proved to keep to them. **An array that a caller hands over has the library's methods**
+(`--library`): what `xs.map(f)` calls `f` with is what stands in `xs`, by its type, and what it gives is a new array. Before, it was
+anything. So it is assumed that whoever calls hands over no array with a `map` of its own that does something else.
+
 ## What goes wrong first
 
 `--first` answers for the program that Node runs, up to a point (2026-12-28). A program of others has a few values that are not
