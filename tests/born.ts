@@ -10,6 +10,8 @@ import { Random } from "./programs.ts";
  *  `G` anybody finds. */
 const HEAD = `const c = () => Math.random() < 0.5, v = () => 1, r = (x) => 1, look = (x) => 1, G = { };\n`;
 
+/** Classes of the library's, what to make one of, and the method by which it puts that into itself. */
+const THEIRS: readonly (readonly [string, string, string?])[] = [["Error", '"a", { cause: 1 }'], ["Map", "[[1, 2]]", "set"], ["Set", "[1, 2]", "add"], ["Date", "0"], ["DisposableStack", ""], ["SuppressedError", "() => look(this), 1"], ["AggregateError", "[1], v()"]];
 /** Some classes that keep what they are given (H), and some whose instances are looked at (O). */
 function classes(r: Random, n: number): string {
   const some = (all: readonly string[], most: number): string => Array.from({ length: r.below(most + 1) }, () => r.pick(all)).join(" ");
@@ -46,13 +48,17 @@ function classes(r: Random, n: number): string {
   };
   const steps = (depth: number): string => Array.from({ length: 1 + r.below(3) }, () => step(depth)).join(" ");
   const looked = owners.map((name, i) => {
-    const up = i > 0 && r.below(2) ? owners[r.below(i)]! : r.below(2) ? shared : undefined, members: string[] = [];
+    const theirs = i === 0 && r.below(4) === 0 ? r.pick([...THEIRS]) : undefined, up = theirs ? theirs[0] : i > 0 && r.below(2) ? owners[r.below(i)]! : r.below(2) ? shared : undefined, members: string[] = [];
+    // (what it is given one of the library's may put into itself by a method, or keep under a name)
+    const fills = [...theirs ? [theirs] : [], ...i > 0 ? THEIRS : []].flatMap(([, , by]) => (by && r.below(theirs ? 3 : 9) === 0 ? [by] : []));
+    if (fills.length) members.push(r.pick([`${fills[0]}(x, y) { r(this.${f()}); return super.${fills[0]}(x, y); }`, `${fills[0]}(x, y) { look(this); return this; }`, `get ${fills[0]}() { look(this); return super.${fills[0]}; }`, `${fills[0]}(x, y) { return this; }`]));
+    if (theirs?.[0] === "SuppressedError" && r.below(2)) members.push(`${f()} = ${r.pick(["look(this.error)", "r(this.error)", "this.error"])};`);
     for (const k of own) if (r.below(4) === 0) members.push(r.pick([`${k};`, `${k} = ${value()};`, `${k} = v();`, `static ${k} = 1;`]));
     if (r.below(12) === 0) members.push(r.pick([`set ${f()}(x) { look(this); }`, `get ${f()}() { return 1; } set ${f()}(x) { }`, `["w" + v()]() { }`, `static { look(this); }`]));
     for (const k of [`m${n}`, `n${n}`]) if (r.below(5) < 2) members.push(`${r.pick(["", "", "", "", "", "", "", "async ", "*", "static "])}${method(k)}`);
     if (r.below(8)) {
       const property = r.below(5) === 0 ? r.pick([`readonly ${f()} = 1`, `readonly ${f()} = 1`, `readonly m${n} = () => 1`]) : "z = 1";
-      members.push(`constructor(${property}) { ${up ? `${r.below(6) ? "" : `this.${m()}(); `}super(${r.pick(["", "", "v()", "() => look(this)", "z"]).replace("z", property === "z = 1" ? "z" : "")}); ` : ""}${steps(0)} }`);
+      members.push(`constructor(${property}) { ${up ? `${r.below(6) ? "" : `this.${m()}(); `}super(${theirs && r.below(4) ? theirs[1] : r.pick(["", "", theirs?.[2] ? "" : "v()", theirs?.[2] ? "" : "() => look(this)", theirs?.[2] ? "" : "z"]).replace("z", property === "z = 1" ? "z" : "")}); ` : ""}${steps(0)} }`);
     }
     return `class ${name}${up ? ` extends ${up}` : ""} { ${members.join(" ")} }`;
   });
@@ -94,10 +100,17 @@ function seen(text: string, born: ReadonlyMap<string, readonly string[]>, r: Ran
 
 /** So many fields are the instances born with, in all. Where that is less, the lowering has got more careful than it was; where
  *  it is more, it sees more. Is it meant? */
-const BORN = 1595;
+const BORN = 1606;
+/** (What the library itself gives its own: reading that gives no undefined, but an error has its name from above.) */
+const OF_THE_LIBRARYS: ReadonlySet<string> = new Set(["name", "message", "stack", "error", "suppressed", "errors"]);
 export function wrongBorn(from = 1, many = 500): string[] {
-  const r = new Random(from), texts = Array.from({ length: many }, (_, n) => classes(r, n)), { program, source } = load("born.ts", HEAD + texts.join("\n")), made = lower(program, source), born = new Map<string, readonly string[]>(), wrong: string[] = [];
-  for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) || ts.isVariableDeclaration(n.parent)) born.set((ts.isClassDeclaration(n) ? n : n.parent as ts.VariableDeclaration).name!.getText(source), made.program.classes[id]!.born);
+  const r = new Random(from), texts = Array.from({ length: many }, (_, n) => classes(r, n)), born = new Map<string, readonly string[]>(), wrong: string[] = [];
+  // (a method whose name is worked out may be any class's prototype to the lowering, which then takes no method for the class's own: those by themselves)
+  const loose = (t: string): boolean => t.includes('["w" + v()]() {');
+  for (const some of [texts.filter((t) => !loose(t)), texts.filter(loose)]) {
+    const { program, source } = load("born.ts", HEAD + some.join("\n")), made = lower(program, source);
+    for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) || ts.isVariableDeclaration(n.parent)) born.set((ts.isClassDeclaration(n) ? n : n.parent as ts.VariableDeclaration).name!.getText(source), made.program.classes[id]!.born.filter((k) => !OF_THE_LIBRARYS.has(k)));
+  }
   for (const t of texts) { const w = seen(t, born, r); if (w !== undefined) wrong.push(`${w}:\n${t}`); }
   const all = [...born].reduce((s, [, ks]) => s + ks.length, 0);
   if (from === 1 && all !== BORN) wrong.push(`the instances are born with ${all} fields, not ${BORN}`);

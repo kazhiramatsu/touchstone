@@ -1,4 +1,4 @@
-// open: 5:11, 12:140, 15:82, 15:101, 20:9, 20:101, 20:120
+// open: 5:11, 12:140, 15:82, 15:101, 21:9, 21:101, 21:120
 // in part: 17:9
 // What the library makes has its names from its beginning on: what `Promise.withResolvers`, `Promise.allSettled` and `encodeInto` give.
 class A { a = 1; }
@@ -16,6 +16,7 @@ async function main(): Promise<void> {
   }
   const room = new Uint8Array(4), done: { read: number; written: number } = new TextEncoder().encodeInto("ab", room), n: number = done.read + done.written; see(n);
   const settle: (x: A) => void = first.resolve, refuse: (x: any) => void = first.reject; see(settle); see(refuse);
+  const wrong = new Error("a"), text: string = wrong.message, kind: string = wrong.name; see(text); see(kind);
   // one of them is taken away again
   const less = Promise.withResolvers<A>(); delete (less as { promise?: Promise<A> }).promise; const gone: Promise<A> = less.promise; see(gone);
   console.log(seen.join());

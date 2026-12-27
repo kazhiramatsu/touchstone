@@ -198,13 +198,40 @@ export function awaitedEach(o: Out, e: number, asked: { async: Asked; sync: Aske
  *  is asked, and any other primitive throws.) `await using` asks for the one that gives a promise first, and waits for what that gives. What is
  *  thrown there while something else is being thrown comes with that in a SuppressedError. */
 export function disposed(o: Out, v: number, waits: boolean): void {
-  const thing = objectsOf(o, v), r = o.temp(), e = o.temp(), why = o.temp();
+  const thing = objectsOf(o, v), r = o.temp();
   if (waits) { o.emit(["callm", r, thing, ASYNC_DISPOSE, []]); awaited(o, r); }
   o.emit(["callm", o.temp(), thing, DISPOSE, []]);
-  o.emit(["new", e, o.classOf("Error"), [undef(o), undef(o)]]);
+  suppressing(o);
+}
+/** What is thrown while something else is being thrown comes with that in an error of its own. */
+function suppressing(o: Out): void {
+  const e = o.temp(), why = o.temp();
   o.emit(["catch", why]);
-  for (const k of ["error", "suppressed"]) o.emit(["set", e, k, why]);
+  o.emit(["new", e, o.classOf("SuppressedError"), [why, why, undef(o)]]);
   o.emit(["throw", e]);
+}
+/** What a stack of things to be disposed of keeps under LATER: a function for each of them. They are called for it one by one, the last first,
+ *  and go over to another stack with `move`. `waits`: it asks for the method that gives a promise first, and waits for what each gives. */
+export const STACKS = ["DisposableStack", "AsyncDisposableStack"];
+const LATER = "\ue001later";
+function stackOf(name: string, waits: boolean): [string, LibraryClass] {
+  const keeps = (o: Out, self: number, f: number): void => o.emit(["set", self, LATER, f]), code = (o: Out, body: (o: Out, d: number) => void): number => { const f = o.temp(); o.emit(["fn", f, o.code(0, (o, _args, d) => body(o, d))]); return f; };
+  return [name, { tagged: true, getters: [["disposed", gives("bool")]], methods: [
+    // (undefined and null are given back and not kept. What has no such method throws, now and not later: so it is read here)
+    [["use"], [1, (o, self, [v], d) => {
+      const thing = objectsOf(o, v!);
+      for (const k of waits ? [ASYNC_DISPOSE, DISPOSE] : [DISPOSE]) { read(o, thing, k); keeps(o, self, where(o, code(o, (o, r) => { const x = o.temp(); o.emit(["callm", x, thing, k, []]); if (k === ASYNC_DISPOSE) o.emit(["copy", r, x]); else o.emit(["undef", r]); }), thing)); }
+      o.emit(["copy", d, v!]);
+    }]],
+    [["adopt"], [2, (o, self, [v, f], d) => { keeps(o, self, code(o, (o, r) => o.emit(["copy", r, calledLater(o, f!, [v!])]))); o.emit(["copy", d, v!]); }]],
+    [["defer"], [1, (o, self, [f], d) => { keeps(o, self, f!); o.emit(["undef", d]); }]],
+    [["move"], [0, (o, self, _args, d) => { o.emit(["new", d, o.classOf(name), []]); keeps(o, d, slot(o, self, LATER)); }]],
+    [waits ? ["disposeAsync", ASYNC_DISPOSE] : ["dispose", DISPOSE], [0, (o, self, _args, d) => {
+      const r = calledLater(o, slot(o, self, LATER), []);
+      if (waits) { awaited(o, r); const p = promised(o); o.emit(["set", p.p, VALUES, undef(o)]); o.emit(["copy", d, p.p]); } else o.emit(["undef", d]);
+      suppressing(o);
+    }]],
+  ] }];
 }
 
 /** `x instanceof e`: what `e` has for `[Symbol.hasInstance]`, itself or above it, is called for it with the value. (What every
@@ -865,7 +892,9 @@ const array: LibraryCall = (o, args, d, said, more) => {
 
 export const CLONED_CLASSES = ["Map", "Set", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer"];
 /** The classes of what is thrown. */
-export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError"];
+/** Those of them that are made of other errors, which come before the message. */
+export const OF_ERRORS: ReadonlySet<string> = new Set(["AggregateError", "SuppressedError"]);
+export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError", "SuppressedError"];
 /** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
  *  copied arrays, so that even a cycle, or two paths to the same copy, lead to the same stores. What stands in
  *  them is a copy in turn, never the original. Collections and dates keep the library's prototype. */
@@ -910,7 +939,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["assume", things, all, ["made", "literal"], false]);
     o.emit(["assume", errors, things, ["inst", is], true]);
     read(o, errors, "stack");
-    for (const k of ERRORS) if (k === "Error" || (k !== "AggregateError" && o.names(k))) o.emit(["new", q, o.classOf(k), [prim(o, "str")]]);
+    for (const k of ERRORS) if (k === "Error" || (!OF_ERRORS.has(k) && o.names(k))) o.emit(["new", q, o.classOf(k), [prim(o, "str")]]);
     o.emit(["set", q, "cause", copies]);
     kept.push({ is, q });
   }
@@ -1262,7 +1291,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   // (an array of numbers is shared by threads, and each of these gives what it has had there; the typed array itself is never coerced)
   ...Object.fromEntries(["load", "store", "add", "sub", "and", "or", "xor", "exchange", "compareExchange", "notify"].map((k): [string, LibraryCall] => [`Atomics.${k}`, (o, args, d) => all(o, args.slice(1), d, "num")])),
   "Atomics.wait": (o, args, d) => all(o, args.slice(1), d, "str"), "Atomics.isLockFree": toBoolean,
-  ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["new", d, o.classOf(k), (k === "AggregateError" ? [0, 1, 2] : [0, 1]).map((i) => args[i] ?? undef(o))]); return true; }])),
+  ...Object.fromEntries(ERRORS.map((k): [string, LibraryCall] => [k, (o, args, d) => { o.emit(["new", d, o.classOf(k), (OF_ERRORS.has(k) ? [0, 1, 2] : [0, 1]).map((i) => args[i] ?? undef(o))]); return true; }])),
   ...Object.fromEntries(NUMBERS.flatMap((k): [string, LibraryCall][] => [
     [`${k}.from`, (o, [from, f, self], d) => {
       if (from === undefined) return false;
@@ -2285,6 +2314,10 @@ export type LibraryFunction = [params: number, body: (o: Out, self: number, args
  *  object than its prototype. */
 export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?: LibraryFunction; getters?: [name: string, f: LibraryFunction, set?: LibraryFunction][]; methods: [names: string[], f: LibraryFunction][]; statics?: string[]; texts?: string[]; born?: string[]; tagged?: true; outside?: true; hidden?: true }
 
+/** The classes whose constructor hands what it makes to no code of the program's, or calls only this method of it: a class below one of them has
+ *  its own fields before anybody can look for them. */
+export const MADE_ALONE: ReadonlyMap<string, string | undefined> = new Map<string, string | undefined>([...[...ERRORS, "Date", ...STACKS].map((k) => [k, undefined] as const), ["Map", "set"], ["WeakMap", "set"], ["Set", "add"], ["WeakSet", "add"]]);
+
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
 export const KEYS = "\ue001keys", VALUES = "\ue001values", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice";
 /** Behind such a name: that undefined has been stored there. */
@@ -2376,11 +2409,13 @@ const visits = (key: string): LibraryFunction => [2, (o, self, [f, t], d) => { o
 
 /** An error's own property, which no accessor of a class below sees being made. */
 const has = (o: Out, e: number, k: string, v: number): void => o.emit(["define", e, k, v]);
+/** What every error reads as a text. (Its `cause` may be none.) */
+const OF_EVERY_ERROR = ["name", "message", "stack"];
 /** What the constructor of every error does with a message and options. */
 function failed(o: Out, self: number, message: number, options: number): void {
   const object = o.temp(), text = prim(o, "str");
   o.emit(["coerce", message]);
-  for (const k of ["name", "message", "stack"]) has(o, self, k, text);
+  for (const k of OF_EVERY_ERROR) has(o, self, k, text);
   for (const t of ["object", "function"]) o.emit(["assume", object, options, ["typeof", t], true]);
   has(o, self, "cause", read(o, object, "cause"));
   headed(o, self);
@@ -2411,12 +2446,13 @@ function givenPattern(o: Out, pattern: number, flags: number): void {
 
 export const libraryClasses = new Map<string, LibraryClass>([
   // (its name is the class's in fact. The lowering refuses a program that stores a `prepareStackTrace`)
-  ["Error", { outside: true, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"], texts: ["name", "message"],
+  ["Error", { outside: true, born: OF_EVERY_ERROR, statics: ["captureStackTrace", "isError", "stackTraceLimit", "prepareStackTrace"], texts: ["name", "message"],
     ctor: [2, (o, self, [message, options]) => failed(o, self, message!, options!)],
     methods: [[["toString"], [0, (o, self, _args, d) => { headed(o, self); o.emit(["prim", d, "str"]); }]]] }],
   // (one of several errors puts what it iterates into an array of its own)
-  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, texts: ["name", "message"], methods: [],
-    ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }) }]),
+  ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, born: [...OF_EVERY_ERROR, ...(k === "AggregateError" ? ["errors"] : k === "SuppressedError" ? ["error", "suppressed"] : [])], texts: ["name", "message"], methods: [],
+    ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }),
+    ...(k === "SuppressedError" && { ctor: [3, (o: Out, self: number, [error, suppressed, message]: number[]) => { failed(o, self, message!, undef(o)); has(o, self, "error", error!); has(o, self, "suppressed", suppressed!); }] }) }]),
   ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => slot(o, self, KEYS))], [["values"], each((o, self) => slot(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, slot(o, self, KEYS), slot(o, self, VALUES)))]] }],
@@ -2524,6 +2560,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       o.emit(["callm", d, withNone, "then", [notFn, notFn]]);
     }]],
   ] }],
+  stackOf(STACKS[0]!, false), stackOf(STACKS[1]!, true),
   [EACH, { tagged: true, hidden: true, fields: constructors, methods: [
     [["next"], next], [[ITERATOR], itself], [[DISPOSE], [0, (o, self, _args, d) => { ended(o, self); o.emit(["undef", d]); }]],
     [["toArray"], [0, (o, self, _args, d) => { const r = made(o); o.emit(["putElem", r, steps(o, self)]); o.emit(["copy", d, r]); }]],

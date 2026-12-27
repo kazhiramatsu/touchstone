@@ -1118,6 +1118,10 @@ are answered (cannot tell 301 to 270), none wrongly; tsc-ts keeps its answer, it
 - **What is thrown there may come with what was being thrown before**: an Error whose `error` and `suppressed` may be whatever is
   thrown anywhere, as an AggregateError's `errors` are.
 - **An iterator and an async generator have one from the library**, which calls their `return`.
+- **`DisposableStack` and `AsyncDisposableStack`** (2026-12-28, `stackOf` in `src/library.ts`) keep a function for each thing that `use`, `adopt` and
+  `defer` are given, and call them when they are disposed of: so what a test has found out before `defer` holds behind it, and not behind `dispose`.
+  Each of the three is told apart by where it is called, as a promise's `then` is, or what one adopts would go to the function of another. `move`
+  gives a new stack with the same functions. An error that comes with another one is a `SuppressedError` now, a class below `Error` like the rest.
 
 The other symbols that came with it: a variable may have the name of one (`const asyncIterator = ...`), which no property has got; one that Node does
 not have (`Symbol.observable`) is undefined; and `Symbol.species` is a symbol like one of the program's as the name in a literal, for whatever the
@@ -1745,6 +1749,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   can have got another method under the name is asked at the end, and otherwise all of it is done again without). This was
   three analyses that each asked part of it in its own words; two hundred of their conditions could be changed without a test
   seeing it, and most decided nothing.
+- **A class below one of the library's has its own fields from the beginning on, too** (2026-12-28, `MADE_ALONE` in `src/library.ts`): every field of
+  `class Failure extends Error { constructor(readonly code: string) { … } }` was one that may be undefined, for the lowering knew nothing of what
+  the constructor above does with the thing. An error's, a date's and a stack's show it to nobody (V8 asks an error for its `name` when somebody
+  reads its `stack`). A collection's calls `this.set` or `this.add` for what it is given: where the class, or one below it, may have a method of its own
+  there, nothing is said, as before. An error has its `name`, `message` and `stack` from the beginning on as well. `tests/born.ts` has such
+  classes among its random ones; it also puts the classes with a method whose name is worked out into a program of their own, for one of
+  them had kept the lowering from trusting any class's methods in all of the others.
 - **In-bounds array writes without holes (`setIndex` `inBounds`, `matchWriteBound`, `boundedWrites`).** Writing `xs[i] = v` where
   lowering proves `0 <= i <= xs.length` (`0`, `xs.length`, `xs.length - k`, loop `i < xs.length` / `i <= xs.length`, or `minLen`
   including dense literals and break-free `while` exit bounds) and `settle()` verifies that no interfering effect changed the array

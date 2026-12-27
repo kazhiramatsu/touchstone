@@ -123,7 +123,7 @@ const MANY = 8;
  *  that makes them. */
 const DEEPER = 3, COLLECTIONS = 2000;
 /** The methods of the library's that are told apart by the instruction that calls them besides the object. */
-const SITED = new Set(["Promise.then", "Promise.catch", "Promise.finally", "Set.union", "node:child_process.ChildProcess.on"]);
+const SITED = new Set(["Promise.then", "Promise.catch", "Promise.finally", "Set.union", ...["DisposableStack", "AsyncDisposableStack"].flatMap((c) => ["use", "adopt", "defer"].map((m) => `${c}.${m}`)), "node:child_process.ChildProcess.on"]);
 /** One number for two: the first times so many, and the second. */
 const APIECE = 2 ** 26;
 /** The first indices of an array are told apart, as of a pair. Further on it has elements. */

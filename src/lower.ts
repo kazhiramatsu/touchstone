@@ -10,7 +10,7 @@ import { ABOVE, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREA
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, awaited, awaitedEach, BARE, below, borrowed, byIterator, copying, disposed, DOING_MORE, EACH, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -6700,7 +6700,7 @@ class Lowering {
             }
           }
           if ((lib === "Date" || lib === "RegExp") && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
-          if (ERRORS.includes(lib) && lib !== "AggregateError" && i[4] === undefined) {
+          if (ERRORS.includes(lib) && !OF_ERRORS.has(lib) && i[4] === undefined) {
             if (i[3].length === 0) return undefined;
             if (i[3].length === 1) return is({ guards: [coerces(i[3][0]!)] });
             if (i[3].length === 2) return is({ guards: [coerces(i[3][0]!), ...(this.accessors.has("cause") || this.proxies ? [guard(i[3][1]!, ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] : [])] });
@@ -9601,8 +9601,9 @@ class Lowering {
    *  it has been given goes nowhere else than into its fields either.) `given`: which of its arguments are such things themselves,
    *  or hold them. */
   private constructing(n: ts.ClassLikeDeclaration, given: ReadonlyMap<number, Growing | null>, around: readonly ts.ClassLikeDeclaration[]): Constructed {
-    const up = extendedBy(n), above = up && this.libraryName(up) === undefined ? this.classNamed(up) : undefined, over = above === undefined ? undefined : this.decls[above];
-    if ((up && !over) || around.includes(n) || around.length > 8) return { of: n, names: new Set(), holding: new Set(), whole: false };
+    const up = extendedBy(n), theirs = up && this.libraryName(up), above = up && theirs === undefined ? this.classNamed(up) : undefined, over = above === undefined ? undefined : this.decls[above];
+    const lib = theirs !== undefined && this.madeAlone(n, theirs) ? classDef(theirs) : undefined;
+    if ((up && !over && !lib) || around.includes(n) || around.length > 8) return { of: n, names: new Set(), holding: new Set(), whole: false };
     const ctor = n.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && m.body !== undefined), ss = ctor?.body!.statements ?? [], inside = [...around, n];
     const params = new Map<ts.Declaration | undefined, Growing | null>();
     const stands = (it: Growing | null): Stands => (e) => {
@@ -9619,12 +9620,12 @@ class Lowering {
       // (nothing is there yet where the parameters get their values, or above `super(...)`)
       for (const e of [p.initializer, ts.isIdentifier(p.name) ? undefined : p.name]) if (e && !this.harmless(e, stands(null))) whole = false;
     }
-    const first = over && ctor ? ss.findIndex((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : -1;
+    const first = up && ctor ? ss.findIndex((s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === K.SuperKeyword) : -1;
     if (!ss.slice(0, Math.max(first, 0)).every((s) => this.harmless(s, stands(null)))) whole = false;
     const handed = !ctor ? given : first < 0 ? undefined : this.whatIsHanded(((ss[first] as ts.ExpressionStatement).expression as ts.CallExpression).arguments, stands(null), inside);
-    const base = over && this.constructing(over, handed ?? new Map(), inside);
+    const base = over ? this.constructing(over, handed ?? new Map(), inside) : lib && { of: n, names: new Set(lib.born), holding: new Set<string>(), whole: handed?.size === 0 };
     // (`this` is nothing until `super(...)` is done: whatever that is given, all that the class above stores is there then)
-    const it: Constructed = { of: n, names: new Set(over && this.born(over)), holding: new Set(base?.holding), whole: whole && (!base || (base.whole && handed !== undefined)) };
+    const it: Constructed = { of: n, names: new Set(over ? this.born(over) : lib?.born), holding: new Set(base?.holding), whole: whole && (!base || (base.whole && handed !== undefined)) };
     /** `defined`: nothing runs a setter there. */
     const store = (st: Constructed, k: string | undefined, e: ts.Expression | undefined, defined: boolean): void => {
       if (k === undefined || (!defined && this.hasAccessor(n, k)) || this.isMethod(n, k)) st.whole = false;
@@ -9657,6 +9658,16 @@ class Lowering {
     };
     for (const s of ss.slice(first + 1)) walk(s, it);
     return it;
+  }
+  /** Does the constructor of the library's class above show nobody what it makes? A collection puts what it is given into itself by a
+   *  method, which may be the class's own, or that of one below it. */
+  private madeAlone(n: ts.ClassLikeDeclaration, above: string): boolean {
+    if (!MADE_ALONE.has(above)) return false;
+    const by = MADE_ALONE.get(above);
+    if (by === undefined) return true;
+    if (!this.allowBornMethods || this.protoIndexed) return false;
+    this.usesMethods = true;
+    return !this.membersOf(n).has(by) && !this.hasAccessor(n, by);
   }
   /** Does the expression do nothing with what is being made but give something that holds it: that itself, a function, or an instance of
    *  a class whose constructor does no more? */
