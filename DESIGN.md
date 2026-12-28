@@ -2320,6 +2320,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   union of objects or tuples, and of names that are never assigned and have no default. `t[0] === "n"` tells a tuple apart as `t.kind` does an object: the
   number of an element was not taken for a name. Random things that are taken apart, whose parts keep to the first or do not, change
   before and behind, and come out of loops, parameters and functions that run later: `ofTaken` in `tests/narrowed.ts`.
+- **`switch (true)` (2026-12-29, in `tag`).** `case typeof x === "string":` says there what an `if` would say, and so does `(x === undefined) === true`. What is compared with
+  `true` and is not that is falsy only where it gives nothing but `true` and `false` (`isAnswer`: comparisons, `!`, `&&` and `||` of such): `case x && x.k:` that
+  has not been taken says nothing. A later case is asked for behind the others that have not been true (`case x === null: … case x.k === 1:`).
 
 ### Random programs held to Node
 

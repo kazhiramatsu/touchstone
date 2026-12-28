@@ -3381,6 +3381,12 @@ MUTANTS = [
     ("a function's own pattern is the one here", L, 'const s = !this.asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d', 'const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d'),
     ('how much a part is says nothing of the others', L, '      this.besides(e, out, paths);\n', ''),
     ('the type of a part says nothing of the others', L, '      if (ts.isStringLiteralLike(t)) this.besides(a.expression, said,', '      if (0 as any) this.besides(a.expression, said,'),
+    ('`switch (true)` asks for nothing', L, 'if (answer !== undefined && this.truthOf(v) === undefined) {', 'if (answer === null as unknown && this.truthOf(v) === undefined) {'),
+    ('what is not `true` is falsy', L, 'isAnswer(this.behind(v)) ? this.facts(v, !answer) : new Map();', 'this.facts(v, !answer);'),
+    ('one side that is `true` or `false` makes the whole one', L, '? isAnswer(e.left) && isAnswer(e.right) :', '? isAnswer(e.left) || isAnswer(e.right) :'),
+    ('a case is asked for whatever the others have said', L, 'if (asks && askedExprs.length) {', 'if (asks && askedExprs.length < 0) {'),
+    ('a constant that keeps an answer is anything', L, 'isAnswer(this.behind(v)) ? this.facts', 'isAnswer(v) ? this.facts'),
+    ('a case asks no constant for its answer', L, 'return ts.isCaseClause(by) || ts.isIfStatement(by)', 'return ts.isIfStatement(by)'),
 ]
 
 

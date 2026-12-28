@@ -144,6 +144,14 @@ type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; throug
 type Facts = Map<number, Path[]>;
 /** The test of a thing, where a part of something is asked for it. */
 const ofPart = (test: Test): PropTest | undefined => (test[0] === "truthy" || test[0] === "typeof" || test[0] === "arr" || test[0] === "inst" ? test : undefined);
+/** Does the expression give nothing but `true` and `false`, whatever stands in it? */
+const isAnswer = (e: ts.Expression): boolean => {
+  e = bare(e);
+  if (ts.isPrefixUnaryExpression(e)) return e.operator === K.ExclamationToken;
+  if (!ts.isBinaryExpression(e)) return e.kind === K.TrueKeyword || e.kind === K.FalseKeyword;
+  const op = e.operatorToken.kind;
+  return op === K.AmpersandAmpersandToken || op === K.BarBarToken ? isAnswer(e.left) && isAnswer(e.right) : op === K.InKeyword || op === K.InstanceOfKeyword || op >= K.LessThanToken && op <= K.GreaterThanEqualsToken || op >= K.EqualsEqualsToken && op <= K.ExclamationEqualsEqualsToken;
+};
 const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node } => (given ? { given } : {});
 /** What is known where one of the two holds: what both say something of. */
 const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [number, Path[]][] => { const b = r.get(q); return b ? [[q, [...a, ...b]]] : []; }));
@@ -558,7 +566,7 @@ const isCondition = (e: ts.Node): boolean => {
   const by = e.parent;
   if (isAround(by) || ts.isPrefixUnaryExpression(by) && by.operator === K.ExclamationToken) return isCondition(by);
   if (ts.isVariableDeclaration(by)) return by.initializer === e;
-  return ts.isIfStatement(by) || ts.isWhileStatement(by) || ts.isDoStatement(by) ? by.expression === e : ts.isConditionalExpression(by) || ts.isForStatement(by) ? by.condition === e
+  return ts.isCaseClause(by) || ts.isIfStatement(by) || ts.isWhileStatement(by) || ts.isDoStatement(by) ? by.expression === e : ts.isConditionalExpression(by) || ts.isForStatement(by) ? by.condition === e
     : ts.isBinaryExpression(by) && [K.AmpersandAmpersandToken, K.BarBarToken, K.AmpersandAmpersandEqualsToken, K.BarBarEqualsToken].includes(by.operatorToken.kind);
 };
 /** Is it the pattern on the left of an assignment? */
@@ -5274,6 +5282,12 @@ class Lowering {
    *  nothing: the kernel lets undefined through.) */
   private tag(a: ts.Expression, v: ts.Expression, truth: boolean): Facts {
     a = bare(a);
+    // (`switch (true) { case typeof x === "string": …`, `(x === undefined) === false`. What is not `true` may still be truthy where it may be anything)
+    const answer = this.truthOf(a);
+    if (answer !== undefined && this.truthOf(v) === undefined) {
+      const is = this.tag(v, a, truth);
+      return is.size ? is : truth ? this.facts(v, answer) : isAnswer(this.behind(v)) ? this.facts(v, !answer) : new Map();
+    }
     if (ts.isTypeOfExpression(a)) {                                               // (what a `switch` asks for)
       const q = this.refinable(a.expression), t = bare(v);
       const said: Facts = q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: ["typeof", t.text], truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
@@ -12869,7 +12883,7 @@ class Lowering {
   private switch(s: ts.SwitchStatement): FlowWays {
     this.take(s.caseBlock);
     this.expr(s.expression);
-    const clauses = s.caseBlock.clauses, cases = clauses.filter(ts.isCaseClause);
+    const clauses = s.caseBlock.clauses, cases = clauses.filter(ts.isCaseClause), asks = this.truthOf(s.expression) !== undefined;
     const savedFlow = this.flow, savedLive = this.flowLive;
     const switchFlowKnown = savedFlow && clauses.some((c) => c.statements.some(ts.isFunctionDeclaration)) ? this.cloneEnv(savedFlow) : this.flowKnown;
     let testEnv: FlowEnv | null = savedFlow && savedLive ? this.cloneEnv(savedFlow) : null;
@@ -12880,7 +12894,12 @@ class Lowering {
       this.take(c);
       if (ts.isCaseClause(c)) {
         if (testEnv) { this.flow = this.cloneEnv(testEnv); this.flowLive = true; } else { this.flowLive = false; }
-        this.expr(c.expression);
+        // (what is asked for comes behind the others that it has not been)
+        if (asks && askedExprs.length) {
+          const before = [s.expression, ...askedExprs];
+          if (this.flow && testEnv) this.flow = this.narrowEnvByFacts(this.flow, negFacts, before, ++this.flowSplitId, 0, 2);
+          this.under(negFacts, before, [c.expression], () => void this.expr(c.expression));
+        } else this.expr(c.expression);
         askedExprs.push(c.expression);
         const afterExpr = testEnv && this.flow ? this.flow : null;
         const tests = [s.expression, ...askedExprs];
