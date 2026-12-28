@@ -1099,6 +1099,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
   o.emit(["obj", object]);
   o.emit(["defineIndex", object, prim(o, "str"), copies]);
   o.emit(["putNamed", array, copies]);
+  holey(o, array, lists);
   // (and there may be something in place of a method, which is no function)
   if (o.owns) o.emit(["defineIndex", array, prim(o, "str"), copies]);
   const kept = CLONED_CLASSES.filter((k) => o.names(k)).map((k) => {
@@ -1639,6 +1640,23 @@ export type ArrayCall = (o: ArrayOut, a: number, args: number[], d: number) => v
 
 /** One of its elements, or undefined: there may be none. */
 export const element = (o: Out, a: number): number => { const x = o.temp(); o.emit(["elem", x, a]); return x; };
+/** Something stands there if the list may have a hole. (What a method of one from outside gives is something from outside anyway. A caller hands over
+ *  none that has one, and where the program leaves one there is an undefined: `leave` in src/lower.ts.) */
+function holesOf(o: Out, a: number): number {
+  const all = o.temp(), typed = o.temp(), left = o.temp();
+  o.emit(["assume", all, a, ["sparse"], true]);
+  if (!o.called) return all;
+  o.emit(["assume", typed, a, ["made", "typed"], true]);
+  o.emit(["own", left, typed, "0"]);
+  o.emit(["assume", all, left, ["typeof", "undefined"], true]);
+  return all;
+}
+/** What is made of the list has a hole where that has one. (An undefined one that is there is none: a function is called with it.) */
+function holey(o: Out, r: number, a: number): number {
+  const holes = holesOf(o, a);
+  o.emit(["delete", where(o, r, holes), null]);
+  return holes;
+}
 /** Its elements change places. */
 const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
 export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
@@ -2053,12 +2071,10 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   push: puts, unshift: moving(puts),
   // (the last is gone: what was tested of an element or of the length is not so any more)
   pop: shrinks(moving(takes)), shift: shrinks(moving(takes)), at: takes,
-  // (it leaves a hole where there is one, and what a hole gives is no other undefined here)
   map: (o, a, args, d) => {
-    const r = made(o), x = element(o, a), hole = o.temp();
-    o.emit(["putElem", r, callback(o, a, args, x)]);
-    o.emit(["assume", hole, x, ["typeof", "undefined"], true]);
-    o.emit(["putElem", r, hole]);
+    const r = made(o);
+    o.emit(["putElem", r, callback(o, a, args, element(o, a))]);
+    o.emit(["putElem", r, where(o, undef(o), holey(o, r, a))]);
     o.emit(["copy", d, r]);
   },
   filter: (o, a, args, d) => { const r = made(o), x = element(o, a); callback(o, a, args, x); o.emit(["putElem", r, x]); o.emit(["copy", d, r]); },
@@ -2068,11 +2084,19 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
   reduce: folds, reduceRight: folds,
   keys: (o, _a, _args, d) => through(o, prim(o, "num"), d), values: (o, a, _args, d) => through(o, element(o, a), d), [ITERATOR]: (o, a, _args, d) => through(o, element(o, a), d),
   entries: (o, a, _args, d) => through(o, pair(o, prim(o, "num"), element(o, a)), d),
-  slice: (o, a, args, d) => { coerce(o, args); const r = made(o); o.emit(args.length ? ["putElem", r, element(o, a)] : ["spread", r, a, 0, 0]); o.emit(["copy", d, r]); },
+  slice: (o, a, args, d) => { coerce(o, args); const r = made(o); o.emit(args.length ? ["putElem", r, element(o, a)] : ["spread", r, a, 0, 0]); holey(o, r, a); o.emit(["copy", d, r]); },
   concat: (o, a, args, d) => {
     const r = made(o);
     o.emit(["spread", r, a, 0, 0]);
-    for (const v of args) o.emit(["putElem", r, added(o, v)]);
+    for (const v of args) {
+      const x = added(o, v), missing = o.temp();
+      o.emit(["putElem", r, x]);
+      // (what is spread and is no array may have nothing under a number)
+      if (!o.symbols.has(SPREADABLE)) continue;
+      o.emit(["assume", missing, x, ["typeof", "undefined"], true]);
+      o.emit(["delete", where(o, r, missing), null]);
+    }
+    for (const v of [a, ...args]) holey(o, r, v);
     o.emit(["copy", d, r]);
   },
   flatMap: (o, a, args, d) => {
@@ -2093,6 +2117,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
     moves(o, a);
     const r = made(o);
     o.emit(["putElem", r, element(o, a)]);
+    holey(o, r, a);
     for (const v of args.slice(2)) o.emit(["putElem", a, v]);
     o.emit(["copy", d, r]);
   },
@@ -2980,6 +3005,10 @@ for (const [k, method] of arrayCalls) {
       const item = o.temp();
       o.emit(["index", item, v, index]);
       o.emit(["putElem", items, item]);
+      // (what is undefined there may be missing)
+      const missing = o.temp();
+      o.emit(["assume", missing, item, ["typeof", "undefined"], true]);
+      o.emit(["delete", where(o, items, missing), null]);
     }
     const same = inPlace.has(k);
     method({ ...o, receiver: self }, items, args, same ? o.temp() : d);

@@ -95,6 +95,7 @@ def test (j : Json) : M Test := do
   | [.str "prop", .str k, pt] => pure (.prop k (← propTest pt))
   | .str "value" :: t => pure (.value (← numeric t))
   | [.str "arr"] => pure .arr
+  | [.str "sparse"] => pure .sparse
   | [.str "typeof", .str t] => pure (.typeof t)
   | [.str "truthy"] => pure .truthy
   | [.str "made", .str "outside"] => pure (.made .outside)
@@ -378,6 +379,7 @@ def ofTest : Test → Json
   | .prop k pt => row "prop" [.str k, ofPropTest pt]
   | .value t => row "value" (ofNumeric t)
   | .arr => row "arr" []
+  | .sparse => row "sparse" []
   | .typeof t => row "typeof" [.str t]
   | .truthy => row "truthy" []
   | .made (.unsaid k) => row "unsaid" [.str k]

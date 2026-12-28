@@ -1,7 +1,8 @@
-// open: 6:11, 7:11, 8:52, 8:52, 10:67, 11:92, 13:84, 16:68, 19:7, 19:26, 19:46
+// open: 7:11, 8:11, 11:67, 12:92, 14:84, 17:68, 20:7, 20:26, 20:46
 // An accessor that the program puts on something from outside is for whoever has that, and one that comes from there gets the object
 // that it is asked for. What a descriptor then gives for it is the function itself, which nobody here has seen.
 // @ts-ignore
+// in part: 17:18
 import { make, get, ask } from 'data:text/javascript,export const make = () => ({ z: 1 }); export const get = function () { return this.b; }; export const ask = (x) => x.mine;';
 class A { a = 1; }
 class B { b = 2; }
@@ -17,4 +18,3 @@ const its: any = Object.getOwnPropertyDescriptor(o, "class")!.get, made: B = new
 // and the program's own is called by whoever has the thing
 const to: any = make(); Object.defineProperty(to, "mine", { get() { self = this; return new B(); } });
 const mine: A = to.mine, asked: A = ask(to), me: A = self; see(mine, asked, me);
-// in part: 16:18

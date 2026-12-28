@@ -158,6 +158,8 @@ inductive Test where
   | prop (k : Key) (t : PropTest)
   /-- the value is an array (`Array.isArray`, and the split the lowering makes before an array's method) -/
   | arr
+  /-- the value is an array that may have a hole (what a method of the library copies of it may have one too) -/
+  | sparse
   /-- `typeof x === t` -/
   | typeof (t : String)
   /-- `Boolean(x)` (`if (x)`): false for undefined, null, false, 0, NaN, 0n and `""` -/

@@ -405,6 +405,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (finds v w) → May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
       mayArr p v.sort b = true → May p (p.holds a d v)
+  /-- (only an array that something has been taken out of, or that has been stored into behind its end, has a hole) -/
+  | assumeSparse {a n d s v q} : May p (runs a) → p.instr a.fn n = some (.assume d s .sparse true) →
+      May p (p.holds a s v) → v.sort.isArr = true → May p (deleted v q) → May p (p.holds a d v)
+  | assumeDense {a n d s v} : May p (runs a) → p.instr a.fn n = some (.assume d s .sparse false) →
+      May p (p.holds a s v) → May p (p.holds a d v)
   | assumeTypeof {a n d s t b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.typeof t) b) →
       May p (p.holds a s v) → mayTypeof p v.sort t b = true → May p (p.holds a d v)
   | assumeTruthy {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .truthy b) →

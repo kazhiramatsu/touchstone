@@ -1,5 +1,6 @@
-// open: 4:11, 4:35, 35:1, 39:1, 40:13, 40:13, 42:1, 44:13, 44:13, 47:1, 50:1
+// open: 5:11, 5:35, 36:1, 40:1, 43:1, 48:1, 51:1
 // What a number is asked says which values it may be behind that, and what it equals it is.
+// in part: 7:37, 15:15, 26:49
 enum Kind { A, B, C, D, Last = 9, N1, N2, N3 }
 class N { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }
 /** Any of those up to the last of the tokens. */
@@ -53,4 +54,3 @@ console.log(show(g4(new Second(), 0)));
 class Zero extends N { zero: string = "zero"; constructor(k: number) { super(k === 0 ? k : Kind.B); } }
 function f7(n: Zero | First): Zero | undefined { return n.kind === Kind.A ? n as Zero : undefined; }
 console.log([0, -0, NaN, 1].map((k) => `${show(f7(new Zero(k)))} ${Object.is(new Zero(k).kind, -0)}`).join());
-// in part: 6:37, 14:15, 25:49

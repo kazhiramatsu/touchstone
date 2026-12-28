@@ -1049,6 +1049,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
       (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
         (settersOf p c a k).isEmpty))
   | .arr => mayArr p a.sort b
+  | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty
   | .typeof t => mayTypeof p a.sort t b
   | .truthy => a.mayTruthy b
   | .made m => isMade p a.sort m == b

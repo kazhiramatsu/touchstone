@@ -1890,6 +1890,9 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
        `Instr.shrink o` (emitted by `pop`, `shift`, `splice`) and by `set o "length" s` when `s` is literally `0`. `shrunk` triggers
        `readShrunk` and `indexShrunk` (invalidating the initial `len` guarantee), while leaving `elemHole`, `spreadHole`, and
        bounds-checked reads on dense arrays free of spurious `undefined`.
+     - The test `sparse` lets an array through for which there is a `deleted` entry (2026-12-29). `map`, `slice`, `concat`, `splice` and `structuredClone` ask it (`holey` in `src/library.ts`) and
+       `delete` from what they make where something passes, because a hole stays a hole there and `map` calls no function for it. Before that each undefined element was taken for a hole:
+       `[1, undefined].map((x) => x ?? 0)` was open, and so was every `map` of an `unknown[]` that a caller hands over.
 
 2. **Bounds-checked indexing (`0 <= i < xs.length`).**
    - `Instr.index (d o i : PlaceId) (inBounds : Bool := false)` gains an `inBounds` flag. In `Rules.lean` and `Kernel.lean`,

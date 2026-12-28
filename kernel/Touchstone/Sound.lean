@@ -3928,6 +3928,18 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     simp only [mayPass, hnb.sort, hm]
+  | assumeSparse _ hin _ ha _ ihr ihs ihd =>
+    obtain ⟨b, hb, hnb⟩ := see ihr ihs
+    have hne : c.deletedOf b ≠ [] := by
+      rw [hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)]
+      intro hemp
+      rcases ihd.2 with hd | hd <;> simp [hemp] at hd
+    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
+    simp [mayPass, hnb.sort, ha, hne]
+  | assumeDense _ hin _ ihr ihs =>
+    obtain ⟨b, hb, hnb⟩ := see ihr ihs
+    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
+    simp [mayPass]
   | assumeTypeof _ hin _ hm ihr ihs =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
