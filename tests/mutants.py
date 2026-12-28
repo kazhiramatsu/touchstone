@@ -3290,6 +3290,8 @@ MUTANTS = [
     ('what a call is given it is given after something else', L, 'ts.isCallExpression(e) ? [e.expression, ...(ts.isOptionalChain(e) ? [] : e.arguments)] :', 'ts.isCallExpression(e) ? [e.expression] :'),
     ('whoever calls nothing evaluates the arguments', L, '...(ts.isOptionalChain(e) ? [] : e.arguments)', '...e.arguments'),
     ('what one way has left out is forgotten where another has not', L, ' && this.mayChange(q)) continue;', ' && false) continue;'),
+    ('a loop goes on with all that it stores', L, ' && !leavesInside(loopNode) && !this.isLessIn(q, loopNode)) {', ' && !leavesInside(loopNode)) {'),
+    ('what a loop has on the way back is not what it starts again with', L, '        if (bp !== phi) this.emit(["copy", phi, bp], loopNode);', ''),
 ]
 
 

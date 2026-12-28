@@ -2124,6 +2124,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `if ((m = f()).a) return m.a.b` nothing is known of `m.a` where it is read again.
     Where one way through a test knows more than another, but another function may have changed the variable on the one and not on the other, the two are kept apart
     until the variable is read (`joinFlowEntries`): joined, they forgot that nothing had run on the other.
+  - What stands in a variable at the head of a loop is what it had before and what the ways back have, not all that the loop stores (`openLoopPhis`). Where a loop
+    stored everything that the variable ever got, all of it was taken (2026-12-29), so `while ((m = m.next)) f(m.v)` was open for the null that ends it. That is
+    still done where TypeScript knows no more of the variable anywhere in the loop than what it is declared as (`isLessIn`), for there it comes to the same.
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
     and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no

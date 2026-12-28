@@ -5922,10 +5922,11 @@ class Lowering {
         header.set(q, fe);
       } else if (!this.isKept(q) && this.assignments(q).some((a) => inside(a, loopNode))) {
         // When every write to an initialized block-scoped local is inside this loop and nothing narrows it before entry,
-        // its raw place `q` already holds the exact loop-header union (preserving `places[q].goal` and consequence chains).
+        // its raw place `q` already holds the exact loop-header union (preserving `places[q].goal` and consequence chains). Where the
+        // loop goes on only with some of what it stores (`while ((m = m.next))`), that union is less than the place holds.
         const decl = this.declaredAt.get(q);
         if (fe.kind === "leaf" && !fe.guards.length && decl && ts.isVariableDeclaration(decl) && decl.initializer !== undefined &&
-          (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.BlockScoped) !== 0 && this.assignments(q).every((a) => inside(a, loopNode)) && !leavesInside(loopNode)) {
+          (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.BlockScoped) !== 0 && this.assignments(q).every((a) => inside(a, loopNode)) && !leavesInside(loopNode) && !this.isLessIn(q, loopNode)) {
           continue;
         }
         const phi = this.temp(loopNode);
@@ -5937,6 +5938,13 @@ class Lowering {
       }
     }
     return { header, phis };
+  }
+  /** Does TypeScript know more of the variable somewhere in there than what it is declared as? */
+  private isLessIn(q: number, loop: ts.Node): boolean {
+    const d = this.declaredAt.get(q);
+    const less = (n: ts.Identifier): boolean => { const s = this.symbol(n); return s !== undefined && key(s) === d && this.typeOf(n) !== this.checker.getTypeOfSymbol(s); };
+    const walk = (n: ts.Node): boolean => (ts.isIdentifier(n) ? less(n) : ts.forEachChild(n, (c) => walk(c) || undefined) ?? false);
+    return walk(loop);
   }
   /** Closes loop-header phis with back-edge values from `back` (`null` if the back-edge is unreachable). */
   private closeLoopPhis(phis: readonly { q: number; phi: number }[], back: FlowEnv | null, loopNode: ts.Node): void {
