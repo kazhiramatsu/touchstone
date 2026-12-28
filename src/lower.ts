@@ -5564,7 +5564,8 @@ class Lowering {
       const since = isProp || isKept ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
       const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
       const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
-      const propNode = rawProp && rawProp.end <= since ? rawProp : undefined;
+      // (a function that is asked for the test has it elsewhere in the text)
+      const propNode = rawProp && rawProp.end <= since && tests.some((t) => inside(rawProp, t)) ? rawProp : undefined;
       const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}), ...(isProp && this.pathOf.get(q)!.names.length > 1 ? { stood: this.stoodThere(q, env, propNode ?? n) } : {}) };
       out.set(q, this.addFlowGuard(q, env.get(q), env, g, isProp));
     }

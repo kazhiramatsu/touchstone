@@ -2014,6 +2014,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - What is stored two names deep is known as well (since 2026-12-29, `followedBase`): after `x.a.k = v`, `x.a.k` is v until something may have
     changed the one or the other, and where `x.a` may have become another thing before the store was done it is whatever that has (`storedThere`).
     So `if (!Array.isArray(this.lists[k])) this.lists[k] = []; this.lists[k].push(v);` is proved. Three names deep nothing is followed.
+    Where a test asks a function, `if (is(x.a))`, what that says of `x.a.k` is said of what stands there at the call, not at the place in that
+    function where the path is written (`propNode`).
   - What is stored under a text may have any name (`Effect.texts`), and changes what it is stored in, and what has that for a prototype. Until
     2026-12-29 it ended all that was known of any property and of any array's length, so a class that keeps a table (`this.seen[k] = 1`) had
     nothing proved behind a store into it. Now it ends what is known of the things that it may be stored in, which the prover knows (`sameArray`), as long

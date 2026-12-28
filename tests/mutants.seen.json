@@ -2488,6 +2488,7 @@
  "what a function gives to code from outside that does not have": "rules/what_a_function_gives_outside.ts",
  "what a function has made itself is no other's to cut": "rules/array_lengths.ts",
  "what a function is called on does not go out with the call": "rules/outside_functions_given_a_this.ts",
+ "what a function says of a path is said of what stands there at that function": "rules/asked_of_a_function_two_names_deep.ts",
  "what a function that is called may do to anything is forgotten": "rules/narrowing_b1_clean.ts",
  "what a function that is called stores is forgotten": "rules/changed_in_between.ts",
  "what a function that nobody has read has for `prototype` is one that some rule is about": "refused/prototypes_changed_by_their_names.ts",
