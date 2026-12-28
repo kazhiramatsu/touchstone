@@ -75,8 +75,10 @@ function refusals(met: ReadonlySet<string>): void {
     ts.forEachChild(n, walk);
   };
   walk(file);
-  // a net under cases that are all written out: no program reaches it, and whoever adds a case too few will
-  if (!patterns.delete("the operator .*")) fail("refused", "src/lower.ts has no net under the operators");
+  // nets under cases that are all written out: no program reaches them, and whoever adds a case too few will
+  for (const net of ["the operator .*", ".*, which the lowering did not look at"]) if (!patterns.delete(net)) fail("refused", `src/lower.ts has no net: ${net}`);
+  // (none of the programs has a tsconfig.json: "decorators as they were", in parts.ts)
+  if (!patterns.delete(plain("decorators as they were before the language had them (`experimentalDecorators`)"))) fail("refused", "src/lower.ts takes the decorators of `experimentalDecorators` for the language's");
   if (patterns.size < 40) fail("refused", `only ${patterns.size} refusals are found in src/lower.ts`);
   for (const [t, line] of patterns) if (![...met].some((m) => new RegExp(`^(.*, )?${t}$`, "s").test(m))) fail("refused", `no program meets the refusal of src/lower.ts:${line}: ${t}`);
 }

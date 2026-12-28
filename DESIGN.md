@@ -1620,6 +1620,22 @@ be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a progr
 the types do not tell gives what both branches give; and a proxy whose trap gives `t[k]` for any `k` is lost where it becomes a text, for `k` may be
 `hasOwnProperty`.
 
+**Decorators** (2026-12-28) are what TypeScript makes of them at ES2022 (`decorate` in `src/lower.ts`); Node has none of its own yet. The kernel knows nothing of
+them: they are calls, and what they give is stored.
+
+- **Each is called with what stands there by then and with a new object that tells it of the member**: its kind, its name, whether it is static or private, and
+  functions that ask any object for it. The last one is called first. A function that it gives takes the place of the method, the getter or the setter, and what
+  stood there stays where it gives none; for a field, the function makes the first value of the one that is written.
+- **What `addInitializer` is given runs with the instance, or with the class**, that of a method before the first field, that of a field with it, and that of a class
+  at the end. There not every field is there yet. As most decorators add nothing, and most of what they add does not look at its `this`, the program is lowered
+  as if none did, and the certificate says of which classes and fields that was wrong (`Meant.adds`). Then it is lowered once more.
+- **Inside a class with decorators of its own its name is another one**, undefined until these have run, and may be so wherever it is read there.
+
+Without a rule stay a decorator that puts something else in the place of a class, one of a private method or accessor, one taken from the library, an enum or `globalThis`, one with a `bind` of its own, `super`,
+`arguments`, `await`, `yield` or a private name in the expression, a decorated class with a static `name`, decorators beside a proxy, and those of before
+(`experimentalDecorators`). What a decorator replaces counts as something that the method may still be: one that gives another type than the
+method had is open though the first never runs. `tests/snippets/decorated.mjs` makes such classes at random and looks at them under Node.
+
 ## Whole types
 
 What is asked for is a type of a small language (`Ty` in `Program.lean`): any, never, undefined, null, the five kinds of

@@ -104,6 +104,9 @@ export interface Lowered {
   bornProtoCheck: boolean;
   /** Did a previous pass find a reachable `index` instruction holding a class (`Meant.protoIndexed`)? */
   protoIndexed: boolean;
+  /** Where stands what decorators have given to run with an instance, or with a class, before that has all of its fields, by the class or the member behind whose
+   *  beginning that is; and with which of them was that reckoned (`Meant.adds`)? */
+  added: readonly (readonly [at: number, q: number])[]; adds: ReadonlySet<number>;
   /** What is copied by its descriptors, where that is written so that nobody else sees them; and is it taken that nothing stands there but
    *  objects that the program has made (`Meant.strays`)? */
   copiedFrom: readonly number[];
@@ -464,6 +467,11 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void { const a = m.get(k); if (
 const modified = (n: ts.Node, by: ts.SyntaxKind): boolean => ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === by) === true;
 /** Is the field only declared? Then nothing is written for it when the program runs, not even the value in `abstract x = 1`. */
 const isOnlySaid = (m: ts.PropertyDeclaration): boolean => modified(m, K.DeclareKeyword) || modified(m, K.AbstractKeyword);
+/** The types of what a decorator is given, and of what one of an `accessor` gives. */
+const DECORATING = /^Class\w*Decorator(Context|Target|Result)$/;
+export const decoratorsOf = (n: ts.Node): readonly ts.Decorator[] => (ts.canHaveDecorators(n) ? ts.getDecorators(n) ?? [] : []);
+/** Has the class decorators, or one of its members? */
+const isDecorated = (n: ts.ClassLikeDeclaration): boolean => decoratorsOf(n).length > 0 || n.members.some((m) => decoratorsOf(m).length > 0);
 /** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
 const ambient = (d: ts.Node): boolean => ts.findAncestor(d, (n) => modified(n, K.DeclareKeyword)) !== undefined;
 
@@ -642,13 +650,15 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  two begin (`based`), or by the name of the library's; `FUNCTION` for every function that `new` makes something of; and "" for all that cannot be extended, where that throws. The certificate
  *  says which they are. For another that gets there as well as a single one the kernel has no rule, and where there are several the
  *  certificate is asked for others (`strayBases` in src/check.ts): so nothing depends on this being right.
+ *  `adds`: where decorators have given functions that run with an instance, or with a class, before that has all of its fields: those of the methods
+ *  of a class before it has the first, and those of a field with that. Most decorators do no such thing.
  *  `common`: the names under which the program puts something on one of the library's own things, or on one of its classes and their
  *  prototypes: everything may have it from there (`withCommon`). The certificate says which they are, and for one that is not among them the
  *  kernel has no rule. */
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
 /** (`allApart`: every function is taken for one whose types say nothing, for a test that compares it with what has none.) */
-export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; strays?: boolean; heard?: Told | undefined; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
 export type Told = "read" | "stored";
@@ -704,6 +714,8 @@ function isReceived(e: ts.Expression): boolean {
 const extendedBy = (d: ts.ClassLikeDeclaration): ts.Expression | undefined => d.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
 /** Does it give a value back anywhere, as a constructor may? */
 const givesInside = (s: ts.Node): boolean => (ts.isReturnStatement(s) ? s.expression !== undefined : !isFunction(s) && !ts.isClassLike(s) && (ts.forEachChild(s, (c) => givesInside(c) || undefined) ?? false));
+/** Is the name written somewhere in the class, or in the member, other than where that gets it, and not as a type's? */
+const namesWithin = (n: ts.ClassLikeDeclaration | ts.ClassElement, is: (e: ts.Identifier) => boolean): boolean => { const walk = (e: ts.Node): boolean => (ts.isIdentifier(e) ? e !== n.name && !ts.isPartOfTypeNode(e) && is(e) : ts.forEachChild(e, (c) => walk(c) || undefined) ?? false); return walk(n); };
 /** Is something assigned in it? */
 const storesInside = (s: ts.Node): boolean => (ts.isBinaryExpression(s) && s.operatorToken.kind === K.EqualsToken) || (!isFunction(s) && (ts.forEachChild(s, (c) => storesInside(c) || undefined) ?? false));
 /** Can the statement leave the function before its end? */
@@ -720,6 +732,10 @@ function isAskedFor(n: ts.Node): boolean {
  *  that is being made. */
 interface Growing { of: ts.ClassLikeDeclaration; names: Set<string>; holding: Set<string> }
 interface Constructed extends Growing { whole: boolean }
+/** A decorator: the function, and what it is called for. */
+interface Decorating { f: number; on: number; at: ts.Decorator }
+/** What a decorator has given: the function, and undefined where it has given none. */
+interface Gave { f: number; none: number }
 /** The thing being made that the expression stands for; or null: it may be kept, and nothing be done with it. */
 type Stands = (e: ts.Node) => Growing | null | undefined;
 
@@ -949,6 +965,8 @@ class Lowering {
   private userProto = false;
   private computedProtoMembers = false;
   private readonly protoIndexed: boolean;
+  private readonly adds: ReadonlySet<number>;
+  private readonly added: [at: number, q: number][] = [];
   private readonly strays: boolean;
   /** (See `Told`. And the places of the names for which nobody knows that, where they may be symbols) */
   private readonly heard: Told | undefined;
@@ -1074,7 +1092,7 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, strays = false, heard, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -1086,6 +1104,7 @@ class Lowering {
     this.puts = puts;
     this.replaces = owns;
     this.protoIndexed = protoIndexed;
+    this.adds = adds;
     this.strays = strays;
     this.heard = heard;
     this.follows = !unfollowed;
@@ -1210,7 +1229,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2184,6 +2203,11 @@ class Lowering {
       // (what stands for an instance gets these as its own)
       else if (ts.isPrivateIdentifier(n) && ts.isClassLike(c) && this.returnsAbove(this.classOf.get(c))) loose(k, settable);
       else if (ts.isClassLike(c) && !ambient(c) && !modified(n.parent, K.StaticKeyword)) { this.accessors.add(k); if (settable) this.settable.add(k); push(this.classAccessors, k, c); } else loose(k, settable);
+    }
+    // (what a decorator gives for a method or an accessor takes its place on the prototype)
+    for (const d of decls) for (const m of d.members) if (decoratorsOf(m).length && (ts.isMethodDeclaration(m) || ts.isAccessor(m) || ts.isAutoAccessorPropertyDeclaration(m)) && !modified(m, K.StaticKeyword)) {
+      this.computedProtoMembers = true;
+      if (!ts.isMethodDeclaration(m)) loose(this.nameOf(m.name), !ts.isGetAccessor(m));
     }
     // (what the library gives an accessor of its own)
     for (const n of calls) {
@@ -3441,6 +3465,8 @@ class Lowering {
     this.looseBy.set(id, { all: this.internTy(all, name), whole: false, name });
     return id;
   }
+  /** What a decorator is told of as `metadata`: the library's declarations have a `Symbol.metadata`, and with it an object for each class. Node has none. */
+  private isMetadata(p: ts.Symbol): boolean { return p.name === "metadata" && p.declarations?.some((d) => ts.isInterfaceDeclaration(d.parent) && DECORATING.test(d.parent.name.text) && this.program.isSourceFileDefaultLibrary(d.getSourceFile())) === true; }
   private buildObjTy(t: ts.Type, skipCallOnly = false): Ty {
     const props: [string, boolean, number][] = [];
     const seen = new Set<string>();
@@ -3450,7 +3476,7 @@ class Lowering {
       if (seen.has(k)) continue;
       seen.add(k);
       const pt = this.checker.getTypeOfSymbolAtLocation(p, this.file);
-      const opt = (p.flags & ts.SymbolFlags.Optional) !== 0;
+      const opt = (p.flags & ts.SymbolFlags.Optional) !== 0 || this.isMetadata(p);
       props.push([k, opt, this.lowerType(pt)]);
     }
     const strIdx = t.getStringIndexType(), numIdx = t.getNumberIndexType();
@@ -3798,8 +3824,9 @@ class Lowering {
     if (this.isDefaultLibOnly(sym) && /^(Iterator(Yield|Return)|Promise(Fulfilled|Rejected))Result$/.test(sym!.name))
       return this.looseTy(t, ["obj", this.checker.getPropertiesOfType(t).map((p): [string, boolean, number] => [p.name, true, 0]).filter(([k]) => k !== "done" && k !== "status"), null], this.buildObjTy(t));
     // Built-in default-library / Node interfaces
-    const ps = this.isDefaultLibOnly(sym) ? this.checker.getPropertiesOfType(t) : [];
-    if (this.isDefaultLibOnly(sym) && (libraryClasses.has(sym!.name) || sym!.name === "ArrayBufferView" || !ps.length || ps.some((p) => p.flags & ts.SymbolFlags.Method) || t.getCallSignatures().length > 0)) {
+    // (what a decorator is given and gives is no thing of the library's: it is made of what such a type says, and nothing else)
+    const ps = this.isDefaultLibOnly(sym) && !DECORATING.test(sym!.name) ? this.checker.getPropertiesOfType(t) : [];
+    if (this.isDefaultLibOnly(sym) && !DECORATING.test(sym!.name) && (libraryClasses.has(sym!.name) || sym!.name === "ArrayBufferView" || !ps.length || ps.some((p) => p.flags & ts.SymbolFlags.Method) || t.getCallSignatures().length > 0)) {
       return this.libraryTy(t, sym!.name);
     }
     // Structural object / interface / callable types (with recursion placeholder)
@@ -8413,8 +8440,8 @@ class Lowering {
     if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
     const q = this.read(this.variable(s), e), by = key(s);
     // (where the program assigns to a class's name, TypeScript writes another variable for it inside of the class, which is set
-    //  only when the static fields and blocks have run)
-    if (!by || !ts.isClassLike(by) || !this.assigned.get(by)?.length || !ts.findAncestor(e, (p) => p === by)) return q;
+    //  only when the static fields and blocks have run. For one that has decorators itself it does as well: that is set when they have run)
+    if (!by || !ts.isClassLike(by) || !(this.assigned.get(by)?.length || decoratorsOf(by).length) || !ts.findAncestor(e, (p) => p === by)) return q;
     const d = this.temp(e);
     this.emit(["copy", d, q], e);
     this.emit(["undef", d], e);
@@ -10569,7 +10596,8 @@ class Lowering {
       }
       return quiet(s, true);
     };
-    if (ts.getDecorators(n as ts.ClassDeclaration) || n.members.some((m) => ts.canHaveDecorators(m) && ts.getDecorators(m))) return { names: new Set(), shown: true };
+    // (its decorators are given the class itself, and those of its members what these are: that may name it)
+    if (decoratorsOf(n).length || this.adds.has(n.pos) || n.members.some((m) => this.adds.has(m.pos)) || n.members.some((m) => decoratorsOf(m).length > 0 && namesWithin(m, (e) => e.text === n.name?.text))) return { names: new Set(), shown: true };
     let shown = false;                                               // (or asked for what it has not got yet)
     for (const m of fixed) {
       if (ts.isClassStaticBlockDeclaration(m)) { shown ||= !m.body.statements.every(run); continue; }
@@ -10587,7 +10615,8 @@ class Lowering {
   private namedTooEarly(n: ts.ClassLikeDeclaration, shown: boolean): ts.Node | undefined {
     const itself = n.name && this.checker.getSymbolAtLocation(n.name);
     const named = (e: ts.Node, into: boolean): ts.Node | undefined => (ts.isIdentifier(e) && e !== n.name && e.text === n.name?.text && this.checker.getSymbolAtLocation(e) === itself && !ts.isPartOfTypeNode(e) ? e : !into && isFunction(e) ? undefined : ts.forEachChild(e, (c) => named(c, into)));
-    if (!itself || !n.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword) && !ts.isAutoAccessorPropertyDeclaration(m) && named(m, true))) return undefined;
+    // (a class with decorators is translated in another way)
+    if (!itself || isDecorated(n) || !n.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword) && !ts.isAutoAccessorPropertyDeclaration(m) && named(m, true))) return undefined;
     for (const m of n.members) if (ts.isClassStaticBlockDeclaration(m) || (ts.isPropertyDeclaration(m) && modified(m, K.StaticKeyword) && m.initializer)) { const at = named(ts.isPropertyDeclaration(m) ? m.initializer! : m, false); if (at) return at; }
     return shown ? n.name : undefined;
   }
@@ -10628,6 +10657,8 @@ class Lowering {
     const base = over ? this.constructing(over, handed ?? new Map(), inside) : lib && { of: n, names: new Set(lib.born), holding: new Set<string>(), whole: handed?.size === 0 };
     // (`this` is nothing until `super(...)` is done: whatever that is given, all that the class above stores is there then)
     const it: Constructed = { of: n, names: new Set(over ? this.born(over) : lib?.born), holding: new Set(base?.holding), whole: whole && (!base || (base.whole && handed !== undefined)) };
+    // (what a method's decorator has added with `addInitializer` is given the instance before that has its first field)
+    if (this.adds.has(n.pos)) it.whole = false;
     /** `defined`: nothing runs a setter there. */
     const store = (st: Constructed, k: string | undefined, e: ts.Expression | undefined, defined: boolean): void => {
       if (k !== undefined && !defined) k = this.pairAlone(n, k) ?? k;
@@ -10641,7 +10672,8 @@ class Lowering {
     for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {
       const k = ts.isAutoAccessorPropertyDeclaration(m) ? this.behindAccessor(m) : this.nameOf(m.name);
       // (a field without a value is there, and undefined, also where the class above has stored something under the name)
-      if (m.initializer || k === undefined) store(it, k, m.initializer, true); else it.names.delete(k);
+      if (this.adds.has(m.pos)) it.whole = false;
+      if (m.initializer || k === undefined || decoratorsOf(m).length) store(it, k, m.initializer, true); else it.names.delete(k);
     }
     for (const [k, p] of properties) { store(it, k, undefined, false); if (params.has(p)) it.holding.add(k); }
     const walk = (s: ts.Statement, st: Constructed): void => {
@@ -10742,6 +10774,95 @@ class Lowering {
     refusedWhere(this.out(e), other, "extending what is found elsewhere than in an object of the program's");
     return d;
   }
+  /** The decorators of the class, or of one of its members, are worked out where that stands: what is called, and for what (`@a.b` is called for `a`). */
+  private decorating(n: ts.Node): readonly Decorating[] {
+    const leaves = (e: ts.Node): boolean => e.kind === K.SuperKeyword || ts.isPrivateIdentifier(e) || ts.isIdentifier(e) && e.text === "arguments" || !isFunction(e) && (ts.isAwaitExpression(e) || ts.isYieldExpression(e)) || (ts.forEachChild(e, (c) => leaves(c) || undefined) ?? false);
+    return decoratorsOf(n).map((at) => {
+      this.take(at);
+      const e = at.expression, c = bare(e);
+      if (leaves(e)) return { f: this.refuse(e, "`super`, `arguments`, `await`, `yield` or a private name in a decorator"), on: this.undef(at), at };
+      const f = this.expr(e);
+      if (!ts.isPropertyAccessExpression(c) && !ts.isElementAccessExpression(c)) return { f, on: this.undef(at), at };
+      const on = this.valueOf.get(c.expression), own = this.temp(at), bound = this.temp(at), its = this.temp(at);
+      if (on === undefined) return { f: this.refuse(e, "a decorator taken from the library, an enum or `globalThis`"), on: f, at };
+      // (it is bound by the function's own `bind`)
+      this.emit(["assume", own, f, ["made", "function"], true], at);
+      this.emit(["own", bound, own, "bind"], at);
+      this.emit(["assume", its, bound, ["typeof", "undefined"], false], at);
+      refusedWhere(this.out(at), its, "a decorator with a `bind` of its own");
+      return { f, on, at };
+    });
+  }
+  /** What TypeScript's translation does with them (`__esDecorate`): the last is called first, with what stands there by then (`now`) and with a new object that tells it of
+   *  that. What it adds is run later (`added`), and what it gives is up to `took`. */
+  private decorate(by: readonly Decorating[], kind: string, says: (at: ts.Node) => [string, number][], added: number, now: (at: ts.Node) => number, took: (r: number, at: ts.Node) => void): void {
+    for (const { f, on, at } of [...by].reverse()) {
+      const r = this.temp(at), add = this.temp(at);
+      this.emit(["fn", add, this.libraryCode(MADE, 1, false, (o, { params: [g], ret }) => {
+        const its = o.temp();
+        o.emit(["assume", its, g!, ["typeof", "function"], true]);
+        o.emit(["copy", added, its]);
+        o.emit(["undef", ret]);
+      }, "objects")], at);
+      const told = this.objectWith([["kind", this.constant("str", kind, at)], ...says(at), ["addInitializer", add], ["metadata", this.undef(at)]], at);
+      this.emit(["call", r, f, on, [now(at), told]], at);
+      took(r, at);
+    }
+  }
+  private objectWith(all: readonly (readonly [string, number])[], n: ts.Node): number {
+    const d = this.temp(n);
+    this.emit(["obj", d, this.shapeOf(all.map(([k]) => k))], n);
+    for (const [k, v] of all) this.emit(["define", d, k, v], n);
+    return d;
+  }
+  /** What a decorator is told of the member: how it is called, and functions that ask an object for that. */
+  private toldOf(m: ts.ClassElement, k: string | undefined, i: number | undefined): (at: ts.Node) => [string, number][] {
+    const name = m.name!, own = ts.isPrivateIdentifier(name), called = this.temp(name), bool = (b: boolean): number => this.constant("bool", String(b), m);
+    if (i === undefined && ts.isComputedPropertyName(name)) i = this.expr(name.expression);
+    if (i === undefined) this.emit(["const", called, "str", own ? name.text : k!], name);
+    else {
+      const rest = this.temp(name), text = this.temp(name);
+      this.emit(["assume", called, i, ["typeof", "symbol"], true], name);
+      this.emit(["assume", rest, i, ["typeof", "symbol"], false], name);
+      this.emit(k === undefined ? ["prim", text, "str"] : ["const", text, "str", k], name);
+      this.emit(["assume", called, text, ["there", rest], true], name);
+    }
+    const asks = (params: number, body: (o: Out, args: number[], d: number) => void): number => { const t = this.temp(m); this.emit(["fn", t, this.out(m).code(params, body)], m); return t; };
+    const access: [string, number][] = [["has", asks(1, (o, _, d) => { o.emit(["prim", d, "bool"]); })]];
+    if (!ts.isSetAccessor(m)) access.push(["get", asks(1, (o, [x], d) => { o.emit(k === undefined ? ["index", d, x!, i!] : ["get", d, x!, k]); })]);
+    if (!ts.isGetAccessor(m) && !ts.isMethodDeclaration(m)) access.push(["set", asks(2, (o, [x, v], d) => { o.emit(k === undefined ? ["setIndex", x!, i!, v!] : ["set", x!, k, v!]); o.emit(["undef", d]); })]);
+    return (at) => [["name", called], ["static", bool(modified(m, K.StaticKeyword))], ["private", bool(own)], ["access", this.objectWith(access, at)]];
+  }
+  /** The function that a decorator gives, and what there is where it gives none. (Anything else throws.) */
+  private gaveOf(r: number, at: ts.Node): Gave {
+    const f = this.temp(at), none = this.temp(at);
+    this.emit(["assume", f, r, ["typeof", "function"], true], at);
+    this.emit(["assume", none, r, ["typeof", "undefined"], true], at);
+    return { f, none };
+  }
+  /** That, or what stood there before. */
+  private inPlaceOf(now: number, { f, none }: Gave, at: ts.Node): number {
+    const d = this.temp(at);
+    this.emit(["copy", d, f], at);
+    this.emit(["assume", d, now, ["there", none], true], at);
+    return d;
+  }
+  private firstOf(m: ts.PropertyDeclaration, by: readonly Decorating[], k: string | undefined, i: number | undefined, added: number): readonly Gave[] {
+    const first: Gave[] = [];
+    if (by.length) this.decorate(by, "field", this.toldOf(m, k, i), added, (at) => this.undef(at), (r, at) => { first.unshift(this.gaveOf(r, at)); });
+    return first;
+  }
+  /** What a field begins with, after the functions that its decorators have given for that: the first one's is called first. */
+  private begun(v: number, first: readonly Gave[], self: number, m: ts.Node): number {
+    for (const { f, none } of first) {
+      const d = this.temp(m);
+      this.added.push([m.pos, f]);
+      this.emit(["call", d, f, self, [v]], m);
+      this.emit(["assume", d, v, ["there", none], true], m);
+      v = d;
+    }
+    return v;
+  }
   /** Writes the class, and gives the place of its value. */
   private classLike(n: ts.ClassLikeDeclaration): number {
     const id = this.classOf.get(n)!, cls = this.classes[id]!, s = n.name && this.checker.getSymbolAtLocation(n.name);
@@ -10749,6 +10870,9 @@ class Lowering {
     const name = s && this.variable(s), d = name !== undefined && !this.assigned.has(key(s!)) ? name : this.temp(n);
     this.takeModifiers(n);
     this.take(n.name);
+    if (isDecorated(n) && this.proxies) this.emit(["norule", "decorators in a program that makes proxies"], n);
+    if (isDecorated(n) && this.program.getCompilerOptions().experimentalDecorators) this.emit(["norule", "decorators as they were before the language had them (`experimentalDecorators`)"], n);
+    const byClass = this.decorating(n), added = this.temp(n), [ofInstance, ofClass] = [this.temp(n), this.temp(n)];
     const made = new Map<number, number>();
     let sup: number | null = null, checked = true;
     const parents: (number | null)[] = [], only: number[] = [];      // (of each of its numbers, and where the class is made with that)
@@ -10861,6 +10985,9 @@ class Lowering {
     if (statics.size) cls.statics = [...statics].map(spell);
     let own: number | undefined;
     const inInit = (write: (self: number) => void): void => inBody(init, false, write), inClass = (write: (self: number) => void, root?: ts.Node): void => inBody(own ??= body("static", n, undefined), true, write, root);
+    // (what the decorators have added is run for the instance and for the class, whatever that has got by then)
+    const run = (those: number, self: number): void => this.emit(["call", this.temp(n), those, self, []], n);
+    for (const fixed of [false, true]) if (n.members.some((m) => decoratorsOf(m).length > 0 && modified(m, K.StaticKeyword) === fixed)) (fixed ? inClass : inInit)((self) => run(fixed ? ofClass : ofInstance, self));
     for (const m of n.members) {
       this.take(m);
       const fixed = modified(m, K.StaticKeyword);
@@ -10881,6 +11008,22 @@ class Lowering {
       }
       // (a class has no other members)
       if (!ts.isPropertyDeclaration(m) && !ts.isMethodDeclaration(m) && !ts.isAccessor(m)) throw new Error(`${kind(m)} in a class`);
+      this.above = above;
+      const by = ts.isPropertyDeclaration(m) || m.body ? this.decorating(m) : [], extra = this.temp(m);
+      if (by.length) {
+        this.emit(["copy", fixed ? ofClass : ofInstance, extra], m);
+        this.added.push([ts.isPropertyDeclaration(m) ? m.pos : n.pos, extra]);
+      }
+      this.above = { parent, value: sup, fixed, home: ["class", id] };
+      if (by.length && ts.isPrivateIdentifier(m.name) && (!ts.isPropertyDeclaration(m) || ts.isAutoAccessorPropertyDeclaration(m))) { this.refuse(m, "a decorator of a private method or accessor"); continue; }
+      /** What stands there after the decorators of a method, or of one half of an accessor, takes its place. */
+      const instead = (m: ts.MethodDeclaration | ts.AccessorDeclaration, k: string | undefined, i: number | undefined, f: number): void => {
+        if (!by.length) return;
+        const on = fixed ? d : this.homeOf(id, m);
+        let now = f;
+        this.decorate(by, ts.isMethodDeclaration(m) ? "method" : ts.isGetAccessor(m) ? "getter" : "setter", this.toldOf(m, k, i), extra, () => now, (r, at) => { now = this.inPlaceOf(now, this.gaveOf(r, at), at); });
+        if (k === undefined) this.member(m, on, i!, now); else this.itsOwn(m, on, k, now, n.members);
+      };
       const k = this.key(m.name);
       if (ts.isAutoAccessorPropertyDeclaration(m)) {
         this.takeModifiers(m);
@@ -10894,15 +11037,31 @@ class Lowering {
           this.coerce(i, m.name);
         }
         const behind = this.behindAccessor(m), [get, set] = this.pairOf(m, id, fixed ? d : undefined, behind), name = `${cls.name}.${m.name.getText(this.file)}`, goal = this.goalOf(this.typeOf(m));
+        const first: Gave[] = [], pair = [get, set].map((f) => { const t = this.temp(m); this.emit(["fn", t, f], m); return t; }) as [number, number];
+        if (by.length) this.decorate(by, "accessor", this.toldOf(m, k, i), extra, (at) => this.objectWith([["get", pair[0]], ["set", pair[1]]], at), (r, at) => {
+          const some = this.temp(at), none = this.temp(at);
+          this.emit(["assume", some, r, ["typeof", "object"], true], at);
+          this.emit(["assume", none, r, ["typeof", "undefined"], true], at);
+          const [g, s, init] = ["get", "set", "init"].map((k) => {
+            const v = this.temp(at);
+            this.emit(["get", v, some, k], at);
+            const its = this.gaveOf(v, at);
+            this.emit(["copy", its.none, none], at);
+            return its;
+          }) as [Gave, Gave, Gave];
+          pair[0] = this.inPlaceOf(pair[0], g, at);
+          pair[1] = this.inPlaceOf(pair[1], s, at);
+          first.unshift(init);
+        });
         (fixed ? inClass : inInit)((self) => {
-          if (m.initializer || !(fixed ? statics : born).has(behind)) this.emit(["define", self, behind, m.initializer ? this.expr(m.initializer) : this.undef(m)], m);
+          if (m.initializer || by.length || !(fixed ? statics : born).has(behind)) this.emit(["define", self, behind, this.begun(m.initializer ? this.expr(m.initializer) : this.undef(m), first, self, m)], m);
           if (goal !== undefined) this.askField(name, m, goal, self, behind, true);
         });
         const there = k === undefined || fixed ? undefined : cls.members.find(([name]) => name === spell(k));
         if (there) this.refuse(m, "an accessor written twice");
         else if (k !== undefined && !fixed) cls.members.push([spell(k), "accessor", get, set]);
-        else {
-          const on = fixed ? d : this.homeOf(id, m), [g, s] = [get, set].map((f) => { const t = this.temp(m); this.emit(["fn", t, f], m); return t; }) as [number, number];
+        if (!there && (k === undefined || fixed || by.length)) {
+          const on = fixed ? d : this.homeOf(id, m), [g, s] = pair;
           if (!fixed) this.computedProtoMembers = true;
           this.emit(i === undefined ? ["getter", on, k!, g] : ["accessorIndex", on, i, g, true], m);
           this.emit(i === undefined ? ["setter", on, k!, s, true] : ["accessorIndex", on, i, s, false], m);
@@ -10920,7 +11079,9 @@ class Lowering {
           let on = d;
           if (!fixed) on = this.homeOf(id, m);
           if (!fixed) this.computedProtoMembers = true;
-          this.member(m, on, i, this.functionOf(m, id, undefined, fixed));
+          const f = this.functionOf(m, id, undefined, fixed);
+          this.member(m, on, i, f);
+          instead(m, k, i, f);
           continue;
         }
         this.takeModifiers(m);
@@ -10928,8 +11089,9 @@ class Lowering {
         this.coerce(i, m.name);
         // (a name that TypeScript knows is there to be asked for, and any other is as good as unknown)
         const known = (this.checker.getTypeAtLocation((m.name as ts.ComputedPropertyName).expression).flags & (ts.TypeFlags.StringOrNumberLiteral | ts.TypeFlags.UniqueESSymbol)) !== 0;
+        const first = this.firstOf(m, by, k, i, extra);
         (fixed ? inClass : inInit)((self) => {
-          const v = value ? this.expr(value) : this.undef(m);
+          const v = this.begun(value ? this.expr(value) : this.undef(m), first, self, m);
           this.emit(["defineIndex", self, i, v], m);
           if (!goal) return;
           const q = this.place(`${cls.name}.${m.name.getText(this.file)}`, "field", m, goal);
@@ -10941,8 +11103,9 @@ class Lowering {
       if (ts.isPropertyDeclaration(m)) {
         this.takeModifiers(m);
         this.take(m.questionToken, m.exclamationToken);
+        const first = this.firstOf(m, by, k, undefined, extra);
         (fixed ? inClass : inInit)((self) => {
-          if (m.initializer || !(fixed ? statics : born).has(k)) this.emit(["define", self, k, m.initializer ? this.expr(m.initializer) : this.undef(m)], m);
+          if (m.initializer || by.length || !(fixed ? statics : born).has(k)) this.emit(["define", self, k, this.begun(m.initializer ? this.expr(m.initializer) : this.undef(m), first, self, m)], m);
           const goal = fixed ? this.goalOf(this.typeOf(m)) : undefined;
           if (goal !== undefined) this.askField(`${cls.name}.${m.name.getText(this.file)}`, m, goal, self, k, true);
         });
@@ -10950,11 +11113,17 @@ class Lowering {
       }
       this.take((m as ts.MethodDeclaration).questionToken);
       if (!m.body) { this.takeAll(m); continue; }
-      if (fixed) { this.itsOwn(m as ts.MethodDeclaration | ts.AccessorDeclaration, d, k, this.functionOf(m, id), n.members); continue; }
+      if (fixed) {
+        const f = this.functionOf(m, id);
+        this.itsOwn(m, d, k, f, n.members);
+        instead(m, k, undefined, f);
+        continue;
+      }
       const there = cls.members.findIndex(([name]) => name === spell(k)), old = cls.members[there], half = ts.isGetAccessor(m) ? 2 : 3;
       // (two of another kind are an error of the binder's)
       if (old && ts.isMethodDeclaration(m)) { this.refuse(m, "a method written twice"); continue; }
-      const f = this.lowerFunction(m, id);
+      const f = this.lowerFunction(m, id), t = this.temp(m);
+      if (by.length) { this.emit(["fn", t, f], m); instead(m, k, undefined, t); }
       if (ts.isMethodDeclaration(m)) cls.members.push([spell(k), "method", f]);
       else if (old?.[1] === "accessor") old[half] = f;
       else cls.members.push([spell(k), "accessor", half === 2 ? f : null, half === 3 ? f : null]);
@@ -11000,6 +11169,12 @@ class Lowering {
       if (there !== undefined) this.emit(["copy", there, q], n); else this.classValues.set(c, q);
     }
     if (own !== undefined) { const t = this.temp(n); this.emit(["fn", t, own], n); this.emit(["call", this.temp(n), t, d, []], n); }
+    if (byClass.length) {
+      if (n.members.some((m) => m.name && modified(m, K.StaticKeyword) && (this.nameOf(m.name) ?? "name") === "name")) this.emit(["norule", "a decorator of a class that has a static `name`"], n);
+      const called = n.name ? this.constant("str", n.name.text, n) : this.prim("str", n);
+      this.decorate(byClass, "class", () => [["name", called]], added, () => d, (r, at) => { refusedWhere(this.out(at), this.gaveOf(r, at).f, "a decorator that puts something else in the place of the class"); });
+      run(added, d);
+    }
     return d;
   }
 

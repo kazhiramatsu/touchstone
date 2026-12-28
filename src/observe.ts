@@ -21,7 +21,7 @@ import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, NUMBERS, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName, BIGINT_STATS, nodeClasses } from "./node.ts";
 import { numbersOf, position } from "./check.ts";
-import type { Lowered } from "./lower.ts";
+import { decoratorsOf, type Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
 import { answers, arrayKeeps, namesElement, says } from "./tables.ts";
 import { javascript, nodes } from "./translations.ts";
@@ -235,6 +235,17 @@ export function $C(c, v, ms, fixed, name) {
   const d = own(v, "name");
   if (name !== undefined && d !== undefined && d.value === "") nameIt(v, name);
 }
+// (the last of a member's or a class's decorators, which is called first: what stands there by then nobody finds there any more when the class is done)
+export function $D(at, shows, named) {
+  return (v, told) => {
+    if (told.kind === "class") return void shows(v);
+    // (a decorator of a member may know the class by its name)
+    const c = named?.();
+    if (c !== undefined) shows(c);
+    for (const f of told.kind === "accessor" ? [v.get, v.set] : [v]) if (!hasOf(fns, f)) ours(f, at);
+    if (told.static) told.addInitializer(function () { shows(this); });
+  };
+}
 const NOTHING = {}, apply = Reflect.apply;
 export function $Q(v) { if (v === undefined || v === null) throw NOTHING; return v; }
 export function $X(chain) { try { return chain(); } catch (e) { if (e === NOTHING) return undefined; throw e; } }
@@ -309,7 +320,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     const at = (n: ts.Node): ts.Expression => f.createStringLiteral(where(n));
     /** What stands for the name of a member that has worked it out. (No name of the program's is this one.) */
     const workedAt = (m: ts.Node): string => `\ue001${where(m)}`;
-    const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$K" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
+    const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$D" | "$K" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
     const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
       ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
     // (what is only said to be there: `declare var x`, `declare global { function f(): void }`)
@@ -325,6 +336,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const p = o.parent;
       if (through(p)) return wraps(p);
       if (ts.isExpressionWithTypeArguments(p)) return false;                                   // (Node prints a class by its text up to the `{`)
+      // (a decorator `@a.b` is called for a)
+      if (ts.isDecorator(p)) { let c = o; while (through(c)) c = c.expression; return !(ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)); }
       // `a.b()`, `a[b]()` and `(a.b)()` hand a over as `this`
       if (ts.isCallExpression(p) && p.expression === o) { let c = o; while (through(c)) c = c.expression; if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) return false; }
       if (ts.isBinaryExpression(p) && p.left === o && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
@@ -384,6 +397,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       return undefined;
     };
     const methods = (all: readonly ts.NamedDeclaration[], fixed = false): ts.Expression => f.createArrayLiteralExpression(all.filter((m) => fixed === (ts.canHaveModifiers(m) && ts.getModifiers(m)?.some((x) => x.kind === K.StaticKeyword) === true) && !(m.name && ts.isPrivateIdentifier(m.name))).flatMap((m, i, ms) => {
+      if (decoratorsOf(m).length) return [];                                      // (see `$D`)
       // (one that is worked out the run says)
       const name = (x: ts.NamedDeclaration): string | undefined => x.name && (nameOf(x.name as ts.PropertyName) ?? workedAt(x));
       const kind = (x: ts.NamedDeclaration): string => (ts.isGetAccessor(x) ? "get" : ts.isSetAccessor(x) ? "set" : "value");
@@ -393,6 +407,18 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       const later = ms.slice(i + 1).some((x) => name(x) === k && (kind(x) === kind(m) || kind(x) === "value" || kind(m) === "value") && !(ts.isMethodDeclaration(x) && !x.body));
       return k === undefined || later ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m), f.createStringLiteral(kind(m))])];
     }));
+    /** The class gets its name, and its methods. */
+    const shows = (o: ts.ClassLikeDeclaration, c: ts.Expression): ts.Expression => {
+      const name = ts.isExpression(o) && !o.name ? inferred(o) : undefined;
+      return run("$C", at(o), c, methods(o.members), methods(o.members, true), ...(name === undefined ? [] : [f.createStringLiteral(name)]));
+    };
+    /** With a decorator behind those that the class or the member has: it is the first one to be called. */
+    const lastBy = (o: ts.Node, all: readonly ts.ModifierLike[] | undefined, c: ts.ClassLikeDeclaration): readonly ts.ModifierLike[] | undefined => {
+      if (!decoratorsOf(o).length) return all;
+      const i = all!.findLastIndex(ts.isDecorator) + 1, v = f.createIdentifier(`${$}c`);
+      const named = c.name && o !== c ? [f.createArrowFunction(undefined, undefined, [], undefined, undefined, f.createIdentifier(c.name.text))] : [];
+      return [...all!.slice(0, i), f.createDecorator(run("$D", at(o), f.createArrowFunction(undefined, undefined, [f.createParameterDeclaration(undefined, undefined, v)], undefined, undefined, shows(c, v)), ...named)), ...all!.slice(i)];
+    };
     /** At the start of a function: what it was given. */
     const given = (o: ts.FunctionLikeDeclaration): ts.Expression[] => o.parameters.flatMap((p) => {
       if (!ts.isIdentifier(p.name) || p.name.text === "this") return [];
@@ -466,10 +492,17 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       if (ts.isComputedPropertyName(o) && (fnOf.has(o.parent) || names(o.parent)) && nameOf(o) === undefined) return f.updateComputedPropertyName(o, run("$K", f.createStringLiteral(workedAt(o.parent)), (visited as ts.ComputedPropertyName).expression));
       // a class gets its name before anything that is static in it runs
       const n = !ts.isClassLike(o) || !classOf.has(o) ? visited : ((): ts.Node => {
-        const c = visited as ts.ClassLikeDeclaration, name = ts.isExpression(o) && !o.name ? inferred(o) : undefined;
-        const members = [f.createClassStaticBlockDeclaration(f.createBlock([f.createExpressionStatement(run("$C", at(o), f.createThis(), methods(o.members), methods(o.members, true), ...(name === undefined ? [] : [f.createStringLiteral(name)])))])), ...c.members];
-        return ts.isClassDeclaration(c) ? f.updateClassDeclaration(c, c.modifiers, c.name, c.typeParameters, c.heritageClauses, members) : f.updateClassExpression(c, c.modifiers, c.name, c.typeParameters, c.heritageClauses, members);
+        const c = visited as ts.ClassLikeDeclaration;
+        const members = [f.createClassStaticBlockDeclaration(f.createBlock([f.createExpressionStatement(shows(o, f.createThis()))])), ...c.members], modifiers = lastBy(o, c.modifiers, o);
+        return ts.isClassDeclaration(c) ? f.updateClassDeclaration(c, modifiers, c.name, c.typeParameters, c.heritageClauses, members) : f.updateClassExpression(c, modifiers, c.name, c.typeParameters, c.heritageClauses, members);
       })();
+      if (ts.isClassElement(o) && ts.isClassLike(o.parent) && classOf.has(o.parent)) {
+        const by = (m: { readonly modifiers?: ts.NodeArray<ts.ModifierLike> | undefined }): readonly ts.ModifierLike[] | undefined => lastBy(o, m.modifiers, o.parent as ts.ClassLikeDeclaration);
+        if (ts.isMethodDeclaration(n) && n.body) return f.updateMethodDeclaration(n, by(n), n.asteriskToken, n.name, n.questionToken, n.typeParameters, n.parameters, n.type, n.body);
+        if (ts.isGetAccessor(n)) return f.updateGetAccessorDeclaration(n, by(n), n.name, n.parameters, n.type, n.body);
+        if (ts.isSetAccessor(n)) return f.updateSetAccessorDeclaration(n, by(n), n.name, n.parameters, n.body);
+        if (ts.isAutoAccessorPropertyDeclaration(n)) return f.updatePropertyDeclaration(n, by(n), n.name, n.questionToken ?? n.exclamationToken, n.type, n.initializer);
+      }
       if (ts.isFunctionExpression(o) || ts.isArrowFunction(o)) return named(o, n as ts.Expression);
       if (!ts.isExpression(o)) return n;
       let e = n as ts.Expression;
@@ -505,7 +538,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
   };
   const out = ts.transform(r.file, [transform]);
   const text = ts.createPrinter().printFile(out.transformed[0]!);
-  const prelude = `import { ${["S", "F", "G", "B", "C", "K", "M", "N", "O", "Q", "T", "X", "Y", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n${stopsOf(r, numbers).map((s) => `${$}Y([${JSON.stringify(s)}]);\n`).join("")}`;
+  const prelude = `import { ${["S", "F", "G", "B", "C", "D", "K", "M", "N", "O", "Q", "T", "X", "Y", "Z"].map((x) => `$${x} as ${$}${x}`).join(", ")} } from "./recorder.mjs";\n${stopsOf(r, numbers).map((s) => `${$}Y([${JSON.stringify(s)}]);\n`).join("")}`;
   return { text: prelude + javascript(text).replace(/^#!.*/, ""), spots, blind };       // (a `#!` is one only on the first line)
 }
 

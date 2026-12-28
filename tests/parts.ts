@@ -194,7 +194,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
     return same("its text", instrument(answer(source, made)).text.split("\n"), [
-      `import { $S as $S, $F as $F, $G as $G, $B as $B, $C as $C, $K as $K, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Y as $Y, $Z as $Z } from "./recorder.mjs";`,
+      `import { $S as $S, $F as $F, $G as $G, $B as $B, $C as $C, $D as $D, $K as $K, $M as $M, $N as $N, $O as $O, $Q as $Q, $T as $T, $X as $X, $Y as $Y, $Z as $Z } from "./recorder.mjs";`,
       `class A {`,
       `    static { $C("0:84", this, [["m n", "30:82", "value"]], []); }`,
       `    a = $S(2, $M("obj", "18:29", { x: $S(1, $M("arr", "23:27", [$S(0, 1)])) }, []));`,
@@ -308,6 +308,23 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
         ...same("explicit tsconfig matches", [explicit.status, explicit.goals.filter((g) => g.verdict === "open").length], ["open", 4]),
         ...same("single-file library mode", [sLib.status, sLib.goals.filter((g) => g.verdict === "unreached").length, sLib.goals.filter((g) => g.verdict === "open").length], ["open", 0, 2]),
       ];
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  "decorators as they were"() {
+    const dir = mkdtempSync(join(tmpdir(), "touchstone-decorators-"));
+    try {
+      // (a tsconfig.json is read once)
+      const of = (experimentalDecorators: boolean): unknown => {
+        const at = join(dir, String(experimentalDecorators)), entry = join(at, "index.ts");
+        mkdirSync(at);
+        writeFileSync(join(at, "tsconfig.json"), JSON.stringify({ compilerOptions: { experimentalDecorators } }));
+        writeFileSync(entry, "const none = (_v: any, _c?: any): any => undefined;\nclass A { @none m(): number { return 1; } }\nvoid new A().m();\n");
+        const r = check(entry);
+        return [r.status, r.gaps.map((g) => g.why)];
+      };
+      return [...same("the language's", of(false), ["proved", []]), ...same("the others", of(true), ["cannot tell", ["decorators as they were before the language had them (`experimentalDecorators`)"]])];
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
