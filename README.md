@@ -265,10 +265,10 @@ Large programs are possible where their casts are taken for tests. A TypeScript 
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 39 seconds:
 asked for its classes (`--classes`) nothing is open (125,907 goals), and 414 of its 2,885 casts to classes are left to be tested. With these tests written down every goal of it
 is proved, it did the same as before with 750 of TypeScript's test programs, and it takes about 1% longer. As it stands, with casts that let
-everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`), and with a further hundred lines changed so
-that each field of its checker has a value before the constructor calls anything, it has 199,592 goals in 48 seconds with 2.7 GB:
-186,244 proved, 1,334 in part, 8,379 never reached, 32 open, and 3,603 tested. Of its 10,746 functions 10,149 are called only with what the
-types of their parameters say, 246 are not proved to be, and 351 are never called.
+everything through, more comes together in it than there is room for. Asked for all its types (`--tested-casts`), and with some hundred and thirty further lines changed so
+that each field of its checker has a value before the constructor calls anything, it has 199,609 goals in 48 seconds with 2.7 GB:
+187,498 proved, 59 in part, 8,379 never reached, 32 open, and 3,641 tested. Of its 10,746 functions 10,393 are called only with what the
+types of their parameters say, 2 are not proved to be, and 351 are never called.
 
 [DESIGN.md](DESIGN.md) has the slices in which this is to grow, and what was measured. The first user is to be garnet, a
 compiler from TypeScript to C: where a class type is proved it can read a field by its layout and leave out the test.

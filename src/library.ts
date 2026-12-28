@@ -755,6 +755,20 @@ const all = (o: Out, args: number[], d: number, ...kinds: PKind[]): boolean => {
 };
 /** Its arguments become primitives, its result is a number. */
 const toNumber: LibraryCall = (o, args, d) => all(o, args, d, "num");
+/** `Math.max`, `Math.min`: one of the numbers that it is given. What is none of them becomes one first, and without any there is ±Infinity.
+ *  (Of a spread that may have none the first is undefined.) */
+const outermost: LibraryCall = (o, args, d) => {
+  if (!args.length) return toNumber(o, args, d, []);
+  for (const a of args) {
+    const no = o.temp(), n = o.temp();
+    o.emit(["coerce", a]);
+    o.emit(["assume", d, a, ["typeof", "number"], true]);
+    o.emit(["assume", no, a, ["typeof", "number"], false]);
+    o.emit(["prim", n, "num"]);
+    o.emit(["assume", d, n, ["there", no], true]);
+  }
+  return true;
+};
 const toString: LibraryCall = (o, args, d) => all(o, args, d, "str");
 const toBigInt: LibraryCall = (o, args, d) => all(o, args, d, "big");
 const toBoolean: LibraryCall = (o, args, d) => all(o, args, d, "bool");
@@ -762,7 +776,7 @@ const toBoolean: LibraryCall = (o, args, d) => all(o, args, d, "bool");
 const math = Object.fromEntries(
   ["abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32", "cos", "cosh", "exp",
    "expm1", "floor", "f16round", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
-   "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, toNumber]));
+   "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"].map((k) => [`Math.${k}`, k === "max" || k === "min" ? outermost : toNumber]));
 
 /** What is printed is shown, and after a string that has a `%o` with what else can be found in it. After one with a `%s` or a
  *  `%d` it becomes a primitive too, and after one with a `%j` a text of JSON. */

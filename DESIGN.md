@@ -1952,6 +1952,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     beside `One = 1 << 0`) is one of the enum, and no more. An enum that only has 0, 1, 2, 4 written out is not taken for
     flags: nothing says that it is no list of sizes. (Until 2026-12-28 one member such as `~Flags.A` or -1 kept an enum from being flags, and
     `~Flags.A` itself was proved in part.)
+  - `for (let k = Kind.First; k <= Kind.Last; k++)` goes through an enum: what `k++` makes there is a whole number, no less than the first and no more
+    than the one behind the last, where nothing else assigns to `k` (`counted`). What `Math.max` and `Math.min` give is one of the numbers that they
+    are given, and any number only where one of these is none (`outermost`). (Both 2026-12-28. What came of them was a number before, and no member.)
   - Of `|`, `&` and `^` the rules said which bits the result has, not that it is the whole number with these bits (`Gives`, `Prim.ofWord`). With
     that the kernel has the number itself where all bits are known (`kind | 0`, `result &= related`), and otherwise `whole` beside the bits.
     What a loop puts together would be a number for each set of flags: the prover counts those that an operator makes with those of which

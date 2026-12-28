@@ -9548,8 +9548,26 @@ class Lowering {
       this.emit(["op", big, [s], false], e);
       this.emit(["assume", d, big, ["typeof", "bigint"], true], e);
     }
-    if (steps(e)) { this.plainly.add(bare(e.operand)); this.target(e.operand, () => d); }
+    if (steps(e)) { const q = this.counted(e, d); this.plainly.add(bare(e.operand)); this.target(e.operand, () => q); return q; }
     return d;
+  }
+  /** `for (let k = First; k <= Last; k++)` with a k of an enum: what `k++` makes there is a whole number, no less than the first and no
+   *  more than the one behind the last. Nothing else may assign to it: only where the condition has come true does it grow. */
+  private counted(e: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression, d: number): number {
+    const f = ts.findAncestor(e, ts.isForStatement), k = bare(e.operand), s = ts.isIdentifier(k) ? this.symbol(k) : undefined, v = s && this.inProgram(s) ? key(s) : undefined;
+    if (e.operator !== K.PlusPlusToken || !f?.incrementor || bare(f.incrementor) !== e || !f.condition || !v || !ts.isVariableDeclaration(v) || v.parent !== f.initializer) return d;
+    const sets = this.assigned.get(v) ?? [], c = bare(f.condition), is = (x: ts.Expression): boolean => { const y = bare(x); return ts.isIdentifier(y) && this.symbol(y) === s; };
+    if (!(this.typeOf(k).flags & ts.TypeFlags.EnumLike) || !v.initializer || sets.length !== 1 || bare(sets[0] as ts.Expression) !== k || !ts.isBinaryExpression(c)) return d;
+    const first = this.constantOf(v.initializer), op = c.operatorToken.kind, turned = op === K.GreaterThanToken || op === K.GreaterThanEqualsToken;
+    const last = is(turned ? c.right : c.left) ? this.constantOf(turned ? c.left : c.right) : undefined;
+    if (typeof first !== "number" || (first | 0) !== first || typeof last !== "number" || (!turned && op !== K.LessThanToken && op !== K.LessThanEqualsToken)) return d;
+    const most = op === K.LessThanToken || op === K.GreaterThanToken ? Math.ceil(last) : Math.floor(last) + 1;
+    if (!(most < 2 ** 31)) return d;
+    const whole = this.temp(e), from = this.temp(e), q = this.temp(e);
+    this.emit(["assume", whole, d, ["value", "whole"], true], e);
+    this.emit(["assume", from, whole, ["value", "least", first], true], e);
+    this.emit(["assume", q, from, ["value", "least", most + 1], false], e);
+    return q;
   }
 
   private binary(e: ts.BinaryExpression): number {
