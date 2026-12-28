@@ -1,4 +1,4 @@
-// open: 8:1, 11:3, 16:1, 17:1, 17:1, 18:1, 18:1, 19:1, 19:1, 20:1, 20:1, 21:1, 21:1, 22:1, 22:1, 24:1, 24:1, 25:1, 29:22, 30:21
+// open: 8:1, 11:3, 17:1, 17:1, 18:1, 18:1, 19:1, 19:1, 20:1, 20:1, 21:1, 21:1, 22:1, 22:1, 24:1, 24:1, 25:1, 29:22, 30:21
 // as a library
 // A list that somebody hands over has something up to its end, as long as nobody makes it shorter between the test and the read.
 export function asked(xs: string[]): string { return xs.length > 0 ? xs[0]! : ""; }

@@ -2061,7 +2061,6 @@ class Prover {
           }
           case "key": {
             const ks = keysOf(a);
-            this.put(d, this.flat[0]!);
             if (ks) for (const k of ks) this.readInto(i[1], v, k, this.to(i[2])); else this.readAny(i[1], v, a[0] === "prim" ? a[1] : "str", this.to(i[2]));
             this.asks(x, this.to(i[3]));
             break;

@@ -1,4 +1,4 @@
-// open: 11:34, 12:14, 12:21, 12:60, 14:5, 14:8, 14:9, 16:55, 17:20, 17:50, 18:1, 18:16, 19:25, 27:83, 28:115, 29:57
+// open: 11:34, 12:14, 12:21, 12:60, 14:5, 14:8, 14:9, 16:55, 17:50, 18:1, 18:16, 19:25, 27:83, 28:115, 29:57
 // in part: 9:62, 10:75, 11:18, 11:47, 25:63, 26:79, 27:19, 27:35, 27:40, 27:57, 27:108, 28:61, 28:89, 28:140, 29:70
 // Places at which undefined, or something else, arrives by a way that is seldom taken: what `return` of an iterator behind `yield*` gives, what a
 // rest parameter that is a pattern has not got, what `super` has not under a name that is made, and what a `switch` without a `default` leaves.

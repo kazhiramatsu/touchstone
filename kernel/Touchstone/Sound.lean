@@ -4994,7 +4994,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hnb.sort, hnj.sort, hx] at h
     simp only [Bool.and_eq_true] at h
     exact put ihr (contains_in h.2 (names_prim hw))
-  | indexAbsent _ hin _ _ hno hx ihr iho ihi =>
+  | indexAbsent _ hin _ _ hno hx hkey ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5008,7 +5008,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         | some k => exact absurd (arrHit_some hnb hnj hh) (by simp [hno])
       simp only [hhit, Bool.false_eq_true, ite_false, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
       exact put ihr (contains_in h.1 names_undef)
-    · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1.1 names_undef)
+    · rename_i ht; exact absurd ht hkey
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
@@ -5059,7 +5059,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         have hcd : c.isDeleted b k' = true := by simp only [Cert.isDeleted, hdel, Bool.true_or]
         simp only [hh, hcd, Bool.true_or, Bool.true_eq_false, false_or] at h
         exact put ihr (contains_in h.1 names_undef)
-  | @indexBoundOther _ _ _ _ _ v x _ hin _ _ hoth hx ihr iho ihi =>
+  | @indexBoundOther _ _ _ _ _ v x _ hin _ _ hoth hx hkey ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5075,7 +5075,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         · exact hn
       simp only [ite_true, hne, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
       exact put ihr (contains_in h.1 names_undef)
-    · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1.1 names_undef)
+    · rename_i ht; exact absurd ht hkey
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
@@ -5130,7 +5130,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have h := this b hb j hj
     rw [hnb.sort, hnj.sort, hx] at h
     simp only [Bool.and_eq_true] at h
-    exact coercible_in h.1.2 ⟨j, List.mem_singleton_self _, hnj⟩
+    exact coercible_in h.1 ⟨j, List.mem_singleton_self _, hnj⟩
   | setIndex _ hin _ _ _ hx hsp hk ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this

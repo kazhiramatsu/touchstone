@@ -138,7 +138,7 @@ function constant(e: ts.Expression, d: ts.EnumDeclaration): boolean {
 /** Does nothing run as the statement does, that anyone could see? (Declarations and types; an enum of what is written; a
  *  class, but for what it runs as it is made: a computed name, a decorator, what it extends, unless that is a class above it
  *  in its module. A name is read where `read` says that it is there.) */
-function inert(s: ts.Statement, read: Read): boolean {
+export function inert(s: ts.Statement, read: Read): boolean {
   if (isNaming(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isFunctionDeclaration(s) || ts.isEmptyStatement(s) || modified(s, K.DeclareKeyword)) return true;
   if (ts.isEnumDeclaration(s)) return s.members.every((m) => !m.initializer || constant(m.initializer, s));
   if (ts.isVariableStatement(s)) return !(s.declarationList.flags & ts.NodeFlags.Using) && s.declarationList.declarations.every((d) => ts.isIdentifier(d.name) && (!d.initializer || quiet(d.initializer, read)));

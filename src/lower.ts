@@ -8,7 +8,7 @@
 import ts from "typescript";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
-import { declared, isOpen, joinOf } from "./bundle.ts";
+import { declared, inert, isOpen, joinOf } from "./bundle.ts";
 import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { LESS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
@@ -1054,6 +1054,7 @@ class Lowering {
   private readonly processBy = new Set<string>();
   /** The places of what the library has made once, by its name. */
   private readonly onceMade = new Map<string, number>();
+  private looked = false;
   private readonly enums = new Map<ts.Declaration | undefined, Map<string, string | number> | undefined>();
   private readonly seen = new Set<ts.Node>();
   /** Does Node run the program only with its own translation of enums and parameter properties, and is it a module by its
@@ -1173,6 +1174,7 @@ class Lowering {
 
   run(): Lowered {
     this.prepare();
+    this.looked = true;
     this.take(this.file, this.file.endOfFileToken);
     this.self = this.place("this", "this", this.file);
     this.fns.push({ name: "(module)", self: this.self, params: [], rest: null, ret: this.place("result", "result", this.file), code: [], makes: "nothing" });
@@ -9224,7 +9226,14 @@ class Lowering {
   }
   private nameOf(n: ts.PropertyName | ts.StringLiteralLike): string | undefined {
     if (ts.isPrivateIdentifier(n)) return this.privateName(n);
-    return ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isComputedPropertyName(n) ? this.named(n.expression) : ts.isBigIntLiteral(n) ? bigOf(n) : n.text;
+    return ts.isNumericLiteral(n) ? String(Number(n.text)) : ts.isComputedPropertyName(n) ? this.named(n.expression) ?? (ts.isPropertyAssignment(n.parent) ? this.ofEnum(n.expression) : undefined) : ts.isBigIntLiteral(n) ? bigOf(n) : n.text;
+  }
+  /** The name that a member of an enum spells: `{ [Color.red]: x }`. (Which enums are more than what is written of them is known once the program has been
+   *  looked through.) */
+  private ofEnum(e: ts.Expression): string | undefined {
+    if (!this.looked || !ts.isPropertyAccessExpression(e) || ts.isOptionalChain(e) || !ts.isIdentifier(e.expression)) return undefined;
+    const s = this.symbol(e.expression), v = s && s.flags & ts.SymbolFlags.Enum ? this.enumValues(s)?.get(e.name.text) : undefined;
+    return v === undefined || this.namedOtherwise(e.expression, s!) ? undefined : String(v);
   }
   /** `#x`: a name that only one class has, the nearest around it that declares one, whatever the type of the object. (What a
    *  class extends stands outside of it.) */
@@ -9346,7 +9355,11 @@ class Lowering {
     this.takeModifiers(d);
     this.take(d.name);
     this.makers.set(d, "obj");
-    const o = this.filled(d, s);
+    const names = this.writtenOut(d, s), o = names ? this.temp(d) : this.filled(d, s);
+    if (names) {
+      if (!this.runsFirst(d, s)) this.emit(["undef", this.variable(s)], d);
+      this.emit(["obj", o, this.shapeOf(names)], d);
+    }
     for (const m of d.members) {
       const k = ts.isIdentifier(m.name) || ts.isStringLiteralLike(m.name) ? m.name.text : "__proto__", v = this.checker.getConstantValue(m), by = m.initializer;
       this.take(m);
@@ -9355,9 +9368,30 @@ class Lowering {
       const name = this.constant("str", k, m);
       let q: number;
       if (v === undefined) q = this.expr(by!); else { q = this.constant(typeof v === "number" ? "num" : "str", String(v), m); if (by) this.takeAll(by); }
-      this.emit(["set", o, k, q], m);
-      if (typeof v === "number") this.emit(["set", o, String(v), name], m); else if (v === undefined) this.emit(["setIndex", o, q, name], m);
+      const sets = names ? "define" : "set";
+      this.emit([sets, o, k, q], m);
+      if (typeof v === "number") this.emit([sets, o, String(v), name], m); else if (v === undefined) this.emit(["setIndex", o, q, name], m);
     }
+    if (names) this.emit(["copy", this.variable(s), o], d);
+  }
+  /** The names that the object of an enum has when anyone gets to see it, where one statement gives it all and works out nothing. (An accessor that every
+   *  object has under such a name would get what is stored there.) */
+  private writtenOut(d: ts.EnumDeclaration, s: ts.Symbol): string[] | undefined {
+    if (s.declarations!.length > 1 || exportedFrom(d)) return undefined;
+    const names: string[] = [];
+    for (const m of d.members) {
+      const v = this.checker.getConstantValue(m);
+      if (v === undefined || !(ts.isIdentifier(m.name) || ts.isStringLiteralLike(m.name))) return undefined;
+      names.push(m.name.text, ...(typeof v === "number" ? [String(v)] : []));
+    }
+    return names.some((k) => this.accessors.has(k) || this.everywhere.has(k)) || this.looseAccessors.size ? undefined : names;
+  }
+  /** Does nothing get undefined for the enum before its statement has run? (It becomes a `var` at the top of the program, and a `let` everywhere else,
+   *  which throws.) */
+  private runsFirst(d: ts.EnumDeclaration, s: ts.Symbol): boolean {
+    if (d.parent !== this.file) return true;
+    const all = this.file.statements, at = all.indexOf(d);
+    return !this.openTo().length && all.slice(0, at).every((t) => inert(t, (n) => this.symbol(n) !== s));
   }
   /** Does everything that makes JavaScript of TypeScript make the same of the member's value, `v` where TypeScript knows it? It stands in
    *  a function of its own, a power's last digit depends on who works it out, without types nobody knows what is a text, and a member
@@ -9611,12 +9645,6 @@ class Lowering {
         }
       }
       this.bounded.push({ fn: this.fn, at: e, to: d, of: rest, idx, bound });
-    } else if (nth !== undefined) {
-      const theirs = this.temp(e), rest = this.temp(e);
-      this.emit(["assume", theirs, o, ["made", "typed"], true], e);
-      this.emit(["assume", rest, o, ["made", "typed"], false], e);
-      this.emit(raw(d, rest), e);
-      this.emit(["get", d, theirs, nth], e);
     } else this.emit(raw(d, o), e);
     if (byText) this.ofDictionary(asked, d, o, i, e);
     if (ts.isOptionalChain(e)) this.emit(["undef", asked], e);

@@ -164,7 +164,7 @@ MUTANTS = [
     ("a prototype loses what all objects have without a word", ' | none => .null)\n      | .unknown => false\n', ' | none => .null)\n      | .unknown => true\n'),
     ("a prototype is read under its class's names alone", "      | .proto q => memberNames p q\n", ""),
     ("a function of the library's is read under the names of every function alone", "      | .fn f _ => ownStatics p f\n", ""),
-    ('an object that names a property is asked for nothing', '      | .key => (c.seen p x d).contains .undef && coercible c [j] &&', '      | .key => (c.seen p x d).contains .undef &&'),
+    ('an object that names a property is asked for nothing', '      | .key => coercible c [j] &&\n          match keysOf j with\n          | some ks => ks.all (getOk', '      | .key =>\n          match keysOf j with\n          | some ks => ks.all (getOk'),
     ('nor one that names what is stored', '      | .key => coercible c [j] &&\n          match keysOf j with\n          | some ks => ks.all fun k => storeOk', '      | .key =>\n          match keysOf j with\n          | some ks => ks.all fun k => storeOk'),
     ('an object put among numbers is asked for nothing', '      | .number => coercible c (c.seen p x s)', '      | .number => true'),
     ("a library's class is called without a word", '  | .call d g self args => outsideAll p c x (c.seen p x g) (c.seen p x self) args (some d) &&\n', '  | .call d g self args =>\n'),

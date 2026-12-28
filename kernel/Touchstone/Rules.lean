@@ -705,9 +705,11 @@ inductive May (p : Program) : Fact → Prop where
   /-- (what code from outside has put there under a symbol) -/
   | indexFlat {a n d o i ib v x w} : May p (runs a) → p.instr a.fn n = some (.index d o i ib) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .flat → May p (comes w) → May p (p.holds a d w)
-  /-- no such element: an unchecked index misses unless it hits a live initial element of a dense array -/
+  /-- no such element: an unchecked index misses unless it hits a live initial element of a dense array (what an object has under
+  the name, or that it has nothing, `indexKey` says as for any name) -/
   | indexAbsent {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
-      May p (p.holds a i x) → Value.arrHit v.sort x = none → indexOf v.sort x.sort ≠ .throws → May p (p.holds a d .undef)
+      May p (p.holds a i x) → Value.arrHit v.sort x = none → indexOf v.sort x.sort ≠ .throws → indexOf v.sort x.sort ≠ .key →
+      May p (p.holds a d .undef)
   | indexDeleted {a n d o i v x k dk} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
       May p (p.holds a i x) → Value.arrHit v.sort x = some k → May p (deleted v dk) → (dk = some k ∨ dk = none) →
       May p (p.holds a d .undef)
@@ -716,7 +718,7 @@ inductive May (p : Program) : Fact → Prop where
   /-- bounds-checked indexing only avoids undefined on non-sparse program arrays indexed by a number -/
   | indexBoundOther {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
       May p (p.holds a i x) → (v.sort.isArr = false ∨ x.sort ≠ .prim .num) → indexOf v.sort x.sort ≠ .throws →
-      May p (p.holds a d .undef)
+      indexOf v.sort x.sort ≠ .key → May p (p.holds a d .undef)
   | indexHole {a n d o i v x dk} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
       May p (p.holds a i x) → v.sort.isArr = true → x.sort = .prim .num → May p (deleted v dk) →
       May p (p.holds a d .undef)

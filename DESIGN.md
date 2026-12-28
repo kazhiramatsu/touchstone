@@ -1539,7 +1539,11 @@ that is worked out. Until then a member was its constant and the enum itself was
 - **An enum is an object where somebody needs one** (`enumObject`): under each name the value, and under each number the name. A
   second declaration fills in the object of the first. In a function there is another object for each call. As long as an enum is only
   asked for its members, or looked into (`E[k]`, `Object.keys(E)`), its members stay the constants that they were.
-- **Before its statement has run it is undefined**, and so is a member that is not there yet.
+- **Before its statement has run it is undefined** at the top of the program, where JavaScript has a `var`. Everywhere else it has a `let`, and who asks too
+  early gets an error. Where nothing above the statement can ask for it, it is never undefined (`runsFirst`, 2026-12-29).
+- **Where one statement writes it all and works out nothing, it has all of its names from the beginning** (`writtenOut`), for nobody sees the object before that.
+- **A member spells a name** (`ofEnum`): `{ [Color.red]: x }` has the property `0`. What `o[k]` gives under a name that is known is what `o.k` gives: the
+  rules had put undefined to it whatever `o` has, so every `Record<Color, T>` that is asked for `o[color]` was wrongly left open.
 - **A member that is worked out is followed where both translations give the same** (`computes`): TypeScript and Node write another
   text for `this`, for a member that is named before it is there, for one that ran something and is named again, and for a text that
   is put together. Such a member has no rule, nor has an enum that is assigned.

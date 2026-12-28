@@ -1167,7 +1167,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           match j with
           | .const q => sub (c.fieldOf a q.text) (c.seen p x d)
           | _ => everyElem c a (sub · (c.seen p x d))
-      | .key => (c.seen p x d).contains .undef && coercible c [j] &&
+      | .key => coercible c [j] &&
           match keysOf j with
           | some ks => ks.all (getOk p c x n a · d)
           | none => a.sort.bag && known.contains (kindOf j) || getAnyOk p c x n a (kindOf j) d
