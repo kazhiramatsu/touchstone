@@ -1913,7 +1913,7 @@ MUTANTS = [
     ('ctorCalls skips field initializers on new', L, 'if (withInit) for (const q of chain) { const h = this.classes[q]!.init; if (h !== null) calls.push(h); }', 'void withInit;'),
     ('ctorCalls ignores inherited constructor on new', L, 'for (const q of chain) { const h = this.classes[q]!.ctor; if (h !== null) { calls.push(h); break; } }', 'const h = this.classes[id]!.ctor; if (h !== null) calls.push(h);'),
     ('effect super ignores superclass constructor', L, '      case "super": {\n        const calls = this.ctorCalls(i[2], false);\n        return calls === undefined ? is({ any: true }) : calls.length ? is({ calls: calls.map((fnId) => ({ fn: fnId, args: i[3], hasMore: i[4] !== undefined })) }) : undefined;\n      }', '      case "super": return undefined;'),
-    ('protoSafe ignores get prototype instruction', L, ' &&\n      !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));', ';'),
+    ('protoSafe ignores get prototype instruction', L, '    return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers &&\n      !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));', '    return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers;'),
     ('protoSafe ignores Object.getPrototypeOf and __proto__', L, '!this.proxies && !this.userProto && !this.computedProtoMembers &&', '!this.proxies && !this.computedProtoMembers &&'),
     ('protoSafe ignores computed instance methods on classes', L, '!this.proxies && !this.userProto && !this.computedProtoMembers &&', '!this.proxies && !this.userProto &&'),
     ('callm dispatch skips protoIndexedGuard when prototype is unmade', L, '          const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];\n          const args = i[4]', '          const protoGuard: Guard[] = [];\n          const args = i[4]'),
@@ -3078,7 +3078,7 @@ MUTANTS = [
     ('hasOwnProperty is always that of all objects', L, '    if (method) { const by = this.temp(c);', '    if (false) { const by = this.temp(c);'),
     ('a method named hasOwnProperty tells what is there', L, 'by.own && (by.method || this.proxies) ? undefined', 'by.own && this.proxies ? undefined'),
     ('what has been asked for is there where the answer is no', L, 'const by = truth && !this.askedIn.has(c) ?', 'const by = !this.askedIn.has(c) ?'),
-    ('what has been asked for is there though prototypes change', L, 'const name = this.linksStay() && !this.everywhere.size ?', 'const name = !this.everywhere.size ?'),
+    ('what has been asked for is there though prototypes change', L, 'const name = !this.relinks && !this.proxies && !this.everywhere.size ?', 'const name = !this.everywhere.size ?'),
     ('what changes prototypes is followed by any name', L, 'TAKEN.test(path) || borrowed.has(path) || !/^(Object', 'TAKEN.test(path) || borrowed.has(path) || true || !/^(Object'),
     ('a variable that changes is another name', L, 'of.initializer && ts.getCombinedNodeFlags(of) & ts.NodeFlags.Const && !ambient(of)', 'of.initializer && !ambient(of)'),
     ('a file in a promise is not there', B, '  o.emit(["set", p, VALUES, x]);\n  o.emit(["copy", d, p]);\n  return true;\n};\n/** `resolve(v)`', '  o.emit(["copy", d, p]);\n  return true;\n};\n/** `resolve(v)`'),
@@ -3087,6 +3087,7 @@ MUTANTS = [
     ('a borrowed method of an array is given all it takes', B, '    method({ ...o, receiver: list }, list,', '    method(o, list,'),
     ('what a borrowed method of an array gives is not there', B, '    o.emit(["copy", d, where(o, r, list)]);\n    const self', '    const self'),
     ('a function may be an object that the program writes out', T, 'a[0] === "inst" || a[0] === "cls" || a[0] === "fn";', 'a[0] === "inst" || a[0] === "cls";'),
+    ('whether prototypes change is asked of what stands in front', L, 'const name = !this.relinks && !this.proxies && !this.everywhere.size ?', 'if (!this.complete) { this.complete = true; this.linksStay(); this.complete = false; }\n    const name = !this.relinks && !this.proxies && !this.everywhere.size ?'),
 ]
 
 

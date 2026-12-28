@@ -1183,6 +1183,7 @@ class Lowering {
       for (let i = 0; i < this.shapes.length; i++) this.shapes[i] = this.shapes[i]!.filter((k) => !namesElement(k));
     }
     this.showThemselves();
+    this.complete = true;
     if (this.usesMethods && !this.protoSafe()) {
       this.allowBornMethods = false;
       this.bornOf.clear();
@@ -4819,7 +4820,7 @@ class Lowering {
   /** That the property is there. What `x[k]` gives is then something that the x has itself, or one of the things above it, and undefined only
    *  where that stands there. Asked of what a literal has made: of anything else it is what it gives. */
   private isThere({ of, k, own, method }: { of: ts.Expression; k: ts.Expression; own: boolean; method?: boolean }, c: ts.Expression): Facts | undefined {
-    const name = this.linksStay() && !this.everywhere.size ? this.nameBetween(k) : undefined, b = this.isFollowed(name) ? this.refinable(of) : undefined, q = b === undefined ? undefined : this.partAt(b, name!, c);
+    const name = !this.relinks && !this.proxies && !this.everywhere.size ? this.nameBetween(k) : undefined, b = this.isFollowed(name) ? this.refinable(of) : undefined, q = b === undefined ? undefined : this.partAt(b, name!, c);
     if (q === undefined) return undefined;
     const x = this.asking ? b! : this.standsNow(b!, c), there = this.temp(c), test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(c); this.emit(["assume", to, q, t, truth], c); return to; };
     const plain = test(x, ["made", "literal"], true), all = this.got(plain, name!, c);
@@ -8065,9 +8066,12 @@ class Lowering {
   /** Does nothing that the program makes get another prototype, or get into the hands of the program as a prototype, or stand for something else, as a
    *  proxy does? (Code from outside is taken to give nothing another one.) */
   private linksStay(): boolean {
+    // (nobody knows before all of it is written: what stands further down may do it)
+    if (!this.complete) throw new Error("asked too early whether prototypes change");
     return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers &&
       !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));
   }
+  private complete = false;
   /** Guard place inhabited if any dynamic `o[k]` ever indexes a program class (which could read `C["prototype"]` when `"prototype"` is unmade). */
   private protoIndexedGuard(): number {
     if (this.protoIdxPlace !== undefined) return this.protoIdxPlace;

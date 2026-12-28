@@ -2958,6 +2958,7 @@
  "where the module is nobody can change": "rules/import_meta.ts",
  "where the program puts what callers give is what has gone out": "rules/a_library_stores_under_texts.ts",
  "where there is a getter callers read what every object has under a name as well": "rules/what_stands_under_a_number.ts",
+ "whether prototypes change is asked of what stands in front": "rules/a_prototype_changes_further_down.ts",
  "who asks for an accessor that an instance has not been given yet does not wait for it": "rules/accessors_and_what_is_outside.ts",
  "who asks for the type of `call` has got it": "rules/call_asked_for_its_type.ts",
  "who asks whose instance something is goes up through what the library has": "rules/whose_instance_what_goes_out_is.ts",
