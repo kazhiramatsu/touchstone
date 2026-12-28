@@ -2917,7 +2917,7 @@ MUTANTS = [
     ('a rest that was handed too little has all that its type tells apart', L, '            this.emit(["copy", q, those], p);\n', ''),
     ('a rest that was handed too little has nothing', L, 'this.emit(i ? ["arr", few, i] : ["arr", few], p);', 'this.emit(["arr", few], p);'),
     ('a rest that was handed enough may have less', L, 'this.emit(["assume", those, few, ["there", none], true], p);', 'this.emit(["copy", those, few], p);'),
-    ('a function chooses by nothing but values', L, '      const chosen = this.isChoice(q);', '      const chosen = paths.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q);'),
+    ('a function chooses by nothing but values', L, '      const chosen = this.isChoice(q), paths = all', '      const chosen = all.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q), paths = all'),
     ('a function does not choose by a part of its parameter', L, 'kind === "variable" && ts.isBindingElement(node) ? ts.walkUpBindingElementsAndPatterns(node) : node;', 'node;'),
     ('a class with parameters of other types is one of any', L, '(of(p).flags & ts.TypeFlags.Any) !== 0) && ((r.flags', 'true) && ((r.flags'),
     ('a class whose instances are something is one of any', L, '!this.checker.getPropertiesOfType(r).length && !this', '!this'),
@@ -3341,6 +3341,17 @@ MUTANTS = [
     ('`{}` says what it is', L, ' || ((t.flags & ts.TypeFlags.Object) !== 0 && c.getPropertiesOfType(t).length + c.getIndexInfosOfType(t).length === 0)', ''),
     ('what is put into an array that is known by its type does not speak against it', P, '[...its, ...all([...elemsOf(v), ...numberedOf(v)]), ...numbers()]', '[...its, ...(its.length ? [] : all(elemsOf(v))), ...numbers()]'),
     ('what an array of another type may hold does not speak against it', P, 'of?.[0] === "arr" ? inhabitAVals(of[1]) : []', '[] as AVal[]'),
+    ('a constant says nothing but that it is truthy', L, 'return both(one(c, ["truthy"], truth), this.saidBy(c, truth));', 'return one(c, ["truthy"], truth);'),
+    ('what a constant says holds of what is assigned since', L, '      if (this.assignments(p?.base ?? q).length) continue;\n', ''),
+    ('what a constant says was asked where the constant is', L, '(p ? [{ ...t, through: t.through ?? said!.init }] :', '(p ? [{ ...t, from: c.end }] :'),
+    ('what a constant says of a value is forgotten in other functions', L, ': said!.fn === this.fn || this.lasts(t.test) ? [t] : []))));', ': said!.fn === this.fn ? [t] : []))));'),
+    ('what a constant says that came out false is what it says when true', L, 'of: [this.facts(init, false), this.facts(init, true)]', 'of: [this.facts(init, true), this.facts(init, true)]'),
+    ("a constant that has another's answer says nothing", L, '  if (ts.isVariableDeclaration(by)) return by.initializer === e;\n', ''),
+    ('a constant of which no `if` asks says nothing', L, '    : ts.isBinaryExpression(by) && [K.AmpersandAmpersandToken,', '    : ts.isBinaryExpression(by) && [K.BarBarToken,'),
+    ('what a constant has kept takes the place of what is known now', L, '(to) => ["copy", to, cur], g.stood ?', '(to) => ["get", to, this.partOfPlace.get(q)![0], this.partOfPlace.get(q)![1]], g.stood ?'),
+    ('what a constant has kept is said to have been asked just now', L, 'since = { from: g.through.from, tests: [g.through.init] };', 'since = { from: n.end, tests: [n] };'),
+    ('of what two constants have kept the last is known', L, 'for (const init of kept) {', 'for (const init of kept.slice(-1)) {'),
+    ('what is asked of a part of a part does not know what constants have kept', L, 'this.stoodThere(q, out, at)', 'this.stoodThere(q, env, at)'),
 ]
 
 

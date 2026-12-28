@@ -137,8 +137,9 @@ export interface Lowered {
 }
 
 /** What a path of tests says of a variable: every test on it came out as said. `from`: of a test of a property, where it has
- *  been read for that. `given`: what has been tested is the value that the variable got there (`(x = v) !== null`). */
-type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node }[];
+ *  been read for that. `given`: what has been tested is the value that the variable got there (`(x = v) !== null`). `through`: a property was not
+ *  asked here, but there, and a constant keeps the answer. */
+type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node }[];
 /** For a variable's place, the paths that lead here. A variable that is not in it may be anything. */
 type Facts = Map<number, Path[]>;
 const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node } => (given ? { given } : {});
@@ -189,6 +190,8 @@ interface FlowGuard {
   readonly propNode?: ts.Node;
   /** What stood there as it was asked, of a property of a property. */
   readonly stood?: () => number;
+  /** Where it was asked, if a constant has kept the answer. */
+  readonly through?: { from: number; init: ts.Node };
 }
 /** A single reaching value leaf (possibly lazily narrowed by `guards`). */
 interface FlowLeaf {
@@ -547,6 +550,14 @@ const saysNothing = (c: ts.TypeChecker, t: ts.Type): boolean => (t.flags & (ts.T
 const LIST: Test = ["arr"];
 /** Does the code make an instance itself, and not only a function in it? */
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
+/** Is something asked by its value, or may it be by that of a constant that has it? */
+const isCondition = (e: ts.Node): boolean => {
+  const by = e.parent;
+  if (isAround(by) || ts.isPrefixUnaryExpression(by) && by.operator === K.ExclamationToken) return isCondition(by);
+  if (ts.isVariableDeclaration(by)) return by.initializer === e;
+  return ts.isIfStatement(by) || ts.isWhileStatement(by) || ts.isDoStatement(by) ? by.expression === e : ts.isConditionalExpression(by) || ts.isForStatement(by) ? by.condition === e
+    : ts.isBinaryExpression(by) && [K.AmpersandAmpersandToken, K.BarBarToken, K.AmpersandAmpersandEqualsToken, K.BarBarEqualsToken].includes(by.operatorToken.kind);
+};
 /** Is it the pattern on the left of an assignment? */
 const isTakenApart = (e: ts.Node): boolean => ts.isArrayLiteralExpression(e) || ts.isObjectLiteralExpression(e);
 /** The assignment of which it is what is assigned to, or itself with the parentheses around it, as a part of a pattern. */
@@ -5017,6 +5028,7 @@ class Lowering {
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
+    if (ts.isIdentifier(c)) return both(one(c, ["truthy"], truth), this.saidBy(c, truth));
     if (!ts.isBinaryExpression(c) || stores(c.operatorToken.kind)) return one(c, ["truthy"], truth);
     const op = c.operatorToken.kind;
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
@@ -5070,6 +5082,39 @@ class Lowering {
     if (strictly) { const l = this.tag(c.left, c.right, same === truth); return l.size > 0 ? l : this.tag(c.right, c.left, same === truth); }
     return new Map();
   }
+  /** What the conditions said that constants keep the answers of: `const is = typeof x === "string"`. (That it came out false, and true.) */
+  private readonly saidByConstants = new Map<ts.Node, { init: ts.Expression; fn: number; of: readonly [Facts, Facts] }>();
+  /** The constants that something is asked by. */
+  private get asksBy(): ReadonlySet<ts.Node> {
+    if (this.asksByAt) return this.asksByAt;
+    const all = this.asksByAt = new Set<ts.Node>(), walk = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && isCondition(n)) { const s = this.symbol(n), d = s && key(s); if (d) all.add(d); }
+      ts.forEachChild(n, walk);
+    };
+    walk(this.file);
+    return all;
+  }
+  private asksByAt: Set<ts.Node> | undefined;
+  /** The declaration of a constant has been written. */
+  private keepsAnswer(d: ts.VariableDeclaration): void {
+    const init = d.initializer && this.nonNullUnwrap(d.initializer);
+    if (!init || this.asking || !ts.isIdentifier(d.name) || (ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const || !this.asksBy.has(d)) return;
+    if (ts.isIdentifier(init) || ts.isPrefixUnaryExpression(init) || ts.isBinaryExpression(init) || ts.isCallExpression(init) || ts.isConditionalExpression(init)) this.saidByConstants.set(d, { init, fn: this.fn, of: [this.facts(init, false), this.facts(init, true)] });
+  }
+  /** What the constant says that keeps the answer of a condition: of what is never assigned, for that is still the same. In another function only
+   *  what is so of a value for good. */
+  private saidBy(c: ts.Identifier, truth: boolean): Facts {
+    const s = this.asking ? undefined : this.symbol(c), d = s && key(s), said = d && this.saidByConstants.get(d), out: Facts = new Map();
+    for (const [q, paths] of said?.of[truth ? 1 : 0] ?? []) {
+      const p = this.pathOf.get(q);
+      if (this.assignments(p?.base ?? q).length) continue;
+      out.set(q, paths.map((path) => path.flatMap((t) => (p ? [{ ...t, through: t.through ?? said!.init }] : said!.fn === this.fn || this.lasts(t.test) ? [t] : []))));
+    }
+    return out;
+  }
+  /** Is what the test says of a value so for good? (Of an object it says which ones it may be, by all that they ever have. Whose instance one is
+   *  may change.) */
+  private lasts(t: Test): boolean { return t[0] !== "inst" || !this.relinks; }
   /** What is asked for a property by its name: `Object.hasOwn(x, k)`, `x.hasOwnProperty(k)`, `k in x`. */
   private askedFor(c: ts.Expression): { of: ts.Expression; k: ts.Expression; own: boolean; method?: boolean } | undefined {
     if (ts.isBinaryExpression(c)) return c.operatorToken.kind === K.InKeyword && !ts.isPrivateIdentifier(c.left) ? { of: c.right, k: c.left, own: false } : undefined;
@@ -5354,8 +5399,9 @@ class Lowering {
    *  in what is written now (`own`). The caller takes the copies off `refined` again. */
   private refine(facts: Facts, tests: readonly ts.Node[], region: readonly ts.Node[], own = region): void {
     const n = tests[0]!;
-    for (const [q, paths] of facts) {
-      const chosen = this.isChoice(q);
+    for (const [q, all] of facts) {
+      const chosen = this.isChoice(q), paths = all.map((path) => path.filter((t) => !t.through));
+      if (paths.every((path) => !path.length)) continue;
       // (whether there is something at all is asked everywhere. By which of several values it is a function chooses)
       const tells = chosen && paths.some((path) => path.some(({ test: t }) => t[0] === "value" || (t[0] === "same" && !this.nulls.has(t[1]))));
       // Flow-tracked locals and 1-level properties are tracked directly in `this.flow` unless needed for `chosen`.
@@ -5376,7 +5422,7 @@ class Lowering {
           for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
           this.emit(["copy", copy, s], n);
         }
-        const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
+        const says = this.saysOf(paths);
         if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);
       }
       this.refined.push({ place: q, copy, until, from: since, tests, region, chosen, tells });
@@ -5653,6 +5699,12 @@ class Lowering {
       this.emit(["copy", copy, s], n);
     }
     if (g.says !== undefined) this.emit(["assume", copy, cur, ["there", g.says], true], n);
+    if (g.through) {
+      const d = this.temp(n), since = { from: g.through.from, tests: [g.through.init] };
+      this.emit(["copy", d, copy], n);
+      this.againAt(q, n, { place: q, copy, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, slices: [since], ...since }, d, (to) => ["copy", to, cur], g.stood ? undefined : this.flowBase(this.partOfPlace.get(q)![0], fe.baseRef, n), true);
+      return (fe.place = d);
+    }
     return (fe.place = copy);
   }
   private flowToRefined(q: number, fe: FlowEntry, at: ts.Node): Refined {
@@ -5886,11 +5938,11 @@ class Lowering {
     const baseRef = isProp ? env.get(this.pathOf.get(q)!.base) : undefined;
     return { kind: "leaf", base: 0, baseEntry: prev, ...(baseRef ? { baseRef } : {}), guards: [g], parent: prev };
   }
+  private saysOf(paths: readonly Path[]): number | undefined { return paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined; }
   /** Lazily records `facts` (from evaluating `tests`) onto a copy of `env`, skipping any slot assigned inside `tests`. */
   private narrowEnvByFacts(env: FlowEnv, facts: Facts, tests: readonly ts.Node[], split = 0, part = 0, total = 0): FlowEnv {
     if (!facts.size) return this.cloneEnv(env);
-    const out = this.cloneEnv(env);
-    const n = tests[0]!;
+    const out = this.cloneEnv(env), n = tests[0]!;
     for (const [q, paths] of facts) {
       const isLocal = this.isFlowLocal(q);
       const isProp = !isLocal && this.isFlowProp(q), isKept = !isLocal && !isProp && this.isKept(q);
@@ -5900,13 +5952,21 @@ class Lowering {
       const said = paths.flat(), given = said.length && said.every((t) => t.given === said[0]!.given) ? said[0]!.given : undefined;
       if (this.assignments(base).some((a) => a !== given && tests.some((t) => a !== bare(t as ts.Expression) && inside(a, t)))) continue;
       if (!this.isFlowUsedAfter(q, n) && !this.isChoice(q)) continue;
-      const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
+      // (what constants have kept comes first, one after the other: where something has been stored since then, what is known now stays)
+      const stood = (at: ts.Node): { stood?: () => number } => (isProp && this.pathOf.get(q)!.names.length > 1 ? { stood: this.stoodThere(q, out, at) } : {});
+      const kept = [...new Set(said.flatMap((t) => t.through ?? []))];
+      for (const init of kept) {
+        const those = paths.map((path) => path.filter((t) => t.through === init));
+        if (those.every((path) => path.length)) out.set(q, this.addFlowGuard(q, out.get(q), env, { split: 0, part, total, paths: those, tests: [...tests], says: this.saysOf(those), from: n.end, through: { from: Math.min(...those.flat().map((t) => t.from ?? 0)), init }, ...stood(n) }, isProp));
+      }
+      if (kept.length) continue;
+      const says = this.saysOf(paths);
       const since = isProp || isKept ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
       const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
       const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
       // (a function that is asked for the test has it elsewhere in the text)
       const propNode = rawProp && rawProp.end <= since && tests.some((t) => inside(rawProp, t)) ? rawProp : undefined;
-      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}), ...(isProp && this.pathOf.get(q)!.names.length > 1 ? { stood: this.stoodThere(q, env, propNode ?? n) } : {}) };
+      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}), ...stood(propNode ?? n) };
       out.set(q, this.addFlowGuard(q, env.get(q), env, g, isProp));
     }
     return out;
@@ -12667,6 +12727,7 @@ class Lowering {
         continue;
       }
       this.bindName(d.name, v, d, !d.initializer && !(l.flags & ts.NodeFlags.BlockScoped));
+      if (!apart) this.keepsAnswer(d);
       if (using) this.disposes(l, v, d);
       // (a `var` is undefined before its declaration has run)
       if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d, true);

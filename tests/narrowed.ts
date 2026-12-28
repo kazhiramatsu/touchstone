@@ -501,7 +501,38 @@ function ofSettled(r: Random, name: string, site: (e: string) => string): string
   const list = (depth: number, vs: readonly string[], many = 1 + r.below(3)): string => Array.from({ length: many }, () => one(depth, vs)).join(" ");
   return `function ${name}(p: any, _q: any): void { "use strict"; const fs: any[] = []; let x${n}: any = ${value()}, y: any = ${value()}; ${pick("", `if (!(p instanceof A)) ${pick("return;", "p = a();")}`)} ${list(0, [`x${n}`, `x${n}`, "y", "p"], 3 + r.below(3))} for (let k = 0; k < 9 && fs.length; k++) for (const f of fs.splice(0)) f(); }\n${name}(v(), v());`;
 }
-const PROVED = { settled: [66, 171], values: [72, 122], indices: [51, 135], texts: [37, 179], calls: [60, 234], objects: [104, 140], near: [114, 243], order: [35, 190], deep: [77, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116], keys: [245, 395], owned: [70, 173], maps: [26, 91], hidden: [232, 344], swapped: [76, 110] }, MANY = { settled: 60, values: 100, indices: 120, texts: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60, keys: 60, owned: 60, maps: 60, hidden: 60, swapped: 60 }, OF = { settled: ofSettled, values: ofValues, indices: ofIndices, texts: ofTexts, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast, keys: ofKeys, owned: ofOwned, maps: ofMaps, hidden: ofHidden, swapped: ofSwapped };
+/** One in which a constant keeps what a condition said (`const is = x instanceof A`), and is asked later: behind what has been stored in between, in another
+ *  round, in a function that runs when all is over. */
+function ofAnswers(r: Random, name: string, site: (e: string) => string): string {
+  type Kept = readonly { t: string; e: string }[];
+  const pick = picks(r), h = `h${name}`;
+  let names = 0;
+  const value = (vs: readonly string[]): string => pick("a()", "a()", "v()", "undefined", ...vs);
+  const test = (e: string, vs: readonly string[], ts: Kept, deep = 0): string => {
+    const of = ts.filter((t) => t.e === e), one = of.length && r.below(3) ? r.pick(of).t : ts.length && r.below(4) === 0 ? pick(r.pick(ts).t, () => `!${r.pick(ts).t}`)
+      : pick(`${e} instanceof A`, `${e} instanceof A`, `${e} instanceof A`, `${e} instanceof A`, `!!(${e} instanceof A)`, `${e}?.kind === "a"`, `isA(${e})`, `!(${e} instanceof A)`, `${e} !== undefined`, e);
+    return deep > 1 || r.below(3) ? one : pick(() => `${test(e, vs, ts, deep + 1)} && ${test(r.pick(vs), vs, ts, deep + 1)}`, () => `${test(r.pick(vs), vs, ts, deep + 1)} && ${test(e, vs, ts, deep + 1)}`, () => `(${test(e, vs, ts, deep + 1)} || ${test(e, vs, ts, deep + 1)})`, () => `(c() ? ${test(e, vs, ts, deep + 1)} : ${test(e, vs, ts, deep + 1)})`);
+  };
+  const block = (depth: number, vs: readonly string[], ts: Kept): string => `{\n${list(depth + 1, vs, ts)} }`;
+  const list = (depth: number, vs: readonly string[], ts: Kept, many = 2 + r.below(3)): string => {
+    const out: string[] = [], mine = [...ts];
+    for (let k = 0; k < many; k++) if (r.below(5) < 2) { const t = `t${names++}`, e = r.pick(vs); out.push(`const ${t}${pick("", "", ": boolean")} = ${pick("", "!!")}(${test(e, vs, mine)});`); mine.push({ t, e }, { t, e }); } else out.push(one(depth, vs, mine));
+    return out.join(" ");
+  };
+  const ask = (vs: readonly string[], ts: Kept): string => {
+    const e = r.pick(r.below(4) && ts.length ? ts : vs.map((e) => ({ e }))).e, t = test(e, vs, ts);
+    return pick(() => `if (${t}) ${site(e)}`, () => `if (${t}) ${site(e)}`, () => `if (!(${t})) c(); else ${site(e)}`, () => site(`(${t} ? ${e} : a())`), () => `if (!(${t})) return; ${site(e)}`, () => `${t} && fs.push((): void => {\n${site(e)}\n});`, () => `fs.push((): void => { if (${t}) {\n${site(e)}\n} });`);
+  };
+  const one = (depth: number, vs: readonly string[], ts: Kept): string => {
+    if (depth > 2 || r.below(5) < 3) return pick(() => ask(vs, ts), () => ask(vs, ts), () => ask(vs, ts), () => ask(vs, ts), () => ask(vs, ts), () => ask(vs, ts), () => `${h}.x = ${value(vs)};`, () => `if (c()) ${h}.x = ${value(vs)};`, () => `${h}.d.x = ${value(vs)};`, () => `${h}.d = ${pick("{ x: v() }", "{ x: a() }", "l")};`, () => `l.x = ${value(vs)};`, () => `y = ${value(vs)};`, "f();", "f();", `delete ${h}.x;`, "c();");
+    const u = `u${names++}`, more = [...vs, u, u], t = (): string => test(r.pick(vs), vs, ts);
+    return pick(() => `if (${t()}) ${block(depth, vs, ts)}`, () => `if (${t()}) ${block(depth, vs, ts)} else ${block(depth, vs, ts)}`, () => `for (${pick("const", "let", "var")} ${u} of [v(), a(), v()]) ${block(depth, more, ts)}`,
+      () => `for (const e of [1, 2]) { ${pick("const", "let", "var")} ${u}: any = ${value(vs)}; ${list(depth + 1, more, ts)} }`, () => `for (let k = 0; k < 2; k++) ${block(depth, vs, ts)}`, () => `fs.push((): void => ${block(depth, vs, ts)});`, () => `{ const g = (${u}: any): void => ${block(depth, more, ts)}; g(${value(vs)}); g(v()); }`,
+      () => `{ const { x: ${u} } = ${h}; ${list(depth + 1, more, ts)} }`, () => `while (${t()}) { if (c()) break; ${list(depth + 1, vs, ts)} }`, () => `try ${block(depth, vs, ts)} finally ${block(depth, vs, ts)}`);
+  };
+  return `function ${name}(p: any, q: any): void { "use strict"; const fs: any[] = [], z: any = v(), l: any = { x: v() }, ${h}: any = { x: v(), d: c() ? l : { x: v() } }, isA = (e: any): boolean => e instanceof A, f = (): void => { ${pick("", "", `${h}.x = v();`, `${h}.d.x = v();`, "y = v();")} }; let y: any = q; ${list(0, ["p", "p", "q", "z", `${h}.x`, `${h}.x`, `${h}.d.x`, `${h}.d.x`, "y"], [], 3 + r.below(3))} for (let k = 0; k < 9 && fs.length; k++) for (const g of fs.splice(0)) g(); }\n${name}(v(), v());`;
+}
+const PROVED = { settled: [66, 171], values: [72, 122], indices: [51, 135], texts: [37, 179], calls: [60, 234], objects: [104, 140], near: [114, 243], order: [35, 190], deep: [77, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116], keys: [245, 395], owned: [70, 173], maps: [26, 91], hidden: [232, 344], swapped: [76, 110], answers: [131, 153] }, MANY = { settled: 60, values: 100, indices: 120, texts: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60, keys: 60, owned: 60, maps: 60, hidden: 60, swapped: 60, answers: 150 }, OF = { settled: ofSettled, values: ofValues, indices: ofIndices, texts: ofTexts, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast, keys: ofKeys, owned: ofOwned, maps: ofMaps, hidden: ofHidden, swapped: ofSwapped, answers: ofAnswers };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
@@ -524,4 +555,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "texts", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "settled"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "texts", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "answers", "settled"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }

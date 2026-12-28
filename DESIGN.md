@@ -2297,6 +2297,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
 - **Closure-captured `for (let ...)` loop variables (`isImmutableForLet`, `holds`, `computeNonNegInts`).**
   - A `let` variable declared in a `ForStatement`'s initializer has a fresh per-iteration binding in JavaScript. Inside any function or class element strictly inside the loop body (`inside(here, loop.statement)`), if every assignment to the variable happens directly in `loop.incrementor` (`inside(a, loop.incrementor) && owner(a) === owner(loop)` — never in the body, condition, initializer, or any closure including closures in the incrementor), `holds` treats the captured variable as immutable (`Infinity`) and `computeNonNegInts` inherits guard-free non-negative integer facts from the enclosing scope.
   - This allows bounded array writes (`if (i < ys.length) ys[i] = t`), bounded reads (`ys[i]`), and value narrowings (`if (x instanceof A)`) inside closures created in `for (let ...)` bodies, while keeping `var`, outer `let`, body/condition/closure mutations, and closures in loop headers open.
+- **Answers that constants keep (2026-12-29, `keepsAnswer`, `saidBy` in `src/lower.ts`).** `const is = typeof x === "string"; if (is) x.length`: TypeScript follows
+  that since 4.4, and here it was open. What a condition says of each place is now kept with the constant, for both answers, and asked where the constant is.
+  - Of a variable that is never assigned it holds as if it had been asked there, in other functions too. (There not of `instanceof` where the program changes prototypes.)
+  - Of a property it held where it was asked. So it goes through one more step (`through` in a `FlowGuard`): what is known where the constant is asked, less what the
+    answer rules out, unless something may have been stored since then (`settle`); if so, what is known there stays as it is. What has been stored since then is known
+    better than what was asked before it.
+  - Random functions that keep answers and ask them behind stores, in later rounds and in functions that run when all is over: `ofAnswers` in `tests/narrowed.ts`.
 
 ### Random programs held to Node
 
