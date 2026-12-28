@@ -12,7 +12,12 @@ type Access = "" | "readonly " | "protected " | "private ";
 interface Class { name: string; given: Ty[]; fields: [string, Ty, Access][]; methods: [string, Fn, Access][]; accessors: [string, Ty, "get" | "set" | "both"][]; statics: [string, Fn][] }
 type Exported = [string, "a value" | "a class", Ty];
 
-const HEAD = "export class A { kind = \"a\"; one = 1; }\nclass A1 extends A { two = 2; }\n";
+// (an A1 is no class of theirs: they have one where the library has given it as an A. A B they make and hand over as an A)
+const HEAD = `export class A { kind = "a"; one = 1; }
+export class B extends A { num = 1; kid: A = new A1(); }
+class A1 extends A { two = 2; grow(n: number, a: A): number { const q0: 1 = n as any; /*0*/ const q1: A1 = a as any; /*1*/ last = n; return n; } }
+let last = 1;
+`;
 const showParams = (ps: Ty[], rest: Ty | undefined, name = "p"): string => [...ps.map((p, i) => `${name}${i}: ${show(p)}`), ...(rest ? [`...${name}r: ${show(["arr", rest])}`] : [])].join(", ");
 function show(t: Ty): string {
   switch (t[0]) {
@@ -43,8 +48,8 @@ class Module {
   readonly classes: Class[] = [];
   readonly exported: Exported[] = [];
   readonly lines: string[] = [];
-  sites = 0;
-  private scope: [string, Ty][] = [];
+  sites = 2;
+  private scope: [string, Ty][] = [["last", ["number"]]];
   private names = 0;
   /** The class whose text is being written: it gets at all that its instances have. */
   private inside = -1;
@@ -65,6 +70,7 @@ class Module {
     const more = (f: string, u: Ty): [string, Ty][] => (depth > 1 ? [] : this.from(f, u, depth + 1));
     const here: [string, Ty][] = [[e, t]];
     switch (t[0]) {
+      case "A": return here.concat(more(`${e}.one`, ["number"]));
       case "obj": return here.concat(t[1].flatMap(([k, u]) => more(`${e}.${k}`, u)));
       case "both": return here.concat(more(e, t[1]), more(e, t[2]));
       case "arr": return here.concat(more(`${e}[0]!`, t[1]));
@@ -131,12 +137,16 @@ class Module {
       if (r.below(2)) return this.site(...r.pick(all.filter(([, u]) => u[0] === "A" || u[0] === "number" || u[0] === "string" || u[0] === "opt").concat([["1", ["number"]]])));
       if (t[0] === "same" && depth < 4) return `${this.same(e, this.type(2), depth)};`;
       // (it may be what the library has given them as something else)
-      if ((t[0] === "A" || t[0] === "unknown") && r.below(2)) return `{ const y: unknown = ${e}; if (y instanceof A1) { const q${this.sites}: 1 = y.two as any; /*${this.sites++}*/ } }`;
+      if ((t[0] === "A" || t[0] === "unknown") && depth < 4 && r.below(2)) {
+        const [c, does] = r.pick<() => [string, string]>([() => ["A1", `const q${this.sites}: 1 = y.two as any; /*${this.sites++}*/`], () => ["A1", `y.grow(${this.give(["number"], depth + 1)}, ${this.give(["A"], depth + 1)});`],
+          () => ["B", this.site("y.num", ["number"])], () => ["B", this.site("y.kid", ["A"])], () => ["B", `y.num = ${this.give(["number"], depth + 1)};`], () => ["B", `y.kid = ${this.give(["A"], depth + 1)};`], () => ["B", `y.one = ${this.give(["number"], depth + 1)};`]])();
+        return `{ const y: ${t[0]} = ${e}; if (y instanceof ${c}) { ${does} } }`;
+      }
       if (t[0] === "fn" && depth < 4) return `${e}(${this.args(t, depth)});`;
       if (t[0] === "arr" && depth < 4) return r.pick([`${e}.push(${this.give(t[1], depth + 1)});`, `for (const z of ${e}) { ${this.site("z", t[1])} }`]);
       if (t[0] === "map" && depth < 4) return `${e}.set("s", ${this.give(t[1], depth + 1)});`;
       // (what can be stored to: a variable, or a property of what is no instance)
-      const to = all.filter(([f]) => /^v\d+$|\.[kl]$|\[0\]$|\["s"\]$|\.#?f\d+_\d+$/.test(f) && !this.fixed.has(f.replace(/^.*\./, "")) && !/^x\d+_\d+$/.test(f));
+      const to = all.filter(([f]) => /^v\d+$|^last$|\.one$|\.[kl]$|\[0\]$|\["s"\]$|\.#?f\d+_\d+$/.test(f) && !this.fixed.has(f.replace(/^.*\./, "")) && !/^x\d+_\d+$/.test(f));
       if (to.length && depth < 4) { const [f, u] = r.pick(to); return `${f} = ${this.give(u, depth + 1)};`; }
       return this.site(e, t);
     };
@@ -195,7 +205,7 @@ class Importer {
     this.step();
     if (old?.length && r.below(2)) return r.pick(old);
     switch (t[0]) {
-      case "A": return new this.has["A"]!();
+      case "A": { const x = new this.has[r.pick(["A", "B"])]!(); if (r.below(2)) x["one"] = of(["number"]); if ("num" in x && r.below(2)) { x["num"] = of(["number"]); if (depth < 5) x["kid"] = of(["A"]); } return x; }
       case "number": return r.pick([0, 1, 0.5]);
       case "string": return r.pick(["", "s", "k"]);
       case "opt": return depth > 5 || r.below(2) ? undefined : of(t[1]);
@@ -232,6 +242,7 @@ class Importer {
     if (depth > 5) return;
     this.pool.set(show(t), [...(this.pool.get(show(t)) ?? []), x].slice(-4));
     switch (t[0]) {
+      case "A": this.member(x as Record<string, unknown>, "one", ["number"], "", depth); return;
       case "opt": if (x !== undefined) this.use(t[1], x, depth); return;
       case "obj": for (const [k, u] of t[1]) this.member(x as Record<string, unknown>, k, u, "", depth); return;
       case "both": this.use(t[1], x, depth); this.use(t[2], x, depth); return;
@@ -266,7 +277,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [116, 136];
+const PROVED = [125, 154];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */
@@ -280,8 +291,8 @@ export function wrongTheirs(from = 1, many = 40, things = 6, untold: string[] = 
     if (result.status === "cannot tell") { (result.fault || from === 1 ? wrong : untold).push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${body}`); continue; }
     const says = new Map<number, string>(), got = new Map<number, unknown>(), reached = new Set<number>();
     for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
-    const js = ts.transpile(`${HEAD}${body.replace(/\/\*(\d+)\*\//g, "is($1, q$1);")}`, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, removeComments: true });
-    const asks = new Map([...body.matchAll(/const q(\d+): (.*?) = /g)].map(([, k, t]) => [Number(k), t!]));
+    const js = ts.transpile(`${HEAD}${body}`.replace(/\/\*(\d+)\*\//g, "is($1, q$1);"), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, removeComments: true });
+    const asks = new Map([...`${HEAD}${body}`.matchAll(/const q(\d+): (.*?) = /g)].map(([, k, t]) => [Number(k), t!]));
     for (let k = 0; k < 60; k++) {
       const has: Record<string, never> = {};
       let they: Importer | undefined, steps = 0;

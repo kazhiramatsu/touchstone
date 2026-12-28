@@ -1664,6 +1664,15 @@ say what stood under a name the program was wrongly said to find nothing there: 
 itself had given as an `Animal`, and `d.#p` for every `d` of theirs. A read, store or call there looks at what they have got hold of too
 that has the name, and a private name at the instances of its class (`theirThings`, `theirOnes`; the test `unsaid` in the rules).
 
+**What `instanceof` says of theirs** (2026-12-28, `asOneOf` in `src/lower.ts`). `if (s instanceof Circle) return s.r` for an `s: Shape` of theirs
+was open: the thing stayed a Shape, for the rules know what it came as and nothing else. Now what is found to be an instance, and came as
+something else than the class says (the test `isa` in the rules), is one of theirs of the class's type from there on. It is one object by
+two types, though. So what the program puts under a name that both types tell of is put into both, and what only one of them tells of is
+found by the other as above. And it may be one that the module has made and given them as a Shape: then it is that one, for its class's own
+methods run, which nobody else may be able to call. As everywhere, a class that is assigned to, and a program that names
+`Symbol.hasInstance`, tell nothing. They keep to the class: an object with `Circle.prototype` above it that no constructor has made is
+for the types a Circle that lacks its fields, and whoever hands that over breaks the promise.
+
 **How far a verdict goes with strangers.** All that crosses to them has to be asked for, or they hand on a thing that is not of its type and
 nobody has said so. Where one of these goals is open that may happen, and the report says so: what is proved holds until something
 open has given them what its type does not allow. (And under an index signature they do not

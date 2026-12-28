@@ -1463,6 +1463,20 @@ class Lowering {
       const join = joinOf(this.file);
       if (join?.exported.size) for (const n of this.file.statements.flatMap((s) => declared(s))) if (join.exported.has(n.text)) runDecl(this.checker.getSymbolAtLocation(n)!);
       for (const { all, type, node, takes, by } of this.givenBy) { this.emit(["copy", all, theirs(type, node)], node); for (const { q, type } of takes) given(q, type, by, node); }
+      for (const [c, { from, as, own, type }] of this.found) {
+        const n = this.file;
+        this.emit(["copy", own, this.theirOnes(this.classOf.get(c)!)], n);
+        this.emit(["copy", as, theirs(type, n)], n);
+        // (it is one object by either type: what the program puts there under a name that both tell of is there for both, and what only one
+        //  tells of is with that)
+        for (const q of [from, as]) this.emit(["copy", this.theirThings, q], n);
+        for (const p of this.checker.getPropertiesOfType(type)) {
+          const k = this.lowerPropName(p), told = this.temp(n);
+          if (k === undefined || k === "prototype" || p.name.startsWith("#")) continue;
+          this.emit(["assume", told, from, ["unsaid", k], false], n);
+          for (const [a, b] of [[told, as], [as, told]] as const) { const v = this.temp(n); this.emit(["own", v, a, k], n); this.emit(["set", b, k, v], n); }
+        }
+      }
       const mod = join ? undefined : this.checker.getSymbolAtLocation(this.file);
       for (const s of mod ? this.checker.getExportsOfModule(mod) : []) runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);
       // What a function that is in a thing of theirs is handed goes to places of its own, and there they do with it what its type says.
@@ -2253,9 +2267,33 @@ class Lowering {
     return this.thingsAt;
   }
   private thingsAt: number | undefined;
+  /** The class of the program's that alone stands at the place. */
+  private readonly classOfPlace = new Map<number, ts.ClassLikeDeclaration>();
+  /** What callers handed over as something else, and `instanceof` found to be one of the class, and what that is by the class's type. */
+  private readonly found = new Map<ts.ClassLikeDeclaration, { from: number; as: number; own: number; type: ts.Type }>();
+  /** What stands at `s` is an instance of the class. A thing of a caller's that came as another type (as one of a class above) is one of theirs
+   *  of this type from here on: `if (s instanceof Circle) s.r`. Or it is one that the program has made and they have got hold of: that has the
+   *  class's own methods, which nobody else may call. */
+  private asOneOf(d: number, s: number, by: number, c: ts.ClassLikeDeclaration, node: ts.Node): void {
+    const type = this.checker.getTypeOfSymbolAtLocation(this.checker.getTypeOfSymbolAtLocation(this.checker.getSymbolAtLocation(c.name ?? c)!, c).getProperty("prototype")!, c), id = this.lowerType(type);
+    let all = this.found.get(c);
+    if (!all) this.found.set(c, all = { from: this.place("", "value", this.file, undefined, 0), as: this.place("", "value", this.file, undefined, 0), own: this.place("", "value", this.file, undefined, 0), type });
+    const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.emit(["assume", to, of, t, truth], node); return to; };
+    this.write(["assume", d, test(s, ["made", "typed"], false), ["inst", by], true], node);
+    const its = this.temp(node);
+    this.write(["assume", its, test(s, ["made", "typed"], true), ["inst", by], true], node);
+    test(its, ["isa", id], true, d);
+    const other = test(its, ["isa", id], false);
+    this.emit(["copy", all.from, other], node);
+    for (const q of [all.as, all.own]) test(q, ["there", other], true, d);
+  }
   /** Is it being written what those do that call the module? */
   private entering = false;
   private emit(i: Instr, node: ts.Node): void {
+    if (i[0] === "assume" && i[3][0] === "inst" && i[4] && this.libraryMode && !this.entering && !this.library.has(this.fn)) {
+      const c = this.classOfPlace.get(i[3][1]);
+      if (c) { this.asOneOf(i[1], i[2], i[3][1], c, node); return; }
+    }
     if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {
       const q = this.guarded(i[2], node);
       if (q !== i[2]) {
@@ -3974,6 +4012,18 @@ class Lowering {
     }
     return undefined;
   }
+  /** What stands at `q` and code from outside may have got hold of. (By `has` any function would have the name, and any class: there it is
+   *  read, for a class has what those above it have.) */
+  private goneOut(q: number, to: number, e: ts.Node): number {
+    const [rest, code, put, some] = [this.temp(e), this.temp(e), this.temp(e), this.temp(e)];
+    this.emit(["assume", rest, q, ["typeof", "function"], false], e);
+    this.emit(["assume", to, rest, ["has", GONE], true], e);
+    this.emit(["assume", code, q, ["typeof", "function"], true], e);
+    this.write(["get", put, code, GONE], e);
+    this.emit(["assume", some, put, ["typeof", "undefined"], false], e);
+    this.emit(["assume", to, code, ["there", some], true], e);
+    return to;
+  }
   /** Those of what stands at the place whose property may be another each time that it is read: what comes from outside, the
    *  instances of a class that has an accessor of the name, and an array of numbers, which another thread may share. When
    *  `allowPureGetter` is true (paired with `getterDeps` in `againAt`), pure class getters are excluded and instead guarded
@@ -3983,7 +4033,7 @@ class Lowering {
     // (what whoever calls the module hands over stays as it is while nobody stores there and no code of theirs is called: so it is promised)
     let other = o;
     if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);
-    const out = [part(["made", "outside"]), ...(this.strangers ? [part(["has", GONE])] : []), ...(isIndexed(name) ? [part(["made", "numbers"])] : [])];
+    const out = [part(["made", "outside"]), ...(this.strangers ? [this.goneOut(other, this.temp(e), e)] : []), ...(isIndexed(name) ? [part(["made", "numbers"])] : [])];
     const classes = this.classAccessors.get(name);
     if (!classes) return out;
     if (!allowPureGetter) {
@@ -4023,9 +4073,7 @@ class Lowering {
             this.emit(["assume", uOut, tmp, ["made", "outside"], true], e);
             fallbacks.push(uOut);
             if (this.strangers) {
-              const uGone = this.temp(e);
-              this.emit(["assume", uGone, tmp, ["has", GONE], true], e);
-              fallbacks.push(uGone);
+              fallbacks.push(this.goneOut(tmp, this.temp(e), e));
             }
           }
         }
@@ -4221,6 +4269,8 @@ class Lowering {
     if (op === K.InstanceOfKeyword) {
       if (this.symbols.has(HAS_INSTANCE)) return new Map();
       const lib = this.libraryPath(bare(c.right)) ?? "", e = THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
+      const by = ts.isIdentifier(bare(c.right)) ? this.symbol(bare(c.right) as ts.Identifier) : undefined, d = by && this.inProgram(by) ? key(by) : undefined;
+      if (e !== undefined && d && ts.isClassLike(d) && !this.assigned.get(d)?.length) this.classOfPlace.set(e, d);
       return e === undefined ? new Map() : one(c.left, ["inst", e], truth);
     }
     if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
@@ -6803,7 +6853,7 @@ class Lowering {
         }
       });
       for (const { node, of } of this.looks.get(f) ?? []) {
-        if (of !== undefined) { if (this.strangers) ask(node, of); continue; }
+        if (of !== undefined) { if (this.strangers) ask(node, of, this.libraryMode); continue; }
         const e = node as Call | ts.NewExpression, c = bare(calleeOf(e)), g = this.functionOfName(c), lib = this.libraryPath(c);
         if (g && this.fnOf.has(g)) continue;
         if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.add(node);
@@ -6828,7 +6878,7 @@ class Lowering {
           const q = read ? this.temp(node) : at;
           if (read) this.emit(["assume", q, at, ["made", "typed"], false], node);
           this.emit(["assume", s, q, ["made", "outside"], true], node);
-          if (this.strangers) this.emit(["assume", s, q, ["has", GONE], true], node);
+          if (this.strangers) this.goneOut(q, s, node);
         }
         this.emit(["assume", at, s, ["there", this.ours], true], node);
         if (called) this.emit(["copy", at, this.ours], node);
@@ -7774,7 +7824,7 @@ class Lowering {
     if (!cs || !cs.length) return q;
     const d = this.temp(e);
     const prog = { types: this.types } as Program;
-    for (const c of cs) this.emit(["assume", d, q, ["inst", this.classPlace(c, e)], true], e);
+    for (const c of cs) { const by = this.classPlace(c, e), of = this.decls[c]; if (of && ts.isClassLike(of)) this.classOfPlace.set(by, of); this.emit(["assume", d, q, ["inst", by], true], e); }
     if (tyAcceptsNullish(prog, goal, "undef")) this.emit(["assume", d, q, ["typeof", "undefined"], true], e);
     if (tyAcceptsNullish(prog, goal, "null")) this.emit(["assume", d, q, ["same", this.nullVal(e)], true], e);
     return d;

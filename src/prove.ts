@@ -1771,6 +1771,7 @@ class Prover {
       case "truthy": return mayTruthy(a, truth);
       case "made": return this.isMade(a, t[1]) === truth;
       case "unsaid": return this.t.unsaid(a, t[1]) === truth;
+      case "isa": return (a[0] === "typed" && this.t.subTy(a[1], t[1])) === truth;
       case "tag": case "number": case "prop": {
         const is = (w: number): boolean => {
           const b = this.vals[w]!;

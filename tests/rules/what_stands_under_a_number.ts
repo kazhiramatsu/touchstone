@@ -1,4 +1,4 @@
-// open: 12:112, 14:1, 14:1, 14:72, 14:86, 18:61, 20:48, 20:57, 20:88
+// open: 12:112, 18:61, 20:48, 20:57, 20:88
 // in part: 17:14, 18:21, 18:61
 // as a library
 // What is read by a number or by any name: a function of a caller's keeps to its type for each call there too, and one of the library's own

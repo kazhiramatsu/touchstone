@@ -56,6 +56,8 @@ inductive Made where
   | typed
   /-- such a thing whose type says nothing of what stands there under the name -/
   | unsaid (k : Key)
+  /-- such a thing whose type is one of this type (`subTy`) -/
+  | isa (t : TypeId)
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, `x >= n`, and `(x | 0) === x`: is it a
