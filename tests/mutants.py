@@ -307,7 +307,7 @@ MUTANTS = [
     ("what an object takes over is not asked for its class", L, 'this.receiver(p.expression, "{ ... }")', "this.expr(p.expression)"),
     ("`slice()` moves the elements", B, '["spread", r, a, 0, 0]); o.emit(["copy", d, r]); },', '["spread", r, a, 0, 1]); o.emit(["copy", d, r]); },'),
     ("a class's own name is never asked for when it is printed", B, "  if (o.named) {", "  if (false as boolean) {"),
-    ("a static `name` is like any other", L, '(this.nameOf(n.name) ?? "name") === "name") this.staticName = true;', '(this.nameOf(n.name) ?? "name") === "name") this.staticName = false;'),
+    ("a static `name` is like any other", L, 'if ((k ?? "name") === "name") this.staticName = true; if', 'if'),
     ("what an accessor of an element gives is not asked for when it is printed", B, 'for (const v of [x, read(o, x, "0"), read(o, x, "1")])', "for (const v of [x])"),
     ("an accessor says nothing of what is above it", L, "ts.isGetAccessor(n) ? [is] : this.callsOf(is)", "ts.isGetAccessor(n) ? [] : this.callsOf(is)"),
     # what a second reader found in these
@@ -529,7 +529,7 @@ MUTANTS = [
     ("what a generic function gives is no test", L, "const d = this.call(c), goal = this.tested ?", "const d = this.call(c), goal = false ?"),
     ("a cast that may throw is proved", C, "verdict: past.length || back.length ? \"open\" : \"tested\"", "verdict: past.length || back.length ? \"open\" : \"proved\""),
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
-    ("a class has no name that is worked out", L, '(this.nameOf(n.name) ?? "name") === "name"', 'this.nameOf(n.name) === "name"'),
+    ("a class has no name that is worked out", L, 'if ((k ?? "name") === "name") this.staticName = true; if', 'if (k === "name") this.staticName = true; if'),
     # and in what the library and Node do with what they are given
     ("a header record already holds texts", B, '    o.emit(["coerce", owned(o, from)]);', ''),
     ("a header pair already holds texts", B, '    o.emit(["coerce", iterate(o, iterate(o, from))]);', ''),
@@ -2306,7 +2306,7 @@ MUTANTS = [
     ("a method that has been made one of what is listed stays for a reviver", B, 'if (o.redefines) o.emit(["copy", listed, on]); else ', 'if (false) o.emit(["copy", listed, on]); else '),
     ("who defines something by a descriptor lists nothing", L, '        this.redefines = true;\n        if (k !== undefined && SIZES', '        if (k !== undefined && SIZES'),
     ("who defines all of a thing by descriptors lists nothing", L, '      if (lib === "Object.defineProperties") this.redefines = true;\n', ''),
-    ("`defineProperty` as a value lists nothing", L, 'this.staticName = this.redefines = true;', 'this.staticName = true;'),
+    ("`defineProperty` as a value lists nothing", L, 'this.staticName = this.staticLength = this.redefines = true;', 'this.staticName = this.staticLength = true;'),
     ('the names of one object are those of any other', L, 'return x.arguments.length === 1 && this.sameThere(x.arguments[0]!) === of;', 'return x.arguments.length === 1;'),
     ('a variable that is written again holds the object whose names were listed', L, 'return d !== undefined && !this.assigned.get(d)?.length && (ts.isParameter(d) ||', 'return d !== undefined && (ts.isParameter(d) ||'),
     ('a name that is written again is the one that was listed', L, 'if (of === undefined || d === undefined || this.assigned.get(d)?.length) return undefined;\n    let own', 'if (of === undefined || d === undefined) return undefined;\n    let own'),
@@ -2956,6 +2956,26 @@ MUTANTS = [
     ('`@a.b` is looked at before it is called', O, 'return !(ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)); }\n      // `a.b()`', 'return true; }\n      // `a.b()`'),
     ('what decorators have added always matters', C, 'v[0] !== "fn" || looked.has(p.fns[v[1]]!.self)) ? [at]', 'v[0] !== undefined) ? [at]'),
     ('what decorators have added never matters', C, 'v[0] !== "fn" || looked.has(p.fns[v[1]]!.self)) ? [at]', 'v[0] === undefined) ? [at]'),
+    ('a function is called what it is whatever a static name says', L, '(i[3] === "name" ? !this.staticName : i[3] === "length" && !this.staticLength)', '(i[3] === "name" || i[3] === "length" && !this.staticLength)'),
+    ('a function has its length whatever the program does', L, '(i[3] === "name" ? !this.staticName : i[3] === "length" && !this.staticLength)', '(i[3] === "name" ? !this.staticName : i[3] === "length")'),
+    ('a static member that is no name takes the length away', L, 'if ((k ?? "length") === "length") this.staticLength = true; }', 'this.staticLength = true; }'),
+    ('a static member under a name that is not known is no length', L, 'if ((k ?? "length") === "length") this.staticLength = true; }', 'if (k === "length") this.staticLength = true; }'),
+    ('a static member takes no length away', L, 'if ((k ?? "length") === "length") this.staticLength = true; }', '}'),
+    ('a definition of a length is none', L, '&& (k ?? "length") === "length" || lib === "Object.defineProperties") this.staticLength = true;', '&& k === undefined || lib === "Object.defineProperties") this.staticLength = true;'),
+    ('a definition under a name that is not known is no length', L, '&& (k ?? "length") === "length" || lib === "Object.defineProperties") this.staticLength = true;', '&& k === "length" || lib === "Object.defineProperties") this.staticLength = true;'),
+    ('definitions of many are no length', L, '&& (k ?? "length") === "length" || lib === "Object.defineProperties") this.staticLength = true;', '&& (k ?? "length") === "length") this.staticLength = true;'),
+    ('a definition that is called by another name leaves the length', L, 'this.staticName = this.staticLength = this.redefines = true;', 'this.staticName = this.redefines = true;'),
+    ('a function that has lost its name still has it', L, ' && !this.deleted.has(i[3]) && this.mayBeFunction(node)', ' && this.mayBeFunction(node)'),
+    ('what has a name of its own is called as a function is', L, """this.emitted(["get", d, other, k], node, true);""", ""),
+    ('whatever is asked for its name has that of a function', L, 'this.emitted(["assume", d, own, ["there", fn], true], node);', 'this.emitted(["copy", d, own], node);'),
+    ('a function has a number for its name', L, '["prim", own, k === "name" ? "str" : "num"]', '["prim", own, "num"]'),
+    ('a pattern finds no name of a function', L, 'return ts.isBindingElement(node);\n    const has', 'return false;\n    const has'),
+    ('what may be anything is no function', L, 'const may = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0 || ', 'const may = (t: ts.Type): boolean => '),
+    ('what may be something else too is no function', L, '|| t.isUnionOrIntersection() && t.types.some(may)\n', '\n'),
+    ('what can be called is no function by its type', L, '(t.getCallSignatures().length > 0 || t.getConstructSignatures().length > 0 || t.getProperties().every(has))', '(t.getConstructSignatures().length > 0 || t.getProperties().every(has))'),
+    ('a type with a name alone is of no function', L, '(t.getCallSignatures().length > 0 || t.getConstructSignatures().length > 0 || t.getProperties().every(has))', '(t.getCallSignatures().length > 0 || t.getConstructSignatures().length > 0)'),
+    ('a member that may be missing makes a type one of no function', L, '(p.flags & ts.SymbolFlags.Optional) !== 0 || functionMembers.has(p.name)', 'functionMembers.has(p.name)'),
+    ('a type parameter is asked for its name without what it extends', L, 'return may(this.checker.getBaseConstraintOfType(t) ?? t);', 'return may(t);'),
     ("decorators as they were are taken for today's", L, 'if (isDecorated(n) && this.program.getCompilerOptions().experimentalDecorators) this.emit(', 'if (false) this.emit('),
 ]
 
@@ -3025,7 +3045,7 @@ def seen_by(work, name):
                 hints[name] = first[1]
             return f"{first[1] if first else 'tests/run.ts'}{' under Node' if 'under Node' in run.stdout else ''}", None
         return ("the places of tests/forms.ts", None) if fails(work, "tests/forms.ts", "plain") else (None, None)
-    for grammar in ("flow", "names", "data", "classes", "returned", "based", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "decorated", "handed"):
+    for grammar in ("flow", "names", "data", "classes", "returned", "based", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "decorated", "titled", "handed"):
         if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "60" if grammar == "handed" else "8"))):
             return f"random snippets ({grammar})", command
     for first in range(1, 201, 100):

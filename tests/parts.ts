@@ -340,6 +340,17 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     }
     return [...same("what the kernel refuses", refused, []), ...same("some are given up", given > 0, true)];
   },
+  // (each does so for the whole program, so that each needs a program of its own)
+  "a program that changes what a function is called"() {
+    const says = (text: string): string => { const { program, source } = load("parts.ts", `const f: any = (): number => 1; ${text} const name: string = f.name; const size: number = f.length; void name; void size;`); return checkSource(program, source).goals.slice(-2).map((g) => g.verdict).join(); };
+    return Object.entries({
+      "": "proved,proved", "class C { static nam = 1; } void C;": "proved,proved", "class C { name = 1; length = 2; } void C;": "proved,proved",
+      "class C { static name: any = 1; } void C;": "open,proved", "class C { static length: any = 1; } void C;": "proved,open", "class C { static get length(): any { return 1; } } void C;": "proved,open",
+      "const k: string = [1].join(); class C { static [k]: any = 1; } void C;": "open,open", "delete f.name;": "open,proved", "delete f.length;": "proved,open", "const k: string = [1].join(); delete f[k];": "open,open",
+      "Object.defineProperty(f, 'name', { value: 1 });": "open,proved", "Reflect.defineProperty(f, 'length', { value: '' });": "proved,open", "Object.defineProperties(f, { length: { value: '' } });": "open,open",
+      "const k: string = [1].join(); Object.defineProperty(f, k, { value: 1 });": "open,open", "const by = Object.defineProperty; by(f, 'name', { value: 1 });": "open,open",
+    }).flatMap(([text, want]) => same(text, says(text), want));
+  },
   "kernel wellFormed check"() {
     const { made } = lowered(`function f(x: number): number { return x + 1; }\nfunction g(): number { return 0; }\nconsole.log(f(1));\n`);
     const proof = prove(made.program, { library: made.library, apart: made.apart });

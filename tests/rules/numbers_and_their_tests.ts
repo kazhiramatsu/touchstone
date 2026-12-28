@@ -1,4 +1,4 @@
-// open: 4:11, 4:35, 22:52, 27:51, 27:51, 27:59, 29:13, 29:13, 29:62, 33:13, 33:13, 33:81, 35:1, 36:13, 36:13, 36:21, 39:1, 40:13, 40:13, 40:63, 42:1, 44:13, 44:13, 47:1, 50:1
+// open: 4:11, 4:35, 35:1, 39:1, 40:13, 40:13, 42:1, 44:13, 44:13, 47:1, 50:1
 // What a number is asked says which values it may be behind that, and what it equals it is.
 enum Kind { A, B, C, D, Last = 9, N1, N2, N3 }
 class N { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }

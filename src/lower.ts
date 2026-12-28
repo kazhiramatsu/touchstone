@@ -812,6 +812,8 @@ class Lowering {
   private sized = true;
   /** Has a class a static `name`? */
   private staticName = false;
+  /** And another length. */
+  private staticLength = false;
   /** What `Object.assign` puts into an object that is written there: under which names its arguments surely have something. */
   private readonly assigning = new Map<ts.CallExpression, { to: number; from: ts.Expression; ks: string[] }[]>();
   /** Names that something has of which a spread may know nothing: what has been defined so and not said to be enumerable. */
@@ -2110,7 +2112,7 @@ class Lowering {
       const text = isAround(n) ? undefined : this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.overwritten.add(of); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
-      if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword) && (this.nameOf(n.name) ?? "name") === "name") this.staticName = true;
+      if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword)) { const k = this.nameOf(n.name); if ((k ?? "name") === "name") this.staticName = true; if ((k ?? "length") === "length") this.staticLength = true; }
       if (ts.isPropertyAccessExpression(n)) {
         const k = this.named(n);
         if (k !== undefined) this.symbols.add(k);
@@ -2223,6 +2225,7 @@ class Lowering {
       if (described && (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) && !this.givesValues(n.arguments[1]) && !this.copiesOwn(n)) { this.describes = true; loose(undefined); }
       // (a class may be given a name of its own, which printing one of its instances reads)
       if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && (k ?? "name") === "name" || lib === "Object.defineProperties") this.staticName = true;
+      if ((lib === "Object.defineProperty" || lib === "Reflect.defineProperty") && (k ?? "length") === "length" || lib === "Object.defineProperties") this.staticLength = true;
       if (lib === "Reflect.deleteProperty") this.deleted.add(k);
       this.symbolsListed(lib);
     }
@@ -2231,7 +2234,7 @@ class Lowering {
       const lib = this.libraryPath(e);
       if (lib === "Reflect.deleteProperty") this.deleted.add(undefined);
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty" || lib === "Object.defineProperties") {
-        this.staticName = this.redefines = true;
+        this.staticName = this.staticLength = this.redefines = true;
         this.hidden.add(undefined);
         if (described) { this.describes = true; loose(undefined); }
       }
@@ -2577,7 +2580,30 @@ class Lowering {
     this.followed.loseAll(e, args, more);
     return false;
   }
-  private emitted(i: Instr, node: ts.Node): void {
+  /** Every function has a `name` and a `length` of its own, a text and a number, which no store changes: unless the program deletes such a one, or gives
+   *  something another by a definition or as a static member. (What is from outside is something else than a function as well, and gives anything.) */
+  private ofFunctions(d: number, o: number, k: "name" | "length", node: ts.Node): void {
+    const [fn, other, own] = [this.temp(node), this.temp(node), this.temp(node)];
+    this.emitted(["assume", fn, o, ["typeof", "function"], true], node);
+    this.emitted(["assume", other, o, ["typeof", "function"], false], node);
+    this.emitted(["get", d, other, k], node, true);
+    this.emitted(["prim", own, k === "name" ? "str" : "num"], node);
+    this.emitted(["assume", d, own, ["there", fn], true], node);
+  }
+  /** May what is read here be of a function? (Where the type has what no function has, it is left at what is said of any object: that is more.) */
+  private mayBeFunction(node: ts.Node): boolean {
+    if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return ts.isBindingElement(node);
+    const has = (p: ts.Symbol): boolean => (p.flags & ts.SymbolFlags.Optional) !== 0 || functionMembers.has(p.name) || objectMembers.has(p.name) || p.name.startsWith("__@");
+    const may = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0 || t.isUnionOrIntersection() && t.types.some(may)
+      || (t.flags & ts.TypeFlags.Object) !== 0 && (t.getCallSignatures().length > 0 || t.getConstructSignatures().length > 0 || t.getProperties().every(has));
+    const t = this.typeOf(node.expression);
+    return may(this.checker.getBaseConstraintOfType(t) ?? t);
+  }
+  private emitted(i: Instr, node: ts.Node, plain = false): void {
+    if (i[0] === "get" && !plain && (i[3] === "name" ? !this.staticName : i[3] === "length" && !this.staticLength) && !this.deleted.has(i[3]) && this.mayBeFunction(node)) {
+      this.ofFunctions(i[1], i[2], i[3] as "name" | "length", node);
+      return;
+    }
     if (i[0] === "assume" && i[3][0] === "inst" && i[4] && this.libraryMode && !this.entering && !this.library.has(this.fn)) {
       const c = this.classOfPlace.get(i[3][1]);
       if (c) { this.asOneOf(i[1], i[2], i[3][1], c, node); return; }

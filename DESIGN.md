@@ -1097,6 +1097,12 @@ on it. (Until then `new` of a function had no rule, nor had anything that is sto
   as with its classes. `f.call(o)` is written out as the call that it makes, and what a program puts on the function under
   `call`, `apply` or `bind` is called as well; an accessor there has no rule. `bind` itself asks the function for its `length` and
   its `name`, which may be accessors, and printing one shows the object that its `name` is.
+- **What a function is called is a text, and how many parameters it has a number** (`ofFunctions`): `C.name`, `f.length`,
+  `x.constructor.name`. No store changes them, so that nothing else is read there, unless the program anywhere has a static member of
+  that name, defines one or deletes one, or does so under a name that is not known; then it is left at what is said of any object. So it is
+  for a function from outside, to which that may have been done. It is said where a member is read. Where a type asks for it
+  (`(x: { name: string }) => …`, given a class) the kernel finds nothing under the name, and the goal is open.
+  `tests/snippets/titled.mjs` asks random functions and other things for both, in programs that do one of these things or none.
 - **In a function `new.target` is the function or undefined.** Whether `new` has called it is a question of the call, and the
   contexts do not say it.
 - **`x instanceof f` may come out either way for any object.** What stands under `prototype` when it is asked nobody knows. Where

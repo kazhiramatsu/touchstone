@@ -1,4 +1,4 @@
-// open: 21:1, 22:1, 23:1, 24:1, 26:1, 27:1, 28:1, 33:1, 34:1, 35:1, 36:1, 37:1, 38:80, 41:1, 42:1, 49:52, 49:153, 49:224, 49:302, 49:318, 53:1, 54:73, 54:139, 55:67, 55:67, 55:75, 56:51, 56:51, 56:61, 57:70, 57:70, 57:78, 57:90, 58:18, 59:86, 60:13, 60:57, 60:57, 60:82
+// open: 21:1, 22:1, 23:1, 24:1, 26:1, 27:1, 28:1, 33:1, 34:1, 35:1, 36:1, 37:1, 38:80, 41:1, 42:1, 49:52, 49:153, 49:224, 49:302, 49:318, 53:1, 54:73, 54:139, 57:90, 58:18, 59:86, 60:13
 // A test that a function makes says the same where the function is asked; and one that has been given a name.
 class N { kind: number; constructor(kind: number) { this.kind = kind; } }
 class One extends N { one: string = "one"; constructor() { super(1); } }
