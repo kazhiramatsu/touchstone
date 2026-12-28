@@ -2856,6 +2856,7 @@ MUTANTS = [
     ('a getter that has run and gives nothing may give anything', P, '(rets.length > 0 || ix.everywhere.get(fn.self)?.some((R) => R.includes(v)) === true)', 'rets.length > 0'),
     ('a getter that has not run gives nothing', P, '(rets.length > 0 || ix.everywhere.get(fn.self)?.some((R) => R.includes(v)) === true) && ', ''),
     ('a class is not asked for where a proxy of its instances may stand', I, ' || standsForOne(ut)) continue;', ') continue;'),
+    ('`Math.valueOf()` is anything', L, 'c.name.text === "valueOf") { const v = this.expr(c.expression)', 'c.name.text === "valueOf" && !owner) { const v = this.expr(c.expression)'),
 ]
 
 

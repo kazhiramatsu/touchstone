@@ -645,7 +645,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  kernel has no rule. */
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
-export interface Meant { first?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; strays?: boolean; heard?: Told | undefined; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+/** (`allApart`: every function is taken for one whose types say nothing, for a test that compares it with what has none.) */
+export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; strays?: boolean; heard?: Told | undefined; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
 export type Told = "read" | "stored";
@@ -742,6 +743,7 @@ class Lowering {
   private readonly handed = new Map<number, { by: ts.Node; q: number }>();
   private readonly argumentsAt = new Map<ts.Node, ts.Node>();
   private readonly tested: boolean;
+  private readonly allApart: boolean;
   private nonNullId: number | undefined;
   private readonly neverReturnsCache = new Map<ts.FunctionDeclaration, boolean>();
   private readonly meets: boolean;
@@ -1069,11 +1071,12 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, strays = false, heard, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, strays = false, heard, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
     this.tested = tested;
+    this.allApart = allApart;
     this.libraryMode = library;
     this.onlyClasses = classes;
     this.strangers = strangers;
@@ -4822,7 +4825,7 @@ class Lowering {
     const f = ts.findAncestor(node, isFunction);
     if (!f?.body) return false;
     let makes = this.withNew.get(f);
-    if (makes === undefined) this.withNew.set(f, makes = hasNew(f.body) || this.saysNothing(f as ts.FunctionLikeDeclaration));
+    if (makes === undefined) this.withNew.set(f, makes = this.allApart || hasNew(f.body) || this.saysNothing(f as ts.FunctionLikeDeclaration));
     return makes;
   }
   private choice(e: ts.Expression): number | undefined { const q = ts.isIdentifier(bare(e)) ? this.refinable(e) : undefined; return q !== undefined && this.isChoice(q) ? q : undefined; }
@@ -9391,6 +9394,8 @@ class Lowering {
         if (method) { const each = this.oneByOne(args, e)[0]; this.unfollowed(e, each); method(this.out(e), own, each, d); } else this.emit(["callm", d, own, (c as ts.PropertyAccessExpression).name.text, ...args], e);
         return d;
       }
+      // (`Math.valueOf()` is Math: every object has that from the library)
+      if (owner !== undefined && ts.isPropertyAccessExpression(c) && c.name.text === "valueOf") { const v = this.expr(c.expression); this.given(e); return v; }
       return this.asUnwritten(lib, this.oneByOne(this.given(e), e)[0], this.temp(e), e, lib);
     }
     const by = ts.isPropertyAccessExpression(c) ? c.name : ts.isElementAccessExpression(c) ? c.argumentExpression : undefined;

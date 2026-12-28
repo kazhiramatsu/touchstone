@@ -66,6 +66,7 @@
  "`Function.prototype` does something when it is called": "rules/what_everything_inherits_from.ts",
  "`Infinity` may be declared": "refused/names_of_the_library.ts",
  "`JSON.stringify` runs nothing": "rules/printed_as_json.ts",
+ "`Math.valueOf()` is anything": "rules/what_the_library_is_itself.ts",
  "`Object()` gives nothing": "rules/object_of_a_value.ts",
  "`Object(x)` always gives a new object": "rules/object_of_a_value.ts",
  "`Object.assign` copies nothing under a name that no program makes": "rules/names_that_are_listed.ts",
