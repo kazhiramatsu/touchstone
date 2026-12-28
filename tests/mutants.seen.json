@@ -1175,7 +1175,7 @@
  "a test under Node may not let a value through that is not asked for": "rules/constructed_as_a_function.ts",
  "a tested variable is read as tested after it is assigned again": "rules/bounds_checked_indexing.ts",
  "a tested variable is read as tested in the next round of a loop": "rules/assigned_elsewhere.ts",
- "a tested variable is read as tested when a closure assigns it": "rules/assigned_by_new.ts",
+ "a tested variable is read as tested when a closure assigns it": "rules/array_replaced_by_a_closure.ts",
  "a text asks nothing of the options of localeCompare": "rules/number_formats.ts",
  "a text becomes one by what the program has": "rules/stored_in_no_thing_of_the_library.ts",
  "a text comes through a test for flags": "rules/casts_to_enums_tested.ts",
