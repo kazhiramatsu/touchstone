@@ -5021,7 +5021,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [hhit, Bool.false_eq_true, ite_false, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
       exact put ihr (contains_in h.1 names_undef)
     · rename_i ht; exact absurd ht hkey
-    · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
+    · simp only [Bool.false_or, Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
     · exact put ihr ((answer_own (in_foreign (v := .undef) rfl)).sub h)
@@ -5071,7 +5071,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         have hcd : c.isDeleted b k' = true := by simp only [Cert.isDeleted, hdel, Bool.true_or]
         simp only [hh, hcd, Bool.true_or, Bool.true_eq_false, false_or] at h
         exact put ihr (contains_in h.1 names_undef)
-  | @indexBoundOther _ _ _ _ _ v x _ hin _ _ hoth hx hkey ihr iho ihi =>
+  | @indexBoundOther _ _ _ _ _ v x _ hin _ _ hoth hx hkey hch ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5088,7 +5088,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [ite_true, hne, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
       exact put ihr (contains_in h.1 names_undef)
     · rename_i ht; exact absurd ht hkey
-    · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
+    · rename_i ht; exact absurd ht hch
     · simp only [Bool.and_eq_true] at h; exact put ihr (contains_in h.1 names_undef)
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
     · exact put ihr ((answer_own (in_foreign (v := .undef) rfl)).sub h)

@@ -80,6 +80,27 @@ function ofIndices(r: Random, name: string, site: (e: string) => string): string
   return `function ${name}(u: any): void { const make = (): A[] => { const all: A[] = []; for (const k of [1, 2, 3]) if (c()) all.push(a()); return all; }; let xs = make(), i = ${pick("0", "0", "1", "u")}, j = ${pick("0", "1", "n()")}, rounds = 0; const ys = make(), h = { xs: make() }, m = ${pick("ys.length", "xs.length", "1", "u")}, next = (${pick("i: number", "i: number, by = 1")}): number => ${pick("i + 1", "i + 1", "c() ? i : i + 1", "i - 1", "i * 2", "Math.floor(i)", "i + 0.5", "c() ? i + 1 : -1")}, more = (): boolean => rounds++ > 20, f = (): void => { ${pick("", "", effect, effect)} }; ${list(0, 3)} }\n${name}(n());`;
 }
 
+/** One that goes through a text, which stands in a variable, in a property or in a constant: what a bound says of it holds whatever is called, but not
+ *  where another text comes in its place. */
+function ofTexts(r: Random, name: string, site: (e: string) => string): string {
+  const pick = picks(r), s = (): string => pick("s", "s", "t", "t", "h.s", "w"), i = (): string => pick("i", "i", "i", "j", "m", "0", "1", "u"), some = (): string => pick(i(), i(), i(), `${i()} + 1`, `${s()}.length - ${pick("1", "2")}`);
+  const test = (deep = 0): string => {
+    const l = `${s()}.length`, k = pick(i(), i(), some()), one = pick(`${k} < ${l}`, `${k} < ${l}`, `${k} < ${l}`, `${l} > ${k}`, `${k} <= ${l}`, `!(${k} >= ${l})`, `${k} !== ${l}`, `${l} !== 0`, `${l} > ${pick("0", "1")}`, l, `${k} < m`, "c()");
+    return deep > 1 || r.below(3) ? one : pick(() => `${test(deep + 1)} && ${test(deep + 1)}`, () => `(${test(deep + 1)} || ${test(deep + 1)})`, () => `!(${test(deep + 1)})`);
+  };
+  const asks = (): string => { const l = s(); return site(`${l}[${pick(i(), i(), i(), some(), `${l}.length - 1`)}]!`); };
+  const effect = (): string => pick("f();", "f();", "i++;", "i++;", `${pick("i", "j")} = ${pick("i", "j", "i + 1", "0", "u", "m", "j - 1")};`, `s = ${pick('""', "s.slice(1)", "t", 's + "x"', "w")};`, `h.s = ${pick('""', "s", "t")};`, "xs.pop();", "j += 1;");
+  const one = (depth: number): string => {
+    if (depth > 2 || r.below(5) < 2) return pick(asks, asks, asks, effect, effect, () => `if (${test()}) return;`, () => `if (${test()}) ${asks()}`, () => `if (${test()}) ${asks()}`);
+    return pick(() => `if (${test()}) ${block(depth)}`, () => `if (${test()}) ${block(depth)} else ${block(depth)}`, () => `while (${test()}) { if (more()) break; ${list(depth + 1)} }`, () => `for (let i = ${pick("0", "0", "1", "j")}; ${test()}; i++) { if (more()) break; ${list(depth + 1)} }`,
+      () => `{ let j = i; while (j < ${s()}.length && !more()) { ${list(depth + 1)} j++; } i = j; }`, () => `for (let i = 0, m = ${pick(`${s()}.length`, `Math.min(${s()}.length, ${s()}.length)`, "Math.min(s.length, xs.length)")}; i < m; i++) { if (more()) break; ${list(depth + 1)} }`,
+      () => `for (let i = ${s()}.length - 1; ${pick("i >= 0", "i > 0", "i--")}; ${pick("i--", "i -= 2")}) { if (more()) break; ${list(depth + 1)} }`);
+  };
+  const list = (depth: number, k = 1 + r.below(3)): string => Array.from({ length: k }, () => one(depth)).join(" "), block = (depth: number): string => `{ ${list(depth + 1)} }`;
+  const text = (): string => pick('""', '"a"', '"abc"', "u", "String(u)", '(c() ? "ab" : "")');
+  return `function ${name}(u: any): void { const xs = ["a", "b"], h: { s: any } = { s: ${text()} }, t: string = c() ? "xy" : String(u), w: any = ${pick('c() ? "abc" : [a()]', '"ab"', "c() ? { length: 2 } : t")}; let s: string = ${text()}, i = ${pick("0", "0", "1", "u")}, j = ${pick("0", "1", "n()")}, m = 1, rounds = 0; const f = (): void => { ${pick("", "xs.pop();", 'h.s = "";', 's = "";')} }, more = (): boolean => rounds++ > 20; ${list(0, 4)} }\n${name}(n());`;
+}
+
 /** One in which something is called between the test of a property and the place that asks: by its name, as an accessor, as a
  *  constructor, or by the library, which makes a text or a number of an object, or goes through it. */
 function ofCalls(r: Random, name: string, site: (e: string) => string): string {
@@ -480,19 +501,19 @@ function ofSettled(r: Random, name: string, site: (e: string) => string): string
   const list = (depth: number, vs: readonly string[], many = 1 + r.below(3)): string => Array.from({ length: many }, () => one(depth, vs)).join(" ");
   return `function ${name}(p: any, _q: any): void { "use strict"; const fs: any[] = []; let x${n}: any = ${value()}, y: any = ${value()}; ${pick("", `if (!(p instanceof A)) ${pick("return;", "p = a();")}`)} ${list(0, [`x${n}`, `x${n}`, "y", "p"], 3 + r.below(3))} for (let k = 0; k < 9 && fs.length; k++) for (const f of fs.splice(0)) f(); }\n${name}(v(), v());`;
 }
-const PROVED = { settled: [66, 171], values: [72, 122], indices: [51, 135], calls: [60, 234], objects: [104, 140], near: [114, 243], order: [35, 190], deep: [77, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116], keys: [245, 395], owned: [65, 173], maps: [26, 91], hidden: [232, 344], swapped: [76, 110] }, MANY = { settled: 60, values: 100, indices: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60, keys: 60, owned: 60, maps: 60, hidden: 60, swapped: 60 }, OF = { settled: ofSettled, values: ofValues, indices: ofIndices, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast, keys: ofKeys, owned: ofOwned, maps: ofMaps, hidden: ofHidden, swapped: ofSwapped };
+const PROVED = { settled: [66, 171], values: [72, 122], indices: [51, 135], texts: [37, 179], calls: [60, 234], objects: [104, 140], near: [114, 243], order: [35, 190], deep: [77, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116], keys: [245, 395], owned: [65, 173], maps: [26, 91], hidden: [232, 344], swapped: [76, 110] }, MANY = { settled: 60, values: 100, indices: 120, texts: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60, keys: 60, owned: 60, maps: 60, hidden: 60, swapped: 60 }, OF = { settled: ofSettled, values: ofValues, indices: ofIndices, texts: ofTexts, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast, keys: ofKeys, owned: ofOwned, maps: ofMaps, hidden: ofHidden, swapped: ofSwapped };
 export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]): string[] {
   const r = new Random(from), functions: { text: string; sites: number[] }[] = [];
   let sites = 0;
-  for (let k = 0; k < many; k++) { const mine: number[] = []; functions.push({ text: OF[of](r, `f${k}`, (e) => { mine.push(sites); return `{ const q${sites++}: A = ${e}; }`; }, from), sites: mine }); }
+  for (let k = 0; k < many; k++) { const mine: number[] = []; functions.push({ text: OF[of](r, `f${k}`, (e) => { mine.push(sites); return `{ const q${sites++}: ${of === "texts" ? "string" : "A"} = ${e}; }`; }, from), sites: mine }); }
   const text = HEAD + functions.map((f) => f.text).join("\n"), { program, source } = load("narrowed.ts", text), result = checkSource(program, source), wrong: string[] = [], says = new Map<number, string>();
   // (there is no rule for taking away what a prototype may have under any name, which only a few of these functions do)
   if (from !== 1 && result.status === "cannot tell" && !result.fault && result.gaps.every((g) => g.why.startsWith("deleting a property of the prototype of"))) return [];
   if (result.status === "cannot tell") return [`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}`];
   for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
   const got = new Map<number, unknown>(), reached = new Set<number>(), js = ts.transpile(text.split("\n").filter((l) => !/^f\d+\(/.test(l)).join("\n"), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "is($1, $2);");
-  new Function("Math", "is", "run", `${js}\nrun([${functions.map((_, k) => `f${k}`).join(", ")}], v, n, A);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (!/^(A|N\d+)$/.test(String((x as object | undefined)?.constructor?.name))) got.set(k, x); }, (fs: ((...as: unknown[]) => void)[], v: () => unknown, n: () => unknown) => {
-    for (const f of fs) for (let k = 0; k < 150; k++) { try { of === "indices" || of === "near" || of === "lengths" ? f(n()) : f(v(), v()); } catch { } }
+  new Function("Math", "is", "run", `${js}\nrun([${functions.map((_, k) => `f${k}`).join(", ")}], v, n, A);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (!(of === "texts" ? /^String$/ : /^(A|N\d+)$/).test(String((x as object | undefined)?.constructor?.name))) got.set(k, x); }, (fs: ((...as: unknown[]) => void)[], v: () => unknown, n: () => unknown) => {
+    for (const f of fs) for (let k = 0; k < 150; k++) { try { of === "indices" || of === "texts" || of === "near" || of === "lengths" ? f(n()) : f(v(), v()); } catch { } }
   });
   let proved = 0, all = 0;
   for (const { text: t, sites: mine } of functions) for (const k of mine) {
@@ -503,4 +524,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   if (from === 1 && many === MANY[of] && (proved !== PROVED[of][0] || all !== PROVED[of][1])) wrong.push(`${proved} of ${all} are proved, not ${PROVED[of].join(" of ")}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "settled"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["values", "indices", "texts", "calls", "objects", "near", "order", "deep", "lengths", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "settled"] as const) { const w = wrongNarrowed(what, Number(process.argv[2] ?? 1), Number(process.argv[3] ?? MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }

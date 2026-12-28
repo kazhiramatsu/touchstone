@@ -2067,7 +2067,7 @@ class Prover {
             break;
           }
           case "number": this.put(d, this.flat[0]!); this.put(d, this.flat[2]!); break;
-          case "char": this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
+          case "char": if (!i[4]) this.put(d, this.flat[0]!); this.put(d, this.val(["prim", "str"])); break;
           case "flat": this.comes(d); break;
           case "plain": this.answer(v, d); break;
           case "throws": break;

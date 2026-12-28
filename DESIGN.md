@@ -1900,9 +1900,13 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
    - `Instr.index (d o i : PlaceId) (inBounds : Bool := false)` gains an `inBounds` flag. In `Rules.lean` and `Kernel.lean`,
      `inBounds = true` suppresses `indexAbsent` **only** when the receiver is a program array (`v.sort.isArr = true`) and the index is a
      number (`x.sort = .prim .num`) and the array is not sparse (`¬ May p (deleted v dk)`). Non-arrays (plain objects `{ length: 5 }`,
-     instances, outside or external `typed` values, strings, typed arrays) still go through `indexBoundOther` and yield `undefined`;
+     instances, outside or external `typed` values, typed arrays) still go through `indexBoundOther` and yield `undefined`;
      sparse arrays still go through `indexHole` and yield `undefined`; dense arrays that were previously shrunk (`pop`, `shift`,
      `splice`, `.length = 0`) stay dense so `0 <= i < xs.length` still hits an existing element.
+     A string under a number gives a character there (2026-12-29; it was open until then, and so was every lexer that reads `s[i]!`).
+     No string ever gets shorter, so what is called between the test and the read does not matter where the string stands in a variable
+     (`ofOneText`): then the lowering's fallback is written for what is no string only. Under a property, or where the bound goes by how long
+     another list is, everything in between counts as it does for an array. `ofTexts` in `tests/narrowed.ts` holds it to random functions.
    - **Lowering conditions for `inBounds = true` (trusted).** The lowering emits `inBounds = true` for `e = arr[idx]` (never for
      optional chaining `arr?.[idx]`) only when all four hold:
      1. *Non-negative integer index.* Either `idx` is a non-negative safe integer literal (under a matching `minLen` bound), or

@@ -1172,7 +1172,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           match keysOf j with
           | some ks => ks.all (getOk p c x n a · d)
           | none => a.sort.bag && known.contains (kindOf j) || getAnyOk p c x n a (kindOf j) d
-      | .char => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)
+      | .char => (inBounds || (c.seen p x d).contains .undef) && (c.seen p x d).contains (.prim .str)
       | .number => (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .num)
       | .flat => sub (c.comes p) (c.seen p x d)
       | .plain => sub (answer p c a) (c.seen p x d)

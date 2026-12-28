@@ -720,10 +720,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d .undef)
   | indexShrunk {a n d o i v x k} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
       May p (p.holds a i x) → Value.arrHit v.sort x = some k → May p (shrunk v) → May p (p.holds a d .undef)
-  /-- bounds-checked indexing only avoids undefined on non-sparse program arrays indexed by a number -/
+  /-- bounds-checked indexing only avoids undefined on non-sparse program arrays indexed by a number, and on strings, whose length never
+  changes -/
   | indexBoundOther {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
       May p (p.holds a i x) → (v.sort.isArr = false ∨ x.sort ≠ .prim .num) → indexOf v.sort x.sort ≠ .throws →
-      indexOf v.sort x.sort ≠ .key → May p (p.holds a d .undef)
+      indexOf v.sort x.sort ≠ .key → indexOf v.sort x.sort ≠ .char → May p (p.holds a d .undef)
   | indexHole {a n d o i v x dk} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
       May p (p.holds a i x) → v.sort.isArr = true → x.sort = .prim .num → May p (deleted v dk) →
       May p (p.holds a d .undef)

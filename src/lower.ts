@@ -248,7 +248,7 @@ type BoundKind =
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
 interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
-interface Bounded { fn: number; at: ts.Node; to: number; of: number; idx: number; bound: Bound }
+interface Bounded { fn: number; at: ts.ElementAccessExpression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
  *  something: it stores behind the end, or deletes (where the index, or the new length, stands `by`), or makes the list `shorter`. */
 interface Left { fn: number; node: ts.Node; o: number; by?: number; shorter?: true }
@@ -7630,8 +7630,11 @@ class Lowering {
       const { changed, guards } = checkBound(fn, at, bound);
       if (!changed && !guards.size) continue;
       this.writing(fn, () => {
-        if (changed) { this.emit(["index", to, of, idx], at); return; }
-        emitGuarded(to, at, guards, (d) => ["index", d, of, idx]);
+        // (nothing that happens makes a text shorter)
+        const list = this.ofOneText(at, bound) ? this.temp(at) : of;
+        if (list !== of) this.emit(["assume", list, of, ["typeof", "string"], false], at);
+        if (changed) { this.emit(["index", to, list, idx], at); return; }
+        emitGuarded(to, at, guards, (d) => ["index", d, list, idx]);
       });
     }
     for (const { fn, at, target, of, idx, val, bound } of this.boundedWrites) {
@@ -7651,6 +7654,13 @@ class Lowering {
       });
     }
     this.writeRare();
+  }
+  /** May it be a text that is read there, and does the bound say nothing but how long that one is, which stands in a variable? */
+  private ofOneText(at: ts.ElementAccessExpression, bound: Bound): boolean {
+    let one = bound.arr.prop === undefined;
+    this.eachBound(bound, ({ arr, spec }) => { for (const r of [arr, ...(spec.kind === "copyOf" ? [spec.src] : []), ...(spec.kind === "lenLe" ? [spec.other] : [])]) if (r.key !== bound.arr.key) one = false; });
+    const t = this.typeOf(at.expression);
+    return one && (t.isUnion() ? t.types : [t]).some((u) => u.flags & ts.TypeFlags.StringLike);
   }
   /** What stands there where that may happen: what the program has given to things from outside, now that everything is known that may get
    *  there. */

@@ -3295,6 +3295,12 @@ MUTANTS = [
     ('what gets something else is still taken for an index', L, 'if (known.has(d) && !allInfo(d)) changed = known.delete(d);', 'if (known.has(d) && !allInfo(d)) known.delete(d);'),
     ('two variables that get their values from each other are no indices', L, '    for (const d of candidates) known.set(d, { guards: [], needsProtoSafe: false });', '    for (const d of candidates) if (!(this.assigned.get(d) ?? []).length) known.set(d, { guards: [], needsProtoSafe: false });'),
     ('what an index rests on is not what another rests on that gets it', L, '        known.set(d, acc);\n        changed = true;', '        known.set(d, acc);'),
+    ('a call makes a text shorter', L, 'const list = this.ofOneText(at, bound) ? this.temp(at) : of;', 'const list = of;'),
+    ('what is said of a text is said of an array', L, '["typeof", "string"], false], at);\n        if (changed)', '["typeof", "string"], true], at);\n        if (changed)'),
+    ('no other text comes in the place of one that stands in a property', L, '    let one = bound.arr.prop === undefined;', '    let one = true;'),
+    ('how long a text is goes by how long an array is', L, 'if (r.key !== bound.arr.key) one = false; });', '; });'),
+    ('a text has no character at an index that was asked for', P, 'case "char": if (!i[4]) this.put(d, this.flat[0]!);', 'case "char": this.put(d, this.flat[0]!);'),
+    ('a text has a character at every index', P, 'case "char": if (!i[4]) this.put(d, this.flat[0]!);', 'case "char": '),
 ]
 
 

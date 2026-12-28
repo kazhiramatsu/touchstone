@@ -395,6 +395,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "how control goes through random functions"() { return wrongWays(); },
   "what tests say of random values"() { return wrongNarrowed("values"); },
   "what tests say of random indices"() { return wrongNarrowed("indices"); },
+  "what tests say of random texts"() { return wrongNarrowed("texts"); },
   "what random calls leave of what was tested"() { return wrongNarrowed("calls"); },
   "what random objects have under another name"() { return wrongNarrowed("objects"); },
   "what random programs know of an index"() { return wrongNarrowed("near"); },

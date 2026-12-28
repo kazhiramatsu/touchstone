@@ -432,6 +432,8 @@ MUTANTS = [
     ('setting an array length to a nonzero value only marks it shrunk', '      if w == .const ⟨.num, "0"⟩ then c.isShrunk a || (c.deletedOf a).contains none else (c.deletedOf a).contains none)', '      if w == .const ⟨.num, "0"⟩ then c.isShrunk a || (c.deletedOf a).contains none else c.isShrunk a)'),
     ('defining an out-of-bounds array element does not mark it sparse', '      | .arr len _ => !namesElement k || isIndexBelow k len || (c.deletedOf a).contains none', '      | .arr _ _ => true'),
     ('a bounds-checked index skips undefined for a non-number key', '            if inBounds then j.sort != .prim .num || !(c.deletedOf a).isEmpty', '            if inBounds then !(c.deletedOf a).isEmpty'),
+    ('a text has a character at an index that nobody has asked for', '      | .char => (inBounds || (c.seen p x d).contains .undef) && ', '      | .char => '),
+    ('a character that a checked index gives is no text', '      | .char => (inBounds || (c.seen p x d).contains .undef) && (c.seen p x d).contains (.prim .str)', '      | .char => inBounds || (c.seen p x d).contains .undef && (c.seen p x d).contains (.prim .str)'),
     ('a bounds-checked index skips undefined on a sparse array', '            if inBounds then j.sort != .prim .num || !(c.deletedOf a).isEmpty', '            if inBounds then j.sort != .prim .num'),
     ('an in-range constant array index skips undefined when deleted', '              | some k => c.isDeleted a k || c.isShrunk a', '              | some _ => c.isShrunk a'),
     ('an in-range constant array index skips undefined when shrunk', '              | some k => c.isDeleted a k || c.isShrunk a', '              | some k => c.isDeleted a k'),
