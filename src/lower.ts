@@ -2456,7 +2456,7 @@ class Lowering {
       if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n) || ts.isTypeParameterDeclaration(n)) return;
       if (this.seen.has(n)) { ts.forEachChild(n, walk); return; }
       this.fn = 0;
-      this.emit(["norule", `${kind(n)}, which the lowering did not look at`], n);
+      this.emit(["norule", ts.isDecorator(n) && ts.isParameter(n.parent) ? "a decorator of a parameter" : `${kind(n)}, which the lowering did not look at`], n);
     };
     walk(this.file);
   }
