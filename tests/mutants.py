@@ -2459,7 +2459,7 @@ MUTANTS = [
     ("a bound function hands on what it gets in no order", L, "more === undefined ? Math.max(0, takes - args.length) : 0, true", "0, true"),
     ("a bound function hands on nothing in its place", L, "[\"call\", fn.ret, f, receiver, [...args, ...fn.params], fn.rest!]", "[\"call\", fn.ret, f, receiver, args, fn.rest!]"),
     ("a function whose rest is told apart by its type has it in no order", L, "        if (front) {\n          const all", "        if (false) {\n          const all"),
-    ("what stands at an index of a rest is not in it", L, "fn.params.push(x); this.emit([\"define\", all, String(i), x], p); }", "fn.params.push(x); }"),
+    ("what stands at an index of a rest is not in it", L, "            this.emit([\"define\", all, String(i), x], p);\n", ""),
     ("a rest whose type tells the first apart has nothing behind them", L, "          this.emit([\"spread\", all, fn.rest, 0, front], p);\n", ""),
     ("what `Promise.all` gives stands in no place of its own", B, "n = o.front(0);", "n = 0;"),
     ("where a list lacks a promise `allSettled` still tells of one", B, "copied(o, none, as(o, awaited(o, x)))", "as(o, awaited(o, x))"),
@@ -2889,7 +2889,7 @@ MUTANTS = [
     ('`accessor #x` names it as they do', L, ' && !ts.isAutoAccessorPropertyDeclaration(m) && named(m, true)', ' && named(m, true)'),
     ('what `accessor x` reads need not be of its type', L, 'm, gives, f), code: [], makes', 'm, undefined, f), code: [], makes'),
     ('what is stored in an `accessor` need not be of its type', L, 'this.place(m.name.getText(this.file), "parameter", m, goal, f)', 'this.place(m.name.getText(this.file), "parameter", m, undefined, f)'),
-    ('an `accessor` keeps nothing', L, '      own((fn) => { this.emit(["set", fn.self, behind, fn.params[0]!], m); this', '      own((fn) => { this'),
+    ('an `accessor` keeps nothing', L, '      own((fn) => { this.emit(["set", of ?? fn.self, behind, fn.params[0]!], m); this', '      own((fn) => { this'),
     ('an `accessor` without a value is never undefined', L, 'if (m.initializer || !(fixed ? statics : born).has(behind)) this.emit', 'if (m.initializer) this.emit'),
     ('what an `accessor` begins with is not asked for', L, '          if (goal !== undefined) this.askField(name, m, goal, self, behind, true);\n        });\n        const there', '          if (goal === null) this.askField(name, m, goal!, self, behind, true);\n        });\n        const there'),
     ('nobody runs what an `accessor` is', L, 'calls: this.fnOf.get(m) ?? this.pairs.get(m)?.[which === ts.isGetAccessor ? 0 : 1]', 'calls: this.fnOf.get(m)'),
@@ -2904,6 +2904,9 @@ MUTANTS = [
     ('a class may be asked for a name in brackets before that is there', L, 'const asked = (p: ts.Node): p is ts.PropertyAccessExpression | ts.ElementAccessExpression => ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p);', 'const asked = (p: ts.Node): p is ts.PropertyAccessExpression | ts.ElementAccessExpression => ts.isPropertyAccessExpression(p);'),
     ('the functions of a `static accessor` ask what they are called for', L, 'this.pairOf(m, id, fixed ? d : undefined, behind)', 'this.pairOf(m, id, undefined, behind)'),
     ('an accessor of a class has its name for itself among those of the instances', L, 'const there = k === undefined || fixed ? undefined', 'const there = k === undefined ? undefined'),
+    ('a rest that was handed too little has all that its type tells apart', L, '            this.emit(["copy", q, those], p);\n', ''),
+    ('a rest that was handed too little has nothing', L, 'this.emit(i ? ["arr", few, i] : ["arr", few], p);', 'this.emit(["arr", few], p);'),
+    ('a rest that was handed enough may have less', L, 'this.emit(["assume", those, few, ["there", none], true], p);', 'this.emit(["copy", those, few], p);'),
 ]
 
 

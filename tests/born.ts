@@ -164,7 +164,7 @@ function shown(text: string, name: string, statics: readonly string[], r: Random
   return wrong;
 }
 /** (Counted as those above.) */
-const STATICS = 347;
+const STATICS = 349;
 export function wrongStatics(from = 1, many = 500): string[] {
   const r = new Random(from), texts = Array.from({ length: many }, (_, n) => ofItsOwn(r, n)), { program, source } = load("born.ts", HEAD + texts.join("\n")), made = lower(program, source), wrong: string[] = [];
   let all = 0;

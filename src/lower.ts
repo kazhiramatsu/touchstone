@@ -10346,7 +10346,17 @@ class Lowering {
         if (front) {
           const all = this.temp(p);
           this.emit(["arr", all, front], p);
-          for (let i = 0; i < front; i++) { const x = this.temp(p); fn.params.push(x); this.emit(["define", all, String(i), x], p); }
+          for (let i = 0; i < front; i++) {
+            const x = this.temp(p), none = this.temp(p), few = this.temp(p), those = this.temp(p);
+            fn.params.push(x);
+            // (and where that is so the call may have handed over no more than those before it: then `"0" in xs` is false)
+            this.emit(["assume", none, x, ["typeof", "undefined"], true], p);
+            this.emit(i ? ["arr", few, i] : ["arr", few], p);
+            for (const [j, y] of fn.params.slice(-i - 1, -1).entries()) this.emit(["define", few, String(j), y], p);
+            this.emit(["assume", those, few, ["there", none], true], p);
+            this.emit(["copy", q, those], p);
+            this.emit(["define", all, String(i), x], p);
+          }
           this.emit(["spread", all, fn.rest, 0, front], p);
           this.emit(["copy", q, all], p);
         } else this.emit(["copy", q, fn.rest], p);
