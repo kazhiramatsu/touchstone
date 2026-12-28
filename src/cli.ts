@@ -133,7 +133,7 @@ function checked(f: string, flags: Set<string>, out: unknown[], functions = fals
     return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {
     const why = stopped(e);
-    if (flags.has("--json")) out.push({ file: path, status: "cannot tell", fault: why, gaps: [], causes: 0, goals: [] });
+    if (flags.has("--json")) out.push({ file: path, status: "cannot tell", fault: why, gaps: [], ...(functions ? { functions: [] } : { causes: 0, goals: [] }) });
     else console.log(`${relative(process.cwd(), path)}: cannot tell\n  ${e instanceof RangeError ? "" : "a fault of touchstone: "}${why}`);
     return 3;
   }

@@ -1427,7 +1427,8 @@ class Lowering {
       for (const p of this.checker.getPropertiesOfType(t)) {
         const k = this.lowerPropName(p), by = p.valueDeclaration;
         if (k === "prototype" || p.name.startsWith("#") || isPrivate(by)) continue;
-        if (k === undefined || !(p.declarations ?? []).some((d) => d.getSourceFile() === this.file)) {
+        // (what is made of texts alone, as `Record<"a", T>` is, has no declaration)
+        if (k === undefined || p.declarations?.some((d) => d.getSourceFile() === this.file) === false) {
           // (what is there by a type of the library's is with somebody of whom nothing is known)
           this.emit(k !== undefined ? ["own", this.gone, has, k] : ["copy", this.gone, putBy("symbol", node)], node);
           continue;
@@ -1446,7 +1447,8 @@ class Lowering {
           if (its !== undefined) this.emit(["get", its, ours, k], node);
           for (const sig of sigs) called(sig, node, (r, args, more) => (code === undefined ? ["callm", r, ours, k, args, ...with_(more)] : ["call", r, code, ours, args, ...with_(more)]));
         }
-        const constant = ts.getCombinedModifierFlags(by as ts.Declaration) & ts.ModifierFlags.Readonly || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
+        // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
+        const constant = (by && ts.getCombinedModifierFlags(by) & ts.ModifierFlags.Readonly) || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
         if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor))) this.emit(["set", stores, k, theirs(st, node)], node);
       }

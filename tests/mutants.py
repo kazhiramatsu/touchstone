@@ -2638,6 +2638,9 @@ MUTANTS = [
     ('what stands in place of a method is told where it is called', L, '(!method && severally(', '(severally('),
     ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
     ('callers do not call what they find of several signatures', L, '          if (its !== undefined) this.emit(["get", its, ours, k], node);\n', ''),
+    ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => d.getSourceFile() === this.file) === false', '!p.declarations?.some((d) => d.getSourceFile() === this.file)'),
+    ('what a type takes from another one it cannot be stored to', L, 'const constant = (by && ts.getCombinedModifierFlags(by)', 'const constant = !by || (ts.getCombinedModifierFlags(by)'),
+    ('where the checker stops `premises` says nothing of functions', M, '...(functions ? { functions: [] } : { causes: 0, goals: [] })', 'causes: 0, goals: []'),
 ]
 
 
