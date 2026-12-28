@@ -35,3 +35,6 @@ console.log(k, s1, s2, s3, s4, s5, s6, i1, above, o1, o2, o3, o4, o5, o6, f1, f2
 // What is asked of a variable is known of the property that it has been read from.
 const ofPart = (a: { s: number }): Syn => { const { s } = a; if ((s | 0) === s && s >= Syn.A0 && s <= Syn.A39) { const s1: Syn = s; return s1; } return Syn.A0; };
 console.log(ofPart({ s: Number(text("5")) }), ofPart({ s: Number(text("0.5")) }));
+// (the first of them is known for the number that it is, and lies below what is known of the others)
+let w: Syn = Syn.A1; const v = Number(text("7")) & 31;
+if (v >= 2 && v <= 10) w = v; if (v >= 3 && v <= 11) w = v; if (v >= 4 && v <= 12) w = v; if (v >= 5 && v <= 13) w = v; if (v >= 6 && v <= 14) w = v; if (v >= 7 && v <= 15) w = v; if (v >= 8 && v <= 16) w = v; if (v >= 9 && v <= 17) w = v; if (v >= 10 && v <= 18) w = v; if (v >= 11 && v <= 19) w = v; const w1: Syn = w; console.log(w1);
