@@ -1194,6 +1194,7 @@ class Lowering {
     this.foundAbove();
     this.writing(0, () => this.refuseUnfound());
     for (const [c, cs] of this.ctorsOf) for (let d = 0; d < this.classes.length; d++) if (this.isBelow(d, c)) cs.push(...[...this.copiesOf(d)].filter((e) => !cs.includes(e)));
+    for (const cs of this.everyCtor) for (const [d, { library }] of this.classes.entries()) if (!library) cs.push(d);
     for (const [names, cs] of this.instancesOf) cs.push(...names.flatMap((k) => { const c = this.libraryIds.get(k); return c === undefined ? [] : [c]; }));
     if (this.onlyClasses) for (const [id, q] of this.places.entries()) {
       const cs = this.classGoalsOf(q.goal);
@@ -3597,6 +3598,13 @@ class Lowering {
   }
   /** The classes that types name, to be filled in when all of them are there. */
   private readonly ctorsOf: [number, number[]][] = [];
+  /** And all of the program's, where the type of a class tells of none. */
+  private readonly everyCtor: number[][] = [];
+  /** `new (...args: any) => any`, and with `{}` or `object` for what comes of it, which each instance is. */
+  private makesAny(s: ts.Signature): boolean {
+    const loose = ts.TypeFlags.Any | ts.TypeFlags.Unknown, of = (p: ts.Symbol): ts.Type => { const t = this.checker.getTypeOfSymbolAtLocation(p, this.file); return this.checker.isArrayType(t) ? this.checker.getTypeArguments(t as ts.TypeReference)[0]! : t; }, r = s.getReturnType();
+    return s.getParameters().every((p) => (of(p).flags & ts.TypeFlags.Any) !== 0) && ((r.flags & (loose | ts.TypeFlags.NonPrimitive)) !== 0 || (r.flags & ts.TypeFlags.Object) !== 0 && !this.checker.getPropertiesOfType(r).length && !this.checker.getIndexInfosOfType(r).length && !r.getCallSignatures().length && !r.getConstructSignatures().length && r.getSymbol()?.name === "__type");
+  }
   private readonly instancesOf: [readonly string[], number[]][] = [];
   private lowerNew(t: ts.Type): number {
     if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Void)) return 0;
@@ -3771,7 +3779,16 @@ class Lowering {
     const makes = t.getConstructSignatures().length > 0 && t.getCallSignatures().length === 0;
     if (makes) {
       const c = sym && sym.flags & ts.SymbolFlags.Class ? this.classIds.get(key(sym)) : undefined;
-      if (c === undefined) return this.looseTy(t, ["union", [this.madeTy("maker"), this.madeTy("library"), this.madeTy("outside")]]);
+      if (c === undefined) {
+        const least = this.looseTy(t, ["union", [this.madeTy("maker"), this.madeTy("library"), this.madeTy("outside")]]);
+        // (where it says neither what they take nor what comes of it, each of the program's classes is one, and so is a function that makes objects)
+        if (t.getConstructSignatures().every((s) => this.makesAny(s))) {
+          const every: number[] = [], ctor = this.types.push(["ctor", every]) - 1;
+          this.everyCtor.push(every);
+          this.looseBy.set(least, { all: this.unionTy([ctor, this.madeTy("maker")]), whole: false, name: this.typeNames.get(least)! });
+        }
+        return least;
+      }
       // (the class itself, and those below it: which these are is known at the end)
       const cs: number[] = [], id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);
       this.ctorsOf.push([c, cs]);

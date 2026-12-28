@@ -18,4 +18,3 @@ class R { static name: any = { toString(): any { o.q = b; return "R"; } }; } cla
 // a member of a class is not what the type of the class itself says of the name
 const V: { new (): any; x?: A } = class { get x(): any { return b; } get y() { return b; } }; void new V().x; void new V().y; const W: { new (): any; x?: A } = class { get x() { return b; } }; void new W().x;
 console.log("", out);
-// in part: 19:7, 19:133

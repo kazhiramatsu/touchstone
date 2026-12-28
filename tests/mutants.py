@@ -2909,6 +2909,9 @@ MUTANTS = [
     ('a rest that was handed enough may have less', L, 'this.emit(["assume", those, few, ["there", none], true], p);', 'this.emit(["copy", those, few], p);'),
     ('a function chooses by nothing but values', L, '      const chosen = this.isChoice(q);', '      const chosen = paths.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q);'),
     ('a function does not choose by a part of its parameter', L, 'kind === "variable" && ts.isBindingElement(node) ? ts.walkUpBindingElementsAndPatterns(node) : node;', 'node;'),
+    ('a class with parameters of other types is one of any', L, '(of(p).flags & ts.TypeFlags.Any) !== 0) && ((r.flags', 'true) && ((r.flags'),
+    ('a class whose instances are something is one of any', L, '!this.checker.getPropertiesOfType(r).length && !this', '!this'),
+    ("a class of the library's is one of any", L, 'for (const [d, { library }] of this.classes.entries()) if (!library) cs.push(d);', 'for (const [d] of this.classes.entries()) cs.push(d);'),
 ]
 
 
