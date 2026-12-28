@@ -76,7 +76,8 @@ a place where the module leaves a hole in one, as `xs.length = 5` may, is open.)
 with what another is), but not without end, and not for a class that is declared in a function. Local variables and one-level
 properties (including pure class getters and round-trip setters) follow control-flow-sensitive reaching values across branches,
 loops, switches, and `try`/`catch`/`finally` until an intervening write or effect may invalidate them. An array has the first of its elements under their
-indices until something moves them, and a `Map` is one bag of keys and one of values. Of a number it is known which one
+indices until something moves them, and a `Map` is one bag of keys and one of values: after `m.has(k)`, `m.get(k)` gives one of
+those, and never nothing, until something may have been taken out. Of a number it is known which one
 it is, what tests have asked of it, and which of its bits `|`, `&`, `^` and `~` have left as they were, but of other
 arithmetic only that a number comes out: behind `if (type.flags & Flags.Union)` a class whose flags come from `flags * 2`
 may still stand.

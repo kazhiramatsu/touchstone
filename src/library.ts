@@ -2476,7 +2476,7 @@ export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?:
 export const MADE_ALONE: ReadonlyMap<string, string | undefined> = new Map<string, string | undefined>([...[...ERRORS, "Date", ...STACKS].map((k) => [k, undefined] as const), ["Map", "set"], ["WeakMap", "set"], ["Set", "add"], ["WeakSet", "add"]]);
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
-export const KEYS = "\ue001keys", VALUES = "\ue001values", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice", OF = "\ue001of";
+export const KEYS = "\ue001keys", VALUES = "\ue001values", LESS = "\ue001less", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice", OF = "\ue001of";
 /** Behind such a name: that undefined has been stored there. */
 export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
@@ -2544,10 +2544,12 @@ const keeping = (params: number, then: (o: Out, self: number, args: number[], d:
   for (const t of [["arr"], ["typeof", "function"], ["made", "numbers"], ["made", "shared"]] as [["arr"], ["typeof", string], ["made", "numbers"], ["made", "shared"]]) { const x = o.temp(); o.emit(["assume", x, its, t, false]); its = x; }
   then(o, its, args, d);
 }];
+/** What takes an entry out of a collection. Nobody reads what is stored under the name: it says that something of it may be gone. */
+const takesOut = (k: PKind | "undef"): LibraryFunction => keeping(0, (o, self, _args, d) => { o.emit(["set", self, LESS, self]); if (k === "undef") o.emit(["undef", d]); else o.emit(["prim", d, k]); });
 const mapped: LibraryClass["methods"] = [
   [["get"], [0, (o, self, _args, d) => o.emit(["get", d, self, VALUES])]],
   [["set"], keeping(2, (o, self, [k, v], d) => { o.emit(["set", self, KEYS, k!]); o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); })],
-  [["has"], gives("bool")], [["delete"], gives("bool")],
+  [["has"], gives("bool")], [["delete"], takesOut("bool")],
 ];
 const held: LibraryClass["methods"] = [
   [["add"], keeping(1, (o, self, [v], d) => { o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); })],
@@ -2623,7 +2625,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, born: [...OF_EVERY_ERROR, ...(k === "AggregateError" ? ["errors"] : k === "SuppressedError" ? ["error", "suppressed"] : [])], texts: ["name", "message"], methods: [],
     ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }),
     ...(k === "SuppressedError" && { ctor: [3, (o: Out, self: number, [error, suppressed, message]: number[]) => { failed(o, self, message!, undef(o)); has(o, self, "error", error!); has(o, self, "suppressed", suppressed!); }] }) }]),
-  ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], nothing], [["forEach"], visits(KEYS)],
+  ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], takesOut("undef")], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => slot(o, self, KEYS))], [["values"], each((o, self) => slot(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, slot(o, self, KEYS), slot(o, self, VALUES)))]] }],
   ["Set", { tagged: true, outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],

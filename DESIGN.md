@@ -2029,8 +2029,19 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     undefined only where that is kept there; of `k in x` it may as well be what stands above, `toString` among it. So
     `if (Object.hasOwn(this.rows, k)) return this.rows[k]!` is proved. This is so of an object that a literal makes; of anything else, and where a
     method `hasOwnProperty` of its own may have answered, it is what the read gives. Nothing gets another prototype there (`linksStay`). A
-    literal and a function are told apart by the kernel's rule for `same` as well now. A Map's `has` says nothing yet of its `get`. `ofOwned` in
+    literal and a function are told apart by the kernel's rule for `same` as well now. `ofOwned` in
     `tests/narrowed.ts` holds it to random functions.
+  - What a Map or a WeakMap has for a key is followed (since 2026-12-29, `entryOf`, `isIn`): after `if (m.has(k))`, after `m.set(k, v)` and in a
+    loop over `m`, `m.keys()` or `m.entries()`, `m.get(k)` gives one of the values that the map keeps, and undefined only where that is kept there, until
+    `delete` or `clear` may have taken something out (`LESS`); what a test has said of `m.get(k)` itself holds until something is put in as well. The
+    key is a literal or a variable with one value, and not yet a property (`m.has(x.id)`). This is so of the library's own methods: where the
+    map may have one of its own, a class below `Map` replaces one, or the thing is no map at all, `noMap` holds something and nothing is known. That
+    asks whether the program changes a prototype, which only the end of the lowering knows, so there is a place for it that is filled then
+    (`linksChange`). In a program with a class below `Map` a call of a map's method may run that class's, so a loop over the keys loses there
+    what it knows with the next such call. `ofMaps` in `tests/narrowed.ts` holds it to random functions.
+  - A private name was called by another name where the statements behind a test were looked through than where the test stood, so what
+    `if (this.#x !== undefined)` says was lost with the end of its statement. A class has its number now before anything is asked (`prepare`).
+    `ofHidden` holds it to random functions.
   - A constant that has got a function of the library's is another name of it (`takenAs`): `const { hasOwn } = Object`,
     `const slice = Array.prototype.slice`, `const { log } = console`. A pattern took only the functions of a list before (`TAKEN`), and
     asked for all that the library's object has, and what a constant had got was called as a function that nobody knows. Now each name stands for

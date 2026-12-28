@@ -1,4 +1,4 @@
-// open: 11:59, 12:36, 14:37, 15:46, 16:22, 16:72, 17:9, 18:9, 20:25, 23:30, 24:96, 25:34, 25:45, 28:36, 28:162, 29:94, 29:166, 31:69, 31:132, 33:87, 34:9, 34:29
+// open: 11:59, 12:36, 14:37, 15:46, 16:22, 16:72, 18:9, 20:25, 23:30, 24:96, 25:34, 25:45, 28:36, 28:162, 29:94, 29:166, 31:69, 31:132, 33:87, 34:9, 34:29
 // What the library's collections do with what they are given, whatever way it goes in and comes out again. Each `ok` is an
 // A, each `no` a B, and every map has only one of the two where the other has to stay out.
 class A { a: string = "a"; }

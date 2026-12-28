@@ -11,7 +11,7 @@ import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, o
 import { declared, joinOf } from "./bundle.ts";
 import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { LESS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -533,6 +533,10 @@ const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.Questi
 const keptName = (q: number): string => `\ue001${q}`;
 /** `x[k]`, where k is a variable that is never assigned again, stands for a property as well: under the name of that variable, which no property has. */
 const BY = "\ue001by ", isBy = (name: string): boolean => name.startsWith(BY);
+/** So does what a map has for a key, `m.get(k)`: under one name for what a test has said of that value, under the other for that the map has the key at
+ *  all, which it has until something is taken out of it. */
+const HELD = "\ue001held ", HAS = "\ue001has ", isEntry = (name: string): boolean => name.startsWith(HELD) || name.startsWith(HAS);
+const MAPS: ReadonlySet<string> = new Set(["Map", "ReadonlyMap", "WeakMap"]);
 /** What a loop works out before any round of it: what it begins with, or what it goes through. */
 const onlyOnce = (p: ts.Node): ts.Node | undefined => (ts.isForStatement(p) ? p.initializer : ts.isForOfStatement(p) || ts.isForInStatement(p) ? p.expression : undefined);
 /** Does what happens at `n` happen when `part`, a part of it, has been evaluated? */
@@ -1184,6 +1188,7 @@ class Lowering {
     }
     this.showThemselves();
     this.complete = true;
+    this.sayLinks();
     if (this.usesMethods && !this.protoSafe()) {
       this.allowBornMethods = false;
       this.bornOf.clear();
@@ -2118,7 +2123,8 @@ class Lowering {
       else if (ts.isBinaryExpression(target)) assign(target.left);                  // (with what stands in for nothing)
     };
     const walk = (n: ts.Node): void => {
-      if (ts.isClassLike(n) && !ambient(n)) decls.push(n);
+      // (its number is in the private names that stand in it)
+      if (ts.isClassLike(n) && !ambient(n)) this.classOf.set(n, decls.push(n) - 1);
       if (ts.isBinaryExpression(n) && stores(n.operatorToken.kind)) assign(n.left);
       if (steps(n)) assign(n.operand);
       if (ts.isIdentifier(n) && isReceived(n)) { const s = this.symbol(n), d = s && key(s); if (d) this.receiving.add(d); }
@@ -2142,6 +2148,8 @@ class Lowering {
       // (parentheses around it do not read it once more)
       const text = isAround(n) ? undefined : this.textIn(n);
       if (text !== undefined) push(this.mentions, text, n.end);
+      const entry = ts.isCallExpression(n) ? this.entryOf(n, HAS) : undefined, holder = entry && this.textIn(bare(entry.object));
+      if (holder !== undefined) for (const by of [HAS, HELD]) push(this.mentions, `${holder}.${by}${entry!.name.slice(HAS.length)}`, n.end);
       if (ts.isDeleteExpression(n)) { const of = bare(n.expression); this.overwritten.add(of); this.deleted.add(ts.isPropertyAccessExpression(of) ? this.nameOf(of.name) : ts.isElementAccessExpression(of) ? this.named(of.argumentExpression) : undefined); }
       if (ts.isClassElement(n) && n.name && modified(n, K.StaticKeyword)) { const k = this.nameOf(n.name); if ((k ?? "name") === "name") this.staticName = true; if ((k ?? "length") === "length") this.staticLength = true; }
       if (ts.isPropertyAccessExpression(n)) {
@@ -2193,7 +2201,6 @@ class Lowering {
       // (once, where no function, no loop and no member of a class is around it)
       const once = !ts.findAncestor(d.parent, (p) => isFunction(p) || ts.isIterationStatement(p, false) || ts.isClassElement(p));
       this.classes.push({ name: d.name?.text ?? "(class)", parent: null, members: [], init: null, ctor: null, once, outside: false, born: [] });
-      this.classOf.set(d, id);
       this.classBegins.set(d.pos, id);
       this.classIds.set(s ? key(s) : d, id);
     }
@@ -4025,7 +4032,7 @@ class Lowering {
    *  is what `x.k` is, or undefined where there is no x, and then nobody reads `x.k`. */
   private refinable(e: ts.Expression): number | undefined {
     return this.meant(e, (e) => {
-      const of = this.partOf(e), b = of && this.refinable(of.object);
+      const of = this.partOf(e) ?? (ts.isCallExpression(e) ? this.entryOf(e, HELD) : undefined), b = of && this.refinable(of.object);
       if (of && b !== undefined) return this.partAt(b, of.name, e);
       // (inside of a test that a function makes, its own variables are none of those here)
       if (this.asking) return undefined;
@@ -4035,9 +4042,10 @@ class Lowering {
     });
   }
   private partAt(b: number, name: string, e: ts.Expression): number | undefined {
-    // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name)
+    // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name. Of the parts of
+    //  what a map has for a key nothing is kept: a test tells the thing itself apart by them)
     const { names } = this.pathOf.get(b) ?? { names: [] };
-    return names.length > 1 && names.some((k) => this.accessors.has(k)) ? undefined : this.path(b, name, e);
+    return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isEntry) ? undefined : this.path(b, name, e);
   }
   /** The names by which the expression tells of a variable, of `this` or of a property of one, where it does. */
   private textIn(e: ts.Node): string | undefined {
@@ -4088,10 +4096,43 @@ class Lowering {
       return name;
     });
   }
+  /** The map and the name for what it has for the key, of `m.get(k)`: where k is written out, or a variable that has one value for as long as it is there. */
+  private entryOf(e: ts.CallExpression, by: string, method = "get"): { object: ts.Expression; name: string } | undefined {
+    const f = bare(e.expression), k = e.arguments[0];
+    if (!ts.isPropertyAccessExpression(f) || f.name.text !== method || ts.isOptionalChain(e) || !k || ts.isSpreadElement(k) || this.accessors.has("get") || this.libraryPath(f) !== undefined) return undefined;
+    const name = this.keyIn(k);
+    return name !== undefined && this.isMap(f.expression) ? { object: f.expression, name: by + name } : undefined;
+  }
+  /** Is its `get` that of a map, by its type? */
+  private isMap(e: ts.Expression): boolean {
+    const by = this.checker.getNonNullableType(this.typeOf(e)).getProperty("get")?.declarations ?? [];
+    return by.length > 0 && by.every((d) => ts.isInterfaceDeclaration(d.parent) && MAPS.has(d.parent.name.text) && this.isDefaultLibOnly(this.checker.getSymbolAtLocation(d.parent.name)));
+  }
+  /** What to call the key by. */
+  private keyIn(k: ts.Expression): string | undefined {
+    return this.meant(k, (k) => {
+      if (ts.isStringLiteralLike(k)) return `"${k.text}`;
+      if (ts.isNumericLiteral(k)) return `#${Number(k.text)}`;
+      const s = ts.isIdentifier(k) && !this.asking ? this.symbol(k) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+      if (!d || this.assigned.get(d)?.length || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d))) return undefined;
+      const name = `${d.pos} ${s!.name}`;
+      this.keysBy.set(name, s!);
+      return name;
+    });
+  }
+  private readonly keysBy = new Map<string, ts.Symbol>();
+  private entryKey(name: string, at: ts.Node): number {
+    const k = name.slice((name.startsWith(HELD) ? HELD : HAS).length), s = this.keysBy.get(k);
+    if (s) return this.read(this.variable(s), at);
+    const d = this.temp(at);
+    this.emit(["const", d, k[0] === "#" ? "num" : "str", k.slice(1)], at);
+    return d;
+  }
   private readonly variablesBy = new Map<string, { s: ts.Symbol; k: ts.Expression }>();
   /** The property of what stands at the place, whatever it is called: read anew, or as the expression has read it. */
   private got(of: number, name: string, at: ts.Node): number {
     const d = this.temp(at), by = this.variablesBy.get(name);
+    if (isEntry(name)) { this.emit(["callm", d, of, "get", [this.entryKey(name, at)]], at); return d; }
     if (!by) { this.emit(["get", d, of, name], at); return d; }
     const { s, k } = by, i = this.read(this.variable(s), at);
     this.emit(["index", d, of, i], at);
@@ -4102,7 +4143,7 @@ class Lowering {
   }
   /** Reads the property to `d` where these are what has it, and says how it is read of all that stands there. */
   private gotOf(d: number, those: readonly number[], of: number, name: string, at: ts.Node): (to: number) => Instr {
-    if (!this.variablesBy.has(name)) { for (const o of those) this.emit(["get", d, o, name], at); return (to) => ["get", to, of, name]; }
+    if (!this.variablesBy.has(name) && !isEntry(name)) { for (const o of those) this.emit(["get", d, o, name], at); return (to) => ["get", to, of, name]; }
     const all = this.got(of, name, at);
     for (const o of those) this.emit(["assume", d, all, ["there", o], true], at);
     return (to) => ["copy", to, all];
@@ -4112,7 +4153,7 @@ class Lowering {
     const from = this.asking ? b : this.read(b, e);
     const q = this.ensurePropPath(b, name, e);
     this.lastPathNode.set(q, e);
-    if (!this.pathsRead.has(`${q} ${from}`)) { this.pathsRead.add(`${q} ${from}`); this.emit(this.variablesBy.has(name) ? ["copy", q, this.got(from, name, e)] : ["get", q, from, name], e); }
+    if (!this.pathsRead.has(`${q} ${from}`)) { this.pathsRead.add(`${q} ${from}`); this.emit(this.variablesBy.has(name) || isEntry(name) ? ["copy", q, this.got(from, name, e)] : ["get", q, from, name], e); }
     return q;
   }
   private readonly partOfPlace = new Map<number, [of: number, name: string]>();
@@ -4502,9 +4543,11 @@ class Lowering {
     let other = o;
     if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);
     const out = [part(["made", "outside"]), ...(this.strangers ? [this.goneOut(other, this.temp(e), e)] : []), ...(isIndexed(name) || isBy(name) ? [part(["made", "numbers"])] : []), ...(this.follows ? [part(["born", ASKS])] : [])];
-    const by = this.variablesBy.get(name);
+    const by = this.variablesBy.get(name), there = (q: number): void => { const t = this.temp(e); this.emit(["assume", t, o, ["there", q], true], e); out.push(t); };
+    // (a method of the program's own gives what it likes each time)
+    if (isEntry(name)) { there(this.noMap(o, ["get"], e)); return out; }
     if (by) {
-      const k = this.read(this.variable(by.s), e), there = (q: number): void => { const t = this.temp(e); this.emit(["assume", t, o, ["there", q], true], e); out.push(t); };
+      const k = this.read(this.variable(by.s), e);
       // (an object may say another name each time)
       there(part(["has", "toString"], k));
       // (any of the accessors that classes have may be meant)
@@ -4606,7 +4649,9 @@ class Lowering {
    *  undefined where nothing is known. */
   private narrowed(e: ts.Expression): { q: number; by: Refined } | undefined {
     const of = this.partOf(e), b = of && this.refinable(of.object), q = b === undefined ? undefined : this.paths.get(this.pathKey(b, of!.name));
-    if (q === undefined) return undefined;
+    return q === undefined ? undefined : this.narrowedAt(q, e);
+  }
+  private narrowedAt(q: number, e: ts.Expression): { q: number; by: Refined } | undefined {
     if (this.flow && this.isFlowProp(q)) {
       const fe = this.flow.get(q);
       return fe && { q, by: this.flowToRefined(q, fe, e) };
@@ -4751,6 +4796,8 @@ class Lowering {
       const k = by.own && (by.method || this.proxies) ? undefined : this.named(by.k), there = this.isThere(by, c), has = k === undefined ? new Map() : one(by.of, ["has", k], true);
       return there ? both(has, there) : has;
     }
+    const entry = truth && ts.isCallExpression(c) ? this.entryOf(c, HAS, "has") : undefined;
+    if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
     if (!ts.isBinaryExpression(c)) return one(c, ["truthy"], truth);
@@ -4827,6 +4874,60 @@ class Lowering {
     // (a function that it has under that name itself says what it likes. An accessor of a literal's own is followed by no name)
     if (method) { const by = this.temp(c); this.emit(["own", by, plain, "hasOwnProperty"], c); this.emit(["assume", there, all, ["there", test(by, ["typeof", "function"], true)], true], c); }
     return new Map([[q, [[{ test: ["same", there], truth: true, from: this.asking?.at ?? c.end }]]]]);
+  }
+  /** That the map has something for the key: `m.has(k)` has said so, or `m.set(k, v)` has put it there. What `m.get(k)` gives is then one of the
+   *  values that it keeps, unless it is none of the library's or has another method under one of the names. */
+  private isIn(m: ts.Expression, name: string, c: ts.Node, by: string, unless?: number): Facts | undefined {
+    if (["get", by].some((k) => this.everywhere.has(k) || this.accessors.has(k))) return undefined;
+    const b = this.refinable(m), q = b === undefined ? undefined : this.partAt(b, name, c as ts.Expression);
+    if (q === undefined) return undefined;
+    const x = this.asking ? b! : this.standsNow(b!, c), all = this.got(x, name, c), there = this.temp(c), other = this.noMap(x, ["get", by], c);
+    for (const k of ["Map", "WeakMap"]) { const its = this.temp(c); this.emit(["assume", its, x, ["inst", this.out(c).classOf(k)], true], c); this.emit(["own", there, its, VALUES], c); }
+    if (unless !== undefined) this.emit(["copy", other, unless], c);
+    this.emit(["assume", there, all, ["there", other], true], c);
+    return new Map([[q, [[{ test: ["same", there], truth: true, from: this.asking?.at ?? c.end }]]]]);
+  }
+  /** Something, where what stands there may be no map of the library's, or have something else under one of the names. */
+  private noMap(x: number, names: readonly string[], c: ts.Node): number {
+    const other = this.temp(c), test = (q: number, t: Test, truth: boolean, to = this.temp(c)): number => { this.emit(["assume", to, q, t, truth], c); return to; };
+    let left = x;
+    for (const k of ["Map", "WeakMap"]) left = test(left, ["inst", this.out(c).classOf(k)], false);
+    this.emit(["copy", other, left], c);
+    // (one of the library's methods may stand under another's name on a prototype of the program's)
+    this.emit(["assume", other, x, ["there", this.linksChange()], true], c);
+    for (const k of names) {
+      const f = this.temp(c);
+      this.emit(["own", other, x, k], c);
+      this.emit(["get", f, x, k], c);
+      test(test(f, ["made", "library"], false), ["made", "typed"], false, other);
+    }
+    return other;
+  }
+  /** The keys that a loop goes through are there at the beginning of their round: `for (const k of m.keys())`, `for (const [k, v] of m)`. (What is gone
+   *  through is the map that stood there when the loop began. Where another one may do since, nothing is known.) */
+  private goneThrough(f: ts.ForOfStatement, l: ts.VariableDeclarationList, x: number): Facts | undefined {
+    const by = bare(f.expression), m = ts.isCallExpression(by) && !by.arguments.length && !ts.isOptionalChain(by) ? bare(by.expression) : undefined, method = m && ts.isPropertyAccessExpression(m) ? m.name.text : undefined;
+    const of = m === undefined ? by : method === "keys" || method === "entries" ? (m as ts.PropertyAccessExpression).expression : undefined, n = l.declarations[0]!.name;
+    const first = method === "keys" ? n : ts.isArrayBindingPattern(n) ? n.elements[0] : undefined, k = first && (ts.isIdentifier(first) ? first : ts.isBindingElement(first) && !first.initializer && !first.dotDotDotToken ? first.name : undefined);
+    if (!of || !k || !ts.isIdentifier(k) || !this.isMap(of)) return undefined;
+    const name = this.keyIn(k), b = this.refinable(of), up = b === undefined ? undefined : this.pathOf.get(b);
+    if (name === undefined || b === undefined || this.assignments(up?.base ?? b).some((a) => inside(a, f) || owner(a) !== this.flowRoot)) return undefined;
+    const since = { from: by.end, tests: [by] }, other = up && this.temp(l);
+    if (up) this.againAt(b, l, { place: b, copy: x, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, slices: [since], ...since }, other!, (to) => ["copy", to, x], this.standsNow(this.partOfPlace.get(b)![0], l));
+    return this.isIn(of, HAS + name, l, method ?? ITERATOR, other);
+  }
+  /** What `m.get(k)` has given, `d`, where something is known of what the map has for the key. */
+  private heldThere(c: ts.CallExpression, d: number): number {
+    const held = this.entryOf(c, HELD), b = held && this.refinable(held.object);
+    if (b === undefined) return d;
+    for (const name of [HAS + held!.name.slice(HELD.length), held!.name]) {
+      const q = this.paths.get(this.pathKey(b, name)), known = q === undefined ? undefined : this.narrowedAt(q, c);
+      if (!known) continue;
+      const to = this.temp(c), raw = d;
+      this.emitNarrowed(known, to, this.standsNow(b, c), name, c, (to, of) => ["assume", to, raw, ["there", of], true]);
+      d = to;
+    }
+    return d;
   }
   /** The end of what is read before the property is: where the object of one stands. */
   private readAt(e: ts.Expression): number { return this.asking?.at ?? (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? e.expression.end : e.end); }
@@ -7110,12 +7211,13 @@ class Lowering {
       this.emit(["assume", to, x, ["there", any], true], at);
     };
     // (`x[k]` may have any name, and that of a symbol, but no private one and none of a variable: these begin with a number)
-    const isSpelled = (k: string): boolean => !/^\ue001\d/.test(k);
-    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed)) || (isSpelled(k) && names.some(isBy));
+    const isSpelled = (k: string): boolean => !/^\ue001\d/.test(k) && !isEntry(k);
+    // (what a map has for a key is there until something is taken out, and what has been asked of it is so until anything is put in)
+    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed)) || (k === LESS || k === VALUES ? names.some((n) => isEntry(n) && (k === LESS || n.startsWith(HELD))) : isSpelled(k) && names.some(isBy));
     for (const { fn, at, base, names, kept, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
-      const apart = of !== undefined && isBy(names[names.length - 1]!) && this.linksStay();
+      const apart = of !== undefined && (isBy(names[names.length - 1]!) || isEntry(names[names.length - 1]!)) && this.linksStay();
       const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       let pureGuardPlace: number | undefined;
       const pureGuard: Guard | undefined = getterDeps && of !== undefined ? () => {
@@ -7743,6 +7845,7 @@ class Lowering {
       case "callm": {
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
+        const stored = i[3] === "delete" || i[3] === "clear" ? [writeSite(i[2], LESS)] : i[3] === "set" ? [writeSite(i[2], VALUES)] : [];
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
         // (what a pattern does by its own methods is written out, and it has none below it)
         const pattern = PATTERNS_OWN.has(i[3]) && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe() ? id("RegExp") : undefined;
@@ -7754,14 +7857,14 @@ class Lowering {
           const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
           const args = i[4], hasMore = i[5] !== undefined;
           return is({
-            names: SIZED.has(i[3]) ? ["size"] : [],
+            names: SIZED.has(i[3]) ? ["size"] : [], writes: stored,
             calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
         }
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
-        return is({ names: SIZED.has(i[3]) ? ["size"] : [], guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
+        return is({ names: SIZED.has(i[3]) ? ["size"] : [], writes: stored, guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
       }
       default: return is({ any: true });
     }
@@ -8078,6 +8181,15 @@ class Lowering {
       !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));
   }
   private complete = false;
+  private linksPlace: number | undefined;
+  /** Something, where one of the program's prototypes may change: for what is written before that is known. */
+  private linksChange(): number { return this.linksPlace ??= this.place("", "value", this.file, undefined, 0); }
+  private sayLinks(): void {
+    const at = this.linksPlace, stay = this.linksStay();
+    if (at === undefined) return;
+    const by = stay && this.unmade.has("prototype") ? this.protoIndexedGuard() : undefined;
+    this.writing(0, () => { if (by !== undefined) this.emit(["copy", at, by], this.file); else this.emit(["assume", at, this.constant("bool", "true", this.file), ["typeof", "undefined"], stay], this.file); });
+  }
   /** Guard place inhabited if any dynamic `o[k]` ever indexes a program class (which could read `C["prototype"]` when `"prototype"` is unmade). */
   private protoIndexedGuard(): number {
     if (this.protoIdxPlace !== undefined) return this.protoIdxPlace;
@@ -8580,7 +8692,8 @@ class Lowering {
       case K.CallExpression: {
         const c = e as ts.CallExpression, to = this.functionOfName(c.expression);
         if (to && c.arguments.some((a) => this.choice(a) !== undefined)) this.handsOn.push([this.fn, to]);
-        const d = this.call(c), goal = this.tested ? this.givenFor(c) : undefined;
+        const d = this.heldThere(c, this.call(c)), goal = this.tested ? this.givenFor(c) : undefined, put = this.flow && this.flowLive ? this.entryOf(c, HAS, "set") : undefined, has = put && this.isIn(put.object, put.name, c, "set");
+        if (has) this.flow = this.narrowEnvByFacts(this.flow!, has, [c]);
         if (goal === undefined) return this.answer(c, d);
         const q = this.place(this.textOf(e), "given", e, goal);
         this.emit(["copy", q, d], e);
@@ -11831,6 +11944,8 @@ class Lowering {
           if (l.flags & ts.NodeFlags.Using) { this.disposes(l, x, l); iterUsing = true; }
           if (!(l.flags & ts.NodeFlags.BlockScoped)) for (const n of namesIn(d.name)) this.bindName(n, this.undef(d), d, true);
         } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)], waits));
+        const there = header && !names && !waits && ts.isVariableDeclarationList(l) ? this.goneThrough(f as ts.ForOfStatement, l, x) : undefined;
+        if (there) this.flow = this.narrowEnvByFacts(this.flow!, there, [l]);
         const wBody = header ? this.statement(f.statement) : (this.statement(f.statement), new Map<string, FlowEnv>());
         if (iterUsing) for (const env of wBody.values()) this.killFlowProps(env);
         const back = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), f);
