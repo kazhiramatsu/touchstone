@@ -2162,6 +2162,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
+- **The names of an object of a literal's are listed one by one** (2026-12-29, `shownNames` in `src/library.ts`): `Object.keys(o) as (keyof typeof o)[]` was open
+  wherever it stood, for the names that an object has were any text. Now each name that the type of `o` tells of is listed if `o` has something
+  under it, and any text only if `o` has something under another name. The type is trusted with nothing: it only says which names to ask for. So
+  a type that says less than there is stays open, as does what no literal has made (an instance, an array, what comes from outside), and
+  what everything has got from the program (`Object.prototype.x = 1`) is any text to `for..in`. An accessor is asked for by itself, because one
+  that always throws gives no value by which it could be seen.
 - **What stands under a name that was listed.** After `for (const k of Object.keys(o))` the object has k itself, so `o[k]` is one of the values that it keeps, and not what all
   objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of the names that `Object.getOwnPropertyNames`, `getOwnPropertySymbols` and `Reflect.ownKeys` list of an object of a literal's or of
   whoever calls a library (anything else has there what it does not count, a function its `name`), of a function that a method of that list is given, and of `for (const k in o)` where `o` is an

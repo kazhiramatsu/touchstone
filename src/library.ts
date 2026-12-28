@@ -5,7 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
-import { namesElement, sharedNames } from "./tables.ts";
+import { namesElement, sharedNames, unmadeNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
 export type LiteralVal =
@@ -26,6 +26,8 @@ export interface Out {
   literalArg(idx: number): LiteralVal;
   /** The names that the type of this argument tells of. */
   told(idx: number): readonly string[];
+  /** The names under which an object of a literal's may have an accessor, if they are known. */
+  readonly loose: readonly string[] | undefined;
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
   /** What the list hands over to the function that is the argument there. */
@@ -965,6 +967,30 @@ function listed(o: Out, v: number, all?: true): number {
   unmade(o, v, all, under);
   return names;
 }
+/** The names that are listed to the program: of an object that a literal has made each by itself where a type tells of it (`ks`), and any text
+ *  where it has something under another. (No literal has anything of a class, and what stands under a symbol is not listed. An accessor stands under its name whether or not its getter ever
+ *  gives a value, and is asked for none here.) */
+function shownNames(o: Out, v: number, ks: readonly string[]): number {
+  const those = o.loose && [...new Set([...ks, ...o.loose])].filter((k) => !unmadeNames.has(k) && !k.startsWith("\ue001"));
+  if (!ks.length || !those || those.length > 64) return listed(o, v);
+  const literal = o.temp(), other = o.temp(), thing = o.temp(), rest = o.temp(), more = o.temp(), d = o.temp();
+  o.emit(["assume", literal, v, ["made", "literal"], true]);
+  o.emit(["assume", thing, v, ["truthy"], true]);
+  o.emit(["assume", other, thing, ["made", "literal"], false]);
+  for (const k of those) {
+    const own = o.temp(), t = o.temp();
+    o.emit(["own", own, literal, k]);
+    if (o.loose!.includes(k)) for (const get of [true, false]) o.emit(["accessor", own, literal, k, get]);
+    o.emit(["const", t, "str", k]);
+    o.emit(["copy", d, where(o, t, own)]);
+  }
+  o.emit(["obj", rest]);
+  o.emit(["assign", rest, literal, [...those, ...o.symbols]]);
+  o.emit(["values", more, rest]);
+  o.emit(["copy", more, other]);
+  o.emit(["copy", d, where(o, listed(o, v), more)]);
+  return d;
+}
 /** Who copies all that the thing has takes what stands under the language's symbols as well. (Of an object nobody asks whether a text
  *  may be one; of an array the lowering has to know, `given` in check.ts.) */
 function alsoSymbols(o: Out, names: number, v: number): number {
@@ -987,12 +1013,15 @@ function unmade(o: Out, v: number, all: true | undefined, each: (k: string, ther
     each(k, own);
   }
 }
-/** And those that `for..in` goes through: of what is above the thing as well. (Of what the library has there it counts none.) */
-export function everyName(o: Out, v: number): number {
-  if (!o.unmade.size) return prim(o, "str");
-  const all = o.temp();
-  o.emit(["assume", all, copied(o, v, chain(o, v)), ["made", "shared"], false]);
-  return listed(o, all);
+/** And those that `for..in` goes through: of what is above the thing as well. (Of what the library has there it counts none, but for what the
+ *  program has put on it: who does that names no `ks`.) */
+export function everyName(o: Out, v: number, ks: readonly string[]): number {
+  if (!o.unmade.size && !ks.length) return prim(o, "str");
+  const all = o.temp(), up = o.temp();
+  o.emit(["copy", all, v]);
+  o.emit(["protoOf", up, all]);
+  o.emit(["assume", all, up, ["made", "shared"], false]);
+  return shownNames(o, all, ks);
 }
 /** Code from outside has got hold of what these are of the library's own things. (What such code is handed goes there by itself.) */
 export function holding(o: Out, vs: readonly number[]): void {
@@ -1286,9 +1315,9 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     return true;
   },
   // (listing them asks no getter for its value)
-  "Object.keys": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, listed(o, v))]); return true; },
+  "Object.keys": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, shownNames(o, v, o.told(0)))]); return true; },
   "Object.values": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, owned(o, v))]); return true; },
-  "Object.entries": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, pair(o, listed(o, v), owned(o, v)))]); return true; },
+  "Object.entries": (o, [v], d) => { if (v === undefined) return false; o.emit(["copy", d, listOf(o, pair(o, shownNames(o, v, o.told(0)), owned(o, v)))]); return true; },
   // (what is stored in a frozen object later throws: that it goes there all the same is more than happens)
   "Object.freeze": itsArgument, "Object.seal": itsArgument, "Object.preventExtensions": itsArgument,
   "Object.assign": (o, [to, ...from], d) => {
