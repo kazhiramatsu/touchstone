@@ -97,6 +97,7 @@ export class Maker {
       () => `const x = Object.prototype.valueOf.call(${r.pick([o, this.mark(), "v", '"abc"'])}); ${this.see("x")}; w = String.prototype.toUpperCase.call({ toString() { ${this.see("this")}; return "b"; } });`,
       // (what the library defines on an object, and what it tells of it)
       () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { value: ${this.mark()}, writable: true, enumerable: ${r.pick(["true", "false"])}, configurable: true }); ${this.see(`${p}["${k}"]`)}; ${this.see(`${p}[${this.key()}]`)};`; },
+      () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { ${r.pick(["enumerable: false, ", "enumerable: true, ", "writable: true, ", ""])}configurable: true }); ${this.see(`${p}["${k}"]`)}; ${this.see(`${p}[${this.key()}]`)}; ${this.see(`Object.assign({ set ${k}(z: any) { ${this.see("z")}; } }, ${p})`)};`; },
       () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { get(): any { ${this.see("this")}; return ${this.mark()}; }, configurable: true }); ${this.see(`${p}["${k}"]`)}; ${this.see(`${p}[${this.key()}]`)};`; },
       () => { const k = this.name(); return `Object.defineProperty(${p}, "${k}", { set(z: any) { ${this.see("this")}; ${this.see("z")}; }, configurable: true }); ${p}["${k}"] = ${this.mark()};`; },
       () => `Object.defineProperties(${p}, { ${r.pick(["x", "y"])}: { value: ${this.mark()}, configurable: true } }); ${this.see(`${p}.x`)}; ${this.see(`${p}.y`)};`,

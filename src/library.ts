@@ -30,6 +30,8 @@ export interface Out {
   front(idx: number): number;
   /** What the list hands over to the function that is the argument there. */
   applied(idx: number, from: number): Args;
+  /** Does the descriptor that is written there leave what stands under the name as it is? */
+  leaves(idx: number, k: string): boolean;
   /** Shared module-level `ArrayBuffer` standing for Node's `Buffer` slab pool. */
   poolBuffer(): number;
   emit(i: Instr): void;
@@ -1336,8 +1338,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Object.hasOwn": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
   // (the object is given back by Object's, and Reflect's say whether it went)
   // (what is not given is undefined, and the call throws: then it makes nothing)
-  "Object.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["copy", d, to ?? undef(o)]); return true; },
-  "Reflect.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o)); o.emit(["prim", d, "bool"]); return true; },
+  "Object.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o), 2); o.emit(["copy", d, to ?? undef(o)]); return true; },
+  "Reflect.defineProperty": (o, [to, key, desc], d, _said, _more, keys) => { defined(o, to ?? undef(o), key ?? undef(o), keys?.[1] ?? (key === undefined ? "undefined" : undefined), desc ?? undef(o), 2); o.emit(["prim", d, "bool"]); return true; },
   // (each of what the second has itself is a descriptor, under a name that nobody here knows)
   "Object.defineProperties": (o, [to, all], d) => { defined(o, to ?? undef(o), all === undefined ? undef(o) : alsoSymbols(o, listed(o, all), all), undefined, owned(o, all ?? undef(o))); o.emit(["copy", d, to ?? undef(o)]); return true; },
   "Object.getOwnPropertyDescriptor": (o, [v, key], d, _said, _more, keys) => { if (v !== undefined) o.emit(["copy", d, descriptor(o, v, key, keys?.[1] ?? (key === undefined ? "undefined" : undefined))]); o.emit(["undef", d]); return true; },
@@ -1643,7 +1645,7 @@ export function copying(o: Out, from: number): void {
  *  A function from outside would be called with the program's object, which has no rule, and no more has an accessor under a
  *  name that is worked out where the program was not seen to give one. Whether the property can be written, counted or defined again takes nothing away
  *  from what may stand anywhere, and what a store into it throws is the engine's error, which every catch has. */
-function defined(o: Out, to: number, key: number, k: string | undefined, desc: number): void {
+function defined(o: Out, to: number, key: number, k: string | undefined, desc: number, idx?: number): void {
   const counted = read(o, desc, "enumerable");
   read(o, desc, "configurable");
   const given = read(o, desc, "value");
@@ -1654,6 +1656,8 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
   o.emit(["assume", none, get, ["typeof", "function"], false]);
   o.emit(["assume", value, given, ["there", none], true]);
   let at = objectsOf(o, to);
+  // (where the descriptor says nothing of a value, what is there already keeps what it has. Of what may not be there it is undefined)
+  if (k !== undefined && idx !== undefined && o.leaves(idx, k)) { const lack = o.temp(); o.emit(["assume", lack, at, ["born", k], false]); at = lack; }
   // (the length of an array is there from the beginning: it becomes another number, and who gives it an accessor gets an error)
   if (k === "length") {
     const lists = o.temp(), others = o.temp();

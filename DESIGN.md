@@ -818,7 +818,8 @@ they add.
   accessor is no longer a literal's and a class's alone (`accessorOn`): an instance and a prototype may too, and their reads
   ask `getterOwn` already. `writable`, `enumerable` and `configurable` take nothing away from what may stand anywhere, and
   what a store into a property that cannot be written throws is an error of the engine's, which every `catch` has
-  (`catchEngine`): they are read, and kept by nobody. `getOwnPropertyDescriptor(o, k)` makes an object whose `value` is what
+  (`catchEngine`): they are read, and kept by nobody. Where one that is written out says nothing of a value (`{ enumerable: false }`)
+  what is there from the beginning (`born`) stays what it is, and only what may not be there yet is undefined. `getOwnPropertyDescriptor(o, k)` makes an object whose `value` is what
   o's own property holds (of a prototype, the class's method too), whose `get` and `set` are o's own accessors, a new
   instruction (`accessorOf d o k get`), and is undefined as well. `getOwnPropertyNames`, `getOwnPropertySymbols` and
   `Reflect.ownKeys` give lists of texts and symbols, as `Object.keys` does.

@@ -670,7 +670,7 @@ MUTANTS = [
     ("a test is written where a pattern stores", W, "if (stored || ts.isDeleteExpression(p) || !l.valueOf.has(n)) throw", "if (stored || ts.isDeleteExpression(p)) throw"),
     ("the function of a test stands where its class is not", W, "const pos = inner ? inner.by.end : file.end;", "const pos = file.end;"),
     ("a class is named where something else has its name", W, "if (inner && all.some((c) => declared.get(c.name) !== 1)) throw", "if (false) throw"),
-    ("a name that the library gives an accessor is none of an accessor's", L, 'if (k !== undefined) loose(k); else if (described && !this.givesValue(n.arguments[2]))', 'if (k !== undefined) void k; else if (described && !this.givesValue(n.arguments[2]))'),
+    ("a name that the library gives an accessor is none of an accessor's", L, 'if ((k !== undefined || described) && !this.givesValue(n.arguments[2])) {', 'if (k === undefined && described && !this.givesValue(n.arguments[2])) {'),
     ('what Reflect deletes is there from the beginning', L, '      if (lib === "Reflect.deleteProperty") this.deleted.add(k);\n', ''),
     ("what Reflect deletes is there after a test", L, '      if (lib === "Reflect.deleteProperty") push(this.deletes, this.fn, { node: e, name: more === undefined ? keys[1] : undefined });\n', ''),
     ("a descriptor's attributes are not read", B, "  const counted = read(o, desc, \"enumerable\");\n", "  const counted = undef(o);\n"),
@@ -2805,7 +2805,7 @@ MUTANTS = [
     ('Node shows a proxy within another thing as it is', B, '  if (x !== all) o.emit(["copy", all, unwrapped(o, x, stand)]);\n', '  if (x !== all) o.emit(["copy", all, x]);\n'),
     ('what does not begin with a text shows the others how it says', B, '(first === undefined ? where(o, v, text) : v)', 'v'),
     ('the prover takes nothing for born with a name', P, '      case "born": return this.t.bornWith(a, t[1]) === truth;', '      case "born": return !truth;'),
-    ('any object is born with the name', T, 'return a[0] === "obj" && this.shapes[a[2] ?? 0]?.has(k) === true;', 'return a[0] === "obj";'),
+    ('any object is born with the name', T, 'return (a[0] === "obj" || a[0] === "inst" || a[0] === "cls") && this.read(a, k) === "born"; }', 'return a[0] === "obj" || a[0] === "inst" || a[0] === "cls"; }'),
     ('a proxy may be the prototype of an object', H, 'relink: [1, 2]', 'relink: [1]'),
     ("the elements of a proxy are nobody's", H, 'elem: [2]', 'elem: []'),
     ("a proxy may be spread over a call's arguments", H, 'spread: [1, 2]', 'spread: [1]'),
@@ -2991,6 +2991,14 @@ MUTANTS = [
     ('`Reflect.construct` as another class hands no arguments on', B, '["new", made, mine, ...o.applied(0, list)]', '["new", made, mine, []]'),
     ('a list is handed to a constructor in no order', L, '[...t.getCallSignatures(), ...t.getConstructSignatures()].map(', 't.getCallSignatures().map('),
     ('a list is handed to whatever comes first', L, 'ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0', '0'),
+    ('a descriptor that says nothing of a value takes away what was there', B, 'if (k !== undefined && idx !== undefined && o.leaves(idx, k)) {', 'if (false as boolean) {'),
+    ('a descriptor without a value leaves nothing undefined', B, 'if (k !== undefined && idx !== undefined && o.leaves(idx, k)) { const lack = o.temp(); o.emit(["assume", lack, at, ["born", k], false]); at = lack; }', 'if (k !== undefined && idx !== undefined && o.leaves(idx, k)) { const lack = o.temp(); o.emit(["assume", lack, at, ["arr"], true]); at = lack; }'),
+    ('any descriptor leaves what was there', L, 'says.kind === "obj" && !["value", "get", "set", "writable"].some((w) => says.props.has(w)) && !this.deleted.has(k)', '!this.deleted.has(k)'),
+    ('a descriptor that says whether it can be written leaves what was there', L, '["value", "get", "set", "writable"].some((w) => says.props.has(w))', '["value", "get", "set"].some((w) => says.props.has(w))'),
+    ('what has been deleted is still there for a descriptor', L, '.some((w) => says.props.has(w)) && !this.deleted.has(k)', '.some((w) => says.props.has(w))'),
+    ('no instance is born with a name for a descriptor', T, '(a[0] === "obj" || a[0] === "inst" || a[0] === "cls") && this.read(a, k) === "born"', '(a[0] === "obj" || a[0] === "cls") && this.read(a, k) === "born"'),
+    ('no class is born with a name for a descriptor', T, '(a[0] === "obj" || a[0] === "inst" || a[0] === "cls") && this.read(a, k) === "born"', '(a[0] === "obj" || a[0] === "inst") && this.read(a, k) === "born"'),
+    ('a value defined under a name counts as an accessor', L, 'if ((k !== undefined || described) && !this.givesValue(n.arguments[2])) {', 'if (k !== undefined || described && !this.givesValue(n.arguments[2])) {'),
 ]
 
 

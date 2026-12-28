@@ -2221,7 +2221,7 @@ class Lowering {
       if (lib === "Object.defineProperty" || lib === "Reflect.defineProperty") {
         this.redefines = true;
         if (k !== undefined && SIZES.has(k) && !this.hasValue(n.arguments[2])) this.sized = false;
-        if (k !== undefined) loose(k); else if (described && !this.givesValue(n.arguments[2])) { this.describes = true; loose(key && this.workedOut(key)); }
+        if ((k !== undefined || described) && !this.givesValue(n.arguments[2])) { if (k === undefined) this.describes = true; loose(k ?? (key && this.workedOut(key))); }
       }
       if (described && (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) && !this.givesValues(n.arguments[1]) && !this.copiesOwn(n)) { this.describes = true; loose(undefined); }
       // (a class may be given a name of its own, which printing one of its instances reads)
@@ -2923,7 +2923,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
@@ -3282,6 +3282,10 @@ class Lowering {
   private frontOf(n: ts.Node, idx: number): number {
     const a = ts.isCallExpression(n) && !n.arguments.some(ts.isSpreadElement) ? n.arguments[idx] : undefined;
     return a ? this.inFront(this.typeOf(a)) : 0;
+  }
+  /** (With `writable` an accessor would become a value. And what is deleted may be missing.) */
+  private leavesValue(says: LiteralVal, k: string): boolean {
+    return says.kind === "obj" && !["value", "get", "set", "writable"].some((w) => says.props.has(w)) && !this.deleted.has(k);
   }
   private literalArg(n: ts.Node, idx: number): LiteralVal {
     if (!ts.isCallExpression(n)) return { kind: "unknown" };
