@@ -387,6 +387,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
       // (one that is worked out the run says)
       const name = (x: ts.NamedDeclaration): string | undefined => x.name && (nameOf(x.name as ts.PropertyName) ?? workedAt(x));
       const kind = (x: ts.NamedDeclaration): string => (ts.isGetAccessor(x) ? "get" : ts.isSetAccessor(x) ? "set" : "value");
+      const both = ts.isPropertyDeclaration(m) && r.lowered.pairs.has(m) ? name(m) : undefined;
+      if (both !== undefined) return ["get", "set"].map((half) => f.createArrayLiteralExpression([f.createStringLiteral(both), at(m), f.createStringLiteral(half)]));
       const k = (ts.isMethodDeclaration(m) || ts.isGetAccessor(m) || ts.isSetAccessor(m)) && fnOf.has(m as ts.FunctionLikeDeclaration) ? name(m) : undefined;
       const later = ms.slice(i + 1).some((x) => name(x) === k && (kind(x) === kind(m) || kind(x) === "value" || kind(m) === "value") && !(ts.isMethodDeclaration(x) && !x.body));
       return k === undefined || later ? [] : [f.createArrayLiteralExpression([f.createStringLiteral(k), at(m), f.createStringLiteral(kind(m))])];
@@ -604,6 +606,7 @@ const SHARED: Sight[] = [...OUTSIDE, ["theirs"], ...ALL_CLASSES.flatMap(([name])
 function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
   const fns = new Map<number, Where>(), classes = new Map<number, Where>(), { program: p } = l;
   for (const [n, f] of l.fnOf) fns.set(f, where(n));
+  for (const [n, fs] of l.pairs) for (const f of fs) fns.set(f, where(n));
   for (const [n, c] of l.classOf) classes.set(c, where(n));
   for (const [c, of] of l.copies) classes.set(c, classes.get(of)!);
   // (what several methods of a class of the library's do alike is written once, and a run names the one that it saw)

@@ -320,6 +320,9 @@ structure Class where
   outside : Bool
   /-- the properties that each instance has got before any code can look at it: the constructors store them first -/
   born : List Key
+  /-- and those that the class itself has by then: its methods and accessors, and the fields of its own that get their values
+  before anything can look at it -/
+  statics : List Key := []
   /-- one of the library's, written here: its prototype is the library's object, with what the library has put there -/
   library : Bool := false
   /-- and one that no program can name: its instances inherit from other objects (a generator from its function's
@@ -378,7 +381,7 @@ def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>
     c :: match p.classes[c]? with
-      | some ⟨_, some q, _, _, _, _, _, _, _, _⟩ => p.chainFrom fuel q
+      | some ⟨_, some q, _, _, _, _, _, _, _, _, _⟩ => p.chainFrom fuel q
       | _ => []
 
 /-- The class and its ancestors, nearest first. -/
@@ -396,6 +399,12 @@ store). -/
 def bornNames (p : Program) (c : ClassId) : List Key :=
   match p.classes[c]? with
   | some k => k.born
+  | none => []
+
+/-- What the class itself has from its beginning on. (What those above it have it finds there.) -/
+def staticNames (p : Program) (c : ClassId) : List Key :=
+  match p.classes[c]? with
+  | some k => k.statics
   | none => []
 
 def fromOutside (p : Program) (c : ClassId) : Bool :=

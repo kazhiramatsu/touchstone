@@ -47,6 +47,8 @@ export interface Lowered {
   /** The place of an expression's value. */
   valueOf: Map<ts.Node, number>;
   fnOf: Map<ts.Node, number>;
+  /** The two functions that nobody wrote, of `accessor x`: what reads it, and what stores it. */
+  pairs: Map<ts.Node, readonly [get: number, set: number]>;
   classOf: Map<ts.Node, number>;
   /** The literals and the library calls that make an object or an array. */
   makers: ReadonlyMap<ts.Node, "obj" | "arr">;
@@ -735,6 +737,7 @@ class Lowering {
   private readonly at: ts.Node[][] = [];
   private readonly valueOf = new Map<ts.Node, number>();
   private readonly fnOf = new Map<ts.Node, number>();
+  private readonly pairs = new Map<ts.Node, readonly [get: number, set: number]>();
   private readonly classOf = new Map<ts.Node, number>();
   /** The classes' declarations, by their numbers. */
   private decls: ts.ClassLikeDeclaration[] = [];
@@ -1206,7 +1209,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1561,7 +1564,7 @@ class Lowering {
         // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
         const constant = (by && ts.getCombinedModifierFlags(by) & ts.ModifierFlags.Readonly) || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
-        if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor))) this.emit(["set", stores, k, theirs(st, node)], node);
+        if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node);
       }
     };
     // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
@@ -2024,6 +2027,7 @@ class Lowering {
       for (const d of this.copiesOf(c)) classes.add(d);
       if (init !== null) fns.set(init, "object");
     }
+    for (const [n, fs] of this.pairs) if (classes.has(this.classOf.get(n.parent)!)) for (const f of fs) fns.set(f, "object");
     for (const [n, f] of this.fnOf) {
       const d = n as ts.FunctionLikeDeclaration, c = ts.isClassLike(d.parent) ? this.classOf.get(d.parent) : undefined;
       if (this.saysNothing(d)) fns.set(f, "calls");
@@ -2068,7 +2072,7 @@ class Lowering {
       if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) assign(n.initializer);
       // (a `var` is one variable however often its declaration runs: a closure made in a loop sees the last value)
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
-      if (ts.isAccessor(n)) accessors.push(n.name);
+      if (ts.isAccessor(n) || ts.isPropertyDeclaration(n) && ts.isAutoAccessorPropertyDeclaration(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
       if (ts.isNewExpression(n)) makers.push(n.expression);
       // (as a property's name: a text that is none may still get there, and is asked of a function that has no rule for it)
@@ -2172,7 +2176,7 @@ class Lowering {
     // (what everything may have under such a name may be an accessor, and comes to be another while nobody stores to the object)
     this.everywhere.forEach((k) => { loose(k); });
     for (const n of accessors) {
-      const k = this.nameOf(n), c = n.parent.parent, settable = ts.isSetAccessor(n.parent);
+      const k = this.nameOf(n), c = n.parent.parent, settable = !ts.isGetAccessor(n.parent);
       // (an abstract one is only said: there is nothing to run)
       if (ts.isClassLike(c) && !ambient(c) && modified(n.parent, K.AbstractKeyword)) continue;
       if (k === undefined) loose(ts.isComputedPropertyName(n) ? this.workedOut(n.expression) : undefined, settable);
@@ -3983,6 +3987,14 @@ class Lowering {
     let hasRoundTripHelper = false;
     for (const cls of unique) {
       const ids = this.copiesOf(this.classOf.get(cls)!);
+      const auto = cls.members.find((m): m is ts.AutoAccessorPropertyDeclaration => ts.isAutoAccessorPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && this.nameOf(m.name) === k);
+      if (auto) {
+        const behind = this.behindAccessor(auto);
+        readNameSet.add(behind);
+        pureIds.push(...ids);
+        pure.push({ ids, readNames: [behind], reads: [{ chain: [], prop: behind }], roundTrip: true });
+        continue;
+      }
       const getDecl = cls.members.find((m): m is ts.GetAccessorDeclaration => ts.isGetAccessorDeclaration(m) && !modified(m, K.StaticKeyword) && m.name !== undefined && this.nameOf(m.name) === k);
       const setDecl = cls.members.find((m): m is ts.SetAccessorDeclaration => ts.isSetAccessorDeclaration(m) && !modified(m, K.StaticKeyword) && m.name !== undefined && this.nameOf(m.name) === k);
       const bodyInfo = getDecl?.body ? this.inspectPureGetterBody(getDecl.body) : undefined;
@@ -7260,7 +7272,7 @@ class Lowering {
      *  the prototype of one. */
     const accessor = (o: number, k: string, which: (m: ts.ClassElement) => boolean): Partial<Effect> => this.looseAccessors.has(k) ? { any: true } :
       !this.classAccessors.has(k) ? {} : { may: { of: (ids) => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => { g = this.runsAccessor(o, k, ids, which === ts.isGetAccessor, node); }); return g!; }; },
-        classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => which(m) && m.name && this.nameOf(m.name) === k).flatMap((m) => this.copiesOf(this.classOf.get(c)!).map((id) => ({ id, calls: this.fnOf.get(m) })))) } };
+        classes: this.classAccessors.get(k)!.flatMap((c) => c.members.filter((m) => (which(m) || ts.isAutoAccessorPropertyDeclaration(m)) && m.name && this.nameOf(m.name) === k).flatMap((m) => this.copiesOf(this.classOf.get(c)!).map((id) => ({ id, calls: this.fnOf.get(m) ?? this.pairs.get(m)?.[which === ts.isGetAccessor ? 0 : 1] })))) } };
     // (a name is spelled for the kernel there: of one that is another here nobody knows anything)
     if ((i[0] === "get" || i[0] === "set" || i[0] === "callm" || i[0] === "define" || i[0] === "preset" || i[0] === "getSuper") && i.some((x) => typeof x === "string" && x.includes("\ue000"))) return is({ any: true });
     switch (i[0]) {
@@ -8650,6 +8662,24 @@ class Lowering {
     // (one whose name is not known here may be of that name, too)
     const next = (those: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]) => those.find((q) => [k, undefined].includes(q.name && this.nameOf(q.name)));
     return [others.slice(0, at).reverse(), others.slice(at + 1)].some((those) => { const q = next(those); return q?.name !== undefined && ts.isGetAccessor(q) && this.nameOf(q.name) === k; });
+  }
+  /** What `accessor x` keeps its value under: a private name that nobody can write. */
+  private behindAccessor(m: ts.AutoAccessorPropertyDeclaration): string { return `\ue001${this.classOf.get(m.parent)!}#${this.nameOf(m.name) ?? m.pos} accessor storage`; }
+  /** The two functions of `accessor x`, which the language says and nobody wrote. (Those of a class itself, `of`, ask that by its name in TypeScript's
+   *  translation, whatever they are called for.) */
+  private pairOf(m: ts.AutoAccessorPropertyDeclaration, cls: number, of: number | undefined, behind: string): readonly [get: number, set: number] {
+    const goal = this.goalOf(this.typeOf(m)), name = `${this.classes[cls]!.name}.${m.name.getText(this.file)}`;
+    const own = (write: (fn: Fn) => void, params: (f: number) => number[], gives: number | undefined): number => {
+      const f = this.fns.length, fn: Fn = { name, self: this.place("this", "this", m, of !== undefined ? undefined : this.classGoal(cls), f), params: params(f), rest: null, ret: this.place("result", "result", m, gives, f), code: [], makes: "nothing" };
+      this.fns.push(fn);
+      this.at.push([]);
+      this.writing(f, () => { write(fn); });
+      return f;
+    };
+    const pair = [own((fn) => { this.emit(["get", fn.ret, of ?? fn.self, behind], m); }, () => [], goal),
+      own((fn) => { this.emit(["set", of ?? fn.self, behind, fn.params[0]!], m); this.emit(["undef", fn.ret], m); }, (f) => [this.place(m.name.getText(this.file), "parameter", m, goal, f)], undefined)] as const;
+    this.pairs.set(m, pair);
+    return pair;
   }
   /** The place of the function that a method or an accessor is, of an object (`home`) or of a class, there (`fixed`) of that
    *  itself and not of its instances. */
@@ -10203,7 +10233,7 @@ class Lowering {
   /** Is it the type of a class itself (`typeof C`) or of its instances, or has it such a part? */
   /** Is it a field of a class, also by a declaration in an interface of the class's name? */
   private isField(d: ts.Declaration): boolean {
-    return ts.isPropertyDeclaration(d) || ts.isParameter(d) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && ((this.checker.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class) !== 0);
+    return ts.isPropertyDeclaration(d) && !ts.isAutoAccessorPropertyDeclaration(d) || ts.isParameter(d) || (ts.isPropertySignature(d) && ts.isInterfaceDeclaration(d.parent) && ((this.checker.getSymbolAtLocation(d.parent.name)?.flags ?? 0) & ts.SymbolFlags.Class) !== 0);
   }
 
   // ----- functions and classes -----
@@ -10439,6 +10469,12 @@ class Lowering {
     if (this.relinks || this.returnsAbove(id)) return this.accessors.has(k);
     return this.looseAccessors.has(k) || (this.classAccessors.get(k) ?? []).some((c) => this.copiesOf(this.classOf.get(c)!).some((b) => mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a))));
   }
+  /** Where `accessor k` of the class is all that an instance of it, or of one below it, can have under the name: what that keeps its value under. */
+  private pairAlone(n: ts.ClassLikeDeclaration, k: string): string | undefined {
+    const m = n.members.find((m) => ts.isAutoAccessorPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && this.nameOf(m.name) === k) as ts.AutoAccessorPropertyDeclaration | undefined, id = this.classOf.get(n)!, mine = this.copiesOf(id);
+    if (!m || this.relinks || this.returnsAbove(id) || this.looseAccessors.has(k) || this.membersOf(n).has(k)) return undefined;
+    return this.classAccessors.get(k)!.some((c) => c !== n && this.copiesOf(this.classOf.get(c)!).some((b) => mine.some((a) => this.isBelow(a, b) || this.isBelow(b, a)))) ? undefined : this.behindAccessor(m);
+  }
   /** The class of the program that `new` makes an instance of there, where it is the same one each time. */
   private strictClass(e: ts.Expression): ts.ClassLikeDeclaration | undefined {
     e = bare(e);
@@ -10454,6 +10490,87 @@ class Lowering {
       this.bornOf.set(n, names = this.constructing(n, new Map(), []).names);
     }
     return names;
+  }
+  /** Which names does the class itself have before anything can look at it? Its methods and accessors, and those of its fields that get their
+   *  values one after the other, as long as none of these does anything with the class. (Outside of it nobody can name it before it is done.) */
+  private staticsOf(n: ts.ClassLikeDeclaration): { names: ReadonlySet<string>; shown: boolean } {
+    const names = new Set<string>(), holding = new Set<string>(), called = new Set<string>(), there = new Set<string>(), of = (m: ts.ClassElement): string | undefined => m.name && this.nameOf(m.name);
+    const fixed = n.members.filter((m) => modified(m, K.StaticKeyword) || ts.isClassStaticBlockDeclaration(m));
+    for (const m of fixed) if ((ts.isMethodDeclaration(m) && m.body) || ts.isAccessor(m) || ts.isAutoAccessorPropertyDeclaration(m)) {
+      const k = of(m);
+      if (k === undefined) continue;
+      called.add(k);
+      if (!ts.isSetAccessor(m)) names.add(k);
+    }
+    /** (`own`: `this` is the class there.) */
+    const itself = (e: ts.Node, own: boolean): boolean => ((e.kind === K.ThisKeyword || e.kind === K.SuperKeyword) && own) || (ts.isIdentifier(e) && e.text === n.name?.text);
+    // (inside a class `this` may still be this one: where that says what it extends)
+    const within = (e: ts.Node, own: boolean): boolean => own && (!isFunction(e) || ts.isArrowFunction(e));
+    const mentions = (e: ts.Node, own: boolean): boolean => itself(e, own) || (ts.forEachChild(e, (c) => mentions(c, within(e, own))) ?? false);
+    const around = (e: ts.Node): ts.Node => (isAround(e.parent) ? around(e.parent) : e);
+    const asked = (p: ts.Node): p is ts.PropertyAccessExpression | ts.ElementAccessExpression => ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p);
+    const nameIn = (p: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined => (ts.isPropertyAccessExpression(p) ? this.nameOf(p.name) : this.named(p.argumentExpression));
+    /** Does nothing in it do anything with the class but read what that has, where this does not lead back to it? */
+    const quiet = (e: ts.Node, own: boolean): boolean => {
+      if (!mentions(e, own)) return true;
+      if (!itself(e, own)) return !ts.forEachChild(e, (c) => !quiet(c, within(e, own)));
+      const it = around(e), p = it.parent, k = asked(p) && p.expression === it && e.kind !== K.SuperKeyword ? nameIn(p) : undefined;
+      if (k === undefined || !names.has(k) || holding.has(k) || called.has(k)) return false;
+      const of = around(p), g = of.parent;
+      return !((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g));
+    };
+    /** Does it do no more than to give something that holds the class? */
+    const keeps = (e: ts.Expression): boolean => {
+      e = bare(e);
+      if (itself(e, true) && e.kind !== K.SuperKeyword || ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+      if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => !ts.isSpreadElement(x) && (quiet(x, true) || keeps(x)));
+      if (ts.isObjectLiteralExpression(e)) return e.properties.every((x) => ts.isPropertyAssignment(x) && !ts.isComputedPropertyName(x.name) && !isPrototype(x.name) && (quiet(x.initializer, true) || keeps(x.initializer)));
+      return ts.isNewExpression(e) && itself(bare(e.expression), true) && (e.arguments ?? []).every((x) => quiet(x, true)) && this.buildsAlone(n, mentions);
+    };
+    const store = (k: string | undefined, e: ts.Expression): boolean => {
+      if (!quiet(e, true)) { if (k === undefined || !keeps(e)) return false; holding.add(k); }
+      if (k !== undefined) names.add(k);
+      return true;
+    };
+    const run = (s: ts.Statement): boolean => {
+      if (ts.isBlock(s)) return s.statements.every(run);
+      const e = ts.isExpressionStatement(s) ? bare(s.expression) : undefined;
+      if (e && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && asked(e.left) && itself(bare(e.left.expression), true) && e.left.expression.kind !== K.SuperKeyword) {
+        const k = nameIn(e.left);
+        // (an accessor that it inherits would take the value, unless the class has a field there)
+        return k !== undefined && (there.has(k) || !this.looseAccessors.has(k)) && store(k, e.right);
+      }
+      return quiet(s, true);
+    };
+    if (ts.getDecorators(n as ts.ClassDeclaration) || n.members.some((m) => ts.canHaveDecorators(m) && ts.getDecorators(m))) return { names: new Set(), shown: true };
+    let shown = false;                                               // (or asked for what it has not got yet)
+    for (const m of fixed) {
+      if (ts.isClassStaticBlockDeclaration(m)) { shown ||= !m.body.statements.every(run); continue; }
+      if (!ts.isPropertyDeclaration(m) || isOnlySaid(m)) continue;
+      const k = ts.isAutoAccessorPropertyDeclaration(m) ? this.behindAccessor(m) : of(m);
+      if (k !== undefined) there.add(k);
+      // (one without a value is undefined from then on, whatever it was)
+      if (!m.initializer) { if (k !== undefined) names.delete(k); continue; }
+      shown ||= !store(k, m.initializer);
+    }
+    return { names: new Set([...names].filter((k) => !namesElement(k))), shown };
+  }
+  /** Where may the class be asked for by its name while it is made, though it is nothing by then? What a private member of its instances names it by,
+   *  and then everything in it, TypeScript's own translation keeps in a variable that gets the class when that is done. */
+  private namedTooEarly(n: ts.ClassLikeDeclaration, shown: boolean): ts.Node | undefined {
+    const itself = n.name && this.checker.getSymbolAtLocation(n.name);
+    const named = (e: ts.Node, into: boolean): ts.Node | undefined => (ts.isIdentifier(e) && e !== n.name && e.text === n.name?.text && this.checker.getSymbolAtLocation(e) === itself && !ts.isPartOfTypeNode(e) ? e : !into && isFunction(e) ? undefined : ts.forEachChild(e, (c) => named(c, into)));
+    if (!itself || !n.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword) && !ts.isAutoAccessorPropertyDeclaration(m) && named(m, true))) return undefined;
+    for (const m of n.members) if (ts.isClassStaticBlockDeclaration(m) || (ts.isPropertyDeclaration(m) && modified(m, K.StaticKeyword) && m.initializer)) { const at = named(ts.isPropertyDeclaration(m) ? m.initializer! : m, false); if (at) return at; }
+    return shown ? n.name : undefined;
+  }
+  /** Does making an instance of the class show nobody that, nor ask the class for anything? */
+  private buildsAlone(n: ts.ClassLikeDeclaration, mentions: (e: ts.Node, own: boolean) => boolean): boolean {
+    if (extendedBy(n) || !this.constructing(n, new Map(), []).whole) return false;
+    // (an accessor, or `constructor`, of an instance that is not done is asked for in no constructor that is whole)
+    const asks = (e: ts.Node): boolean => (ts.isPropertyAccessExpression(e) && e.expression.kind === K.ThisKeyword && this.isMethod(n, this.nameOf(e.name)!))
+      || ts.isMetaProperty(e) || (ts.forEachChild(e, asks) ?? false);
+    return n.members.every((m) => (ts.isConstructorDeclaration(m) || (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword)) ? !mentions(m, false) && !asks(m) : true));
   }
   /** What the constructor of the class does, with those above, until what it makes goes somewhere. (`whole`: it never does. Then what
    *  it has been given goes nowhere else than into its fields either.) `given`: which of its arguments are such things themselves,
@@ -10486,6 +10603,7 @@ class Lowering {
     const it: Constructed = { of: n, names: new Set(over ? this.born(over) : lib?.born), holding: new Set(base?.holding), whole: whole && (!base || (base.whole && handed !== undefined)) };
     /** `defined`: nothing runs a setter there. */
     const store = (st: Constructed, k: string | undefined, e: ts.Expression | undefined, defined: boolean): void => {
+      if (k !== undefined && !defined) k = this.pairAlone(n, k) ?? k;
       if (k === undefined || (!defined && this.hasAccessor(n, k)) || this.isMethod(n, k)) st.whole = false;
       if (e && st.whole && !this.harmless(e, stands(st))) if (this.onlyKeeps(e, stands(st), inside)) st.holding.add(k!); else st.whole = false;
       if (st.whole) st.names.add(k!);
@@ -10494,7 +10612,7 @@ class Lowering {
     const properties = (ctor?.parameters ?? []).flatMap((p) => (ts.isParameterPropertyDeclaration(p, p.parent) ? [[(p.name as ts.Identifier).text, p] as const] : []));
     for (const [k] of properties) it.names.delete(k);
     for (const m of n.members) if (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword) && !isOnlySaid(m)) {
-      const k = modified(m, K.AccessorKeyword) ? undefined : this.nameOf(m.name);
+      const k = ts.isAutoAccessorPropertyDeclaration(m) ? this.behindAccessor(m) : this.nameOf(m.name);
       // (a field without a value is there, and undefined, also where the class above has stored something under the name)
       if (m.initializer || k === undefined) store(it, k, m.initializer, true); else it.names.delete(k);
     }
@@ -10575,7 +10693,7 @@ class Lowering {
     const below = [...this.classOf].flatMap(([d, id]) => (ts.isClassLike(d) && !above.has(d) && this.copiesOf(id).some((c) => mine.some((of) => this.isBelow(c, of))) ? [d] : []));
     for (const d of [...above, ...below]) for (const m of d?.members ?? []) {
       if (ts.isConstructorDeclaration(m)) for (const p of m.parameters) { if (ts.isParameterPropertyDeclaration(p, m)) push(out, (p.name as ts.Identifier).text, p); }
-      const k = m.name && !modified(m, K.StaticKeyword) && (ts.isPropertyDeclaration(m) || (ts.isMethodDeclaration(m) && m.body)) ? this.nameOf(m.name) : undefined;
+      const k = m.name && !modified(m, K.StaticKeyword) && (ts.isPropertyDeclaration(m) && !ts.isAutoAccessorPropertyDeclaration(m) || (ts.isMethodDeclaration(m) && m.body)) ? this.nameOf(m.name) : undefined;
       if (k !== undefined) out.set(k, [...(out.get(k) ?? []).filter((x) => !(ts.isMethodDeclaration(x) && above.has(d) && mine.length === 1)), m]);
     }
     return out;
@@ -10711,6 +10829,9 @@ class Lowering {
     };
     const init = cls.init = body("fields", n, this.classGoal(id)), above = this.above, born = this.born(n);
     cls.born = [...born].map(spell);
+    const { names: statics, shown } = this.staticsOf(n), early = this.namedTooEarly(n, shown);
+    if (early) this.emit(["norule", "the name of a class while that is made, where a private member names it too: TypeScript's translation has nothing there yet"], early);
+    if (statics.size) cls.statics = [...statics].map(spell);
     let own: number | undefined;
     const inInit = (write: (self: number) => void): void => inBody(init, false, write), inClass = (write: (self: number) => void, root?: ts.Node): void => inBody(own ??= body("static", n, undefined), true, write, root);
     for (const m of n.members) {
@@ -10734,6 +10855,33 @@ class Lowering {
       // (a class has no other members)
       if (!ts.isPropertyDeclaration(m) && !ts.isMethodDeclaration(m) && !ts.isAccessor(m)) throw new Error(`${kind(m)} in a class`);
       const k = this.key(m.name);
+      if (ts.isAutoAccessorPropertyDeclaration(m)) {
+        this.takeModifiers(m);
+        this.take(m.questionToken, m.exclamationToken, ts.getModifiers(m)?.find((x) => x.kind === K.AccessorKeyword));
+        let i: number | undefined;
+        if (k === undefined) {
+          this.take(m.name);
+          this.above = above;
+          i = this.expr((m.name as ts.ComputedPropertyName).expression);
+          this.above = { parent, value: sup, fixed, home: ["class", id] };
+          this.coerce(i, m.name);
+        }
+        const behind = this.behindAccessor(m), [get, set] = this.pairOf(m, id, fixed ? d : undefined, behind), name = `${cls.name}.${m.name.getText(this.file)}`, goal = this.goalOf(this.typeOf(m));
+        (fixed ? inClass : inInit)((self) => {
+          if (m.initializer || !(fixed ? statics : born).has(behind)) this.emit(["define", self, behind, m.initializer ? this.expr(m.initializer) : this.undef(m)], m);
+          if (goal !== undefined) this.askField(name, m, goal, self, behind, true);
+        });
+        const there = k === undefined || fixed ? undefined : cls.members.find(([name]) => name === spell(k));
+        if (there) this.refuse(m, "an accessor written twice");
+        else if (k !== undefined && !fixed) cls.members.push([spell(k), "accessor", get, set]);
+        else {
+          const on = fixed ? d : this.homeOf(id, m), [g, s] = [get, set].map((f) => { const t = this.temp(m); this.emit(["fn", t, f], m); return t; }) as [number, number];
+          if (!fixed) this.computedProtoMembers = true;
+          this.emit(i === undefined ? ["getter", on, k!, g] : ["accessorIndex", on, i, g, true], m);
+          this.emit(i === undefined ? ["setter", on, k!, s, true] : ["accessorIndex", on, i, s, false], m);
+        }
+        continue;
+      }
       if (k === undefined) {
         this.take(m.name, m.questionToken, m.exclamationToken);
         if (!ts.isPropertyDeclaration(m) && !m.body) { this.takeAll(m); continue; }
@@ -10767,7 +10915,7 @@ class Lowering {
         this.takeModifiers(m);
         this.take(m.questionToken, m.exclamationToken);
         (fixed ? inClass : inInit)((self) => {
-          if (m.initializer || fixed || !born.has(k)) this.emit(["define", self, k, m.initializer ? this.expr(m.initializer) : this.undef(m)], m);
+          if (m.initializer || !(fixed ? statics : born).has(k)) this.emit(["define", self, k, m.initializer ? this.expr(m.initializer) : this.undef(m)], m);
           const goal = fixed ? this.goalOf(this.typeOf(m)) : undefined;
           if (goal !== undefined) this.askField(`${cls.name}.${m.name.getText(this.file)}`, m, goal, self, k, true);
         });
@@ -10814,6 +10962,11 @@ class Lowering {
         this.emit(["fn", f, this.fnOf.get(m)!], m);
         this.itsOwn(m, o, this.privateName(m.name)!, f, n.members);
       }
+      for (const m of n.members) if (ts.isAutoAccessorPropertyDeclaration(m) && ts.isPrivateIdentifier(m.name) && !modified(m, K.StaticKeyword)) for (const [j, f] of this.pairs.get(m)!.entries()) {
+        const g = this.temp(m);
+        this.emit(["fn", g, f], m);
+        this.emit(j ? ["setter", o, this.privateName(m.name)!, g, true] : ["getter", o, this.privateName(m.name)!, g], m);
+      }
     }
     for (const [c, q] of made.size ? made : [[id, d] as const]) {
       const there = this.classPlaces.get(c);
@@ -10852,7 +11005,7 @@ class Lowering {
     const itself = this.typeOf(n).getSymbol();                       // (an expression has the type of the class, not of an instance)
     for (const p of itself ? this.checker.getPropertiesOfType(this.checker.getDeclaredTypeOfSymbol(itself)) : []) {
       const d = key(p) ?? n;                                         // (`Record<"a", A>` declares none)
-      if (ts.isMethodSignature(d) || ts.isMethodDeclaration(d) || (ts.isAccessor(d) && (d.body || modified(d, K.AbstractKeyword)))) continue;      // (its functions ask for what they give and get, those of a class below if it has none)
+      if (ts.isMethodSignature(d) || ts.isMethodDeclaration(d) || (ts.isPropertyDeclaration(d) && ts.isAutoAccessorPropertyDeclaration(d)) || (ts.isAccessor(d) && (d.body || modified(d, K.AbstractKeyword)))) continue;      // (its functions ask for what they give and get, those of a class below if it has none)
       if (this.program.isSourceFileDefaultLibrary(d.getSourceFile())) continue;      // (what the library's classes have themselves is theirs to give)
       const goal = asks(p), same = above?.getProperty(p.name), own = d.parent === n || d.parent.parent === n;      // (or its constructor's)
       const name = (d as ts.NamedDeclaration).name as ts.PropertyName | undefined, symbol = String(p.escapedName).startsWith("__@");

@@ -213,6 +213,10 @@ def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind 
 /-- Is it a private name of a class (`#m`)? The lowering writes it with U+E001 and the class's number before it. -/
 def isPrivate (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001iterator"
 
+/-- `#x`, a name that only one class of the program has: what has none throws when it is asked for it, and none is ever deleted. (No other name
+of the checker's own has a `#` in it but the one for all numbers.) -/
+def isSharp (k : Key) : Bool := k.startsWith "\uE001" && k ≠ "\uE001#" && k.any (· = '#')
+
 /-- May an array have something of its own there that the rules follow? Not where it has something from the library or is asked
 for one of the language's symbols: the lowering writes out what the methods of an array do, and what goes through one, and
 asks no array for its own. -/
@@ -308,10 +312,13 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if arrayMembers.contains k || objectMembers.contains k then .static
     else if isIndexBelow k len || (p.shapeNames sh).contains k then .born
     else .own
-  | .cls _ =>
+  -- (what one above it has from its beginning on it finds there, unless that is deleted, or it is given another prototype)
+  | .cls c =>
     if k = "prototype" then .proto
     else if leadsToPrototype k then .unknown
     else if functionMembers.contains k || objectMembers.contains k then .static
+    else if (p.staticNames c).contains k then .born
+    else if (p.chain c).any fun q => (p.staticNames q).contains k then .member
     else .own
   | .nums =>
     if k = "__proto__" then .unknown

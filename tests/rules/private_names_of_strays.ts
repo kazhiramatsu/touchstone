@@ -1,4 +1,4 @@
-// open: 4:14, 5:40, 12:17, 12:43, 13:15, 13:32, 15:16, 15:52, 16:14, 16:40, 24:12, 24:17, 24:75, 27:1, 28:3, 29:3, 30:23, 33:7, 33:22, 35:22, 38:12, 38:49, 38:50, 38:78, 40:25
+// open: 4:14, 5:40, 12:17, 12:43, 13:15, 13:32, 15:16, 15:52, 16:14, 16:40, 24:75, 27:1, 28:3, 29:3, 30:23, 33:7, 33:22, 35:22, 38:12, 38:49, 38:50, 38:78, 40:25
 // Nothing from outside has a private member of a class of the program's, so that nothing is found there and nothing is stored: to ask for it
 // throws. But what a constructor returns gets those of the classes below it, whatever it is.
 class Told { said = "gone out"; }

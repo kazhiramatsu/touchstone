@@ -68,7 +68,7 @@ const few = (all: readonly Way[]): readonly Way[] | undefined => { const each = 
 /** The same program, in which nothing gets past a place that is plainly not what its type says. */
 export function stopping(l: Lowered): Lowered {
   const { program: p } = l, fns = p.fns.map((f) => ({ ...f, code: [...f.code] })), at = l.at.map((ns) => [...ns]), places = [...l.places], home = [...p.home];
-  const stops = new Map<number, Stop>(), theirAsking = new Set(l.theirAsking), resultless = new Set(l.resultless);
+  const stops = new Map<number, Stop>(), theirAsking = new Set(l.theirAsking), resultless = new Set(l.resultless), pairs = new Set([...l.pairs.values()].flat());
   const classes = new Map<number, number>(), around = new Map<number, number>(), writes = new Map<number, [f: number, n: number][]>();
   for (const [f, { code }] of fns.entries()) for (const [n, i] of code.entries()) {
     const d = target(i);
@@ -91,8 +91,9 @@ export function stopping(l: Lowered): Lowered {
     const f = home[q]!;
     // (what a field holds is asked of the objects, and nobody reads it from there. `this` is what the call hands over, or what a
     // constructor above has returned)
+    // (the functions of an `accessor` are written nowhere, and no test could stand in them)
     // (nor could a test stand between a list that is spread and one of its elements: where the function is the program's its parameter has one)
-    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || ts.isSpreadElement(its.node) || l.library.has(f)) continue;
+    if (its.goal === undefined || its.kind === "field" || its.kind === "this" || ts.isSpreadElement(its.node) || l.library.has(f) || pairs.has(f)) continue;
     // (nothing gets to the result of a function that only throws, and the array of the rest is one, whatever the call gave)
     if (!writes.has(q) && !fns[f]!.params.includes(q)) continue;
     const all = ways(p.types, its.goal);

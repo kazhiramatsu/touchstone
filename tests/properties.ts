@@ -146,7 +146,7 @@ function ofPrograms(seed: number): void {
 
 // ----- the IR -----
 
-const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none", TO_PRIMITIVE, TO_STRING_TAG, HAS_INSTANCE].map(spell);
+const KEYS = ["k", "m", "toString", "valueOf", "length", "constructor", "0", "__proto__", "prototype", "push", "at", "hasOwnProperty", "-1", "", "\ud800", "\ue000", "none", "\ue0010#p", TO_PRIMITIVE, TO_STRING_TAG, HAS_INSTANCE].map(spell);
 const KINDS: PKind[] = ["num", "str", "bool", "big", "sym"], MAKES: Makes[] = ["objects", "objects", "objects", "nothing", "generators", "library", "unknown"];
 function ir(r: Random): { program: Program; places: number } {
   const classes = r.below(4), fns = 1 + r.below(6), per = 5, places = fns * per + 4;
@@ -167,7 +167,7 @@ function ir(r: Random): { program: Program; places: number } {
   const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), given: r.pick(modules), home, shapes: [[], [r.pick(KEYS)], [r.pick(KEYS), r.pick(KEYS)]], types };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
-    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.2) ? { library: true as const } : {}),
+    program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.3) ? { statics: [r.pick(KEYS)] } : {}), ...(r.chance(0.2) ? { library: true as const } : {}),
       members: own.length ? [...new Set(Array.from({ length: r.below(4) }, () => r.pick(KEYS)))].map((k): Member => (r.chance(0.6) ? [k, "method", r.pick(own)] : [k, "accessor", maybe(), maybe()])) : [], init: maybe(), ctor: maybe() });
   }
   for (let f = 0; f < fns; f++) {

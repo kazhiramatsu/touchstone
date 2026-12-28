@@ -1,6 +1,7 @@
 // What an instance is born with (`born` in src/lower.ts: the fields that have their values before any code can look at it), held
 // to random classes that hand their `this` on while they are made: to classes that only keep it, and to such that do not. What
-// can be seen, and when, is what Node shows.
+// can be seen, and when, is what Node shows. And what a class itself has from its beginning on (`statics`), held to random classes that
+// do things with themselves while they are made.
 import ts from "typescript";
 import { load } from "../src/check.ts";
 import { lower } from "../src/lower.ts";
@@ -100,8 +101,9 @@ function seen(text: string, born: ReadonlyMap<string, readonly string[]>, r: Ran
 
 /** So many fields are the instances born with, in all. Where that is less, the lowering has got more careful than it was; where
  *  it is more, it sees more. Is it meant? */
-const BORN = 1606;
-/** (What the library itself gives its own: reading that gives no undefined, but an error has its name from above.) */
+const BORN = 1607;
+/** (What the library itself gives its own: reading that gives no undefined, but an error has its name from above. And what `accessor x` keeps
+ *  its value under nobody can look at.) */
 const OF_THE_LIBRARYS: ReadonlySet<string> = new Set(["name", "message", "stack", "error", "suppressed", "errors"]);
 export function wrongBorn(from = 1, many = 500): string[] {
   const r = new Random(from), texts = Array.from({ length: many }, (_, n) => classes(r, n)), born = new Map<string, readonly string[]>(), wrong: string[] = [];
@@ -109,11 +111,69 @@ export function wrongBorn(from = 1, many = 500): string[] {
   const loose = (t: string): boolean => t.includes('["w" + v()]() {');
   for (const some of [texts.filter((t) => !loose(t)), texts.filter(loose)]) {
     const { program, source } = load("born.ts", HEAD + some.join("\n")), made = lower(program, source);
-    for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) || ts.isVariableDeclaration(n.parent)) born.set((ts.isClassDeclaration(n) ? n : n.parent as ts.VariableDeclaration).name!.getText(source), made.program.classes[id]!.born.filter((k) => !OF_THE_LIBRARYS.has(k)));
+    for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) || ts.isVariableDeclaration(n.parent)) born.set((ts.isClassDeclaration(n) ? n : n.parent as ts.VariableDeclaration).name!.getText(source), made.program.classes[id]!.born.filter((k) => !OF_THE_LIBRARYS.has(k) && !k.startsWith("\ue001")));
   }
   for (const t of texts) { const w = seen(t, born, r); if (w !== undefined) wrong.push(`${w}:\n${t}`); }
   const all = [...born].reduce((s, [, ks]) => s + ks.length, 0);
   if (from === 1 && all !== BORN) wrong.push(`the instances are born with ${all} fields, not ${BORN}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/born.ts")) { const w = wrongBorn(Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 500)); console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 6).join("\n\n")); }
+
+/** A class that may show itself while it is made, and one above it that may have accessors under the same names. */
+function ofItsOwn(r: Random, n: number): string {
+  const own = ["a", "b", "d"].map((k) => `${k}${n}`), f = (): string => r.pick(own), name = `S${n}`, up = r.below(3) === 0 ? `U${n}` : undefined, me = (): string => r.pick(["this", "this", "this", name]);
+  const maker = r.below(3) === 0, body = (): string => r.pick(["return 1;", "return 1;", `return r(${me()}.${f()});`, "look(this); return 1;", `this.${f()} = 1; return 1;`, `return this.${f()};`]);
+  const value = (): string => r.pick([() => "1", () => "1", () => "v()", () => "v()", me, () => `[${me()}]`, () => `{ s: ${me()} }`, () => `() => look(${me()})`, () => `() => r(${me()}.${f()})`, () => "function () { look(this); }", () => `look(${me()})`, () => `r(${me()}.${f()})`,
+    () => `${me()}.${f()}`, () => `${me()}.${f()} + 1`, () => `look(${me()}.${f()})`, () => `${me()}.m${n}()`, () => `${me()}.${f()}?.()`, () => `(${me()}.${f()})?.()`, () => `new ${name}()`, () => `new ${name}(${me()})`, () => `[new ${name}(1)]`, () => `super.${f()}`, () => `super.${f()}`, () => `super.m${n}?.()`, () => `${me()}.${f()}()`, () => `v(${me()}.${f()}, class extends ${me()} { })`, () => `v(class extends look(${me()}) { })`,
+    () => `class { static z = look(${name}); }`, () => `class { static z = v(); }`, () => `delete this.${f()}`, () => `c() ? 1 : ${me()}`, () => `${me()}.${f()}\`x\``, () => `(() => look(${me()}))()`])();
+  const step = (deep: number): string => (r.below(3) ? `${me()}.${f()} = ${value()};` : r.pick([() => `if (c()) ${step(deep + 1)}`, () => `{ ${step(deep + 1)} ${step(deep + 1)} }`, () => `look(${me()});`, () => `c();`, () => `${me()}["${f()}"] = 1;`, () => `[${me()}.${f()}] = [1];`, () => `r(${me()}.${f()});`, () => `for (${me()}.${f()} of [1]);`, () => `x${deep}: { if (c()) break x${deep}; ${step(deep + 1)} }`])());
+  const members = Array.from({ length: 1 + r.below(5) }, () => r.pick([() => `static ${f()} = ${value()};`, () => `static ${f()} = ${value()};`, () => `static ${f()} = ${value()};`, () => `static ${f()};`, () => `static { ${Array.from({ length: 1 + r.below(2) }, () => step(0)).join(" ")} }`,
+    () => `static ${r.pick([`m${n}`, `m${n}`, f()])}() { ${body()} }`, () => `static get ${f()}() { ${body()} }`, () => `static set ${f()}(x) { ${body().replace(/return [^;]*;/, "")} }`, () => `static accessor ${f()} = ${value()};`, () => `static ["w" + v()] = ${value()};`,
+    () => `get g() { return r(${name}.${f()}); }`, () => `k = ${r.pick(["this.g", "1", "v()", `r(${name}.${f()})`, "look(this)", `this.i()`])};`, () => `i() { return r(${name}.${f()}); }`])());
+  if (maker) members.push(`constructor(x) { ${r.pick(["this.k = 1;", "this.k = x;", "look(x);", "look(this);", `r(${name}.${f()});`, "look(new.target);", "this.k = this.constructor;", `{ const z = this.constructor; r(z.${f()}); }`, "this.k = this.g;", "this.i?.();", "c();"])} }`);
+  // (an accessor is written twice in a class only by its two halves)
+  const seen = new Set<string>(), once = members.filter((m) => { const k = /^static (?:get |set |accessor )?(\w+)|^(?:get )?(k|i|g|constructor)\b/.exec(m), w = k?.[1] ?? k?.[2]; return w === undefined || !seen.has(w) && (seen.add(w), true); });
+  const above = up === undefined ? "" : `class ${up} { ${[`static m${n}() { ${body().replaceAll(name, "this")} }`, `static set ${f()}(x) { }`, `static get ${f()}() { look(this); return 1; }`, `static ${f()} = 1;`, "constructor() { look(this); }"].filter(() => r.below(2)).join(" ")} }\n`;
+  return `${above}class ${name}${up ? ` extends ${up}` : ""} { ${once.join(" ")} }`;
+}
+/** What Node shows: which class was seen without something that it has from its beginning on. */
+function shown(text: string, name: string, statics: readonly string[], r: Random): string | undefined {
+  const js = ts.transpile(text, { target: ts.ScriptTarget.ES2022, useDefineForClassFields: true }).replace(/\br\((\w+)\.(\w+)\)/g, 'r($1, "$2")').replace(/^(\s+static [abd]\d+);$/gm, "$1 = NONE;").replace(/\bdelete (\w+)\.(\w+)/g, 'gone($1, "$2")'), NONE = {}, deleted = new Set<string>();
+  let wrong: string | undefined, depth = 0, steps = 0;
+  const lacks = (x: unknown, ks: readonly string[]): void => {
+    if (typeof x === "function" && x.name === name) for (const k of ks) if (!deleted.has(k) && (Object.getOwnPropertyDescriptor(x, k) ?? { value: NONE }).value === NONE) wrong ??= `${name} has no ${k} from its beginning on`;
+  };
+  const look = (x: unknown): number => {
+    if (++steps > 300) throw steps;
+    if (x === null || (typeof x !== "object" && typeof x !== "function") || depth > 3) return 1;
+    depth++;
+    try {
+      lacks(x, statics);
+      const called = typeof x === "function" ? (x as () => void).name : undefined;
+      if (called === undefined) look(x.constructor); else if (!/^[SU]\d/.test(called)) { try { (x as () => void)(); } catch { } }
+      if (called === undefined || called === name) for (const d of Object.values(Object.getOwnPropertyDescriptors(x))) if (d.value !== undefined && d.value !== NONE) look(d.value);
+    } finally { depth--; }
+    return 1;
+  };
+  const gone = (o: object, k: string): boolean => { deleted.add(k); return Reflect.deleteProperty(o, k); };
+  const run = new Function("given", `const [c, v, r, look, NONE, gone] = given;\n${js}\nlook(${name});`);
+  for (let i = 0; i < 8 && wrong === undefined; i++) {
+    depth = steps = 0; deleted.clear();
+    try { run([() => { if (++steps > 300) throw steps; return r.below(2) === 0; }, () => 1, (o: unknown, k?: string) => { if (k !== undefined && statics.includes(k)) lacks(o, [k]); return 1; }, look, NONE, gone]); } catch { }
+  }
+  return wrong;
+}
+/** (Counted as those above.) */
+const STATICS = 347;
+export function wrongStatics(from = 1, many = 500): string[] {
+  const r = new Random(from), texts = Array.from({ length: many }, (_, n) => ofItsOwn(r, n)), { program, source } = load("born.ts", HEAD + texts.join("\n")), made = lower(program, source), wrong: string[] = [];
+  let all = 0;
+  for (const [n, id] of made.classOf) if (ts.isClassDeclaration(n) && n.name!.text.startsWith("S")) {
+    const name = n.name!.text, statics = (made.program.classes[id]!.statics ?? []).filter((k) => !k.startsWith("\ue001")), text = texts[Number(name.slice(1))]!, w = shown(text, name, statics, r);
+    all += statics.length;
+    if (w !== undefined) wrong.push(`${w}:\n${text}`);
+  }
+  if (from === 1 && all !== STATICS) wrong.push(`the classes have ${all} names from their beginning on, not ${STATICS}`);
+  return wrong;
+}
+if (process.argv[1]?.endsWith("/born.ts")) { const [from, many] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 500)], w = [...wrongBorn(from, many), ...wrongStatics(from, many)]; console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 6).join("\n\n")); }

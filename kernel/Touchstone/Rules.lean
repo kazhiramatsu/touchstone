@@ -440,14 +440,14 @@ inductive May (p : Program) : Fact → Prop where
   /-- (where there is nothing above `q`, that is what reading it gives) -/
   | readFound {o q k v} : May p (finds o q) → inheritsAt p o.sort k = true → May p (read q k v) → May p (read o k v)
   /-- (and the thing no longer finds what it did, its class's `constructor` for one) -/
-  | readLost {o q k} : May p (finds o q) → inheritsAt p o.sort k = true → May p (read o k .undef)
+  | readLost {o q k} : isSharp k = false → May p (finds o q) → inheritsAt p o.sort k = true → May p (read o k .undef)
   | getterFound {o q k g e} : May p (finds o q) → May p (getter q k g e) → May p (getter o k g e)
   | setterFound {o q k g e} : May p (finds o q) → May p (setter q k g e) → May p (setter o k g e)
   /-- (a class's `prototype` is not to be stored over) -/
   | readOwn {o k v} : readOf p o.sort k ≠ .proto → May p (field o k v) → May p (read o k v)
   | readMethod {c i b m j k q g e} : p.method c k = some (q, g) → May p (evaluated q e) →
       May p (read (.inst c i b m j) k (.fn g e))
-  | readAbsent {o k} : readOf p o.sort k = .own → May p (read o k .undef)
+  | readAbsent {o k} : isSharp k = false → readOf p o.sort k = .own → May p (read o k .undef)
   | readLibrary {o k v} : readOf p o.sort k = .library → v.sort = .outside ∨ v = .undef → May p (read o k v)
   /-- (or another evaluation's: see `relinkOf`) -/
   | readMade {c i b m j i' k} : readOf p (.inst c) k = .made → May p (read (.inst c i b m j) k (.cls c i'))
@@ -520,18 +520,20 @@ inductive May (p : Program) : Fact → Prop where
       May p (deleted v none)
   | deleteArrDefineIndex {a n o i s v x} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → May p (deleted v none)
-  | readDeleted {o d k} : May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .born →
+  | readDeleted {o d k} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .born →
       May p (read o k .undef)
-  | readShrunk {o k} : May p (shrunk o) → readOf p o.sort k = .born → May p (read o k .undef)
-  | readDeletedMember {o d k} : May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
+  | readShrunk {o k} : isSharp k = false → May p (shrunk o) → readOf p o.sort k = .born → May p (read o k .undef)
+  | readDeletedMember {o d k} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
       May p (read o k .undef)
-  | readDeletedProtoMember {o d c c' j k} : o.chainOf = some c → c' ∈ p.chain c →
+  | readDeletedProtoMember {o d c c' j k} : isSharp k = false → o.chainOf = some c → c' ∈ p.chain c →
       May p (deleted (.proto c' j) d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
       May p (read o k .undef)
-  | readDeletedInherited {o d c c' j k v} : May p (deleted o d) → (d = some k ∨ d = none) →
+  | readDeletedStatic {c i c' j d k} : isSharp k = false → c' ∈ p.chain c → May p (deleted (.cls c' j) d) → (d = some k ∨ d = none) →
+      readOf p (.cls c) k = .member → May p (read (.cls c i) k .undef)
+  | readDeletedInherited {o d c c' j k v} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) →
       o.chainOf = some c → c' ∈ p.chain c → readOf p o.sort k = .born →
       May p (field (.proto c' j) k v) → May p (read o k v)
-  | readDeletedFound {o d q k v} : May p (deleted o d) → (d = some k ∨ d = none) →
+  | readDeletedFound {o d q k v} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) →
       May p (finds o q) → readOf p o.sort k = .born → May p (read q k v) → May p (read o k v)
   -- accessors
   | getterOf {c i b m j k q g e} : p.getter c k = some (q, g) → May p (evaluated q e) →

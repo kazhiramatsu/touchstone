@@ -138,6 +138,8 @@ export interface Class {
   outside: boolean;
   /** The properties that each instance has got before any code can look at it. */
   born: string[];
+  /** And those that the class itself has by then. (Those of the classes above it are not among them.) */
+  statics?: string[];
   /** One of the library's, written here: its prototype is the library's object, with what the library has put there. (Only
    *  there is it said, so that a kernel that knows of none reads what it is sent.) */
   library?: true;

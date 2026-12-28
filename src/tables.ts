@@ -74,6 +74,9 @@ export const coercers = ["toString", "valueOf", TO_PRIMITIVE];
 export const arrayCoercers = ["join", ...coercers];
 /** Is it a private name of a class (`#m`)? */
 const isPrivate = (k: string): boolean => k.startsWith("\ue001") && k !== ITERATOR;
+/** `#x`, a name that only one class of the program has: what has none throws when it is asked for it, and none is ever deleted. (No other name
+ *  of the checker's own has a `#` in it but the one for all numbers.) */
+export const isSharp = (k: string): boolean => k.startsWith("\ue001") && k !== "\ue001#" && k.includes("#");
 /** May an array keep something of its own under the name, as an object does? Not under one of those that it has from the
  *  library: what its methods do, how it is gone through and what it becomes as a primitive is written out where it is used, and
  *  nobody asks the array whether it has something else there. */
@@ -91,6 +94,7 @@ export class Tables {
   /** For each class what its instances find under each name, and what they have from the beginning on. */
   private readonly found: Map<string, [c: number, m: Member]>[];
   private readonly born: ReadonlySet<string>[];
+  private readonly own: ReadonlySet<string>[];
   private readonly shapes: ReadonlySet<string>[];
 
   constructor(p: Program) {
@@ -101,6 +105,7 @@ export class Tables {
       return out;
     });
     this.born = p.classes.map((c) => new Set(c.born));
+    this.own = p.classes.map((c) => new Set(c.statics));
     this.shapes = p.shapes.map((ks) => new Set(ks));
     // (every class has a `constructor` of its own: one that a class above writes as a method is not found)
     this.found = p.classes.map((_, c) => new Map(this.chain(c).toReversed().flatMap((q) => p.classes[q]!.members.toReversed().filter(([k]) => k !== "constructor" || q === c).map((m): [string, [number, Member]] => [m[0], [q, m]]))));
@@ -144,7 +149,8 @@ export class Tables {
       }
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
       case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : isIndexBelow(k, a[2] ?? 0) || this.shapes[a[3] ?? 0]?.has(k) ? "born" : "own";
-      case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
+      // (what one above it has from its beginning on it finds there, unless that is deleted, or it is given another prototype)
+      case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : this.own[a[1]]!.has(k) ? "born" : this.chain(a[1]).some((c) => this.own[c]!.has(k)) ? "member" : "own";
       case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" || k === "\ue001of" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
       case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]

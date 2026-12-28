@@ -1,4 +1,4 @@
-// open: 5:53, 7:67, 9:12, 9:17, 9:61, 9:66, 9:91
+// open: 5:53, 7:67, 9:61, 9:66, 9:91
 "use nothing";
 // Where nothing asks for strictness, a store into something frozen is passed over: what was there is there still.
 class A { n = 1; }

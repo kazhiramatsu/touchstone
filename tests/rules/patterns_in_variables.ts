@@ -1,4 +1,4 @@
-// open: 6:148, 11:101
+// open: 11:101
 // in part: 8:7, 8:60, 8:80, 8:102, 11:12, 11:20, 11:65, 11:101, 18:7, 18:81
 // A pattern that stands in a variable, a field or an array is one of the library's things, of which every method says what it gives. Nothing of the
 // program's gets out by it.

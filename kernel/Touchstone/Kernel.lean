@@ -439,6 +439,7 @@ def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
       | .proto q => memberNames p q
       | .obj sh s => p.shapeNames sh ++ c.apartOf (.obj sh s)
       | .fn f _ => ownStatics p f
+      | .cls q => p.staticNames q ++ (p.chain q).flatMap p.staticNames
       | _ => []) ++
     (lookedUp p a).flatMap fun b => (c.fieldsOf b).map (·.1) ++ (c.gettersAt b).map (·.1) ++ (c.settersAt b).map (·.1)
 
@@ -604,15 +605,21 @@ def mayInherit (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=
 
 /-- Has the object or any prototype on its class chain been marked deleted under `k` (e.g. shadowed by a setter)? -/
 def memberDeleted (p : Program) (c : Cert) (a : AVal) (k : Key) : Bool :=
-  c.isDeleted a k || (protosAbove p a).any (c.isDeleted · k)
+  !isSharp k && (c.isDeleted a k || (protosAbove p a).any (c.isDeleted · k) ||
+    match a with
+    | .cls q => (classesUp p q).any (c.isDeleted · k)
+    | _ => false)
+
+/-- What comes of reading what is not there. (Of a private name nothing: that throws.) -/
+def absent (k : Key) : List AVal := if isSharp k then [] else [.undef]
 
 /-- What reading a property can give, where the program has changed no prototype; `none` where there is no rule. -/
 def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   match readOf p a.sort k with
-  | .own => some (.undef :: (heldOf p c a k ++ inherited p c a k))
+  | .own => some (absent k ++ (heldOf p c a k ++ inherited p c a k))
   | .member => some (if memberDeleted p c a k then .undef :: (methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
       else methodVals p c a k ++ heldOf p c a k ++ inherited p c a k)
-  | .born => some (if c.isDeleted a k || c.isShrunk a then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
+  | .born => some (if !isSharp k && (c.isDeleted a k || c.isShrunk a) then .undef :: (heldOf p c a k ++ inherited p c a k) else heldOf p c a k)
   | .library => some (.undef :: .outside :: (heldOf p c a k ++ inherited p c a k ++ sharedOf p a k))
   | .static => some (foreignVals ++ (heldOf p c a k ++ sharedOf p a k))
   | .made => some (classVals a ++ heldOf p c a k ++ inherited p c a k)
@@ -632,7 +639,7 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
 def readAll (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :=
   if (found p c a).isEmpty || !mayInherit p c a k then readSet p c a k
   else if (a :: found p c a).all fun b => (readSet p c b k).isSome then
-    some (.undef :: (a :: found p c a).flatMap fun b => (readSet p c b k).getD [])
+    some (absent k ++ (a :: found p c a).flatMap fun b => (readSet p c b k).getD [])
   else none
 
 def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId) : Bool :=
@@ -643,7 +650,7 @@ def readOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (d : PlaceId)
 /-- What `readSet` puts together, by itself, as the certificate has it: many things have one list. -/
 def readParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
   match readOf p a.sort k with
-  | .own => some ([.undef] :: heldParts p c a k)
+  | .own => some (absent k :: heldParts p c a k)
   | .member => some ((if memberDeleted p c a k then [.undef] else []) :: methodVals p c a k :: heldParts p c a k)
   | .library => some ([.undef, .outside] :: sharedOf p a k :: heldParts p c a k)
   | .static => some (foreignVals :: sharedOf p a k :: heldParts p c a k)
@@ -653,7 +660,7 @@ def readParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List
 def readAllParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (List AVal)) :=
   if (found p c a).isEmpty || !mayInherit p c a k then readParts p c a k
   else if (a :: found p c a).all fun b => (readParts p c b k).isSome then
-    some ([.undef] :: (a :: found p c a).flatMap fun b => (readParts p c b k).getD [])
+    some (absent k :: (a :: found p c a).flatMap fun b => (readParts p c b k).getD [])
   else none
 
 /-- So many are looked at one by one, and of more what they have in common first. -/

@@ -207,7 +207,8 @@ def cls (j : Json) : M Class := do
          members := ← list member (← j.getObjVal? "members"), init := ← opt (← j.getObjVal? "init"),
          ctor := ← opt (← j.getObjVal? "ctor"), once := ← (← j.getObjVal? "once").getBool?,
          outside := ← (← j.getObjVal? "outside").getBool?, born := ← list (·.getStr?) (← j.getObjVal? "born"),
-         -- (written only where it is one: a checker that knows of none sends none)
+         -- (written only where there are some: a checker that knows of none sends none)
+         statics := ← (match j.getObjVal? "statics" with | .ok v => list (·.getStr?) v | .error _ => pure []),
          library := flag j "library", hidden := flag j "hidden" }
 
 def propEntry (j : Json) : M (Key × Bool × TypeId) := do
@@ -473,7 +474,7 @@ def ofProgram (p : Program) : Json :=
     ("classes", .arr (p.classes.map fun c => Json.mkObj ([("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
-      ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
+      ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.statics.isEmpty then [] else [("statics", .arr (c.statics.map (.str ·)).toArray)]) ++ (if c.library then [("library", Json.bool true)] else []) ++
       (if c.hidden then [("hidden", Json.bool true)] else [])))),
     ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept), ("given", ofNat p.given),
     ("shapes", .arr (p.shapes.map fun ks => .arr (ks.map .str).toArray)),

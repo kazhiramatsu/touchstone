@@ -462,8 +462,18 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   difference.
 - **A class is an object too**: it has properties and accessors, and those of the classes above it until something is
   stored on it. What is `static` is defined on its value by a function that runs once, with the class for its `this`.
-- **A private name is a name that only one class has**, so it needs no rule. Nothing from outside has one (2026-12-28), but for what a
-  constructor of a class above has returned: `x.#k` throws there, and the lowering asks what remains (`emit`).
+- **What a class has itself it has from its beginning on** (`statics`, `staticsOf`, 2026-12-28), and reading that is never undefined: its methods
+  and accessors, and its fields as long as none of what they begin with does anything with the class but to read what is there already, or to
+  give something that holds it. Outside of the class nobody can name it before it is done. Until then `Box.a` with `static a = 1` was said
+  to be undefined perhaps, wherever it was read. The classes below find it there, unless it is deleted (`readDeletedStatic`).
+  `tests/born.ts` makes such classes at random and looks at them under Node. It found that `static { this.a = 1; ... } static a;` leaves nothing in `a`.
+- **`accessor x = 1` is a getter and a setter that nobody wrote** (`pairOf`), over a private field that no program can name (2026-12-28).
+- **A private name is a name that only one class has.** Nothing from outside has one (2026-12-28), but for what a
+  constructor of a class above has returned: `x.#k` throws where there is none, and the lowering asks what remains (`emit`). So what is not there gives
+  nothing, not undefined (`isSharp`), and none is ever deleted.
+- **The name of a class may stand for nothing while that is made.** Where a private member of its instances names the class (`#m() { return C; }`),
+  TypeScript 5.9 translates every `C` in it (to ES2022) to a variable that gets the class only when it is done: `static it = new C()` throws then, and
+  `static self = C` is undefined. What asks for the name so early, or shows the class to somebody, has no rule (`namedTooEarly`).
 - **A field is asked for what the object's own property holds** (`own`), an instruction that no program has. Asked by an
   ordinary read, a type would have run the getter of another class, and types are never evidence.
 - **Node reads by name what it prints**, and an accessor can have the name: the `href` of an object, as it might be a URL,
@@ -2091,7 +2101,7 @@ less precise shows there.
 | | what is made | what it is held to |
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
-| `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
+| `tests/born.ts` | classes whose constructors hand `this` about, and such that do something with themselves while they are made | which fields an instance lacks when some code first sees it, and which the class |
 | `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.` | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
@@ -2126,7 +2136,7 @@ Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907
 first, it has 199,152 goals: 161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested (26,693 open before the passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
 that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array (counted at 23,001).
-The kernel is 1,482 lines, its rules, tables and the form of programs 2,457, the proof 6,211.
+The kernel is 1,552 lines, its rules, tables and the form of programs 2,633, the proof 6,693 (2026-12-28).
 
 ## Others
 

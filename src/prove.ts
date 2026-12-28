@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -597,15 +597,15 @@ class Prover {
         const toV = (ids: number[]): AVal[] => ids.map((i) => cert.vals[i]!);
         const shared: AVal[] = this.t.shared(a, k) ? [["shared"]] : [];
         switch (what) {
-          case "own": return [["undef"], ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
+          case "own": return [...(isSharp(k) ? [] : [["undef"] as AVal]), ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
           case "member": {
             const m = a[0] === "inst" || a[0] === "proto" ? madeBy(this.t.method(a[1], k)) : [];
-            const del = (v >= 0 && isDel(v, k)) || ((a[0] === "inst" || a[0] === "proto") && this.t.chain(a[1]).some((c) => { const p = idOf(["proto", c]); return p >= 0 && isDel(p, k); }));
+            const del = !isSharp(k) && ((v >= 0 && isDel(v, k)) || ((a[0] === "inst" || a[0] === "proto" || a[0] === "cls") && this.t.chain(a[1]).some((c) => { const p = idOf([a[0] === "cls" ? "cls" : "proto", c]); return p >= 0 && isDel(p, k); })));
             return [...(del ? [["undef"] as AVal] : []), ...m, ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : [])];
           }
           case "born": {
             const h = v >= 0 ? toV(heldOf(v, k)) : [];
-            return v >= 0 && (isDel(v, k) || isShr(v)) ? [["undef"], ...h, ...toV(inherited(v, k))] : h;
+            return v >= 0 && !isSharp(k) && (isDel(v, k) || isShr(v)) ? [["undef"], ...h, ...toV(inherited(v, k))] : h;
           }
           case "library": return [["undef"], ["outside"], ...(v >= 0 ? [...toV(heldOf(v, k)), ...toV(inherited(v, k))] : []), ...shared];
           case "static": return [...toV(ix.foreign), ...(v >= 0 ? toV(heldOf(v, k)) : []), ...shared];
@@ -628,7 +628,7 @@ class Prover {
         const v = idOf(a), fs = v >= 0 ? foundOf(v) : [];
         const mi = this.t.inherits(a, k) || (this.t.read(a, k) === "born" && v >= 0 && isDel(v, k));
         if (!fs.length || !mi) return readSet(a, k);
-        const bs = [a, ...fs.map((i) => cert.vals[i]!)], out: AVal[] = [["undef"]];
+        const bs = [a, ...fs.map((i) => cert.vals[i]!)], out: AVal[] = isSharp(k) ? [] : [["undef"]];
         for (const b of bs) { const S = readSet(b, k); if (!S) return undefined; out.push(...S); }
         return out;
       };
@@ -1451,6 +1451,7 @@ class Prover {
     if (a[0] === "inst" || a[0] === "proto") {
       for (const c of this.t.chain(a[1])) if (this.isDeleted(this.val(["proto", c]), k)) return true;
     }
+    if (a[0] === "cls") for (const c of this.t.chain(a[1])) if (this.isDeleted(this.val(["cls", c]), k)) return true;
     return false;
   }
   private mayInherit(v: number, k: string): boolean {
@@ -1462,7 +1463,7 @@ class Prover {
   private reading(v: number, k: string, one: (w: number) => void, all: (h: Holder) => void, method: (c: number, f: number) => void): boolean {
     const more = this.mayInherit(v, k) ? this.found(v) : [];
     // (it may have lost what it had, where it finds something else)
-    if (more.length) one(this.flat[0]!);
+    if (more.length && !isSharp(k)) one(this.flat[0]!);
     let ruled = this.itself(v, k, one, all, method);
     for (const b of more) if (!this.itself(b, k, one, all, method)) ruled = false;
     return ruled;
@@ -1474,7 +1475,7 @@ class Prover {
     switch (what) {
       case "born":
         for (const h of this.held(v, k)) all(h);
-        if (this.isDeleted(v, k)) {
+        if (!isSharp(k) && this.isDeleted(v, k)) {
           one(this.flat[0]!);
           for (const h of this.inherited(v, k)) all(h);
         } else if (a[0] === "arr" && this.isShrunk(v)) {
@@ -1483,7 +1484,7 @@ class Prover {
         return true;
       case "member": {
         const m = a[0] === "inst" || a[0] === "proto" ? this.t.method(a[1], k) : undefined;
-        if (this.isMemberDeleted(v, k)) one(this.flat[0]!);
+        if (!isSharp(k) && this.isMemberDeleted(v, k)) one(this.flat[0]!);
         if (m) method(m[0], m[1]);
         for (const h of this.held(v, k)) all(h);
         for (const h of this.inherited(v, k)) all(h);
@@ -1491,7 +1492,7 @@ class Prover {
       }
       case "own": case "library": case "static": case "made": {
         if (what === "library") one(this.flat[0]!);
-        if (what === "static") this.outside.forEach(one); else one(what === "own" ? this.flat[0]! : what === "made" && (a[0] === "inst" || a[0] === "proto") ? this.val(["cls", a[1]]) : this.outside[0]!);
+        if (what === "static") this.outside.forEach(one); else if (what !== "own" || !isSharp(k)) one(what === "own" ? this.flat[0]! : what === "made" && (a[0] === "inst" || a[0] === "proto") ? this.val(["cls", a[1]]) : this.outside[0]!);
         for (const h of this.held(v, k)) all(h);
         if (what !== "static") for (const h of this.inherited(v, k)) all(h);
         return true;
