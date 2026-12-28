@@ -4072,6 +4072,7 @@ class Lowering {
   }
   /** How many elements the type has before any that stands for several. */
   private inFront(t: ts.Type): number {
+    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;
     if (t.isUnion()) return Math.max(...t.types.map((u) => this.inFront(u)));
     if (!this.checker.isTupleType(t)) return 0;
     const { elementFlags: of } = (t as ts.TupleTypeReference).target, open = of.findIndex((f) => f & ts.ElementFlags.Variable);

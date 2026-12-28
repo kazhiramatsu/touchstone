@@ -3193,6 +3193,7 @@ MUTANTS = [
     ("`for..in` lists what is above the library's own things", B, '  o.emit(["assume", all, up, ["made", "shared"], false]);\n  return shownNames', '  o.emit(["copy", all, up]);\n  return shownNames'),
     ('a type parameter tells of no names', L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    const all = t.isUnion()', '    const all = t.isUnion()'),
     ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size ? [] : this.propsTold(', 'this.propsTold('),
+    ("a rest parameter of a type parameter's type has nothing in front", L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    if (t.isUnion()) return Math.max(', '    if (t.isUnion()) return Math.max('),
 ]
 
 

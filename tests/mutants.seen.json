@@ -1102,6 +1102,7 @@
  "a response never redirects": "rules/web_bodies.ts",
  "a rest parameter does not hold what is handed over": "rules/born_and_what_is_handed_over.ts",
  "a rest parameter is another array than the call fills": "rules/object_spread.ts",
+ "a rest parameter of a type parameter's type has nothing in front": "rules/rest_by_what_a_type_parameter_says.ts",
  "a rest that was handed enough may have less": "rules/rest_with_fewer_than_its_type_tells.ts",
  "a rest that was handed too little has all that its type tells apart": "rules/rest_with_fewer_than_its_type_tells.ts",
  "a rest that was handed too little has nothing": "rules/rest_with_fewer_than_its_type_tells.ts",
