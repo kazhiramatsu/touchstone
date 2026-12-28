@@ -1911,11 +1911,8 @@ class Lowering {
     }
     return this.lessenedAt;
   }
-  /** (For the kernel an object may be the same as any instance. It is only where a constructor returns one that stands for the instance) */
-  private lessens(o: number, node: ts.Node): void {
-    const mixed = this.returning.size > 0 || this.belowFunctions.size > 0;
-    this.lessened.forEach((q, i) => this.write(mixed ? ["copy", q, o] : ["assume", q, o, ["made", "literal"], i === 0], node));
-  }
+  /** (For the kernel an object may be the same as any instance. One that a constructor returns stands where the instance does: `instead`) */
+  private lessens(o: number, node: ts.Node): void { this.lessened.forEach((q, i) => this.write(["assume", q, o, ["made", "literal"], i === 0], node)); }
   /** Something from outside as such: nothing that has gone there. */
   private get nobodys(): number {
     if (this.nobodysAt === undefined) {
@@ -10537,7 +10534,6 @@ class Lowering {
       this.emit(["assume", rest, o, ["arr"], false], p);
       other = this.iterated(rest, types, p, p);
     }
-    const out = ts.isObjectBindingPattern(p) && ts.isVariableDeclaration(p.parent) && p.parent.initializer ? this.libraryPath(p.parent.initializer) : undefined;
     for (const { node, key, initial, to } of parts) {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
@@ -10555,8 +10551,8 @@ class Lowering {
         to(q, types, from + key.from);
         continue;
       }
-      const theirs = apart === undefined && out !== undefined && typeof key === "string" && TAKEN.test(`${out}.${key}`) ? this.libraryValue(`${out}.${key}`, node) : undefined, its = theirs ?? this.temp(node);
-      if (apart !== undefined) this.emit(["copy", its, this.libraryPart(`${apart}.${key as string}`, node)], node); else if (theirs !== undefined) { /* (as where it is written out) */ } else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
+      const its = this.temp(node);
+      if (apart !== undefined) this.emit(["copy", its, this.libraryPart(`${apart}.${key as string}`, node)], node); else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
       const raw = initial ? this.temp(node) : q;
       this.emit(["copy", raw, this.alsoPut(its, typeof key === "string" ? key : undefined, node)], node);
       if (other !== undefined) { this.emit(["copy", raw, other], node); this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node); }
