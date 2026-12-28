@@ -370,6 +370,8 @@ export class Tables {
   unsaid(a: AVal, k: string): boolean {
     return a[0] === "typed" && this.propRead(a[1], k).kind === "any";
   }
+  /** Is it an object whose literal gives it something under the name from the start? */
+  bornWith(a: AVal, k: string): boolean { return a[0] === "obj" && this.shapes[a[2] ?? 0]?.has(k) === true; }
   /** The places to which goes what a function of this type is handed. (One that has two such types may do with it what either says: that is
    *  any code from outside.) */
   callTo(a: AVal): readonly number[] {

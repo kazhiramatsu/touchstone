@@ -1,4 +1,4 @@
-// open: 3:11, 5:16, 7:3, 8:15, 9:3, 9:37, 11:1, 13:11, 14:12, 18:7
+// open: 7:3, 8:15, 9:37, 13:11, 14:12, 18:7
 // Proxies disable pure-getter narrowing.
 class T { v = 1; }
 let n = 0;

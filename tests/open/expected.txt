@@ -15,7 +15,7 @@ generic_load_as_T.ts
   8:36 receiver .length: undefined, a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
   11:1 result result: one of the library's own things, something from outside the program, undefined, null
   12:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
-  12:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
+  12:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   12:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
   16:7 variable loaded: a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44 (a consequence)
   16:16 answer load<A>('{"pad":"a string of more than a few units","items":[7,8,9]}'): a string, a number, a boolean, null, the array made at 15:44, the object made at 15:44
@@ -37,7 +37,7 @@ generic_load_push.ts
   12:54 receiver .length: undefined, a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44
   15:1 result result: one of the library's own things, something from outside the program, undefined, null
   16:50 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
-  16:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol, "constructor", "prototype"
+  16:50 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   16:51 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
   18:7 variable c: a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44 (a consequence)
   18:11 answer load<Config>('{"names":["a","b"],"level":3}'): a string, a number, a boolean, null, the array made at 9:44, the object made at 9:44

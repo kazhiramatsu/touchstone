@@ -83,6 +83,7 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | the rules are JavaScript's | read by people, compared with Node |
 | the lowering, what the functions of the library and of Node do (`src/library.ts`, `src/node.ts`) | read by people, compared with Node |
 | that the one text of several modules is the program (`src/bundle.ts`), and the call that an element of JSX stands for (`src/jsx.ts`) | `tests/bundle.ts` compares what both do and the type of every expression; `--observe` runs the modules too |
+| that a proxy asks its traps what the language says, and in every place where one is not followed is said to have no rule (`src/proxies.ts`) | `tests/proxied.ts` compares random programs with Node, and `tests/rules/followed_*` say what each trap is told |
 | that every place is asked about, for what its type says (`lowerType` in `src/lower.ts` makes the type that is asked for) | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
 | that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
@@ -806,7 +807,8 @@ they add.
   proxy calls the trap that the handler may have (a read of the handler's property of that name) with the target, the
   name and the proxy, and does to the target what it would do without one: a read gives both what the trap gives and what
   the target has. `p instanceof C` may come out either way, and no class type accepts a proxy. This is the slice that
-  touches every rule of the kernel, and goes last of those that are the program's.
+  touches every rule of the kernel, and goes last of those that are the program's. (It needed no rule of its own in the end: "Proxies that nobody
+  else gets hold of", below.)
 - **The library's prototypes as values** (`Object.prototype.toString.call(x)`, `Array.prototype.map.call(xs, f)`,
   `Object.prototype.hasOwnProperty.call(o, k)`) are functions of the library with a receiver that the program gives: they
   belong to the functions of the library as values, and what is stored into one of the library's prototypes stays
@@ -1206,7 +1208,7 @@ that have no rule. (Until then whatever could have handed a function or an insta
   nothing there (`OF_THE_LANGUAGE`). `call`, `apply` and `bind` themselves are the exception: as a value, one of them is called for a function and calls that
   for its first argument (`most.call.apply(most, [Map, 5])`). So where the program has got hold of one, by its name or by one that is
   worked out, a call of something from outside for something from outside has no rule either, if any of these things is handed on anywhere.
-- **A proxy is something from outside, too.** Its target has gone out. Its handler has not: whoever does something with the
+- **A proxy is something from outside, too** (since 2026-12-28 only one that somebody else may get hold of: see below). Its target has gone out. Its handler has not: whoever does something with the
   proxy, its traps are called with the handler for `this`, the target, any name, and anything that has gone out, and what they
   give comes out of the proxy (`proxied`). So a proxy passes `instanceof A` and no type takes it for an A, which is what the
   slice R4 above wanted a sort of value and a rule for each instruction for. A proxy of a prototype, or of one of the library's own
@@ -1569,6 +1571,31 @@ Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 
 TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
 that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
+
+**Proxies that nobody else gets hold of** (2026-12-28) are followed. Until then what a proxy gave was from outside, and so no type of it could
+be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a program makes stay with it.
+
+- **A proxy is an object of the program's that is born with two names of the checker's own**: what it stands for (`BEHIND`) and whom it asks
+  (`ASKS`, `src/proxies.ts`). The kernel has no rule for it. It has one more test, `["born", k]`: is this an object whose literal gives it
+  something under the name from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
+  handler's trap is called, for the handler, with the target, the name and the proxy, as the language does it; where the handler has nothing there the
+  same is done with the target, with the proxy for `this` of whatever runs; and for all else the instruction is what it was.
+- **What a proxy keeps to is asked of its getters.** Where the kernel asks an object whether it keeps to a type, or how it becomes a text, it runs
+  the object's getters. So a proxy is given one under each name that its type tells of, that of its target, and that of the place where it is put,
+  and each asks the trap. Under a name that only other types in the program tell of it is given one that is not known: it is no answer to those.
+  A proxy is no instance of a class, though `instanceof` may say so: a method that is called for one has something else for its `this`, and that is
+  reported.
+- **Where one goes any further the program is lowered once more**, with every proxy taken for something from outside, as before. That is so where one
+  gets to code from outside or to whoever calls the module, to a function of the library's that is not said here to do with a proxy what the language
+  does, is spread, listed or walked through, is a prototype or is extended, stands for another proxy, an array of numbers or a function that is called,
+  or is thrown and caught by nobody. All of these are gathered at one place (`lost`), and the certificate says whether anything has come there.
+  So nothing depends on seeing beforehand where a proxy goes.
+- **`console.log` asks a proxy nothing**, and shows what stands behind it; and so it is followed there. (It does read `target[0]`, to see whether the
+  proxy has been revoked: `tests/proxied.ts` found that by a getter under `0`.)
+
+`tests/proxied.ts` makes random programs with proxies, and asks them of Node. What stays imprecise: a trap that gives one thing for one name and
+another for the rest (`k === "a" ? 7 : Reflect.get(t, k)`) gives both for each name, for what a branch gives is not told apart by its test; and a
+proxy whose trap gives `t[k]` for any `k` is lost where it becomes a text, for `k` may be `hasOwnProperty`.
 
 ## Whole types
 
@@ -2055,6 +2082,7 @@ less precise shows there.
 | `tests/born.ts` | classes whose constructors hand `this` about | which fields an instance lacks when some code first sees it |
 | `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.` | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
+| `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 | `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it |
 

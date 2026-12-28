@@ -9,7 +9,7 @@ export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
 export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made] | ["unsaid", string] | ["isa", number];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made] | ["unsaid", string] | ["isa", number] | ["born", string];
 export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared" | "typed";
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
@@ -282,6 +282,9 @@ export const CUSTOM = "\ue001custom";
 export const ABOVE = "\ue001above";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
+/** What a proxy stands for, and whom it asks (src/proxies.ts). */
+export const BEHIND = "\ue001behind";
+export const ASKS = "\ue001asks";
 /** What the instances of the library's classes find, and nothing else. */
 export const THEIRS = "\ue001theirs";
 /** The library's symbols that are names here, by how the library calls them. */

@@ -10,6 +10,7 @@ import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
+import { HANDED_ON } from "./proxies.ts";
 import { asksArrays, isOutside, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -196,7 +197,7 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, copiedFrom, strays, unreadAbove, heard, namedBy, free }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, copiedFrom, strays, unreadAbove, heard, namedBy, follows, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -232,7 +233,7 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const made = (v: AVal): boolean => ["obj", "undef", "null", "prim", "const"].includes(v[0]) || (v[0] === "inst" && ownsAll(p, v[1]) && !unreadAbove.has(v[1])), stray = strays || copiedFrom.some((q) => holds(proof, q, (v) => !made(v)));
   // (a symbol that nobody here has made: who calls the module may have handed it over)
   const symbol = (v: AVal): boolean => v[0] === "prim" && v[1] === "sym", told = heard === "stored" || namedBy.stored.some((q) => holds(proof, q, symbol)) ? "stored" : heard ?? (namedBy.read.some((q) => holds(proof, q, symbol)) ? "read" : undefined);
-  return told === heard && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, strays: stray, heard: told, bases: found, common: all };
+  return told === heard && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, strays: stray, heard: told, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };
@@ -300,6 +301,8 @@ function done<T>(p: Lowered["program"], at: Lowered["at"], proof: Proof, make: (
   for (const [f, { code }] of p.fns.entries()) if (proof.runs(f)) for (let n = 0; n < code.length; n++) for (const x of make(code[n]!, at[f]![n]!)) all.push(x);
   return all;
 }
+/** `console.log`, or another by which something is printed. */
+const prints = (e: ts.Expression): boolean => ts.isPropertyAccessExpression(e) && e.expression.getText() === "console" && !(e.name.text in String.prototype);
 /** A text as `"__proto__"` that stands in the program is known wherever it goes, until a text is made of it (`String(k)`, `k + ""`, `k.trim()`) or an
  *  object gives it for its own (`toString`): what comes of that is any text, and of that it is assumed that it is none of these (`maySpell`).
  *  Here it may be one, so where such a program asks for a name that it has worked out there is no rule. (`prototype` and `constructor` are
@@ -323,8 +326,8 @@ function spelledAnew(p: Lowered["program"], at: Lowered["at"], proof: Proof): { 
       case "coerce": return holds(proof, i[1], (v) => one(v) || list(v) || (given && object(v)));
       case "op": case "lib": return i[2].some((q) => holds(proof, q, one));
       case "callm": return i[3] in String.prototype && holds(proof, i[2], one);
-      // (what a method of the library's does with the text for which it is called)
-      case "assume": return i[4] && i[3][0] === "typeof" && i[3][1] === "string" && ts.isCallExpression(node) && holds(proof, i[2], one);
+      // (what a method of the library's does with the text for which it is called. `console.log` asks whether what comes first is one)
+      case "assume": return i[4] && i[3][0] === "typeof" && i[3][1] === "string" && ts.isCallExpression(node) && !prints(node.expression) && holds(proof, i[2], one);
       default: return false;
     }
   });
@@ -368,8 +371,11 @@ const TOLD = 50;
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
-  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit });
+  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit, endsAt: HANDED_ON });
   const base = { file, lowered, proof };
+  // (where a proxy has got somewhere where nobody follows it, it is taken for something from outside)
+  const unfollowed: Meant = { unfollowed: true };
+  if (!proof.finished && lowered.follows) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again: unfollowed };
   if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
   const again = mistaken(lowered, proof);
   if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again };
@@ -390,6 +396,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     // (one expression can come to several instructions)
     const gaps = [...new Map([...proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })), ...more].map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
     const other = verdict.refused.find(([f, n]) => !known.has(`${f}:${n}`));
+    if (lowered.follows && gaps.length) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again: unfollowed };
     return { ...base, status: "cannot tell", goals: [], gaps,
       fault: other ? `the kernel refuses the certificate at ${position(at[other[0]]![other[1]]!)} (${p.fns[other[0]]!.code[other[1]]![0]})` :
         !verdict.accepted && proof.gaps.length === 0 ? "the kernel refuses the certificate" : undefined };

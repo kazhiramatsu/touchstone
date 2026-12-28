@@ -1,4 +1,4 @@
-// open: 4:11, 5:26, 7:7
+// open: 7:7
 // Even in strict mode, a Proxy with a no-op `set` trap ignores `p.expr = new A()`, so `p.expr` MUST stay open.
 export {};
 class A { readonly tag = "A"; }

@@ -952,6 +952,7 @@ def isMade (p : Program) (v : VSort) : Made → Bool
     | .typed tid => match propRead p tid k with | .any => true | _ => false
     | _ => false
   | .isa t => match v with | .typed tid => subTy p tid t | _ => false
+  | .born k => match v with | .obj sh => (p.shapeNames sh).contains k | _ => false
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=

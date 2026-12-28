@@ -82,7 +82,11 @@ export interface Out {
   keep(v: number): void;
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
    *  does. */
-  code(params: number, body: (o: Out, args: number[], d: number, self: number) => void): number;
+  code(params: number, body: (o: Out, args: number[], d: number, self: number) => void, asks?: true): number;
+  /** The proxies of the program's among what stands there, and all else: only where they are followed (src/proxies.ts). Who asks for this does with
+   *  them what the language does, and so does what is written with `asks`. All else that the library does with one has no rule. */
+  readonly follows: boolean;
+  apart(v: number): { proxies: number; others: number; behind: number } | undefined;
   /** Does the program make anything the prototype of something? That is done with what stands at the place `by`: without it the
    *  object is left with none. */
   readonly relinks: boolean;
@@ -104,7 +108,7 @@ export interface Out {
   theirs(v: number): number;
   /** Node shows these: what they have under a symbol of its own is asked for as well (`shownByItself`), when it is known where
    *  the program may have put something under one. */
-  shown(vs: readonly number[]): void;
+  shown(vs: readonly number[], stand?: number): void;
 }
 
 /** The names of what the library has for functions, be it in its modules, in its classes or for what it makes. */
@@ -317,10 +321,12 @@ export function show(o: Out, vs: number[], hidden = false): void {
   const says = o.saying();
   // (what may say there of anything that it is an instance is asked by code from outside)
   if (says !== undefined) o.emit(["lib", o.temp(), [where(o, copied(o, ...vs), says)]]);
-  if (!(kinds.length || o.named || asked.length || errors || views.length || tagged || instances)) { o.shown(vs); return; }
+  const stand = o.follows ? o.temp() : undefined;
+  vs = vs.map((v) => unwrapped(o, v, stand));
+  if (!(kinds.length || o.named || asked.length || errors || views.length || tagged || instances)) { o.shown(vs, stand); return; }
   const all = copied(o, ...vs), up = hidden || o.relinks || o.named || instances ? chain(o, all) : all;
-  o.emit(["values", all, all]);
-  o.shown([all]);
+  allWithin(o, all, stand);
+  o.shown([all], stand);
   // (a class is shown with its `prototype` then, that with its `constructor`, and both are looked at as everything else is. What
   //  inherits from the class itself is shown with that `prototype` too)
   if (hidden) {
@@ -385,13 +391,35 @@ function whose(o: Out, all: number, up: number): number {
   return makers;
 }
 
+/** Node shows of a proxy what that stands for, and does not ask its handler: that stands here instead, and is noted in `stand`. (Whether the proxy
+ *  still stands for anything it asks of `target[0]`.) */
+function unwrapped(o: Out, v: number, stand: number | undefined): number {
+  const a = o.apart(v);
+  if (!a || stand === undefined) return v;
+  o.emit(["copy", stand, a.behind]);
+  read(o, a.behind, "0");
+  return copied(o, a.others, a.behind);
+}
+/** With these comes all that can be reached from there. */
+function allWithin(o: Out, all: number, stand: number | undefined): void {
+  const x = stand === undefined ? all : o.temp();
+  o.emit(["values", x, all]);
+  if (x !== all) o.emit(["copy", all, unwrapped(o, x, stand)]);
+}
 /** What Node shows may say itself how: a function that it has under `inspect.custom` is called for it, with how deep that may go,
  *  with options and with `inspect`, and what it gives is shown. `symbols`: those among the names that the program has worked out
  *  and has put something under, each of which may be that one: where there is none nobody is asked. An array does not tell what
  *  it has under a symbol from its elements: `arrays` are those that have been given something so. */
-export function shownByItself(o: Out, vs: readonly number[], symbols: number, arrays: number): void {
+export function shownByItself(o: Out, vs: readonly number[], stand: number | undefined, symbols: number, arrays: number): void {
   const all = copied(o, ...vs), list = o.temp(), other = o.temp(), f = o.temp(), shown = o.temp(), depth = prim(o, "num"), given = [depth, foreign(o), foreign(o)];
-  o.emit(["values", all, all]);
+  allWithin(o, all, stand);
+  // (the function that is found so is called for the proxy)
+  if (stand !== undefined) {
+    const says = o.temp();
+    o.emit(["get", says, stand, CUSTOM]);
+    o.emit(["index", says, where(o, stand, symbols), prim(o, "sym")]);
+    refusedWhere(o, says, "what a proxy stands for and says itself how it is shown");
+  }
   o.emit(["undef", depth]);
   o.emit(["null", depth]);
   // (what comes from outside is asked by code from there)
@@ -566,6 +594,16 @@ export function settle(o: Out, { p, resolve, reject }: Settled, given: number): 
   // (what a caller hands over is waited for where its type says that it can be, and gives what that says. It may be rejected too, with what
   //  comes from outside: that every `catch` gets)
   o.looksFor("then");
+  // (a proxy is no promise, whatever it stands for: it is asked for its `then`)
+  const apart = o.apart(given);
+  if (apart) {
+    const none = o.temp(), is = o.temp();
+    o.emit(["assume", none, read(o, apart.proxies, "then"), ["typeof", "function"], false]);
+    o.emit(["assume", is, apart.proxies, ["there", none], true]);
+    o.emit(["set", p, VALUES, is]);
+    o.emit(["callm", o.temp(), apart.proxies, "then", [resolve, reject]]);
+    given = apart.others;
+  }
   const v = o.temp(), typed = o.temp(), later = o.temp(), itself = o.temp();
   o.emit(["assume", v, given, ["made", "typed"], false]);
   o.emit(["assume", typed, given, ["made", "typed"], true]);
@@ -696,9 +734,9 @@ const oneOf = (rejects: boolean): LibraryCall => (o, [from], d) => {
 };
 export const promiseCalls = new Map<string, LibraryCall>(Object.entries({
   "Promise.resolve": (o, [v], d) => {
-    // (a promise of the library's is given back itself)
+    // (a promise of the library's is given back itself, and a proxy of one is none)
     const r = promised(o), mine = o.temp();
-    if (v !== undefined) { settle(o, r, v); o.emit(["assume", mine, v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]); }
+    if (v !== undefined) { settle(o, r, v); o.emit(["assume", mine, o.apart(v)?.others ?? v, ["inst", o.classOf(PROMISE)], true]); o.emit(["copy", d, mine]); }
     else o.emit(["set", r.p, VALUES, undef(o)]);
     o.emit(["copy", d, r.p]);
     return true;
@@ -783,8 +821,11 @@ const math = Object.fromEntries(
 const print: LibraryCall = (o, args, d, [first]) => {
   const rest = args.slice(1), said = (k: string): boolean => first === undefined || (first ?? "").includes(k);
   show(o, args, rest.length > 0 && said("%o"));
-  if (rest.length && said("%j")) serialized(o, copied(o, ...rest));
-  if (said("%")) for (const a of rest) o.emit(["coerce", a]);
+  // (only a text that comes first says how to show the others)
+  const text = o.temp(), as = (v: number): number => (first === undefined ? where(o, v, text) : v);
+  if (rest.length && first === undefined) o.emit(["assume", text, args[0]!, ["typeof", "string"], true]);
+  if (rest.length && said("%j")) serialized(o, as(copied(o, ...rest)));
+  if (said("%")) for (const a of rest) o.emit(["coerce", as(a)]);
   o.emit(["undef", d]);
   return true;
 };
@@ -2618,8 +2659,8 @@ export const libraryClasses = new Map<string, LibraryClass>([
   [PROMISE, { tagged: true, outside: true, born: [RESOLVE, REJECT], statics: ["resolve", "reject", "all", "allSettled", "race", "any", "withResolvers", "try"], ctor: [1, (o, self, [executor]) => {
     const resolve = o.temp(), reject = o.temp(), s: Settled = { p: self, resolve, reject };
     o.emit(["copy", o.promises(), self]);
-    o.emit(["fn", resolve, o.code(1, (o, [v], d) => { settle(o, s, v!); o.emit(["undef", d]); })]);
-    o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); })]);
+    o.emit(["fn", resolve, o.code(1, (o, [v], d) => { settle(o, s, v!); o.emit(["undef", d]); }, true)]);
+    o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); }, true)]);
     o.emit(["set", self, RESOLVE, resolve]);
     o.emit(["set", self, REJECT, reject]);
     calledLater(o, executor!, [resolve, reject]);

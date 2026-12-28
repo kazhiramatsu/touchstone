@@ -283,6 +283,7 @@ node tests/properties.ts 100 1           # random programs: what must not change
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
 node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, made, shown, worked, handed, spaces, returned, based, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
+node tests/proxied.ts 300 1              # the same question for random programs with proxies
 node tests/fixtures.ts DIR...            # the same question for existing programs
 node tests/lies.ts DIR...                # was a type wrong under Node at a place that nothing is said of?
 python3 tests/mutants.py -j4             # do the tests see a fault in the translation or the report? (four at a time)
