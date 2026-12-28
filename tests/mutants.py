@@ -467,7 +467,7 @@ MUTANTS = [
     ("a case further on asks when its turn has come", L, "if (ts.isCaseBlock(p)) return p.clauses.some(", "if (ts.isCaseBlock(p)) return false && p.clauses.some("),
     ("what is taken apart is evaluated where it stands", L, "return by !== undefined && inside(n, by);", "void by; return false;"),
     ("the end of a `for` comes before its body", L, "    if (loop && inside(n, loop.statement)) return true;\n", ""),
-    ('a getter in the midst of a name gives the same again', L, 'return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isBy) ? undefined : this.path(b, name, e);', 'return names.some(isBy) ? undefined : this.path(b, name, e);'),
+    ('a getter in the midst of a name gives the same again', L, 'return names.length > 1 && names.some((k) => this.accessors.has(k)) ? undefined : this.path(b, name, e);', 'return this.path(b, name, e);'),
     ("the getter of a tag leaves the object where it was", L, "truth, from: this.readAt(a) }]]);", "truth, from: this.asking?.at ?? a.end }]]);"),
     ("what is taken away is still there", L, "        push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)", "        if (false) push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)"),
     ("what stands at a place of another function is asked for here", L, "for (const g of e.guards) gs.push(() => this.shared(f, g));", "for (const g of e.guards) gs.push(g);"),
@@ -1952,7 +1952,7 @@ MUTANTS = [
     ('settle writes skips class separation guard on write target', L, '[gw, go, this.protoGuardFn] : [gw, go])', '[go, this.protoGuardFn] : [go])'),
     ('settle writes skips class separation guard on read receiver', L, '[gw, go, this.protoGuardFn] : [gw, go])', '[gw, this.protoGuardFn] : [gw])'),
     ("what an object made here has from its prototype changes only with a store into itself", L, "(of !== undefined && !this.relinks && (this.preExistingInFn", "(of !== undefined && (this.preExistingInFn"),
-    ("what a class's instances have from its prototype changes only with a store into one of them", L, 'if ((names.length === 1 || last) && of !== undefined && this.protoSafe()) {', 'if ((names.length === 1 || last) && of !== undefined) {'),
+    ("what a class's instances have from its prototype changes only with a store into one of them", L, 'if (names.length === 1 && of !== undefined && this.protoSafe()) {', 'if (names.length === 1 && of !== undefined) {'),
     ("nothing has the prototype of a class by a name that is worked out", L, "[gw, go, this.protoGuardFn] : [gw, go])", "[gw, go] : [gw, go])"),
     ("what the function around has made is made anew by the one inside", L, "const cacheKey = `${fn}:${q}:${allowCallm ? 1 : 0}`;", "const cacheKey = `${q}:${allowCallm ? 1 : 0}`;"),
     ("what stands in front of a store has run before it", L, "(n.end > from || tests.some((t) => this.runsBehind(n, t, at)))", "n.end > from"),
@@ -1990,7 +1990,7 @@ MUTANTS = [
     ("the end of a round of a `for` runs before its body", L, "? are([p.incrementor], [p.statement]) && ", "? false && "),
     ("what is done by default runs before what is asked behind it", L, "ts.isCaseBlock(p) && are(", "ts.isCaseBlock(p) && false && are("),
     ("what has not run in this round of a loop has not run in the one before", L, "&& !this.exitsLoop(sk, loop)) return l;", "&& !this.exitsLoop(sk, loop)) void l;"),
-    ('effect assign ignores getter/proxy guard', L, '      case "assign": return this.accessors.size || this.proxies ? is({ guards: [guard(i[2], ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] }) : undefined;', '      case "assign": return undefined;'),
+    ('effect assign ignores getter/proxy guard', L, '        const guards = this.accessors.size || this.proxies ? [guard(i[2], ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] : [];\n        // (what', '        const guards: Guard[] = [];\n        // (what'),
     # Map/Set slotOrigin, safeBornMethod, and guardedBy accessors
     ('slotOrigin disabled for library slots', P, 'const src = this.slotOrigin(h, s);', 'const src = undefined;'),
     ('guardedBy ignores any effect inside accessor', L, '    for (const g of met) for (const e of this.effects(g)) {\n      if (e.any || (e.paramCalls?.length && !e.paramFallback)) return undefined;', '    for (const g of met) for (const e of this.effects(g)) {\n      if (false) return undefined;'),
@@ -3038,11 +3038,9 @@ MUTANTS = [
     ('an element that a call stores leaves `x[k]`', L, 'if (gn.name !== kept && its(gn.name)) same([gn.guard]); else guards.add(gn.guard());', 'if (gn.name === kept || !its(gn.name)) guards.add(gn.guard());'),
     ('an element that is stored leaves `xs[0][k]`', L, '(k === INDEX || isIndexed(k)) && !matchName(k, names.slice(0, -1)), same', '(k === INDEX || isIndexed(k)), same'),
     ('a store above the last name leaves `x.a[k]`', L, 'const last = apart && !matchName(w.name, names.slice(0, -1));', 'const last = apart;'),
-    ('what `o[k].b` is asked is asked of the name', L, 'names.some((k) => this.accessors.has(k)) || names.some(isBy) ?', 'names.some((k) => this.accessors.has(k)) ?'),
     ('what may be another thing is not read of `x[k]` anew', L, 'for (const of of this.unsteady(o, name, e, true, by.fromStore === true)) this.emit(["assume", d, all, ["there", of], true], e);\n    this.againAt(q, e, by, d, (to) => ["copy", to, all], o, true);', 'this.againAt(q, e, by, d, (to) => ["copy", to, all], o, true);'),
     ('a store of `x[k]` is forgotten', L, 'if (base && by !== undefined && isBy(by)) this.flowWriteProp(', 'if (base && by !== undefined && !by) this.flowWriteProp('),
     ('any element that is stored changes `x[k]`', L, 'const apart = of !== undefined && isBy(names[names.length - 1]!) && this.linksStay();', 'const apart = false;'),
-    ('instances of other classes may be one with what `x.a[k]` is of', L, 'if ((names.length === 1 || last) && of !== undefined && this.protoSafe()) {', 'if (names.length === 1 && of !== undefined && this.protoSafe()) {'),
     ('an object that the program writes out may be an error', L, '            if (this.relinks) by(i[2]); else {', '            if (true) by(i[2]); else {'),
     ('an object that is written out has no stack that something gave it', L, '              if (given !== null) {', '              if (false) {'),
     ('an object below an error has no stack', L, '            if (this.relinks) by(i[2]); else {', '            if (false) by(i[2]); else {'),
@@ -3088,6 +3086,8 @@ MUTANTS = [
     ('what a borrowed method of an array gives is not there', B, '    o.emit(["copy", d, where(o, r, list)]);\n    const self', '    const self'),
     ('a function may be an object that the program writes out', T, 'a[0] === "inst" || a[0] === "cls" || a[0] === "fn";', 'a[0] === "inst" || a[0] === "cls";'),
     ('whether prototypes change is asked of what stands in front', L, 'const name = !this.relinks && !this.proxies && !this.everywhere.size ?', 'if (!this.complete) { this.complete = true; this.linksStay(); this.complete = false; }\n    const name = !this.relinks && !this.proxies && !this.everywhere.size ?'),
+    ('what Object.assign puts into an object leaves what is known of it', L, 'return is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], texts: () => i[2], guards });', 'return guards.length ? is({ guards }) : undefined;'),
+    ('what a literal is spread into may be any object', L, 'if (state.allWriters.get(i[1])?.every(({ instr }) => instr[0] === "obj")) return guards.length ? is({ guards }) : undefined;', ''),
 ]
 
 

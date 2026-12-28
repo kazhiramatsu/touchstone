@@ -4040,7 +4040,7 @@ class Lowering {
   private partAt(b: number, name: string, e: ts.Expression): number | undefined {
     // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name)
     const { names } = this.pathOf.get(b) ?? { names: [] };
-    return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isBy) ? undefined : this.path(b, name, e);
+    return names.length > 1 && names.some((k) => this.accessors.has(k)) ? undefined : this.path(b, name, e);
   }
   /** The names by which the expression tells of a variable, of `this` or of a property of one, where it does. */
   private textIn(e: ts.Node): string | undefined {
@@ -7115,7 +7115,7 @@ class Lowering {
       const guards = new Set<number>();
       let changed = false;
       const apart = of !== undefined && isBy(names[names.length - 1]!) && this.linksStay();
-      const oHint = (names.length === 1 || apart) && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
+      const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       let pureGuardPlace: number | undefined;
       const pureGuard: Guard | undefined = getterDeps && of !== undefined ? () => {
         if (pureGuardPlace === undefined) this.writing(fn, () => { pureGuardPlace = this.runsAccessor(of, getterDeps.name, getterDeps.classes, true, at); });
@@ -7163,7 +7163,7 @@ class Lowering {
           // Try separating `w.target` and `of` via a guaranteed-evaluated class `C` (sound by Law of Excluded Middle).
           // (what a class's instances get from its prototype changes with that, which is no instance)
           const last = apart && !matchName(w.name, names.slice(0, -1));
-          if ((names.length === 1 || last) && of !== undefined && this.protoSafe()) {
+          if (names.length === 1 && of !== undefined && this.protoSafe()) {
             const cw = w.hintCls !== undefined && this.guaranteedClass(w.hintCls) && (oHint === undefined || !this.isBelow(oHint, w.hintCls)) ? w.hintCls : undefined;
             const co = cw === undefined && oHint !== undefined && this.guaranteedClass(oHint) && (w.hintCls === undefined || !this.isBelow(w.hintCls, oHint)) ? oHint : undefined;
             const sep = cw ?? co;
@@ -7583,7 +7583,12 @@ class Lowering {
       // (what is gone through may be an array with a getter)
       case "elem": case "spread": return numbered ? is({ any: true }) : undefined;
       case "values": return undefined;
-      case "assign": return this.accessors.size || this.proxies ? is({ guards: [guard(i[2], ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] }) : undefined;
+      case "assign": {
+        const guards = this.accessors.size || this.proxies ? [guard(i[2], ...(this.proxies ? [[["has", "toString"], true] as [Test, boolean]] : object))] : [];
+        // (what has only been made to take it nobody has asked before)
+        if (state.allWriters.get(i[1])?.every(({ instr }) => instr[0] === "obj")) return guards.length ? is({ guards }) : undefined;
+        return is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], texts: () => i[2], guards });
+      }
       case "putElem": {
         const recv = ts.isCallExpression(node) && (ts.isPropertyAccessExpression(bare(node.expression)) || ts.isElementAccessExpression(bare(node.expression)))
           ? this.plainPlace((bare(node.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression) : undefined;

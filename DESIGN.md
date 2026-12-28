@@ -2014,6 +2014,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     nothing proved behind a store into it. Now it ends what is known of the things that it may be stored in, which the prover knows (`sameArray`), as long
     as nothing gets another prototype (`linksStay`); where something may, it still ends everything. An object or an array that is written out and an
     instance of a class are told apart there, which the kernel's rule for `same` had not done (`toldApart`). It runs an accessor where that has one.
+    What `Object.assign` puts into an object is stored under any name as well, unless the object has only been made to take it (`{ ...x }`).
   - Of what has gone out to code from outside it is said that this may have put something under any name (`GONE`). What the program itself puts
     under a text is there, too, and was taken for the same: now something from outside has to stand there.
   - Where a thing has been asked for a property by its name it is there (since 2026-12-29, `askedFor`, `isThere`): by `Object.hasOwn(x, k)`,
