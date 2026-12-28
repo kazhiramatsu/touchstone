@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -2003,7 +2003,9 @@ class Prover {
         else if (t[0] === "same") this.cross(s, this.to(t[1]), (v, e) => {
           const a = this.vals[v]!, b = this.vals[e]!;
           if (!maySame(a, b, truth)) return;
-          if (truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "sym") this.put(d, e, this.to(t[1])); else this.put(d, v, s);
+          const left = truth ? a : unlike(a, b);
+          if (truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "sym") this.put(d, e, this.to(t[1]));
+          else if (left === a) this.put(d, v, s); else this.put(d, this.val(left));
         });
         // (whatever it is, if there is something at the other place)
         else if (t[0] === "there") {
@@ -2028,7 +2030,8 @@ class Prover {
           this.askProperty(s, d, t, truth);
         } else if (t[0] === "has") for (const v of this.fresh(s)) {
           if (!this.values.has(d, v) && this.passes(v, t, truth)) this.put(d, v, s);
-        } else this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? v : -1), this.here));
+        } else if (t[0] === "truthy") this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? this.val(settled(this.vals[v]!, truth)) : -1), this.here));
+        else this.lay(s, d, this.turn((v) => (this.passes(v, t, truth) ? v : -1), this.here));
         return;
       }
       case "get": { const o = this.to(i[2]); for (const v of this.fresh(o)) this.readInto(i[1], v, i[3], o); return; }

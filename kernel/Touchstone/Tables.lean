@@ -207,12 +207,12 @@ def leadsToShared (k : Key) : Bool := sharedNames.contains k
 /-- May a primitive of the kind have this text, when it has been made as the program ran? A number has a number's, and a text
 may be any but `__proto__`, `prototype` and `constructor` (and four that no program has used for long): that no program makes
 one of those and takes it for the name of a property is assumed, here and nowhere else. (Where it stands in the program it is
-followed, or there is no rule for it.) -/
+followed, or there is no rule for it.) And a truth value is one of two. -/
 def maySpell (k : PKind) (t : Key) : Bool :=
   match k with
   | .num | .big | .sym => namesElement t
   | .str => !leadsToPrototype t && !leadsToShared t
-  | .bool => true
+  | .bool => t = "true" || t = "false"
 
 def _root_.Touchstone.Prim.made (q : Prim) (k : PKind) : Bool := decide (q.kind = k) && maySpell k q.text
 

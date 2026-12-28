@@ -3362,7 +3362,13 @@ MUTANTS = [
     ('a default is what a function was given', L, '!p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);', '!p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);'),
     ('all that a function was given is the first', L, '!p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);', '!p.initializer && !this.assigned.get(p)?.length) given.set(p, a);'),
     ('a function that never says yes lets everything through', L, 'this.lets(d, x, says.get(x) ?? [[]], c); else this.emit(["assume", d, this.undef(c), ["typeof", "undefined"], false], c);', 'this.lets(d, x, says.get(x) ?? [[]], c); else return x;'),
-    ('what equals a number is said to come from where it did not stand', P, 'this.put(d, e, this.to(t[1])); else this.put(d, v, s);', 'this.put(d, e, s); else this.put(d, v, s);'),
+    ('what equals a number is said to come from where it did not stand', P, 'this.put(d, e, this.to(t[1]));\n          else if (left === a)', 'this.put(d, e, s);\n          else if (left === a)'),
+    ('nothing is left of a truth value that has been asked for', T, 'v[1] === "bool" ? ["const", "bool", String(truth)] : v[1] === "str" && !truth', 'v[1] === "str" && !truth'),
+    ('a text that is not truthy may be any', T, 'v[1] === "str" && !truth ? ["const", "str", ""] : v)', 'v)'),
+    ('a truth value that is not the other may be any', T, 'export const unlike = (v: AVal, e: AVal): AVal => (v[0] === "prim" && v[1] === "bool"', 'export const unlike = (v: AVal, e: AVal): AVal => (v[0] === "prim" && v[1] === "null" as string'),
+    ('a comparison with `true` says nothing', L, 'c = this.constantOf(v) ?? this.truthOf(v)', 'c = this.constantOf(v)'),
+    ('`false` is written as a text where it is asked for', L, 'typeof c === "string" ? "str" : "bool", String(c), n)', '"str", String(c), n)'),
+    ('what is left of a truth value comes from where it did not stand', P, 'else if (left === a) this.put(d, v, s); else this.put(d, this.val(left));', 'else this.put(d, this.val(left), s);'),
 ]
 
 

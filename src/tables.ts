@@ -787,6 +787,10 @@ export function mayTypeof(v: AVal, t: string, truth: boolean): boolean {
     case "outside": case "shared": case "typed": return either("object", "function");
   }
 }
+/** The value that has come out as `truth` where a truth value is asked for: a truth value is that, and a text that is none is empty. */
+export const settled = (v: AVal, truth: boolean): AVal => (v[0] !== "prim" ? v : v[1] === "bool" ? ["const", "bool", String(truth)] : v[1] === "str" && !truth ? ["const", "str", ""] : v);
+/** A truth value that is not the other is the one that is left. */
+export const unlike = (v: AVal, e: AVal): AVal => (v[0] === "prim" && v[1] === "bool" && e[0] === "const" && e[1] === "bool" ? ["const", "bool", String(e[2] !== "true")] : v);
 export function mayTruthy(v: AVal, truth: boolean): boolean {
   switch (v[0]) {
     case "undef": case "null": return !truth;

@@ -599,6 +599,41 @@ theorem mayTruthy_names {a : AVal} {v : Value} {t : Bool} (ha : Names c a v) (h 
   · subst hv ha
     rfl
 
+/-- A truth value that is truthy is `true`, one that is not is `false`, and a text that is not is empty. -/
+theorem settled_names {a : AVal} {v : Value} {t : Bool} (ha : Names c a v) (h : v.mayTruthy t = true) :
+    Names c (a.settled t) v := by
+  have prims : ∀ {k : PKind} {u : Bool} {s : String}, a = .prim k → t = u →
+      (∀ q : Prim, q.made k = true → q.truthy = u → q.text = s) → Names c (.const ⟨k, s⟩) v := by
+    intro k u s hk hu hs
+    subst hk hu
+    obtain ⟨⟨hv, hf⟩ | ⟨_, _, hv⟩ | ⟨_, _, _, hv, _⟩, _⟩ := ha
+    · cases v with
+      | prim q =>
+        obtain ⟨qk, qt⟩ := q
+        simp only [Cert.name, AVal.prim.injEq] at hv
+        subst hv
+        have := hs ⟨k, qt⟩ (by simpa [Value.fine] using hf) (by simpa [Value.mayTruthy] using h)
+        simp only at this
+        subst this
+        exact ⟨Or.inr (Or.inl ⟨_, rfl, rfl⟩), trivial⟩
+      | _ => simp [Cert.name] at hv
+    · cases hv
+    · cases hv
+  unfold AVal.settled
+  split
+  · exact prims rfl rfl fun q hm hq => by
+      have hk := made_kind hm
+      simpa [Prim.truthy, hk] using hq
+  · exact prims rfl rfl fun q hm hq => by
+      have hk := made_kind hm
+      simp only [Prim.truthy, hk, beq_eq_false_iff_ne, ne_eq] at hq
+      simp only [Prim.made, maySpell, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hm
+      exact hm.2.resolve_left hq
+  · exact prims rfl rfl fun q hm hq => by
+      have hk := made_kind hm
+      simpa [Prim.truthy, hk] using hq
+  · exact ha
+
 theorem mayNumber_names {a : AVal} {v : Value} {n : Numeric} {t : Bool} (ha : Names c a v) (h : v.mayNumber n t = true) :
     a.mayNumber n t = true := by
   obtain ⟨⟨ha, _⟩ | ⟨q, hv, ha⟩ | ⟨q, ts, hv, ha, hm, hs⟩, _⟩ := ha
@@ -2267,11 +2302,44 @@ theorem coercible_in {S : List AVal} {v : Value} (h : coercible c S = true) (hv 
 /-- What an accepted `assume` lets through is at its place, and it asks for nothing that has no rule. -/
 theorem pass_in {x : Ctx} {n : Nat} {d s : PlaceId} {t : Test} {b : Bool} {a : AVal} {v : Value}
     (h : instrOk p c x n (.assume d s t b) = true) (ha : a ∈ c.seen p x s) (hm : mayPass p c x b a t = true)
-    (hn : Names c a v) (ht : ∀ q, t ≠ .same q := by nofun) (ht' : ∀ u, t ≠ .value u := by nofun) : In c (c.seen p x d) v := by
+    (hn : Names c a v) (ht : ∀ q, t ≠ .same q := by nofun) (ht' : ∀ u, t ≠ .value u := by nofun) (hy : t ≠ .truthy := by nofun) :
+    In c (c.seen p x d) v := by
   simp only [instrOk, Bool.and_eq_true] at h
   have hp : passed p c x b (c.seen p x s) t = (c.seen p x s).filter (mayPass p c x b · t) := by
-    cases t <;> first | rfl | exact absurd rfl (ht _) | exact absurd rfl (ht' _)
+    cases t <;> first | rfl | exact absurd rfl (ht _) | exact absurd rfl (ht' _) | exact absurd rfl hy
   exact In.sub ⟨a, by rw [hp]; exact List.mem_filter.mpr ⟨ha, hm⟩, hn⟩ h.2
+
+/-- What a truth value is that is not the other one. -/
+theorem unlike_names {a e : AVal} {v w : Value} (ha : Names c a v) (he : Names c e w) (h : v.mayEq w false = true) :
+    Names c (a.unlike e) v := by
+  have flips : ∀ {s t : String}, a = .prim .bool → e = .const ⟨.bool, t⟩ → (∀ u, (u = "true" ∨ u = "false") → u ≠ t → u = s) →
+      Names c (.const ⟨.bool, s⟩) v := by
+    intro s t hk hq hs
+    subst hk hq
+    obtain ⟨⟨hv, hf⟩ | ⟨_, _, hv⟩ | ⟨_, _, _, hv, _⟩, _⟩ := ha
+    · obtain ⟨⟨hw, _⟩ | ⟨r, hw, hr⟩ | ⟨_, _, _, hr, _⟩, _⟩ := he
+      · cases w <;> simp [Cert.name] at hw
+      · cases hr
+        subst hw
+        cases v with
+        | prim x =>
+          obtain ⟨xk, xt⟩ := x
+          simp only [Cert.name, AVal.prim.injEq] at hv
+          subst hv
+          have hm : xt = "true" ∨ xt = "false" := by simpa [Value.fine, Prim.made, maySpell] using hf
+          have hn : xt ≠ t := by intro hx; subst hx; simp [Value.mayEq] at h
+          have := hs xt hm hn
+          subst this
+          exact ⟨Or.inr (Or.inl ⟨_, rfl, rfl⟩), trivial⟩
+        | _ => simp [Cert.name] at hv
+      · cases hr
+    · cases hv
+    · cases hv
+  unfold AVal.unlike
+  split
+  · exact flips rfl rfl fun u hu hn => hu.resolve_right hn
+  · exact flips rfl rfl fun u hu hn => hu.resolve_left hn
+  · exact ha
 
 theorem meet_names {a e : AVal} {v w : Value} (ha : Names c a v) (he : Names c e w) (h : v.mayEq w true = true) :
     Names c (a.meet e) v := by
@@ -3818,7 +3886,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     refine put ihr (In.sub ⟨_, List.mem_flatMap.mpr ⟨a, ha, List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, maySame_names hna hne hm hs⟩, rfl⟩⟩, ?_⟩ h.2)
     split
     · rename_i hb; subst hb; exact meet_names hna hne hm
-    · exact hna
+    · rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb; exact unlike_names hna hne hm
   | assumeValue _ hin _ hm ihr ihs =>
     have h := hi ihr hin
     obtain ⟨a, ha, hna⟩ := see ihr ihs
@@ -3945,9 +4013,10 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     simp only [mayPass, hnb.sort, hm]
   | assumeTruthy _ hin _ hm ihr ihs =>
-    obtain ⟨b, hb, hnb⟩ := see ihr ihs
-    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
-    exact mayTruthy_names hnb hm
+    have h := hi ihr hin
+    obtain ⟨a, ha, hna⟩ := see ihr ihs
+    simp only [instrOk, passed, Bool.and_eq_true] at h
+    exact put ihr (In.sub ⟨_, List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨ha, mayTruthy_names hna hm⟩, rfl⟩, settled_names hna hm⟩ h.2)
   | assumePropTruthy _ hin _ _ hm ihr ihs ihread =>
     have h := hi ihr hin
     obtain ⟨b, hb, hnb⟩ := see ihr ihs

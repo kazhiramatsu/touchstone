@@ -151,6 +151,21 @@ def meet (a e : AVal) : AVal :=
   | like _, const q => if q.kind = .num then e else a
   | _, _ => a
 
+/-- The value that has come out as `truth` where a truth value is asked for: a truth value is that, and a text that is none is empty. -/
+def settled (a : AVal) (truth : Bool) : AVal :=
+  match a, truth with
+  | prim .bool, true => const ⟨.bool, "true"⟩
+  | prim .bool, false => const ⟨.bool, "false"⟩
+  | prim .str, false => const ⟨.str, ""⟩
+  | _, _ => a
+
+/-- The value that is not the other: a truth value that is not `false` is `true`. -/
+def unlike (a e : AVal) : AVal :=
+  match a, e with
+  | prim .bool, const ⟨.bool, "false"⟩ => const ⟨.bool, "true"⟩
+  | prim .bool, const ⟨.bool, "true"⟩ => const ⟨.bool, "false"⟩
+  | _, _ => a
+
 /-- The same number when it has given one answer more. -/
 def asked (a : AVal) (t : Answer) : AVal :=
   match a with
@@ -1056,8 +1071,9 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
 
 /-- What is left of the values when the test has come out as `b`. -/
 def passed (p : Program) (c : Cert) (x : Ctx) (b : Bool) (S : List AVal) : Test → List AVal
-  | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.maySame · b)).map fun e => if b then a.meet e else a
+  | .same q => S.flatMap fun a => ((c.seen p x q).filter (a.maySame · b)).map fun e => if b then a.meet e else a.unlike e
   | .value t => (S.filter (·.mayNumber t b)).map (·.asked (t, b))
+  | .truthy => (S.filter (·.mayTruthy b)).map (·.settled b)
   | t => S.filter (mayPass p c x b · t)
 
 /-- Can what the test asks for be read at all? -/

@@ -5239,7 +5239,7 @@ class Lowering {
       const q = this.refinable(a.expression), t = bare(v);
       return q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: ["typeof", t.text], truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
     }
-    const is = this.propertyOf(a), c = this.constantOf(v), from = this.asking?.at ?? a.end, out: Facts = new Map();
+    const is = this.propertyOf(a), c = this.constantOf(v) ?? this.truthOf(v), from = this.asking?.at ?? a.end, out: Facts = new Map();
     // (what it has been compared with is what stands there)
     const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a);
     if (own !== undefined) out.set(own, [[{ test: ["same", this.constantAt(c!, v)], truth, from }]]);
@@ -5250,12 +5250,13 @@ class Lowering {
     if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a), ...inTest(is) }]]);
     return there ? this.linksOf(a, out) : out;
   }
-  private constantAt(c: number | string, n: ts.Node): number {
+  private constantAt(c: number | string | boolean, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
     let q = this.asked.get(k);
-    if (q === undefined) this.asked.set(k, q = this.constant(typeof c === "number" ? "num" : "str", String(c), n));
+    if (q === undefined) this.asked.set(k, q = this.constant(typeof c === "number" ? "num" : typeof c === "string" ? "str" : "bool", String(c), n));
     return q;
   }
+  private truthOf(e: ts.Expression): boolean | undefined { return this.meant(e, (e) => (e.kind === K.TrueKeyword ? true : e.kind === K.FalseKeyword ? false : undefined)); }
   /** The class that a test names, for the code that is written: what a function that it calls has named as well. */
   private classAt(e: ts.Expression): number | undefined {
     if (!this.asking) return this.written(e);

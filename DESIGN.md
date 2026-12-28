@@ -2308,6 +2308,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   since 5.5, and `xs.filter(isText)` ever since there are type guards. Here all that had been gone through was in what they give, and `xs.filter(…).map((x) => x.v)` was
   open. What a function says of its argument where it is called (`told`) is now also asked of the element that the method hands it: its text is what is believed, not its type.
   Not of a function that a caller has handed over, nor where the method is called by another (`filter.call(xs, f)`), nor of an iterator's `filter`, which is one for all calls.
+- **What is left of a truth value (2026-12-29, `settled`, `unlike` in the kernel).** `x !== undefined && x` has the type `string | false`, and the kernel said of what
+  the test had not let through that it was a boolean, as it had been: every `cond && x` of a type that says `false` was open. A truth value that has come out true is now
+  `true`, one that has not is `false`, a text that has not is `""`, and one that is not `false` (`x !== false`) is `true`. For that `maySpell`, which says what a primitive
+  that is made as the program runs may be, says of a truth value that it is one of the two. A number that is not truthy may be `0`, `-0` or `NaN`, and stays any.
+  `x === true` narrows a variable as `x === "a"` does (`truthOf`). Random truth values and texts under such tests: `ofTruths` in `tests/narrowed.ts`.
 
 ### Random programs held to Node
 
