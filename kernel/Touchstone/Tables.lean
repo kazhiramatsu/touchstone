@@ -810,6 +810,18 @@ def acceptsUndefFrom (p : Program) : Nat → TypeId → Bool
 
 def acceptsUndef (p : Program) (tid : TypeId) : Bool := acceptsUndefFrom p (p.types.size + 1) tid
 
+/-- Is every number one of the type? -/
+def takesNumFrom (p : Program) : Nat → TypeId → Bool
+  | 0, _ => false
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .any | .prim .num => true
+    | .union ts => ts.any (takesNumFrom p fuel)
+    | .inter ts => ts.all (takesNumFrom p fuel)
+    | _ => false
+
+def takesNum (p : Program) (tid : TypeId) : Bool := takesNumFrom p (p.types.size + 1) tid
+
 /-- Coinductive structural subtyping between two declared types `a <: b`, with contravariant function parameters
 and covariant returns. -/
 def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId → TypeId → Bool
@@ -852,6 +864,9 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
           | some i2 => match idx1 with
               | some i1 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
               | none => false
+      -- (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
+      | .arr _, .obj ps none | .tuple _ _, .obj ps none => ps.all fun (k, _, t) => k = "length" && takesNum p t
+      | .object, .obj [] none | .cls _ none, .obj [] none | .fn _ _ _ _ _, .obj [] none => true
       | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
           sub th2 th1 && sub ret1 ret2 &&
           (ps1.zipIdx.all fun (t1, i) =>

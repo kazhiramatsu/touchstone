@@ -470,6 +470,16 @@ export class Tables {
     return go(this.p.types.length + 1, tid);
   }
 
+  /** Is every number one of the type? */
+  private takesNum(tid: number): boolean {
+    const go = (fuel: number, id: number): boolean => {
+      if (fuel === 0) return false;
+      const t = this.tyOf(id);
+      return t[0] === "any" || (t[0] === "prim" && t[1] === "num") || (t[0] === "union" && t[1].some((u) => go(fuel - 1, u))) || (t[0] === "inter" && t[1].every((u) => go(fuel - 1, u)));
+    };
+    return go(this.p.types.length + 1, tid);
+  }
+
   subTy(a: number, b: number): boolean {
     const go = (seen: Set<string>, fuel: number, x: number, y: number): boolean => {
       const key = `${x}:${y}`;
@@ -511,6 +521,11 @@ export class Tables {
         if (!propsOk) return false;
         if (idx2 === null) return true;
         return idx1 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
+      }
+      // (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
+      if (ty[0] === "obj" && ty[2] === null) {
+        if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, , t]) => k === "length" && this.takesNum(t));
+        if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return !ty[1].length;
       }
       if (tx[0] === "fn" && ty[0] === "fn") {
         const [th1, ps1, r1, ret1] = [tx[1], tx[2], tx[3], tx[4]], [th2, ps2, r2, ret2] = [ty[1], ty[2], ty[3], ty[4]];
