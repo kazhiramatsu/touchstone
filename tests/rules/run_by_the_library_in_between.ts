@@ -1,5 +1,5 @@
-// open: 7:69, 7:94, 8:76, 8:101, 9:85, 9:95, 10:66, 10:76, 16:63, 21:48, 22:46, 25:93
-// What has been tested is another thing after the library has made a text or a number of something: a Date and an error do, of what a spread gives, too.
+// open: 7:69, 7:94, 8:76, 8:101, 9:85, 9:95, 10:66, 10:76, 16:63, 21:48, 22:46
+// What has been tested is another thing after the library has made a text or a number of something: a Date and an error do.
 class A { n = 1; }
 class O { f: A | undefined = new A(); }
 const o = new O(), seen: unknown[] = [];
@@ -21,6 +21,3 @@ const either: Map<number, number> | Box = seen.length > 1 ? new Map([[1, 1]]) : 
 if (either.size === 1) { either.clear(); const s: 1 = either.size; seen.push(s); }
 if (other.size === 1) { other.clear(); const s: 1 = other.size; seen.push(s); }
 console.log(seen);
-// (of a spread nobody knows how many there are)
-function dates(xs: any[]): void { o.f = new A(); if (o.f) { new (Date as any)(...xs); const a: A = o.f; seen.push(a); } }
-dates([bad]);

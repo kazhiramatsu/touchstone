@@ -255,7 +255,7 @@
  "`|=` through a cast is not asked of what it stores": "rules/numbers_that_are_no_whole_ones.ts",
  "`~` of a bigint is a number": "rules/bigints.ts",
  "`~` of an object is no bigint": "rules/bits_of_what_gives_a_bigint.ts",
- "a Date of what a spread gives runs nothing": "rules/run_by_the_library_in_between.ts",
+ "a Date of what a spread gives runs nothing": "rules/dates_of_what_a_spread_gives.ts",
  "a Map that is cleared beside a method of the program's keeps its size": "rules/run_by_the_library_in_between.ts",
  "a RegExp call without new is treated as fresh": "rules/regexp_results_open.ts",
  "a SuppressedError has its two errors the wrong way round": "rules/stacks_that_dispose.ts",
