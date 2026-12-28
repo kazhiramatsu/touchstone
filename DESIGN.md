@@ -2021,6 +2021,12 @@ less precise shows there.
 | `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.` | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
+| `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it |
+
+`tests/callers.ts` (2026-12-28) takes programs that are there already: the fixtures that are judged as libraries, or any files that are named. It
+was held to an earlier version first, in which it found eleven functions that were wrongly said never to be called. In the present one it found no
+wrong premise, but two reasons for which a library had no answer at all: a name with half a character in it, and a module that exports nothing
+that can be called.
 
 They found four wrong answers: what strangers store in tuples and under index signatures, the tuples without their elements and the
 texts for index signatures (above), and two faults of the rewriting while it was being written. A fifth, the assignments in

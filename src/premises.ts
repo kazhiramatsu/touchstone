@@ -56,7 +56,7 @@ function hands(i: Instr): { self?: number; given: readonly number[] } | undefine
 }
 
 /** What the program calls the function: by its own name, or that of the variable or the property that it is written for. */
-function nameOf(n: ts.Node, name: string): { name: string; at: ts.Node } {
+export function nameOf(n: ts.Node, name: string): { name: string; at: ts.Node } {
   const own = ts.getNameOfDeclaration(n as ts.Declaration);
   if (own && own.parent === n) return { name, at: own };
   let up = n.parent;

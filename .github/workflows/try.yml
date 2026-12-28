@@ -29,7 +29,7 @@ jobs:
           - { name: new faults in the checker (3), run: "python3 tests/mutants.py -j4 --shard 3/4 --since origin/general" }
           - { name: new faults in the checker (4), run: "python3 tests/mutants.py -j4 --shard 4/4 --since origin/general" }
           - { name: new faults in the kernel, run: "python3 kernel/tests/mutants.py -j4 --since origin/general" }
-          - { name: random programs, run: "node tests/fuzz.ts 100 $SEED && node tests/theirs.ts $SEED 60 && node tests/properties.ts 15 $SEED 150" }
+          - { name: random programs, run: "node tests/fuzz.ts 100 $SEED && node tests/theirs.ts $SEED 60 && node tests/callers.ts --seed=$SEED && node tests/properties.ts 15 $SEED 150" }
           - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
     name: ${{ matrix.name }}
     steps:

@@ -2660,6 +2660,8 @@ MUTANTS = [
     ('a path of modules begins with the types of its name alone and is a value', U, '[x, ...along(n.expression)].some(typeOnly)', '[x, ...along(n.expression).slice(0, 1)].some(typeOnly)'),
     ('a path of modules is another use of the module than `ns.x`', U, '        while (spaceAt(whole)) whole = whole.parent;\n', ''),
     ('a path that ends at a module is no value', U, '        if (!x || !called(x)) return !(typeOnly', '        if (whole === n.parent && (!x || !called(x))) return !(typeOnly'),
+    ('a name that a type does not tell of is not spelled as the kernel does', L, ' : t[0] === "unsaid" ? ["assume", i[1], i[2], ["unsaid", spell(t[1])], i[4]] : i; }', ' : i; }'),
+    ('where callers can call nothing nobody has said so', L, '      this.writing(0, () => this.emit(["undef", q], this.file));\n', ''),
 ]
 
 
