@@ -48,7 +48,7 @@ choice costs an answer and never makes a wrong one. ("Calls told apart" below ha
 
 **The rules are written, and the kernel proved, in Lean 4.** `Rules.lean` is what a person has to agree with: one rule
 for each thing a program can do with a value. `Sound.lean` proves that a certificate the kernel accepts holds everything
-the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 369 faults into the kernel,
+the rules allow and that nothing without a rule can happen. `kernel/tests/mutants.py` puts 431 faults into the kernel,
 four of them made by hand in the prototype: none can be proved. A Lean proof for each program instead would be a term as
 large as the program; one theorem about the kernel covers them all.
 
@@ -2005,8 +2005,17 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     own there, after that variable. So `if (table[k] === undefined) table[k] = 1; return table[k];` is proved. A store under any name may be one under
     this one (`matchName`), and so may an accessor of any class; an object as `k` may say another name each time, so what it is of is read anew.
     An element that is stored under a number, and a property that is stored under a name, leave it if what they are stored in is not `x` (`sameArray`).
-    What is stored under a text has any name and ends it, whatever it is stored in. Nothing is known where more than instances of classes may have an
-    accessor (`looseAccessors`), and nothing of `x[k].a` beyond the value that `x[k]` had. `ofKeys` in `tests/narrowed.ts` holds it to random functions.
+    Nothing is known where more than instances of classes may have an accessor (`looseAccessors`), and nothing of `x[k].a` beyond the value that `x[k]` had. `ofKeys` in `tests/narrowed.ts` holds it to random functions.
+  - What is stored two names deep is known as well (since 2026-12-29, `followedBase`): after `x.a.k = v`, `x.a.k` is v until something may have
+    changed the one or the other, and where `x.a` may have become another thing before the store was done it is whatever that has (`storedThere`).
+    So `if (!Array.isArray(this.lists[k])) this.lists[k] = []; this.lists[k].push(v);` is proved. Three names deep nothing is followed.
+  - What is stored under a text may have any name (`Effect.texts`), and changes what it is stored in, and what has that for a prototype. Until
+    2026-12-29 it ended all that was known of any property and of any array's length, so a class that keeps a table (`this.seen[k] = 1`) had
+    nothing proved behind a store into it. Now it ends what is known of the things that it may be stored in, which the prover knows (`sameArray`), as long
+    as nothing gets another prototype (`linksStay`); where something may, it still ends everything. An object or an array that is written out and an
+    instance of a class are told apart there, which the kernel's rule for `same` had not done (`toldApart`). It runs an accessor where that has one.
+  - Of what has gone out to code from outside it is said that this may have put something under any name (`GONE`). What the program itself puts
+    under a text is there, too, and was taken for the same: now something from outside has to stand there.
   - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
     `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
     nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.

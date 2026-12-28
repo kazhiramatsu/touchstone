@@ -571,19 +571,17 @@ theorem mayEq_names {a b : AVal} {v w : Value} {t : Bool} (ha : Names c a v) (hb
         | (simp_all [Cert.name, AVal.mayEq, Value.mayEq]; done)
 
 theorem maySame_names {a b : AVal} {v w : Value} {t : Bool} (ha : Names c a v) (hb : Names c b w)
-    (h : v.mayEq w t = true) (hs : t = true → v.sort.isLiteral = true → w.sort.isLiteral = true → v = w) : a.maySame b t = true := by
+    (h : v.mayEq w t = true) (hs : t = true → v.sort.toldApart w.sort = true → v = w) : a.maySame b t = true := by
   simp only [AVal.maySame, mayEq_names ha hb h, Bool.true_and]
   cases t with
   | false => rfl
   | true =>
-    by_cases hv : v.sort.isLiteral = true
-    · by_cases hw : w.sort.isLiteral = true
-      · have he := hs rfl hv hw
-        subst he
-        have np : ∀ q, v ≠ .prim q := fun q e => by subst e; simp [Value.sort, VSort.isLiteral] at hv
-        simp [ha.name np, hb.name np]
-      · simp [hb.sort, hw]
-    · simp [ha.sort, hv]
+    by_cases hv : v.sort.toldApart w.sort = true
+    · have he := hs rfl hv
+      subst he
+      have np : ∀ q, v ≠ .prim q := fun q e => by subst e; simp [Value.sort, VSort.toldApart, VSort.isMade, VSort.isLiteral] at hv
+      simp [ha.name np, hb.name np]
+    · simp [ha.sort, hb.sort, hv]
 
 theorem mayTruthy_names {a : AVal} {v : Value} {t : Bool} (ha : Names c a v) (h : v.mayTruthy t = true) :
     a.mayTruthy t = true := by

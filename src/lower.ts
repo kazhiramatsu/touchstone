@@ -167,6 +167,8 @@ interface FlowGuard {
   readonly says: number | undefined;
   readonly from: number;
   readonly propNode?: ts.Node;
+  /** What stood there as it was asked, of a property of a property. */
+  readonly stood?: () => number;
 }
 /** A single reaching value leaf (possibly lazily narrowed by `guards`). */
 interface FlowLeaf {
@@ -210,7 +212,7 @@ interface AccessorPurity {
 }
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
  *  instead, which gives it at `to`. `kept`: the variable that is read, or whose property it is, where another function may assign it. */
-interface Again { fn: number; at: ts.Node; names: readonly string[]; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
+interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -239,16 +241,17 @@ type Guard = () => number;
 /** What an instruction may do to a property of something that is there already: `any` thing, a store under one of `names`
  *  (`INDEX`: of an element), what the functions do that it `calls`, where something stands at a guard, any thing again, and
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`); and any thing where
- *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. */
+ *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. Where something stands at `texts`, a store into one of
+ *  `elems` under a name that a text spells: any. */
 interface LookedAt { q: number; read: boolean }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
 interface FreshInfo { fresh: boolean; allocs: ReadonlySet<Instr | "SELF">; guards: readonly Guard[] }
-interface Effect { node: ts.Node; any: boolean; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
+interface Effect { node: ts.Node; any: boolean; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
 /** The arrays that something is put into, taken out of, or cut: the functions where that is done, and the places that they stand at. */
 type Touched = readonly { fn: number; q: number }[];
-interface Summary { any: boolean; elems?: Touched | undefined; names: string[]; guardedNames: { name: string; guard: Guard }[]; writes: WriteSite[]; guards: Guard[] }
+interface Summary { any: boolean; elems?: Touched | undefined; names: string[]; guardedNames: { name: string; guard: Guard }[]; writes: WriteSite[]; guards: Guard[]; texts: Guard[] }
 /** What the library runs of the program's though there is no code that nobody knows: where it makes a text of what is `stored` into
  *  one of its things (`url.hash = x`), and where that is `asked` for something and asks itself for something else, which has got an
  *  accessor (`re.flags` for `re.global`). There is hardly ever such a thing: one place has all of each, whoever it is that does it. */
@@ -269,8 +272,8 @@ const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
  *  that only the library can see in it (as an array has its length, and a map what it holds) and that a rule asks for. */
 const UNREAD: ReadonlySet<string> = new Set(["String", "node:events.EventEmitter"]);
-/** No program has this one, and what code from outside has got hold of may have something under it, as under any: an accessor, too.
- *  (Not starting with U+E001 so `arrayKeeps` lets `putNamed` populate it on escaped arrays, while containing U+E001 so no program can write it.) */
+/** No program has this name: what code from outside has got hold of has something from outside there, as under any, and nothing else has but
+ *  what the program puts under a text. (It does not begin with U+E001: an array would not take it (`arrayKeeps`).) */
 const GONE = " \ue001gone";
 /** What the instruction looks into, or changes: where that comes from outside, code from there may run, or a proxy's trap. (Of what
  *  it calls nobody knows anything in any case. `made`: it is part of a literal or of a class, and what is made there has nothing
@@ -985,8 +988,9 @@ class Lowering {
   /** Has a constructor been looked at that calls methods of what it makes? */
   private usesMethods = false;
   private readonly internalProtoGets = new Set<number>();
-  private protoSafeCache: boolean | undefined;
+  private linksStayCache: boolean | undefined;
   private protoIdxPlace: number | undefined;
+  private stackGivenAt: number | null | undefined;
   private readonly protoGuardFn: Guard = () => this.protoIndexedGuard();
   private wildOnes: Set<number> | undefined;
   /** The methods of the program's classes by their names. */
@@ -1928,6 +1932,16 @@ class Lowering {
       this.writing(0, () => this.emit(["undef", q], this.file));
     }
     return this.callableAt;
+  }
+  /** All that is given the stack of an error. */
+  private get stackGiven(): number | null {
+    if (this.stackGivenAt !== undefined) return this.stackGivenAt;
+    this.stackGivenAt = null;
+    for (const [f, { code }] of this.fns.entries()) for (const i of [...code]) if (i[0] === "define" && i[2] === "stack") {
+      const q = this.stackGivenAt ??= this.place("", "value", this.file, undefined, 0);
+      this.writing(f, () => this.emit(["copy", q, i[1]], this.file));
+    }
+    return this.stackGivenAt;
   }
   /** All that whoever calls the module has got hold of. */
   private get handedBack(): number { return this.handedBackAt ??= this.place("", "value", this.file, undefined, 0); }
@@ -4074,9 +4088,8 @@ class Lowering {
   }
   /** The place for the property in this function. (Each test reads it there anew.) */
   private path(b: number, name: string, e: ts.Expression): number {
-    const key = this.pathKey(b, name), from = this.asking ? b : this.read(b, e);
-    let q = this.paths.get(key);
-    if (q === undefined) { const up = this.pathOf.get(b); this.paths.set(key, q = this.temp(e)); this.pathOf.set(q, { base: up?.base ?? b, names: [...up?.names ?? [], name] }); this.partOfPlace.set(q, [b, name]); }
+    const from = this.asking ? b : this.read(b, e);
+    const q = this.ensurePropPath(b, name, e);
     this.lastPathNode.set(q, e);
     if (!this.pathsRead.has(`${q} ${from}`)) { this.pathsRead.add(`${q} ${from}`); this.emit(this.variablesBy.has(name) ? ["copy", q, this.got(from, name, e)] : ["get", q, from, name], e); }
     return q;
@@ -4445,13 +4458,17 @@ class Lowering {
   /** What stands at `q` and code from outside may have got hold of. (By `has` any function would have the name, and any class: there it is
    *  read, for a class has what those above it have.) */
   private goneOut(q: number, to: number, e: ts.Node): number {
-    const [rest, code, put, some] = [this.temp(e), this.temp(e), this.temp(e), this.temp(e)];
+    const [rest, named, code] = [this.temp(e), this.temp(e), this.temp(e)];
     this.emit(["assume", rest, q, ["typeof", "function"], false], e);
-    this.emit(["assume", to, rest, ["has", GONE], true], e);
+    this.emit(["assume", named, rest, ["has", GONE], true], e);
     this.emit(["assume", code, q, ["typeof", "function"], true], e);
-    this.write(["get", put, code, GONE], e);
-    this.emit(["assume", some, put, ["typeof", "undefined"], false], e);
-    this.emit(["assume", to, code, ["there", some], true], e);
+    for (const x of [named, code]) {
+      const [put, given, some] = [this.temp(e), this.temp(e), this.temp(e)];
+      this.write(["get", put, x, GONE], e);
+      this.emit(["assume", given, put, ["made", "outside"], true], e);
+      this.emit(["assume", some, given, ["made", "typed"], false], e);
+      this.emit(["assume", to, x, ["there", some], true], e);
+    }
     return to;
   }
   /** Those of what stands at the place whose property may be another each time that it is read: what comes from outside, the
@@ -5022,7 +5039,7 @@ class Lowering {
         const d = this.temp(at), by = this.flowToRefined(q, fe, at);
         this.emit(["copy", d, by.copy], at);
         const part = this.partOfPlace.get(q)!;
-        const baseRead = this.read(part[0], at);
+        const baseRead = this.standsNow(part[0], at);
         this.againAt(q, at, by, d, this.gotOf(d, this.unsteady(baseRead, part[1], at, true, by.fromStore === true), baseRead, part[1], at), baseRead, true);
         return d;
       }
@@ -5044,7 +5061,7 @@ class Lowering {
   }
   private keptSince(q: number, refined: Refined, to: number, at: ts.Node): void {
     this.kept.add(q);
-    this.again.push({ fn: this.fn, at, names: [], kept: keptName(q), refined, to, raw: (to) => ["copy", to, q] });
+    this.again.push({ fn: this.fn, at, base: q, names: [], kept: keptName(q), refined, to, raw: (to) => ["copy", to, q] });
   }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
   private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number, allowPureGetter = false): void {
@@ -5061,7 +5078,7 @@ class Lowering {
         const info = this.accessorPurity(pathNames[0]!);
         if (info.pureIds.length > 0 && (info.pureReadNames.length > 0 || (refined.fromStore === true && info.hasRoundTripHelper))) {
           this.again.push({
-            fn: this.fn, at, names: pathNames, ...kept, refined, to, of, raw,
+            fn: this.fn, at, base, names: pathNames, ...kept, refined, to, of, raw,
             getterDeps: { name: pathNames[0]!, classes: info.pureIds, names: info.pureReadNames, needsProtoSafe: refined.fromStore === true && info.hasRoundTripHelper },
           });
           return;
@@ -5069,12 +5086,12 @@ class Lowering {
       } else {
         const extra = [...new Set(pathNames.flatMap((n) => this.accessorPurity(n).pureReadNames))];
         if (extra.length > 0) {
-          this.again.push({ fn: this.fn, at, names: [...new Set([...pathNames, ...extra])], ...kept, refined, to, raw });
+          this.again.push({ fn: this.fn, at, base, names: [...new Set([...pathNames, ...extra])], ...kept, refined, to, raw });
           return;
         }
       }
     }
-    this.again.push({ fn: this.fn, at, names: pathNames, ...kept, refined, to, ...(of !== undefined ? { of } : {}), raw });
+    this.again.push({ fn: this.fn, at, base, names: pathNames, ...kept, refined, to, ...(of !== undefined ? { of } : {}), raw });
   }
 
   // ----- unified flow-sensitive reaching-values analysis -----
@@ -5113,23 +5130,24 @@ class Lowering {
     if (this.pathOf.has(b)) return false;
     return b === this.self || this.isFlowLocal(b) || this.assignments(b).length === 0 || this.isKept(b);
   }
-  /** True when `q` is a canonical 1-level property path whose base is flow-tracked. */
+  /** Is it the property of a variable that is followed, or a property of that (`b.k`, `b.k.l`)? */
   private isFlowProp(q: number): boolean {
     const p = this.pathOf.get(q);
-    return p !== undefined && p.names.length === 1 && this.isFlowPropBase(p.base);
+    return p !== undefined && p.names.length <= 2 && this.isFlowPropBase(p.base);
   }
   /** True when a strict-mode store `b.k = rhs` at `node` guarantees reading `b.k` returns `rhs` (until another mutation). */
   private canStoreNarrowProp(k: string, node: ts.Node): boolean {
     return this.isStrictScope(node) && k !== "length";
   }
-  /** Returns or creates the canonical path place for 1-level property `b.k` without emitting a read. */
+  /** The place for the property `b.k` in this function, with no reading of it. */
   private ensurePropPath(b: number, k: string, node: ts.Node): number {
     const pKey = this.pathKey(b, k);
     let q = this.paths.get(pKey);
     if (q === undefined) {
+      const up = this.pathOf.get(b);
       q = this.temp(node);
       this.paths.set(pKey, q);
-      this.pathOf.set(q, { base: b, names: [k] });
+      this.pathOf.set(q, { base: up?.base ?? b, names: [...up?.names ?? [], k] });
       this.partOfPlace.set(q, [b, k]);
     }
     return q;
@@ -5217,7 +5235,8 @@ class Lowering {
     }
     const g = fe.guards.at(-1)!, n = g.tests[0] ?? at;
     let cur: number;
-    if (fe.parent) {
+    if (g.stood) cur = g.stood();
+    else if (fe.parent) {
       cur = this.materializeFlow(q, fe.parent, n);
       if (isProp) {
         const part = this.partOfPlace.get(q)!;
@@ -5286,13 +5305,25 @@ class Lowering {
     else if (this.isKept(q)) this.flow.set(q, { kind: "leaf", base: v, baseFrom: at.end, baseOrigins: [at], guards: [], fromStore: true, place: v });
     this.recordFlowThrow();
   }
+  /** The object that the expression names, where what is stored in it is followed: a variable, or the property of one. */
+  private followedBase(e: ts.Expression): { b: number; epoch: number } | undefined {
+    let b = this.plainPlace(e);
+    if (b === undefined) {
+      const of = this.partOf(this.nonNullUnwrap(e)), up = of && this.plainPlace(of.object);
+      if (up !== undefined && !isBy(of!.name) && this.isFlowPropBase(up)) b = this.ensurePropPath(up, of!.name, e);
+    }
+    return b === undefined ? undefined : { b, epoch: this.flowEpoch.get(this.pathOf.get(b)?.base ?? b) ?? 0 };
+  }
   /** Records a direct store `b.k = v` in `this.flow` when narrowing is safe (unsafe stores are invalidated by `settle()`). */
-  private flowWriteProp(b: number, k: string, v: number, targetNode: ts.Expression, assignNode: ts.Node, baseEpoch: number): void {
+  private flowWriteProp({ b, epoch }: { b: number; epoch: number }, k: string, v: number, targetNode: ts.PropertyAccessExpression | ts.ElementAccessExpression, assignNode: ts.Node): void {
     if (!this.flow) return;
     this.recordFlowThrow();
-    if (this.isFlowPropBase(b) && !this.isKept(b) && (this.flowEpoch.get(b) ?? 0) === baseEpoch && this.canStoreNarrowProp(k, targetNode)) {
-      const q = this.paths.get(this.pathKey(b, k)) ?? this.ensurePropPath(b, k, targetNode);
-      const baseRef = this.flow.get(b);
+    const up = this.pathOf.get(b), root = up?.base ?? b, q = this.ensurePropPath(b, k, targetNode);
+    // (what was known of its properties was so of another thing)
+    for (const p of [...this.flow.keys()]) if (this.partOfPlace.get(p)?.[0] === q) this.flow.delete(p);
+    if (this.isFlowPropBase(root) && !this.isKept(root) && (this.flowEpoch.get(root) ?? 0) === epoch && this.canStoreNarrowProp(k, targetNode) && (!up || this.isFlowUsedAfter(q, assignNode))) {
+      if (up) v = this.storedThere(b, k, v, targetNode, assignNode);
+      const baseRef = this.flow.get(root);
       this.flow.set(q, {
         kind: "leaf", base: v, ...(baseRef ? { baseRef } : {}),
         baseFrom: assignNode.end, baseOrigins: [assignNode],
@@ -5300,6 +5331,14 @@ class Lowering {
       });
     }
     this.recordFlowThrow();
+  }
+  /** What `x.a.k` is after `x.a.k = v`: v, or, where `x.a` may have become another thing before that is stored, whatever it has. */
+  private storedThere(b: number, k: string, v: number, target: ts.PropertyAccessExpression | ts.ElementAccessExpression, at: ts.Node): number {
+    const d = this.temp(at), [x, a] = this.partOfPlace.get(b)!, of = this.read(x, at), has = this.got(this.got(of, a, at), k, at);
+    this.emit(["copy", d, v], at);
+    const since = { from: target.expression.end, tests: [target.expression] };
+    this.againAt(b, at, { place: b, copy: v, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, slices: [since], ...since }, d, (to) => ["copy", to, has], of);
+    return d;
   }
   private sameFlowRoot(a: FlowLeaf, b: FlowLeaf): boolean {
     return a.base === b.base && a.baseEntry === b.baseEntry && a.baseRef === b.baseRef &&
@@ -5473,10 +5512,20 @@ class Lowering {
       const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
       const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
       const propNode = rawProp && rawProp.end <= since ? rawProp : undefined;
-      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}) };
+      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}), ...(isProp && this.pathOf.get(q)!.names.length > 1 ? { stood: this.stoodThere(q, env, propNode ?? n) } : {}) };
       out.set(q, this.addFlowGuard(q, env.get(q), env, g, isProp));
     }
     return out;
+  }
+  /** What stands at the place now, for when somebody asks. */
+  private stoodThere(q: number, env: FlowEnv, node: ts.Node): () => number {
+    const [b, k] = this.partOfPlace.get(q)!, by = this.variablesBy.get(k), then: FlowEnv = new Map();
+    for (const p of [q, b, this.pathOf.get(q)!.base, ...(by ? [this.variable(by.s)] : [])]) { const known = env.get(p); if (known) then.set(p, known); }
+    let d: number | undefined;
+    return () => {
+      if (d === undefined) { const now = this.flow; this.flow = then; d = this.standsNow(q, node); this.flow = now; }
+      return d;
+    };
   }
   /** Applies a nullish (`??` / `??=`) test on expression `e` to `env`. */
   private narrowEnvNullish(env: FlowEnv, e: ts.Expression, wantNullish: boolean, split = 0, part = 0, total = 0): FlowEnv {
@@ -6974,12 +7023,12 @@ class Lowering {
       return place;
     };
   }
-  /** Something stands there if it does at one of the two. */
-  private orGuard(g1: Guard, g2: Guard): Guard {
+  /** Something stands there if it does at one of them. */
+  private orGuard(...gs: readonly Guard[]): Guard {
     let place: number | undefined;
     return () => {
       if (place === undefined) {
-        const qs = [g1, g2].map((g) => { const q = g(), h = this.places[q]!.home; return h === 0 ? q : this.shared(h, g); });
+        const qs = gs.map((g) => { const q = g(), h = this.places[q]!.home; return h === 0 ? q : this.shared(h, g); });
         place = this.place("", "value", this.places[qs[0]!]!.node, undefined, 0);
         this.writing(0, () => { for (const q of qs) this.emit(["copy", place!, q], this.places[q]!.node); });
       }
@@ -7007,11 +7056,12 @@ class Lowering {
       this.emit(["assume", to, x, ["there", any], true], at);
     };
     // (`x[k]` may have any name, and that of a symbol, but no private one and none of a variable: these begin with a number)
-    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed)) || (!/^\ue001\d/.test(k) && names.some(isBy));
-    for (const { fn, at, names, kept, refined, to, of, raw, getterDeps } of this.again) {
+    const isSpelled = (k: string): boolean => !/^\ue001\d/.test(k);
+    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed)) || (isSpelled(k) && names.some(isBy));
+    for (const { fn, at, base, names, kept, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
-      const apart = of !== undefined && isBy(names[names.length - 1]!) && this.protoSafe();
+      const apart = of !== undefined && isBy(names[names.length - 1]!) && this.linksStay();
       const oHint = (names.length === 1 || apart) && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       let pureGuardPlace: number | undefined;
       const pureGuard: Guard | undefined = getterDeps && of !== undefined ? () => {
@@ -7032,10 +7082,17 @@ class Lowering {
         const all = this.summary(e);
         // (what is said of the property of any name is not changed by a store into something else. An element is stored in one of `elems`)
         const only = apart ? all.elems : undefined, its = (k: string): boolean => only !== undefined && (k === INDEX || isIndexed(k)) && !matchName(k, names.slice(0, -1)), same = (more: readonly Guard[] = []): void => {
+          if (!only!.length) return;
           for (const g of this.unmade.has("prototype") ? [this.sameArray(fn, at, only!, [{ base: of! }]), this.protoGuardFn] : [this.sameArray(fn, at, only!, [{ base: of! }])]) guards.add(more.reduce((g, m) => this.andGuard(m, g), g)());
         };
         if (all.any || all.names.some((k) => k === kept || matchName(k, names) && !its(k))) { changed = true; continue; }
         if (all.names.some(its)) same();
+        // (a text spells no private name. What each of the others is read of may be what is stored in)
+        if (all.texts.length && all.elems?.length !== 0 && names.some(isSpelled)) {
+          const those = names.length === 1 ? [of ?? base] : names.length === 2 && of !== undefined ? [base, of] : undefined;
+          const one = those && all.elems && this.linksStay() ? [this.sameArray(fn, at, all.elems, those.filter((_, n) => isSpelled(names[n]!)).map((base) => ({ base }))), ...(this.unmade.has("prototype") ? [this.protoGuardFn] : [])] : undefined;
+          for (const t of all.texts) if (one) for (const g of one) guards.add(this.andGuard(t, g)()); else guards.add(t());
+        }
         for (const gn of all.guardedNames) if (gn.name === kept || matchName(gn.name, names)) { if (gn.name !== kept && its(gn.name)) same([gn.guard]); else guards.add(gn.guard()); }
         for (const w of all.writes) {
           if (!matchName(w.name, names)) continue;
@@ -7074,6 +7131,7 @@ class Lowering {
           if (w.edgeGuard) guards.add(w.edgeGuard());
           else { changed = true; break; }
         }
+        if (getterDeps && pureGuard && getterDeps.names.length && all.elems?.length !== 0) for (const t of all.texts) guards.add(this.andGuard(t, pureGuard)());
         // Check pure-getter backing-field dependencies guarded by `runsAccessor(of, k, pureClasses)` (no `of` aliasing separation).
         if (!changed && getterDeps && pureGuard && getterDeps.names.length > 0) {
           if (all.names.some((k) => matchName(k, getterDeps.names))) {
@@ -7157,6 +7215,12 @@ class Lowering {
           if (g) guards.add(g()); else changed = true;
         };
         if (all.names.includes("length")) touches();
+        // (and what a text names may be the property that the array stands in)
+        if (all.texts.length && all.elems?.length !== 0) {
+          const one = all.elems && this.linksStay() ? this.sameArray(fn, at, all.elems, [...arrays.values()].flatMap((a) => (a.prop !== undefined && isSpelled(a.prop) ? [a, { base: a.base }] : [a]))) : undefined;
+          for (const t of all.texts) guards.add((one ? this.andGuard(t, one) : t)());
+          if (one && this.unmade.has("prototype")) for (const t of all.texts) guards.add(this.andGuard(t, this.protoGuardFn)());
+        }
         for (const gn of all.guardedNames) if (gn.name === "length") touches(gn.guard); else if (props.includes(gn.name)) guards.add(gn.guard());
         for (const w of all.writes) {
           if (w.name !== "length" && !props.includes(w.name)) continue;
@@ -7409,6 +7473,35 @@ class Lowering {
         return g!;
       };
     };
+    /** Where what stands at `o` runs something as it is asked for what a text names, if something stands at the guard, or is given that as `value`: what has
+     *  an accessor, and an array that is given its length. (What is from outside: `runsTheirs`.) */
+    const running = (o: number, text: Guard, value?: number): Guard => {
+      let g: number | undefined;
+      return () => {
+        if (g === undefined) {
+          const by = text();
+          this.writing(f, () => {
+            const those = this.temp(node), part = (...tests: [Test, boolean][]): void => {
+              let s = o;
+              for (const [n, [test, truth]] of tests.entries()) { const d = n === tests.length - 1 ? those : this.temp(node); this.emit(["assume", d, s, test, truth], node); s = d; }
+            };
+            if (this.accessors.size) {
+              const all = [...new Set([...this.classAccessors.values()].flat())].flatMap((c) => this.copiesOf(this.classOf.get(c)!)), own = this.temp(node);
+              if (all.length) part([["inst", this.placeOfAny(all, node)], true]);
+              this.besideAll(() => this.emit(["accessor", own, o, null, value === undefined], node));
+              part([["there", own], true]);
+            }
+            if (value !== undefined) {
+              const made = this.temp(node);
+              this.emit(["assume", made, value, object[0]![0], object[0]![1]], node);
+              part([["arr"], true], [["there", made], true]);
+            }
+            this.emit(["assume", g = this.temp(node), those, ["there", by], true], node);
+          });
+        }
+        return g!;
+      };
+    };
     /** Receiver-tracked write site for `set`, `define`, and `update`. */
     const writeSite = (target: number, name: string): WriteSite => {
       const freshInfo = this.freshPlaceInfo(f, target, !this.buildingWild);
@@ -7451,28 +7544,22 @@ class Lowering {
       case "getSuper": return this.accessors.has(i[4]) ? is({ any: true }) : undefined;
       case "index": {
         if (numbered) return is({ guards: [guard(i[2], ...(this.everywhere.size ? [] : [[["has", "toString"], true] as [Test, boolean]])), guard(i[3], ...object)] });
-        const keyObj = guard(i[3], ...object);
-        let accPlace: number | undefined;
-        const accGuard: Guard = () => {
-          if (accPlace === undefined) this.writing(f, () => {
-            let nonNum = this.temp(node);
-            this.emit(["assume", nonNum, i[3], noNumber[0], noNumber[1]], node);
-            if (!this.accessors.has("undefined")) {
-              const nonUndef = this.temp(node);
-              this.emit(["assume", nonUndef, nonNum, ["typeof", "undefined"], false], node);
-              nonNum = nonUndef;
-            }
-            this.emit(["assume", accPlace = this.temp(node), nonNum, ["there", i[2]], true], node);
-          });
-          return accPlace!;
-        };
+        const keyObj = guard(i[3], ...object), accGuard = running(i[2], guard(i[3], noNumber, ...(this.accessors.has("undefined") ? [] : [[["typeof", "undefined"], false] as [Test, boolean]])));
         let stackPlace: number | undefined;
         const stackGuard: Guard = () => {
           if (stackPlace === undefined) this.writing(f, () => {
             const k = this.temp(node), eq = this.temp(node);
             this.emit(["const", k, "str", "stack"], node);
             this.emit(["assume", eq, i[3], ["same", k], true], node);
-            this.emit(["assume", stackPlace = this.temp(node), eq, ["there", i[2]], true], node);
+            const by = (q: number): void => { this.emit(["assume", stackPlace!, eq, ["there", q], true], node); }, given = this.stackGiven;
+            stackPlace = this.temp(node);
+            if (this.relinks) by(i[2]); else {
+              // (an object or an array that the program writes out is no error, and has the stack of one only where something has given it that)
+              let s = i[2];
+              for (const test of [["made", "literal"], ["arr"]] as Test[]) { const d = this.temp(node); this.emit(["assume", d, s, test, false], node); s = d; }
+              by(s);
+              if (given !== null) { const those = this.temp(node); this.emit(["assume", those, i[2], ["same", given], true], node); by(those); }
+            }
           });
           return stackPlace!;
         };
@@ -7490,7 +7577,8 @@ class Lowering {
       case "setIndex": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
         const kg = guard(i[2], noNumber);
-        return numbered ? is({ any: true, selfSet: node }) : is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], guards: [kg, guardNums(i[1], i[3])], selfSet: node, ...(recv !== undefined ? { elemTarget: recv, keyGuard: kg } : {}) });
+        // (a text may be the name of an accessor, and an object says one when it is asked. There is no rule for `__proto__`)
+        return numbered ? is({ any: true, selfSet: node }) : is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], guards: [guard(i[2], ...object), running(i[1], kg, i[3]), guardNums(i[1], i[3])], texts: kg, selfSet: node, ...(recv !== undefined ? { elemTarget: recv, keyGuard: kg } : {}) });
       }
       case "call": {
         const args = i[4], hasMore = i[5] !== undefined;
@@ -7791,7 +7879,7 @@ class Lowering {
       const met = new Set<string>([`${rootFn}|${envKey(rootEnv)}`]), fnGuardsAdded = new Set<number>();
       const nameSet = new Set<string>(), guardedNames: { name: string; guard: Guard }[] = [];
       const { add: addWrite, all: writeMap } = this.gathering(nameSet, guardedNames);
-      const guardSet = new Set<Guard>(), touched = this.touching();
+      const guardSet = new Set<Guard>(), touched = this.touching(), texts = new Set<Guard>();
       const visitFn = (f: number, env: ReadonlyMap<number, readonly number[] | undefined>, d: number): boolean => {
         if (!fnGuardsAdded.has(f)) {
           fnGuardsAdded.add(f);
@@ -7805,6 +7893,7 @@ class Lowering {
           const { names: more } = this.accessed(eff);
           for (const k of more) nameSet.add(k);
           touched.by(eff, more, true);
+          if (eff.texts) texts.add(eff.texts);
           if (eff.paramCalls) {
             for (const idx of eff.paramCalls) {
               const bound = env.get(idx);
@@ -7832,6 +7921,7 @@ class Lowering {
               for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(egShared, gn.guard) });
               for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(egShared, w.edgeGuard) : egShared });
               for (const sg of sub.guards) guardSet.add(this.andGuard(egShared, sg));
+              for (const t of sub.texts) texts.add(this.andGuard(egShared, t));
               continue;
             }
             if (nextD > 12) return true;
@@ -7857,16 +7947,16 @@ class Lowering {
           }];
         }
       }
-      const out: Summary = isAny ? { any: true, names: [], guardedNames: [], writes: [], guards: [] } : { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards };
+      const out: Summary = isAny ? { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] } : { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: texts.size ? [this.orGuard(...texts)] : [] };
       this.fnSummaries.set(rootKey, out);
       return out;
     };
     const collectTop = (eff: Effect): Summary => {
-      if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };
+      if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] };
       const nameSet = new Set<string>(eff.names);
       const guardedNames: { name: string; guard: Guard }[] = [];
       const { add: addWrite, all: writeMap } = this.gathering(nameSet, guardedNames);
-      const guardSet = new Set<Guard>(), touched = this.touching();
+      const guardSet = new Set<Guard>(), touched = this.touching(), texts = new Set<Guard>(eff.texts ? [eff.texts] : []);
       if (eff.paramCalls?.length && eff.paramFallback) guardSet.add(eff.paramFallback);
       if (eff.writes) for (const w of eff.writes) addWrite(w);
       for (const g of eff.guards) guardSet.add(g);
@@ -7887,13 +7977,15 @@ class Lowering {
           for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(eg, gn.guard) });
           for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(eg, w.edgeGuard) : eg });
           for (const sg of sub.guards) guardSet.add(this.andGuard(eg, sg));
+          for (const t of sub.texts) texts.add(this.andGuard(eg, t));
         } else {
-          if (sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [] };
+          if (sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] };
           touched.all(sub.elems);
           for (const k of sub.names) nameSet.add(k);
           for (const gn of sub.guardedNames) guardedNames.push(gn);
           for (const w of sub.writes) addWrite(w);
           for (const sg of sub.guards) guardSet.add(sg);
+          for (const t of sub.texts) texts.add(t);
         }
       }
       const gs = [...guardSet];
@@ -7910,18 +8002,19 @@ class Lowering {
           return collapsed;
         }];
       }
-      return { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards };
+      return { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: [...texts] };
     };
     const out = collectTop(e);
     this.summaries.set(e, out);
     return out;
   }
   /** May program class prototypes be mutated, relinked, proxied, or read as values? When false, class prototype methods stay fixed. */
-  private protoSafe(): boolean {
-    if (this.protoSafeCache !== undefined) return this.protoSafeCache;
-    if (this.relinks || this.proxies || this.strangers || this.userProto || this.computedProtoMembers || this.libraryMode) return this.protoSafeCache = false;
-    for (const { code } of this.fns) for (const i of code) if (i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])) return this.protoSafeCache = false;
-    return this.protoSafeCache = true;
+  private protoSafe(): boolean { return this.linksStay() && !this.strangers && !this.libraryMode; }
+  /** Does nothing that the program makes get another prototype, or get into the hands of the program as a prototype, or stand for something else, as a
+   *  proxy does? (Code from outside is taken to give nothing another one.) */
+  private linksStay(): boolean {
+    return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers &&
+      !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));
   }
   /** Guard place inhabited if any dynamic `o[k]` ever indexes a program class (which could read `C["prototype"]` when `"prototype"` is unmade). */
   private protoIndexedGuard(): number {
@@ -8061,7 +8154,7 @@ class Lowering {
       names.push(...e.names);
       if (e.writes) for (const w of e.writes) if (!w.freshInFn || w.freshGuards?.length) names.push(w.name);
       if (e.rare) for (const w of e.rare) rare.add(w);
-      for (const cg of e.guards) gs.push(() => this.shared(g, cg));
+      for (const cg of [...e.guards, ...(e.texts ? [e.texts] : [])]) gs.push(() => this.shared(g, cg));
       if (e.theirs) gs.push(() => this.shared(g, e.theirs!));
       const nestedAny: number[] = [];
       for (const { id, calls } of e.may?.classes ?? []) {
@@ -10281,19 +10374,19 @@ class Lowering {
     if (ts.isPropertyAccessExpression(t) && name !== undefined) {
       this.take(t.name);
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`);
-      const base = this.plainPlace(t.expression), baseEpoch = base !== undefined ? (this.flowEpoch.get(base) ?? 0) : -1;
+      const base = this.followedBase(t.expression);
       const v = value();
       this.put(o, name, this.stored(t, v), t);
-      if (base !== undefined) this.flowWriteProp(base, name, v, t, assignEndOf(t), baseEpoch);
+      if (base) this.flowWriteProp(base, name, v, t, assignEndOf(t));
       return v;
     }
     if (ts.isElementAccessExpression(t)) {
       const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression);
-      const base = this.plainPlace(t.expression), baseEpoch = base !== undefined ? (this.flowEpoch.get(base) ?? 0) : -1;
+      const base = this.followedBase(t.expression);
       const v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression), by = k === undefined ? this.partOf(t)?.name : undefined;
       if (k !== undefined) {
         this.put(o, k, s, t);
-        if (base !== undefined) this.flowWriteProp(base, k, v, t, assignEndOf(t), baseEpoch);
+        if (base) this.flowWriteProp(base, k, v, t, assignEndOf(t));
       } else {
         let up: ts.Node = t;
         while (isAround(up.parent)) up = up.parent;
@@ -10319,7 +10412,7 @@ class Lowering {
         } else {
           this.emit(["setIndex", o, i, s], t);
         }
-        if (base !== undefined && by !== undefined && isBy(by)) this.flowWriteProp(base, by, v, t, assignEndOf(t), baseEpoch);
+        if (base && by !== undefined && isBy(by)) this.flowWriteProp(base, by, v, t, assignEndOf(t));
       }
       return v;
     }

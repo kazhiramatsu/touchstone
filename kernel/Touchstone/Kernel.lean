@@ -131,9 +131,9 @@ def mayEq (a b : AVal) (truth : Bool) : Bool :=
   | undef, _ | _, undef | null, _ | _, null | const _, _ | _, const _ | like _, _ | _, like _ | prim _, _ | _, prim _ => !truth
   | _, _ => true
 
-/-- May `a === b` come out as `truth`, where an object or an array that the program has made is no other one? -/
+/-- May `a === b` come out as `truth`, where an object or an array that the program has made is no other one, and no instance? -/
 def maySame (a b : AVal) (truth : Bool) : Bool :=
-  a.mayEq b truth && (!truth || !a.sort.isLiteral || !b.sort.isLiteral || decide (a = b))
+  a.mayEq b truth && (!truth || !a.sort.toldApart b.sort || decide (a = b))
 
 def mayTruthy (a : AVal) (truth : Bool) : Bool :=
   match a with
