@@ -1905,7 +1905,6 @@
  "getter unsteady skips hop fromStore setter check": "rules/pure_getters_proto.ts",
  "getter unsteady skips hop getter accessor check": "rules/pure_getters.ts",
  "getter unsteady skips hop made-outside check": "rules/pure_getters.ts",
- "getter unsteady skips invoking getter on fromStore": "rules/pure_getters.ts",
  "going through an array runs no getter": "rules/tests_beside_getters_of_arrays.ts",
  "guaranteedClass allows unexecuted class": "rules/narrowing_b2_unexecuted_class.ts",
  "guardedBy drops guards inside accessor": "rules/changed_by_a_store.ts",

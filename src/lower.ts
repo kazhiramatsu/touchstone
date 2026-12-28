@@ -4656,9 +4656,6 @@ class Lowering {
     for (const pg of info.pure) {
       if (fromStore && !pg.roundTrip) continue;
       const inst = this.runsAccessor(o, name, pg.ids, true, e);
-      // When narrowed directly from a store (without a prior read), still invoke the getter into a discarded temp
-      // so the getter's body and goals remain reachable with `this = inst`.
-      if (fromStore) this.emit(["get", this.temp(e), inst, name], e);
       const hopCache = new Map<string, number>([["", inst]]);
       const getHop = (chain: readonly string[]): number => {
         const ck = chain.join("\0");
