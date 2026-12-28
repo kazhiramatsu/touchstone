@@ -1,4 +1,4 @@
-// open: 5:17, 5:64, 5:79, 5:90, 5:97, 6:166, 6:175, 6:175, 7:105, 11:75, 14:69, 17:114, 20:131
+// open: 5:90, 6:175, 6:175, 7:105, 11:75, 14:69, 17:114, 20:131
 // An array that has been asked is cut where a function is handed over, by a key, by `defineProperty`, by `assign` and in a getter.
 class A { t = "a"; }
 const out: any[] = [];

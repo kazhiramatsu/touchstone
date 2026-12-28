@@ -1,4 +1,4 @@
-// open: 6:7, 7:7, 9:7, 12:7, 14:7, 14:14, 15:7, 15:14, 19:33, 20:7, 21:13, 21:25, 21:37, 21:50
+// open: 6:7, 7:7, 9:7, 12:7, 14:7, 14:14, 15:7, 15:14, 19:33, 20:7, 21:13, 21:25, 21:37
 // Neither the class nor a method of the original is there in the copy. Sharing and cycles remain.
 class A { a = 1; }
 class B { b = 2; }

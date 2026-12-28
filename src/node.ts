@@ -8,7 +8,7 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import { DISPOSE, type PKind } from "./ir.ts";
-import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, objectsOf, others, ownly, prim, read, refusedWhere, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
+import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, inPromise, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, objectsOf, others, ownly, prim, read, refusedWhere, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
 
 /** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
 type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
@@ -488,8 +488,7 @@ const stdioStream = (fd: "1" | "2"): Constant => (o, d) => {
 };
 
 const SHARED = ["@scriptc/threads", "garnet:shared"];
-export const nodeCalls = new Map<string, LibraryCall>([
-  ...of("node:fs", {
+const files: Record<string, LibraryCall> = {
     readFileSync: content,
     ...all(asks("undef"), "writeFileSync", "appendFileSync", "unlinkSync", "rmSync", "rmdirSync", "renameSync", "copyFileSync", "chmodSync", "closeSync", "truncateSync"),
     ...all(unless("str", "numbers"), "realpathSync", "mkdtempSync"), ...all(asks("num"), "openSync", "readSync", "writeSync"),
@@ -501,8 +500,12 @@ export const nodeCalls = new Map<string, LibraryCall>([
       return asks("undef")(o, path === undefined ? others : [path, ...others], d, []);
     },
     readdirSync: readdirSyncCall,
-    watch: watches("outside"), watchFile: watches("outside"),
-  }),
+};
+/** What stands in `node:fs/promises`, which gives a promise of what the other gives. */
+const inPromises = ["readFile", "writeFile", "appendFile", "unlink", "rm", "rmdir", "rename", "copyFile", "chmod", "truncate", "realpath", "mkdtemp", "stat", "lstat", "mkdir", "utimes", "readdir"];
+export const nodeCalls = new Map<string, LibraryCall>([
+  ...of("node:fs", { ...files, watch: watches("outside"), watchFile: watches("outside") }),
+  ...["node:fs/promises", "node:fs.promises"].flatMap((m) => of(m, { ...Object.fromEntries(inPromises.map((k) => [k, inPromise(files[`${k}Sync`]!)])), access: inPromise(asks("undef")) })),
   ...of("node:path", { ...all(asks("str"), "dirname", "basename", "extname", "join", "normalize", "resolve", "relative"), isAbsolute: asks("bool"), parse: asks("outside") }),
   ...of("node:os", {
     ...all(asks("num"), "availableParallelism", "totalmem", "freemem", "uptime"), ...all(asks("str"), "homedir", "tmpdir", "platform", "arch", "hostname", "type", "release"),
@@ -587,13 +590,14 @@ export const nodeNews = new Map<string, LibraryCall>([
 ]);
 
 const constants = (module: string, kind: Constant, ...names: string[]): [string, Constant][] => names.map((n) => [`${module}.${n}`, kind]);
+const oneOfTexts = (...all: string[]): Constant => (o, d) => { for (const x of all) o.emit(["const", d, "str", x]); };
 export const nodeConstants = new Map<string, Constant>([
   ["process", theirOwn],
   ...constants("process", "str", "execPath", "platform", "arch", "version", "title", "argv0"), ...constants("process", "num", "pid", "ppid"),
   ...constants("process", "outside", "exitCode", "env", "stdin", "versions", "release", "features"),
   ["process.stdout", stdioStream("1")], ["process.stderr", stdioStream("2")],
   ["process.argv", (o, d) => give(o, d, "texts")],
-  ...constants("node:path", "str", "sep", "delimiter"), ["node:os.EOL", "str"],
+  ["node:path.sep", oneOfTexts("/", "\\")], ["node:path.delimiter", oneOfTexts(":", ";")], ["node:os.EOL", "str"],
   ["node:worker_threads.isMainThread", "bool"], ["node:worker_threads.threadId", "num"], ...constants("node:worker_threads", "outside", "workerData", "parentPort"),
   ...SHARED.flatMap((m) => constants(m, "bool", "sharesPublishedGraphs", "sharesGraphs", "sharesPostMessage")),
 ]);

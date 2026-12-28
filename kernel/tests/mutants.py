@@ -30,7 +30,7 @@ MUTANTS = [
     ("no object that is made is the same as any", "(!truth || !a.sort.toldApart b.sort || decide (a = b))", "(!truth || !a.sort.toldApart b.sort)"),
     ("an object that is not the same is another one", "(!truth || !a.sort.toldApart b.sort || decide (a = b))", "(!a.sort.toldApart b.sort || decide (a = b))"),
     ("an instance is the same as no other of its class", "(!truth || !a.sort.toldApart b.sort || decide (a = b))", "(!truth || !(a.sort.isMade && b.sort.isMade) || decide (a = b))"),
-    ("an object is the same as no function", "(!truth || !a.sort.toldApart b.sort || decide (a = b))", "(!truth || !a.sort.isLiteral || decide (a = b))"),
+    ("an object is the same as nothing from outside", "(!truth || !a.sort.toldApart b.sort || decide (a = b))", "(!truth || !a.sort.isLiteral || decide (a = b))"),
     ("a construct without a rule is passed over", "  | .norule _ => false", "  | .norule _ => true"),
     ("a missing argument is forgotten", "    | (q, none) => (c.seen p y q).contains .undef) &&", "    | (q, none) => true || (c.seen p y q).contains .undef) &&"),
     ("a call's `this` is forgotten", ' && decide (e < y) && sub S (c.seen p y fn.self) &&', ' && decide (e < y) &&'),

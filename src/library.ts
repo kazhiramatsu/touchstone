@@ -594,6 +594,14 @@ export function promised(o: Out): Settled {
   o.emit(["new", p, o.classOf(PROMISE), []]);
   return { p, resolve: read(o, p, RESOLVE), reject: read(o, p, REJECT) };
 }
+/** What gives a promise of what the other gives. (It may be rejected, with what every `catch` may get from the library.) */
+export const inPromise = (call: LibraryCall): LibraryCall => (o, args, d, ...rest) => {
+  const x = o.temp(), { p } = promised(o);
+  if (!call(o, args, x, ...rest)) return false;
+  o.emit(["set", p, VALUES, x]);
+  o.emit(["copy", d, p]);
+  return true;
+};
 /** `resolve(v)` of the promise `p`: v itself, unless it is a thenable, whose `then` is called later with the functions of
  *  `p` (a promise of the library's is one); where its `then` is no function, it is v again. What comes from outside may be a
  *  promise of the library's, which gives what comes from outside. */
@@ -612,6 +620,12 @@ export function settle(o: Out, { p, resolve, reject }: Settled, given: number): 
     o.emit(["callm", o.temp(), apart.proxies, "then", [resolve, reject]]);
     given = apart.others;
   }
+  // (an array of numbers keeps nothing else, and has no `then`)
+  const numbers = o.temp(), others = o.temp();
+  o.emit(["assume", numbers, given, ["made", "numbers"], true]);
+  o.emit(["assume", others, given, ["made", "numbers"], false]);
+  o.emit(["set", p, VALUES, numbers]);
+  given = others;
   const v = o.temp(), typed = o.temp(), later = o.temp(), itself = o.temp();
   o.emit(["assume", v, given, ["made", "typed"], false]);
   o.emit(["assume", typed, given, ["made", "typed"], true]);
@@ -621,7 +635,7 @@ export function settle(o: Out, { p, resolve, reject }: Settled, given: number): 
   o.emit(["set", p, VALUES, read(o, later, VALUES)]);
   o.emit(["assume", outside, v, ["made", "outside"], true]);
   o.emit(["set", p, VALUES, outside]);
-  // (no function of Node's that gives a promise has a rule yet)
+  // (a function of Node's without a rule may give a promise)
   const some = o.temp();
   o.emit(["assume", some, foreign(o), ["there", outside], true]);
   o.emit(["set", p, VALUES, some]);
@@ -2863,7 +2877,21 @@ const inPlace = new Set(["reverse", "sort", "fill", "copyWithin"]);
 const deleting = new Set(["pop", "shift", "unshift", "splice", "reverse", "sort", "copyWithin"]);
 for (const [k, method] of arrayCalls) {
   if (k === "toString" || method === sameArray || method === asksKey || method === saysYesOrNo) continue;
-  borrow("Array", k, (o, v, args, d) => {
+  borrow("Array", k, (o, all, given, d) => {
+    // (for an array it does what it does as the array's own, whatever that has under the name itself)
+    const [list, r, v] = [o.temp(), o.temp(), o.temp()], args = given.map((x) => where(o, x, v));
+    for (const m of ["outside", "numbers"] as const) {
+      const of = o.temp();
+      o.emit(["assume", of, all, ["made", m], true]);
+      o.emit(["copy", v, of]);
+    }
+    const own = o.temp(), plain = o.temp();
+    o.emit(["assume", own, all, ["made", "outside"], false]);
+    o.emit(["assume", plain, own, ["made", "numbers"], false]);
+    o.emit(["assume", list, plain, ["arr"], true]);
+    o.emit(["assume", v, plain, ["arr"], false]);
+    method({ ...o, receiver: list }, list, given.map((x) => where(o, x, list)), r);
+    o.emit(["copy", d, where(o, r, list)]);
     const self = boxed(o, v);
     if (species.has(k)) {
       const arrays = o.temp();

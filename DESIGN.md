@@ -2016,6 +2016,21 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     instance of a class are told apart there, which the kernel's rule for `same` had not done (`toldApart`). It runs an accessor where that has one.
   - Of what has gone out to code from outside it is said that this may have put something under any name (`GONE`). What the program itself puts
     under a text is there, too, and was taken for the same: now something from outside has to stand there.
+  - Where a thing has been asked for a property by its name it is there (since 2026-12-29, `askedFor`, `isThere`): by `Object.hasOwn(x, k)`,
+    `x.hasOwnProperty(k)`, `Object.prototype.hasOwnProperty.call(x, k)` and `k in x`. What `x[k]` gives is then something that the x keeps itself, and
+    undefined only where that is kept there; of `k in x` it may as well be what stands above, `toString` among it. So
+    `if (Object.hasOwn(this.rows, k)) return this.rows[k]!` is proved. This is so of an object that a literal makes; of anything else, and where a
+    method `hasOwnProperty` of its own may have answered, it is what the read gives. Nothing gets another prototype there (`linksStay`). A
+    literal and a function are told apart by the kernel's rule for `same` as well now. A Map's `has` says nothing yet of its `get`. `ofOwned` in
+    `tests/narrowed.ts` holds it to random functions.
+  - A constant that has got a function of the library's is another name of it (`takenAs`): `const { hasOwn } = Object`,
+    `const slice = Array.prototype.slice`, `const { log } = console`. A pattern took only the functions of a list before (`TAKEN`), and
+    asked for all that the library's object has, and what a constant had got was called as a function that nobody knows. Now each name stands for
+    its path (`takenApart`). What changes something of everything, `Object.setPrototypeOf` and
+    the like, is looked for by its own path only, and has no rule under another name (`mayBeTaken`).
+  - A method that an array borrows, `xs.push.apply(xs, ys)` or `Array.prototype.slice.call(xs, 1)`, does what it does as the array's own. Until
+    then it went by the index, and might have put anything anywhere in it. For everything else it does so still, `arguments` among it.
+  - What `node:fs/promises` gives is a promise of what the function of `node:fs` that waits gives (`inPromise`).
   - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
     `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
     nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.

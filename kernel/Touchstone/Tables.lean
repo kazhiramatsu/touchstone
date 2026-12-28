@@ -60,8 +60,8 @@ def isLiteral : VSort → Bool
   | .obj _ | .arr _ _ => true
   | _ => false
 
-/-- An object or an array that the program makes, or an instance: none of the one kind is one of the other. -/
-def isMade (s : VSort) : Bool := s.isLiteral || match s with | .inst _ => true | _ => false
+/-- An object or an array that the program makes, an instance, a class or a function: none of the one kind is one of the other. -/
+def isMade (s : VSort) : Bool := s.isLiteral || match s with | .inst _ | .cls _ | .fn _ => true | _ => false
 
 /-- Of two things of these sorts, is it known by what made them whether they are one? (Two instances are not told apart.) -/
 def toldApart (s t : VSort) : Bool := s.isLiteral && t.isMade || s.isMade && t.isLiteral

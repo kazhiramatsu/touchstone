@@ -695,9 +695,12 @@ function makerOfLiteral(e: ts.PropertyAccessExpression): string | undefined {
   return e.name.text !== "constructor" ? undefined : ts.isArrayLiteralExpression(o) && o.elements.length === 0 ? "Array" : ts.isObjectLiteralExpression(o) && o.properties.length === 0 ? "Object" :
     ts.isStringLiteralLike(o) ? "String" : ts.isNumericLiteral(o) ? "Number" : undefined;
 }
+/** May the program have it by a name that it gives itself? Of those that change what is known of everything (`Object.setPrototypeOf`) it is asked by their
+ *  path where they are. */
+const mayBeTaken = (path: string): boolean => TAKEN.test(path) || borrowed.has(path) || !/^(Object|Reflect|Function|Symbol|Proxy|Error|Promise|globalThis)\b|\.prototype\b/.test(path);
 /** `Symbol.species` as the name of a member of a literal, or as that whose descriptor is asked for. The library asks the constructor of an array, a
  *  promise, a buffer or a pattern for it, and those have the library's own, or there is no rule: there it is a symbol like any other. */
-const isSpecies = (path: string | undefined, e: ts.Expression): boolean => path === "Symbol.species" &&
+const isSpecies = (path: string | undefined, e: ts.Node): boolean => path === "Symbol.species" &&
   (ts.isComputedPropertyName(e.parent) ? ts.isObjectLiteralExpression(e.parent.parent.parent) : ts.isCallExpression(e.parent) && e.parent.arguments[1] === e && /\bgetOwnPropertyDescriptor$/.test(e.parent.expression.getText()));
 const classDef = (name: string): LibraryClass | undefined => libraryClasses.get(name) ?? nodeClasses.get(name);
 const isKnownClass = (name: string | undefined): boolean => name !== undefined && (libraryClasses.has(name) || nodeClasses.has(name));
@@ -2580,7 +2583,7 @@ class Lowering {
   });
   private lostAt: number | undefined;
   /** What is known of `k in o` for some k. */
-  private readonly askedIn = new Map<ts.BinaryExpression, readonly { text: number; has: number; lacks: number }[]>();
+  private readonly askedIn = new Map<ts.Expression, readonly { text: number; has: number; lacks: number }[]>();
   /** The functions of the library's that do with a proxy what the language says. */
   private readonly asksProxies = new Set<number>();
   /** The getter of a proxy under the name, which the kernel asks where it is to say whether something keeps to a type. */
@@ -3120,13 +3123,29 @@ class Lowering {
   /** The same with the members that are named behind it: `Math.max`, `process.stdout.write`. */
   private libraryPath(e: ts.Expression): string | undefined {
     e = inParens(e);
-    const own = this.libraryName(e);
+    const own = this.libraryName(e) ?? (ts.isIdentifier(e) ? this.takenAs(e) : undefined);
     if (own !== undefined || !ts.isPropertyAccessExpression(e)) return own;
     // (what the program has put there itself is none of the library's)
     if (this.everywhere.has(e.name.text)) return undefined;
     const of = this.libraryPath(e.expression);
     return of ? `${of}.${e.name.text}` : makerOfLiteral(e);
   }
+  /** The path of the function that a constant is another name of: `const { hasOwn } = Object`, `const slice = Array.prototype.slice`. (It is called without
+   *  the `this` that it is called with by its path. Of those here the ones that ask for it throw then.) */
+  private takenAs(e: ts.Identifier): string | undefined {
+    const s = this.symbol(e), d = s?.declarations?.length === 1 ? s.declarations[0]! : undefined;
+    if (!d || !(ts.isVariableDeclaration(d) || ts.isBindingElement(d)) || d.getSourceFile() !== this.file) return undefined;
+    if (!this.takenBy.has(d)) {
+      this.takenBy.set(d, undefined);                                            // (`const a = a.b;`)
+      const of = ts.isVariableDeclaration(d) ? d : d.parent.parent, k = ts.isBindingElement(d) ? d.propertyName ?? d.name : undefined;
+      if (ts.isVariableDeclaration(of) && of.initializer && ts.getCombinedNodeFlags(of) & ts.NodeFlags.Const && !ambient(of) && !exportedFrom(d) && !(ts.isBindingElement(d) && (d.initializer || !this.takenApart(of)))) {
+        const from = this.libraryPath(of.initializer), path = k ? `${from}.${(k as ts.Identifier).text}` : from;
+        if (path !== undefined && (path === "process.env" || mayBeTaken(path) && /(^|\.)[a-z]\w*$/.test(path) && kindThere(path) === "function")) this.takenBy.set(d, path);
+      }
+    }
+    return this.takenBy.get(d);
+  }
+  private readonly takenBy = new Map<ts.Declaration, string | undefined>();
   /** A constant initialized with the library's object. Only a single declaration and the initializer
    *  itself count. The type of a receiver tells us nothing about whose method is called. (`Promise` is a class, whose functions
    *  make what their `this` is: called through the constant, that is the library's class itself.) */
@@ -3206,7 +3225,7 @@ class Lowering {
     const call = /Array\.(from|of)$|^Promise\./.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
     if (!entry && !call) return undefined;
     return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
-      const [args, more] = this.oneByOne([[], fn.rest!], this.file);
+      const [args, more] = this.oneByOne([[], fn.rest!], this.file, entry && path.startsWith("Array.") ? alike.get(path.slice(path.lastIndexOf(".") + 1)) : undefined);
       if (entry) entry.method(into, fn.self, args, fn.ret);
       else if (!call!(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
     }, DOING_MORE.has(path) ? "nothing" : "library")]);
@@ -4009,17 +4028,18 @@ class Lowering {
   private refinable(e: ts.Expression): number | undefined {
     return this.meant(e, (e) => {
       const of = this.partOf(e), b = of && this.refinable(of.object);
-      if (of && b !== undefined) {
-        // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name)
-        const { names } = this.pathOf.get(b) ?? { names: [] };
-        return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isBy) ? undefined : this.path(b, of.name, e);
-      }
+      if (of && b !== undefined) return this.partAt(b, of.name, e);
       // (inside of a test that a function makes, its own variables are none of those here)
       if (this.asking) return undefined;
       if (e.kind === K.ThisKeyword) return this.self;
       const s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
       return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
     });
+  }
+  private partAt(b: number, name: string, e: ts.Expression): number | undefined {
+    // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name)
+    const { names } = this.pathOf.get(b) ?? { names: [] };
+    return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isBy) ? undefined : this.path(b, name, e);
   }
   /** The names by which the expression tells of a variable, of `this` or of a property of one, where it does. */
   private textIn(e: ts.Node): string | undefined {
@@ -4052,9 +4072,12 @@ class Lowering {
   }
   /** The object and the name of a property that is written out and that no accessor gives: `x.k`, `x?.k`, `xs[0]`. */
   private partOf(e: ts.Expression): { object: ts.Expression; name: string } | undefined {
-    const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : ts.isElementAccessExpression(e) ? (ts.isNumericLiteral(e.argumentExpression) ? String(Number(e.argumentExpression.text)) : this.named(e.argumentExpression) ?? this.byVariable(e.argumentExpression)) : undefined;
-    return name === undefined || name === "__proto__" || this.looseAccessors.has(name) || this.libraryPath(e) !== undefined ? undefined : { object: (e as ts.PropertyAccessExpression).expression, name };
+    const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : ts.isElementAccessExpression(e) ? this.nameBetween(e.argumentExpression) : undefined;
+    return !this.isFollowed(name) || this.libraryPath(e) !== undefined ? undefined : { object: (e as ts.PropertyAccessExpression).expression, name };
   }
+  private isFollowed(name: string | undefined): name is string { return name !== undefined && name !== "__proto__" && !this.looseAccessors.has(name); }
+  /** The name of the property that `x[k]` stands for. */
+  private nameBetween(k: ts.Expression): string | undefined { return ts.isNumericLiteral(k) ? String(Number(k.text)) : this.named(k) ?? this.byVariable(k); }
   /** The name for what stands between the brackets, if that is a variable that has one value for as long as it is there. (`assigned` has every `var`,
    *  where it is declared. And where more than instances may have an accessor nobody follows what `x[k]` gives.) */
   private byVariable(k: ts.Expression): string | undefined {
@@ -4723,6 +4746,13 @@ class Lowering {
     if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(c.operand, !truth);
     const called = ts.isCallExpression(c) && c.arguments.length === 1 ? bare(c.expression) : undefined;
     if (called && ts.isPropertyAccessExpression(called) && called.name.text === "isArray" && this.libraryName(called.expression) === "Array") return one((c as ts.CallExpression).arguments[0]!, ["arr"], truth);
+    // (`k in x`, where a trap answers, is below)
+    const by = truth && !this.askedIn.has(c) ? this.askedFor(c) : undefined;
+    if (by) {
+      // (a method of the name may say what it likes, and so may a proxy)
+      const k = by.own && (by.method || this.proxies) ? undefined : this.named(by.k), there = this.isThere(by, c), has = k === undefined ? new Map() : one(by.of, ["has", k], true);
+      return there ? both(has, there) : has;
+    }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
     if (!ts.isBinaryExpression(c)) return one(c, ["truthy"], truth);
@@ -4777,6 +4807,28 @@ class Lowering {
     }
     if (strictly) { const l = this.tag(c.left, c.right, same === truth); return l.size > 0 ? l : this.tag(c.right, c.left, same === truth); }
     return new Map();
+  }
+  /** What is asked for a property by its name: `Object.hasOwn(x, k)`, `x.hasOwnProperty(k)`, `k in x`. */
+  private askedFor(c: ts.Expression): { of: ts.Expression; k: ts.Expression; own: boolean; method?: boolean } | undefined {
+    if (ts.isBinaryExpression(c)) return c.operatorToken.kind === K.InKeyword && !ts.isPrivateIdentifier(c.left) ? { of: c.right, k: c.left, own: false } : undefined;
+    if (!ts.isCallExpression(c) || ts.isOptionalChain(c) || c.arguments.some(ts.isSpreadElement)) return undefined;
+    const [a, b] = c.arguments, f = bare(c.expression), path = this.libraryPath(f);
+    if (path === "Object.hasOwn" || path === "Object.prototype.hasOwnProperty.call") return a && b && { of: a, k: b, own: true };
+    return a && path === undefined && ts.isPropertyAccessExpression(f) && f.name.text === "hasOwnProperty" ? { of: f.expression, k: a, own: true, method: true } : undefined;
+  }
+  /** That the property is there. What `x[k]` gives is then something that the x has itself, or one of the things above it, and undefined only
+   *  where that stands there. Asked of what a literal has made: of anything else it is what it gives. */
+  private isThere({ of, k, own, method }: { of: ts.Expression; k: ts.Expression; own: boolean; method?: boolean }, c: ts.Expression): Facts | undefined {
+    const name = this.linksStay() && !this.everywhere.size ? this.nameBetween(k) : undefined, b = this.isFollowed(name) ? this.refinable(of) : undefined, q = b === undefined ? undefined : this.partAt(b, name!, c);
+    if (q === undefined) return undefined;
+    const x = this.asking ? b! : this.standsNow(b!, c), there = this.temp(c), test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(c); this.emit(["assume", to, q, t, truth], c); return to; };
+    const plain = test(x, ["made", "literal"], true), all = this.got(plain, name!, c);
+    this.emit(["copy", there, this.got(test(x, ["made", "literal"], false), name!, c)], c);
+    this.emit(isBy(name!) ? ["values", there, plain] : ["own", there, plain, name!], c);
+    if (!own) this.emit(["assume", there, all, ["typeof", "undefined"], false], c);
+    // (a function that it has under that name itself says what it likes. An accessor of a literal's own is followed by no name)
+    if (method) { const by = this.temp(c); this.emit(["own", by, plain, "hasOwnProperty"], c); this.emit(["assume", there, all, ["there", test(by, ["typeof", "function"], true)], true], c); }
+    return new Map([[q, [[{ test: ["same", there], truth: true, from: this.asking?.at ?? c.end }]]]]);
   }
   /** The end of what is read before the property is: where the object of one stands. */
   private readAt(e: ts.Expression): number { return this.asking?.at ?? (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? e.expression.end : e.end); }
@@ -8302,9 +8354,9 @@ class Lowering {
   }
   /** The arguments one by one, for a function of the library's: of those that a spread hands over the first, and then what any
    *  of the others may be. (Where all of them are treated `alike` there is no first: it would be undefined where there is none.) */
-  private oneByOne([fixed, more]: Args, at: ts.Node, alike = false): [args: number[], more: number | undefined] {
+  private oneByOne([fixed, more]: Args, at: ts.Node, apart = APART): [args: number[], more: number | undefined] {
     if (more === undefined) return [fixed, undefined];
-    const x = this.temp(at), others = this.temp(at), apart = alike ? 0 : APART;
+    const x = this.temp(at), others = this.temp(at);
     this.emit(["arr", others], at);
     this.emit(["spread", others, more, apart, 0], at);
     this.emit(["elem", x, others], at);
@@ -8651,7 +8703,7 @@ class Lowering {
     }
     const lib = this.libraryName(e);
     if (isKnownClass(lib)) return this.libraryClass(lib!);
-    if (lib !== undefined) { const v = lib === "Symbol" ? undefined : this.libraryValue(lib, e); return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e, true); }
+    if (lib !== undefined) return lib === "Symbol" ? this.asItIs(lib, e) : this.libraryPart(lib, e);
     const why = this.noVariable(e, s);
     if (s && s.flags & ts.SymbolFlags.Enum && !this.enumsAsObjects.has(key(s)) && this.enumValues(s)) throw new Error("an enum is read where nobody was seen to ask for it");
     if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
@@ -8681,7 +8733,7 @@ class Lowering {
    *  but for those of which more is known. These are the library's own things, as an object is. (`Object` has some that do more than
    *  any code may, and a proxy may be one of a class's prototype.) A symbol is any. A text or a number it may have there may be
    *  another one, or none, when the program runs. */
-  private asItIs(path: string, e: ts.Expression): number {
+  private asItIs(path: string, e: ts.Node): number {
     const kind = kindThere(path);
     if (isSpecies(path, e)) return this.prim("sym", e);
     // (one that Node does not have. If another has it, it is a symbol)
@@ -9196,10 +9248,9 @@ class Lowering {
       return this.libraryOwn(e);
     }
     // (what one of the library's classes has itself it has as any class does, and so has its prototype)
-    if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib)) {
-      const v = this.libraryValue(lib!, e);
+    if (this.isPartOf(of, lib)) {
       this.takeAll(e);
-      return v === undefined ? this.asItIs(lib!, e) : this.alsoPut(v, undefined, e, true);
+      return this.libraryPart(lib, e);
     }
     // (where the module is)
     if (ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && !this.metaGoes && isWhere(e)) { this.takeAll(e); return this.prim("str", e); }
@@ -9214,6 +9265,23 @@ class Lowering {
     else if (known) this.emitNarrowed(known, d, o, k, e, (to, of) => ["get", to, this.methodsOf(of, k, to, e), k]); else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e); else this.emit(["get", d, this.methodsOf(o, k, d, e), k], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return this.alsoPut(d, k, e);
+  }
+  /** Is it one of the things that the library has under its own names, and not as one of its classes has them? */
+  private isPartOf(of: string | undefined, lib: string | undefined): lib is string {
+    return lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib) || nodeCalls.has(lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);
+  }
+  private libraryPart(lib: string, e: ts.Node): number {
+    const v = this.libraryValue(lib, e);
+    return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e, true);
+  }
+  /** `const { log, table: t } = console`: where each name takes one of these things it is what `console.log` is, and nobody gets hold of what it
+   *  is taken from. */
+  private takenApart(d: ts.VariableDeclaration): string | undefined {
+    const of = ts.isObjectBindingPattern(d.name) && d.initializer ? this.libraryPath(d.initializer) : undefined;
+    return of !== undefined && (d.name as ts.ObjectBindingPattern).elements.every((e) => {
+      const n = e.propertyName ?? e.name, k = ts.isIdentifier(n) || ts.isStringLiteral(n) ? n.text : undefined;
+      return !e.dotDotDotToken && k !== undefined && !this.everywhere.has(k) && mayBeTaken(`${of}.${k}`) && this.isPartOf(of, `${of}.${k}`);
+    }) ? of : undefined;
   }
   /** `o.__proto__`: what the object inherits from, since no program gives it a property of that name (see `maySpell`). It is all
    *  objects' prototype that has the accessor: what has been given another may not inherit from that, and then has nothing there. */
@@ -9839,7 +9907,7 @@ class Lowering {
           this.emit(["assume", a, says, ["arr"], true], e);
           this.emit(["assume", other, typed, ["unsaid", k!], false], e);
         }
-        const each = this.oneByOne(args, e, true)[0].map(there);
+        const each = this.oneByOne(args, e, 0)[0].map(there);
         this.unfollowed(e, each);
         theirs(this.out(e), a, each, r);
         this.emit(["copy", d, there(r)], e);
@@ -9858,7 +9926,7 @@ class Lowering {
         const there = (q: number): number => where(this.out(e), q, a);
         this.emit(["assume", a, o, test, true], e);
         if (method) {
-          const each = this.oneByOne(args, e, true)[0], by = argumentsOf(e)[0];
+          const each = this.oneByOne(args, e, 0)[0], by = argumentsOf(e)[0];
           this.unfollowed(e, test[0] === "arr" && (PASSING.has(k!) || (COMPARING.has(k!) && each.length === 1)) ? [a] : [a, ...each.map(there)]);
           const freshArg = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) ? this.freshPatternInfo(by) : undefined;
           const litArg = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) && ts.isStringLiteralLike(bare(by)) ? (bare(by) as ts.StringLiteralLike).text : undefined;
@@ -10446,7 +10514,8 @@ class Lowering {
   private takeApart(p: ts.Node, v: number, types: readonly ts.Type[], parts: readonly Part[], from = 0): void {
     const array = ts.isArrayBindingPattern(p) || ts.isArrayLiteralExpression(p);
     // (a parameter has been asked for what it is, and the rest of an array has been made here)
-    const o = ts.isParameter(p.parent) || ts.isSpreadElement(p.parent) ? v : this.relied(p, v, types, this.textOf(p));
+    const apart = ts.isVariableDeclaration(p.parent) ? this.takenApart(p.parent) : undefined;
+    const o = ts.isParameter(p.parent) || ts.isSpreadElement(p.parent) || apart !== undefined ? v : this.relied(p, v, types, this.textOf(p));
     let there = o, rest: number | undefined, other: number | undefined;
     if (array) {
       rest = this.temp(p);
@@ -10473,8 +10542,8 @@ class Lowering {
         to(q, types, from + key.from);
         continue;
       }
-      const theirs = out !== undefined && typeof key === "string" && TAKEN.test(`${out}.${key}`) ? this.libraryValue(`${out}.${key}`, node) : undefined, its = theirs ?? this.temp(node);
-      if (theirs !== undefined) { /* (as where it is written out) */ } else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
+      const theirs = apart === undefined && out !== undefined && typeof key === "string" && TAKEN.test(`${out}.${key}`) ? this.libraryValue(`${out}.${key}`, node) : undefined, its = theirs ?? this.temp(node);
+      if (apart !== undefined) this.emit(["copy", its, this.libraryPart(`${apart}.${key as string}`, node)], node); else if (theirs !== undefined) { /* (as where it is written out) */ } else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
       const raw = initial ? this.temp(node) : q;
       this.emit(["copy", raw, this.alsoPut(its, typeof key === "string" ? key : undefined, node)], node);
       if (other !== undefined) { this.emit(["copy", raw, other], node); this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node); }
@@ -11924,7 +11993,9 @@ class Lowering {
         this.take(d.name);
         continue;
       }
-      const v = d.initializer ? this.expr(d.initializer) : this.undef(d);
+      const apart = this.takenApart(d);
+      if (apart) this.takeAll(d.initializer!);
+      const v = apart ? this.temp(d) : d.initializer ? this.expr(d.initializer) : this.undef(d);
       if (space) {
         // (one without a value is not there until it gets one, whatever there is by its name)
         const o = this.objectOf(space), k = (d.name as ts.Identifier).text, goal = this.goalOf(d.type ? this.checker.getTypeFromTypeNode(d.type) : this.typeOf(d));
