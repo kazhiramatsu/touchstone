@@ -1,14 +1,15 @@
 // A library, held to random modules and to whoever imports them: they call, read, extend and store what the types let them, and hand
-// over what these ask for. No place that is proved gets anything else than it asks for, and none that gets something is said never
-// to be reached. The library itself makes nothing but an A1, 1 and "s" where the types say A, number and string, and its places ask
-// for those: so that it shows where something of theirs has been forgotten.
+// over what these ask for. (They put nothing in place of a method of an object: that promise the report speaks of.) No place that is
+// proved gets anything else than it asks for, and none that gets something is said never to be reached. The library itself makes
+// nothing but an A1, 1 and "s" where the types say A, number and string, and its places ask for those: so that it shows where
+// something of theirs has been forgotten.
 import ts from "typescript";
 import { checkSource, load } from "../src/check.ts";
 import { Random } from "./programs.ts";
 
 type Fn = ["fn", Ty[], Ty | undefined, Ty];
 type Obj = ["obj", [string, Ty][]];
-type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | Obj | ["of", "Record" | "Partial" | "Readonly" | "Pick", Obj] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["over", Fn, Fn] | ["inst", number] | ["unknown"] | ["same"] | Fn;
+type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | Obj | ["of", "Record" | "Partial" | "Readonly" | "Pick", Obj] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["over", Fn, Fn] | ["inst", number] | ["class", number] | ["maybe", Ty] | ["method", Fn] | ["read", Ty] | ["nums", Ty] | ["either", Ty, Ty] | ["unknown"] | ["same"] | Fn;
 type Access = "" | "readonly " | "protected " | "private ";
 interface Class { name: string; given: Ty[]; fields: [string, Ty, Access][]; methods: [string, Fn, Access][]; accessors: [string, Ty, "get" | "set" | "both"][]; statics: [string, Fn][] }
 type Exported = [string, "a value" | "a class", Ty];
@@ -20,13 +21,21 @@ class A1 extends A { two = 2; grow(n: number, a: A): number { const q0: 1 = n as
 let last = 1;
 `;
 const showParams = (ps: Ty[], rest: Ty | undefined, name = "p"): string => [...ps.map((p, i) => `${name}${i}: ${show(p)}`), ...(rest ? [`...${name}r: ${show(["arr", rest])}`] : [])].join(", ");
+/** What may stand in an object type alone: `k?: T` and `k(x: T): U`. */
+const under = (t: Ty): Ty => (t[0] === "maybe" ? ["opt", t[1]] : t[0] === "method" ? t[1] : t);
+const inObj = ([k, u]: [string, Ty]): string => (u[0] === "maybe" ? `${k}?: ${show(u[1])}` : u[0] === "method" ? `${k}(${showParams(u[1][1], u[1][2])}): ${show(u[1][3])}` : `${k}: ${show(u)}`);
 /** The object type that one made of another is. */
-const plain = (t: Extract<Ty, ["of", ...unknown[]]>): Obj => ["obj", t[1] === "Partial" ? t[2][1].map(([k, u]) => [k, ["opt", u]]) : t[1] === "Pick" ? t[2][1].slice(0, 1) : t[2][1]];
+const plain = (t: Extract<Ty, ["of", ...unknown[]]>): Obj => ["obj", t[1] === "Partial" ? t[2][1].map(([k, u]) => [k, ["maybe", under(u)]]) : t[1] === "Pick" ? t[2][1].slice(0, 1) : t[2][1]];
 function show(t: Ty): string {
   switch (t[0]) {
     case "of": return t[1] === "Record" ? `Record<${t[2][1].map(([k]) => `"${k}"`).join(" | ")}, ${show(t[2][1][0]![1])}>` : `${t[1]}<${show(t[2])}${t[1] === "Pick" ? `, "${t[2][1][0]![0]}"` : ""}>`;
     case "opt": return `(${show(t[1])} | undefined)`;
-    case "obj": return `{ ${t[1].map(([k, u]) => `${k}: ${show(u)}`).join("; ")} }`;
+    case "obj": return `{ ${t[1].map(inObj).join("; ")} }`;
+    case "maybe": case "method": return show(under(t));
+    case "class": return `(typeof C${t[1]})`;
+    case "read": return `(readonly ${show(t[1])}[])`;
+    case "nums": return `{ [n: number]: ${show(t[1])} }`;
+    case "either": return `({ t: "k"; k: ${show(t[1])} } | { t: "l"; l: ${show(t[2])} })`;
     case "arr": return `${show(t[1])}[]`;
     case "pair": return `[${show(t[1])}, ${show(t[2])}]`;
     case "some": return `[${show(t[1])}, ...${show(t[2])}[]]`;
@@ -47,7 +56,8 @@ function show(t: Ty): string {
 
 /** The types of what can stand where the type is asked for. (Enough of them: those that say less than they could.) */
 const fits = (s: Ty, t: Ty): boolean => show(s) === show(t) || (t[0] === "of" && fits(s, plain(t))) || (s[0] === "of" && s[1] !== "Partial" && t[0] === "obj" && fits(plain(s), t)) || t[0] === "unknown" || (t[0] === "opt" && fits(s[0] === "opt" ? s[1] : s, t[1])) || (s[0] === "arr" && t[0] === "arr" && fits(s[1], t[1])) ||
-  (s[0] === "obj" && t[0] === "obj" && t[1].every(([k, u]) => s[1].some(([l, w]) => k === l && fits(w, u)))) || (s[0] === "fn" && t[0] === "one" && (fits(s, t[1]) || fits(s, t[2]))) || (s[0] === "over" && t[0] === "fn" && (fits(s[1], t) || fits(s[2], t)));
+  (s[0] === "arr" && t[0] === "read" && fits(s[1], t[1])) ||
+  (s[0] === "obj" && t[0] === "obj" && t[1].every(([k, u]) => s[1].some(([l, w]) => k === l && (w[0] !== "maybe" || u[0] === "maybe") && fits(under(w), under(u))))) || (s[0] === "fn" && t[0] === "one" && (fits(s, t[1]) || fits(s, t[2]))) || (s[0] === "over" && t[0] === "fn" && (fits(s[1], t) || fits(s[2], t)));
 
 class Module {
   readonly classes: Class[] = [];
@@ -63,9 +73,9 @@ class Module {
   constructor(r: Random) { this.r = r; }
 
   private type(depth = 0): Ty {
-    const r = this.r, of = (): Ty => this.type(depth + 1);
+    const r = this.r, all = (): Ty => this.type(depth + 1), of = all, prop = (): Ty => r.pick<() => Ty>([all, all, all, () => ["maybe", all()], () => ["method", this.fn(depth)]])();
     if (depth > 2 || r.below(3) === 0) return r.pick<Ty>([["A"], ["A"], ["A"], ["number"], ["string"], ["opt", ["A"]]]);
-    return r.pick<() => Ty>([() => ["opt", of()], () => ["obj", [["k", of()], ["l", of()]]], () => ["obj", [["k", of()]]], () => { const u = of(); return ["of", "Record", ["obj", [["k", u], ["l", u]]]]; }, () => ["of", r.pick(["Partial", "Readonly", "Pick"] as const), ["obj", [["k", of()], ["l", of()]]]], () => ["arr", of()], () => ["pair", of(), of()], () => ["some", of(), of()], () => ["any", of()], () => ["map", of()], () => ["set", of()], () => this.fn(depth), () => this.fn(depth), () => this.fn(depth),
+    return r.pick<() => Ty>([() => ["opt", of()], () => ["obj", [["k", prop()], ["l", prop()]]], () => ["obj", [["k", prop()]]], () => ["read", of()], () => ["nums", of()], () => ["either", of(), of()], () => (this.classes.length ? ["class", r.below(this.classes.length)] : ["A"]), () => { const u = of(); return ["of", "Record", ["obj", [["k", u], ["l", u]]]]; }, () => ["of", r.pick(["Partial", "Readonly", "Pick"] as const), ["obj", [["k", of()], ["l", of()]]]], () => ["arr", of()], () => ["pair", of(), of()], () => ["some", of(), of()], () => ["any", of()], () => ["map", of()], () => ["set", of()], () => this.fn(depth), () => this.fn(depth), () => this.fn(depth),
       () => { const f = this.fn(depth); return ["one", ["fn", f[1], undefined, f[3]], ["fn", [...f[1], of()], undefined, f[3]]]; }, () => ["both", ["obj", [["k", of()]]], ["obj", [["l", of()]]]], () => ["over", ["fn", [["number"], of()], undefined, of()], ["fn", [["string"], of()], undefined, of()]], () => (this.classes.length ? ["inst", r.below(this.classes.length)] : ["A"]), () => ["unknown"], () => ["same"]])();
   }
   private fn(depth = 0): Fn { const r = this.r, of = (): Ty => this.type(depth + 1); return ["fn", Array.from({ length: r.below(3) }, of), r.below(4) ? undefined : of(), of()]; }
@@ -76,8 +86,11 @@ class Module {
     const here: [string, Ty][] = [[e, t]];
     switch (t[0]) {
       case "A": return here.concat(more(`${e}.one`, ["number"]));
-      case "obj": return here.concat(t[1].flatMap(([k, u]) => more(`${e}.${k}`, u)));
-      case "of": return here.concat(plain(t)[1].flatMap(([k, u]) => more(t[1] === "Readonly" ? `${e}["${k}"]` : `${e}.${k}`, u)));
+      case "obj": return here.concat(t[1].flatMap(([k, u]) => more(`${e}.${k}`, under(u))));
+      case "class": return here.concat(this.classes[t[1]]!.statics.flatMap(([k, u]) => more(`${e}.${k}`, u)));
+      case "read": return here.concat(more(`${e}[0]!`, t[1]));
+      case "nums": return here.concat(more(`${e}[0]!`, t[1]));
+      case "of": return here.concat(plain(t)[1].flatMap(([k, u]) => more(t[1] === "Readonly" ? `${e}["${k}"]` : `${e}.${k}`, under(u))));
       case "both": return here.concat(more(e, t[1]), more(e, t[2]));
       case "arr": return here.concat(more(`${e}[0]!`, t[1]));
       case "pair": return here.concat(more(`${e}[0]`, t[1]), more(`${e}[1]`, t[2]));
@@ -104,7 +117,12 @@ class Module {
       case "number": return "1";
       case "string": return "\"s\"";
       case "opt": return r.below(3) ? of(t[1]) : "undefined";
-      case "obj": return `{ ${t[1].map(([k, u]) => `${k}: ${of(u)}`).join(", ")} }`;
+      case "obj": return `{ ${t[1].flatMap(([k, u]) => (u[0] === "maybe" && r.below(3) === 0 ? [] : [`${k}: ${of(under(u))}`])).join(", ")} }`;
+      case "maybe": case "method": return of(under(t));
+      case "class": return `C${t[1]}`;
+      case "read": return of(["arr", t[1]]);
+      case "nums": return `{ 0: ${of(t[1])} }`;
+      case "either": return r.below(2) ? `{ t: "k", k: ${of(t[1])} }` : `{ t: "l", l: ${of(t[2])} }`;
       case "of": return of(plain(t));
       case "both": return `{ ...${of(t[1])}, ...${of(t[2])} }`;
       case "arr": return `[${Array.from({ length: r.below(3) }, () => of(t[1])).join(", ")}]`;
@@ -151,6 +169,8 @@ class Module {
         return `{ const y: ${t[0]} = ${e}; if (y instanceof ${c}) { ${does} } }`;
       }
       if (t[0] === "fn" && depth < 4) return `${e}(${this.args(t, depth)});`;
+      if (t[0] === "either" && depth < 4) { const k = r.pick(["k", "l"] as const), u = t[k === "k" ? 1 : 2], v = `y${this.names++}`; return `{ const ${v}: ${show(t)} = ${e}; if (${v}.t === "${k}") { ${r.below(3) ? this.site(`${v}.${k}`, u) : `${v}.${k} = ${this.give(u, depth + 1)};`} } }`; }
+      if (t[0] === "class" && depth < 4) return `new (${e})(${this.classes[t[1]]!.given.map((p) => this.give(p, depth + 1)).join(", ")});`;
       if (t[0] === "over" && depth < 4) return `${e}(${this.args(r.pick([t[1], t[2]]), depth)});`;
       if (t[0] === "arr" && depth < 4) return r.pick([`${e}.push(${this.give(t[1], depth + 1)});`, `for (const z of ${e}) { ${this.site("z", t[1])} }`]);
       if (t[0] === "map" && depth < 4) return `${e}.set("s", ${this.give(t[1], depth + 1)});`;
@@ -218,7 +238,12 @@ class Importer {
       case "number": return r.pick([0, 1, 0.5]);
       case "string": return r.pick(["", "s", "k"]);
       case "opt": return depth > 5 || r.below(2) ? undefined : of(t[1]);
-      case "obj": return Object.fromEntries(t[1].map(([k, u]) => [k, of(u)]));
+      case "obj": return Object.fromEntries(t[1].flatMap(([k, u]) => (u[0] === "maybe" && r.below(2) ? [] : [[k, of(under(u))]])));
+      case "maybe": case "method": return of(under(t));
+      case "class": { const C = this.has[`C${t[1]}`]!; return r.below(2) ? C : class extends C { }; }
+      case "read": return of(["arr", t[1]]);
+      case "nums": return depth > 5 ? {} : { [r.below(2)]: of(t[1]) };
+      case "either": return r.below(2) ? { t: "k", k: of(t[1]) } : { t: "l", l: of(t[2]) };
       case "of": return of(plain(t));
       case "both": return { ...of(t[1]) as object, ...of(t[2]) as object };
       case "arr": return Array.from({ length: depth > 5 ? 0 : r.below(3) }, () => of(t[1]));
@@ -255,8 +280,12 @@ class Importer {
     switch (t[0]) {
       case "A": this.member(x as Record<string, unknown>, "one", ["number"], "", depth); return;
       case "opt": if (x !== undefined) this.use(t[1], x, depth); return;
-      case "obj": for (const [k, u] of t[1]) this.member(x as Record<string, unknown>, k, u, "", depth); return;
-      case "of": for (const [k, u] of plain(t)[1]) this.member(x as Record<string, unknown>, k, u, t[1] === "Readonly" ? "readonly " : "", depth); return;
+      case "obj": for (const [k, u] of t[1]) this.member(x as Record<string, unknown>, k, under(u), u[0] === "method" ? "readonly " : "", depth); return;
+      case "class": this.instance(t[1], x as new (...given: unknown[]) => Record<string, unknown>); return;
+      case "read": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); return;
+      case "nums": for (const y of Object.values(x as object)) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Record<string, unknown>)["0"] = this.value(t[1]); return;
+      case "either": { const o = x as Record<string, unknown>, k = o["t"] as "k" | "l"; this.member(o, k, t[k === "k" ? 1 : 2], "", depth); return; }
+      case "of": for (const [k, u] of plain(t)[1]) this.member(x as Record<string, unknown>, k, under(u), t[1] === "Readonly" ? "readonly " : "", depth); return;
       case "both": this.use(t[1], x, depth); this.use(t[2], x, depth); return;
       case "pair": this.member(x as Record<string, unknown>, "0", t[1], "", depth); this.member(x as Record<string, unknown>, "1", t[2], "", depth); return;
       case "some": { const [, ...others] = x as unknown[]; this.member(x as Record<string, unknown>, "0", t[1], "", depth); for (const y of others) this.use(t[2], y, depth + 1); if (r.below(2)) (x as unknown[]).push(this.value(t[2])); if (r.below(2)) (x as unknown[])[1] = this.value(t[2]); return; }
@@ -277,8 +306,8 @@ class Importer {
     }
   }
   /** Makes an instance of the class, or of one of their own that extends it. */
-  instance(n: number): void {
-    const { given, fields, methods, statics } = this.classes[n]!, C = this.has[`C${n}`]!, r = this.r;
+  instance(n: number, C = this.has[`C${n}`]!): void {
+    const { given, fields, methods, statics } = this.classes[n]!, r = this.r;
     for (const [k, f] of statics) this.call(f, (...x) => (C as unknown as Record<string, (...given: unknown[]) => unknown>)[k]!(...x), 0);
     const x = new C(...given.map((t) => this.value(t)));
     if (r.below(2)) {
@@ -290,7 +319,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [125, 163];
+const PROVED = [125, 149];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */

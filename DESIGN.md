@@ -1599,6 +1599,8 @@ if it is for every depth. `lowerType` writes the types of TypeScript in it, and 
 with values that are of the parameters' types and nothing more is known of (`typed` in the rules), reads every property and
 goes on with what it finds, stores what its type allows, puts into arrays, maps and sets, extends each class, also with methods
 of its own that keep to the types above them, and gives functions for functions. A stranger's function calls what it was given.
+It puts nothing in place of a method that an object has, though TypeScript lets it (`api.get = f`, where `get` is written as a method): every
+call of a method of what is exported would give no more than its type says. The report says that this is taken for granted.
 Strangers store in the elements of a tuple as well, behind its named ones too, and under any name where there is an index
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
