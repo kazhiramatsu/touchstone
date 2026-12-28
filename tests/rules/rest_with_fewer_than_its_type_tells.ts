@@ -1,4 +1,4 @@
-// open: 4:14, 4:72, 5:7, 5:25, 6:15, 6:73, 7:7, 8:117, 9:7, 10:15, 10:112, 11:34
+// open: 4:14, 4:72, 5:7, 6:15, 6:73, 7:7, 8:117, 9:7, 10:15, 10:112, 11:34
 // The array of the rest has as many elements as the call has handed over, whatever the type of the parameter tells apart.
 const lost = (...xs: any[]): any => xs[0];
 const one = (...args: [] | [string]): any => { if ("0" in args) return args[0]; const left = args; return [left]; };

@@ -628,7 +628,8 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
 - **So does a function whose types leave open what comes back** (2026-12-28), and a proxy's `get`: in `(k: string): any => (k === "a" ? 7 : "x")` a
   call with "a" gets the 7 alone. What a branch gives or assigns is there only where something has come through its test (`guarded`). Where the types
   say what comes back, a call gets what they say, and nothing is told apart. In `k in o ? o[k] : "none"` each of the names that a proxy may be asked for
-  is looked at by itself (`Proxies.named`). A function that chooses by what it is given being an instance, or having a property, gives each call all of it.
+  is looked at by itself (`Proxies.named`). It does not matter what is tested: a tag (`c.kind === "x"`), a name (`"a" in x`), a class, or a part that
+  the parameter is taken apart into (`isChoice`).
 - **What is equal to undefined or null is nothing at all**, and what is not equal to the one may be the other: the kernel has
   one value for both.
 - **What an object is born with it has, to `in` too** (`assumeHasDeleted`, `assumeHasShrunk`, 2026-12-28): where `"a" in x` says no, `{ a: 1 }`

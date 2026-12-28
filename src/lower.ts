@@ -4802,7 +4802,7 @@ class Lowering {
   private refine(facts: Facts, tests: readonly ts.Node[], region: readonly ts.Node[], own = region): void {
     const n = tests[0]!;
     for (const [q, paths] of facts) {
-      const chosen = paths.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q);
+      const chosen = this.isChoice(q);
       // (whether there is something at all is asked everywhere. By which of several values it is a function chooses)
       const tells = chosen && paths.some((path) => path.some(({ test: t }) => t[0] === "value" || (t[0] === "same" && !this.nulls.has(t[1]))));
       // Flow-tracked locals and 1-level properties are tracked directly in `this.flow` unless needed for `chosen`.
@@ -4832,8 +4832,8 @@ class Lowering {
   /** Is it a parameter of the function that is written, or a constant in it, by which it may choose what it makes? (It has a `new`.
    *  Nobody asks here for types, or how much is proved would depend on them.) */
   private isChoice(q: number): boolean {
-    const { kind, home, node } = this.places[q]!;
-    if (home !== this.fn || !(kind === "parameter" || (kind === "variable" && ts.isVariableDeclaration(node) && (ts.getCombinedNodeFlags(node) & ts.NodeFlags.Const) !== 0))) return false;
+    const { kind, home, node } = this.places[q]!, whole = kind === "variable" && ts.isBindingElement(node) ? ts.walkUpBindingElementsAndPatterns(node) : node;
+    if (home !== this.fn || !(kind === "parameter" || (kind === "variable" && (ts.isParameter(whole) || ts.isVariableDeclaration(whole) && (ts.getCombinedNodeFlags(whole) & ts.NodeFlags.Const) !== 0)))) return false;
     const f = ts.findAncestor(node, isFunction);
     if (!f?.body) return false;
     let makes = this.withNew.get(f);

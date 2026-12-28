@@ -2907,6 +2907,8 @@ MUTANTS = [
     ('a rest that was handed too little has all that its type tells apart', L, '            this.emit(["copy", q, those], p);\n', ''),
     ('a rest that was handed too little has nothing', L, 'this.emit(i ? ["arr", few, i] : ["arr", few], p);', 'this.emit(["arr", few], p);'),
     ('a rest that was handed enough may have less', L, 'this.emit(["assume", those, few, ["there", none], true], p);', 'this.emit(["copy", those, few], p);'),
+    ('a function chooses by nothing but values', L, '      const chosen = this.isChoice(q);', '      const chosen = paths.some((path) => path.some(({ test: t }) => t[0] === "value" || t[0] === "same" || t[0] === "truthy" || t[0] === "typeof")) && this.isChoice(q);'),
+    ('a function does not choose by a part of its parameter', L, 'kind === "variable" && ts.isBindingElement(node) ? ts.walkUpBindingElementsAndPatterns(node) : node;', 'node;'),
 ]
 
 
