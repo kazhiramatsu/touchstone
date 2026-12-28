@@ -2048,7 +2048,7 @@
  "nobody puts anything into the variable of a namespace": "rules/as_a_library_and_every_way_to_export.ts",
  "nobody puts anything on what is from outside but by a call": "rules/put_on_a_function_of_the_library.ts",
  "nobody puts on the global object what a part of a namespace asks for": "refused/names_of_another_part_of_a_namespace.ts",
- "nobody runs what an `accessor` is": "rules/accessor_fields.ts",
+ "nobody runs what an `accessor` is": "rules/accessor_fields_change_nothing_else.ts",
  "nobody says that a variable is assigned": "rules/variables_that_others_assign.ts",
  "nobody says that code from outside may call a function": "touchstone calls commands/calls/every.ts",
  "nobody says that something of the program's gets out": "rules/given_to_the_library.ts",
