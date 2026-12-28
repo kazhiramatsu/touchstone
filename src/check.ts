@@ -50,7 +50,9 @@ function readTsConfig(configPath: string): { options: ts.CompilerOptions; files:
   // (an option that this TypeScript does not know is none of those that are taken, and that no files are named matters to nobody here)
   const bad = parsed.errors.filter((e) => ![18003, 5023, 5024, 5025, 6046, 6114].includes(e.code));
   if (bad.length) throw new Error(`${full}: ${ts.flattenDiagnosticMessageText(bad[0]!.messageText, " ")}`);
-  const merged: ts.CompilerOptions = { ...OPTIONS, ...Object.fromEntries(TAKEN.flatMap((k) => (parsed.options[k] === undefined ? [] : [[k, parsed.options[k]]]))) };
+  const { target, useDefineForClassFields: asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 } = parsed.options;
+  // (fields that TypeScript writes as assignments are others than the language's: where that may matter there is no rule)
+  const merged: ts.CompilerOptions = { ...OPTIONS, ...Object.fromEntries(TAKEN.flatMap((k) => (parsed.options[k] === undefined ? [] : [[k, parsed.options[k]]]))), ...(!asNow && { useDefineForClassFields: false }) };
   const entry = { options: merged, files: new Set(parsed.fileNames.map((f) => resolve(f))) };
   configCache.set(full, entry);
   return entry;

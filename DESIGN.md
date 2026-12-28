@@ -2236,6 +2236,12 @@ more kinds of programs (`lengths`, `held`, `sent`) for what none had reached, an
 A tsconfig is taken for what finds the modules and for the two options that make the types say more (`TAKEN` in
 `src/check.ts`). An option that weakens them is not: without `strict` null is in every type.
 
+One option changes what a program does. Before the language had fields, TypeScript wrote them as assignments, and where the target is older than ES2022
+it still does (`useDefineForClassFields`). touchstone takes them for the language's, and so does its comparison with Node. Until 2026-12-29 nothing was
+said of it, so that a setter which such a field calls was wrongly said never to run. A field has no rule now where the two differ in what can stand
+somewhere (`wasOtherwise` in `src/lower.ts`): above an accessor, without a value above a field of the same name, and where its value asks for `this` in a
+class with parameter properties, which come first then. That an absent field is no key of its object matters to no type.
+
 Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
 first, it has 199,152 goals: 161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested (26,693 open before the passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all

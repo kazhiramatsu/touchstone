@@ -4166,6 +4166,17 @@ class Lowering {
     });
   }
   private readonly keysBy = new Map<string, ts.Symbol>();
+  /** TypeScript wrote fields as assignments before the language had them, and still does where `tsconfig.json` says so. Does that make another thing of
+   *  the field? An accessor that it inherits would be called, one without a value would leave what is there, and the parameter properties would have
+   *  theirs before the fields. */
+  private wasOtherwise(m: ts.PropertyDeclaration, k: string, fixed: boolean): boolean {
+    if (this.program.getCompilerOptions().useDefineForClassFields !== false) return false;
+    const n = m.parent, above = n.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0];
+    if (above && this.accessors.has(k)) return true;
+    if (!m.initializer) { const of = above && this.typeOf(above.expression), t = of && (fixed ? of : of.getConstructSignatures()[0]?.getReturnType()); return above !== undefined && (!t || (t.flags & ts.TypeFlags.Any) !== 0 || t.getProperty(k) !== undefined); }
+    const e = bare(m.initializer), asks = (x: ts.Node): boolean => x.kind === K.ThisKeyword || ts.forEachChild(x, asks) === true;
+    return !fixed && !isFunction(e) && asks(e) && n.members.some((c) => ts.isConstructorDeclaration(c) && c.parameters.some((p) => ts.isParameterPropertyDeclaration(p, c)));
+  }
   private entryKey(name: string, at: ts.Node): number {
     const k = name.slice((name.startsWith(HELD) ? HELD : HAS).length), s = this.keysBy.get(k);
     if (s) return this.read(this.variable(s), at);
@@ -11609,6 +11620,7 @@ class Lowering {
       if (ts.isPropertyDeclaration(m)) {
         this.takeModifiers(m);
         this.take(m.questionToken, m.exclamationToken);
+        if (this.wasOtherwise(m, k, fixed)) this.refuse(m, "a field as it was before the language had them (`useDefineForClassFields`)");
         const first = this.firstOf(m, by, k, undefined, extra);
         (fixed ? inClass : inInit)((self) => {
           if (m.initializer || by.length || !(fixed ? statics : born).has(k)) this.emit(["define", self, k, this.begun(m.initializer ? this.expr(m.initializer) : this.undef(m), first, self, m)], m);

@@ -329,6 +329,32 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       rmSync(dir, { recursive: true, force: true });
     }
   },
+  "fields as they were"() {
+    const dir = mkdtempSync(join(tmpdir(), "touchstone-fields-")), none = "a field as it was before the language had them (`useDefineForClassFields`)";
+    try {
+      const of = (text: string, options: object, i: number): boolean => {
+        const at = join(dir, String(i)), entry = join(at, "index.ts");
+        mkdirSync(at);
+        writeFileSync(join(at, "tsconfig.json"), JSON.stringify({ compilerOptions: options }));
+        writeFileSync(entry, `${text}\nexport { };\n`);
+        const r = check(entry);
+        return r.status === "cannot tell" && r.gaps.every((g) => g.why === none);
+      };
+      const setter = "class A { n: any = 0; set x(v: any) { this.n = v; } static set y(v: any) { } }\n", old = { target: "es2020" };
+      const programs: [text: string, options: object, otherwise: boolean][] = [
+        [`${setter}class B extends A { x: any = 1; }\nnew B();`, old, true], [`${setter}class B extends A { static y: any = 1; }\nnew B();`, old, true], [`${setter}class B extends A { z: any = 1; static n = 1; }\nnew B();`, old, false],
+        [`${setter}class B extends A { x: any = 1; }\nnew B();`, { target: "es2022" }, false], [`${setter}class B extends A { x: any = 1; }\nnew B();`, { target: "es2022", useDefineForClassFields: false }, true],
+        [`${setter}class B extends A { x: any = 1; }\nnew B();`, { target: "es2020", useDefineForClassFields: true }, false], [`${setter}class B extends A { x: any = 1; }\nnew B();`, {}, true], [`${setter}class C { x: any = 1; }\nnew C();`, old, false],
+        ["class A { x: any = 1; static y: any = 1; z: any; }\nclass B extends A { x: any; }\nnew B();", old, true], ["class A { x: any = 1; static y: any = 1; }\nclass B extends A { static y: any; }\nnew B();", old, true],
+        ["class A { x: any = 1; static y: any = 1; }\nclass B extends A { y: any; static x: any; }\nnew B();", old, false], ["class A { x: any = 1; }\nclass B extends (A as any) { x: any; }\nnew B();", old, true],
+        ["class A { y: any = [this.x]; constructor(private x: any) { } }\nnew A(1);", old, true], ["class A { y: any = () => this.x; z: any = 1; static k: any = this; constructor(private x: any) { } }\nnew A(1);", old, false],
+        ["class A { x: any = 1; y: any = this.x; constructor(x: any) { this.y = x; } }\nnew A(1);", old, false],
+      ];
+      return programs.flatMap(([text, options, otherwise], i) => same(`${JSON.stringify(options)} ${text}`, of(text, options, i), otherwise));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
   // (one that has found out that it looks too often has thrown away what was left to do: no more values make up for that)
   "a search that is given up"() {
     const { made } = lowered(ALL), refused: number[] = [];

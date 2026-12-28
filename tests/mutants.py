@@ -3138,6 +3138,19 @@ MUTANTS = [
     ('a program that requires something is no program of modules', C, ' && !requires(one.source, one.program.getTypeChecker())', ''),
     ("a `require` of the program's own is Node's", U, '!checker.getSymbolAtLocation(n)?.declarations?.some((d) => !(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) && !d.getSourceFile().isDeclarationFile);', 'true;'),
     ('whoever declares a `require` loads something', U, '(n.parent as ts.NamedDeclaration).name !== n && !checker.', '!checker.'),
+    ("fields that are assigned are the language's", L, 'if (this.wasOtherwise(m, k, fixed)) this.refuse(m, "a field as', ' if (false) this.refuse(m, "a field as'),
+    ('a field that is assigned calls no accessor above it', L, '    if (above && this.accessors.has(k)) return true;\n', ''),
+    ('a field that is assigned calls an accessor of any class', L, 'if (above && this.accessors.has(k)) return true;', 'if (this.accessors.has(k)) return true;'),
+    ('a field without a value is undefined however it is written', L, 'return above !== undefined && (!t || (t.flags & ts.TypeFlags.Any) !== 0 || t.getProperty(k) !== undefined); }', 'return false; }'),
+    ('above a field without a value there is only what the types say', L, '(!t || (t.flags & ts.TypeFlags.Any) !== 0 || t.getProperty(k) !== undefined); }', 't !== undefined && t.getProperty(k) !== undefined; }'),
+    ('a static field without a value is looked for in the instances', L, 't = of && (fixed ? of : of.getConstructSignatures()[0]?.getReturnType());', 't = of && of.getConstructSignatures()[0]?.getReturnType();'),
+    ('the parameter properties come after the fields however they are written', L, 'return !fixed && !isFunction(e) && asks(e) && n.members', 'return false && n.members'),
+    ('a function that is a field asks for `this` as it is made', L, 'return !fixed && !isFunction(e) && asks(e)', 'return !fixed && asks(e)'),
+    ('a static field waits for the parameter properties', L, 'return !fixed && !isFunction(e) && asks(e)', 'return !isFunction(e) && asks(e)'),
+    ('every field that asks for `this` waits for a parameter property', L, ' && n.members.some((c) => ts.isConstructorDeclaration(c) && c.parameters.some((p) => ts.isParameterPropertyDeclaration(p, c)));', ';'),
+    ("fields are the language's whatever the target", C, 'asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 }', 'asNow = true }'),
+    ("fields are the language's where no target is named", C, 'asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 }', 'asNow = target === undefined || target >= ts.ScriptTarget.ES2022 }'),
+    ('only the target says what fields are', C, 'const { target, useDefineForClassFields: asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 } = parsed.options;', 'const { target } = parsed.options, asNow = target !== undefined && target >= ts.ScriptTarget.ES2022;'),
 ]
 
 

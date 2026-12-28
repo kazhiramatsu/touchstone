@@ -213,7 +213,9 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 
 A `tsconfig.json` that has the file among its own is read for how modules are found and for `noUncheckedIndexedAccess` and
 `exactOptionalPropertyTypes` (`--project=PATH` names another). `strict` is always on, and `target` and `lib` are touchstone's:
-without them null would be in every type, or a name of the library's an `any`, and nobody would be asked.
+without them null would be in every type, or a name of the library's an `any`, and nobody would be asked. A class's fields are the
+language's own. Where `tsconfig.json` has them written as assignments (`useDefineForClassFields`, or a `target` before ES2022) and
+that would make another thing of one, there is no rule.
 
 ## Which places it asks about
 
