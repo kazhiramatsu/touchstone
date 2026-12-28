@@ -140,6 +140,8 @@ const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [
 /** What is known where both hold. (How many paths and tests that may come to: more than there are kinds of nodes in a
  *  syntax tree, nobody has written. Where there are more, one of the two has to do.) */
 const PATHS = 400;
+/** So many names at most are asked for one by one, where the type does not say which there are. */
+const MANY_NAMES = 24;
 const both = (l: Facts, r: Facts): Facts => {
   const out: Facts = new Map();
   for (const q of new Set([...l.keys(), ...r.keys()])) {
@@ -8868,9 +8870,10 @@ class Lowering {
         this.take(o, o.questionDotToken);
         if (/^process\.env\./.test(this.libraryPath(o) ?? "")) { this.takeAll(o); return this.prim("bool", e); }
         const less = this.receiver(o.expression, "delete");
-        this.emit(["delete", less, (ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression)) ?? null], e);
+        const name = ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression), by = ts.isPropertyAccessExpression(o) ? undefined : this.index(o.argumentExpression);
+        if (name !== undefined || by === undefined) this.emit(["delete", less, name ?? null], e); else this.deleteBy(less, by, o as ts.ElementAccessExpression, e);
         push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.named(o.argumentExpression) });
-        if (ts.isPropertyAccessExpression(o)) this.take(o.name); else this.coerce(this.index(o.argumentExpression), o);
+        if (ts.isPropertyAccessExpression(o)) this.take(o.name); else this.coerce(by!, o);
         return this.prim("bool", e);
       }
       case K.VoidExpression: this.expr((e as ts.VoidExpression).expression); return this.undef(e);
@@ -9161,6 +9164,35 @@ class Lowering {
       this.emit(["define", d, k, v], n);
     }
   }
+  /** The names of what stands there: those that its type tells of, and where that is a type parameter's or none those that it may well have, for so has
+   *  what the program hands over for it. (Whoever asks reads each of them.) */
+  private namesIn(e: ts.Node, seen = new Set<ts.Node>()): string[] {
+    if (ts.isParameter(e)) {
+      const at = (e.parent as ts.SignatureDeclaration).parameters.indexOf(e);
+      if (e.dotDotDotToken || seen.has(e)) return [];
+      seen.add(e);
+      return [...new Set(this.callsWritten(e.parent).flatMap((c) => { const a = c.arguments[at]; return a && !c.arguments.slice(0, at + 1).some(ts.isSpreadElement) ? this.namesIn(a, seen) : []; }))];
+    }
+    const t = this.typeOf(e), told = this.namesOf(t), x = ts.isExpression(e) ? bare(e) : e;
+    if (!(t.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection))) return told;
+    if (ts.isObjectLiteralExpression(x)) return [...new Set([...told, ...x.properties.flatMap((p) => (ts.isSpreadAssignment(p) ? this.namesIn(p.expression, seen) : []))])];
+    const d = ts.isIdentifier(x) ? this.checker.getSymbolAtLocation(x)?.valueDeclaration : undefined;
+    const more = x !== e && !ts.isIdentifier(x) ? this.namesIn(x, seen) : d && ts.isParameter(d) ? this.namesIn(d, seen) : d && ts.isVariableDeclaration(d) && d.initializer && !seen.has(d) ? this.namesIn(d.initializer, seen.add(d)) : [];
+    return more.length > MANY_NAMES ? told : [...new Set([...told, ...more])].filter((k) => !this.hidden.has(k));
+  }
+  private calledFrom: Map<ts.Node, ts.CallExpression[]> | undefined;
+  /** The calls of the program that are written as calls of that function. */
+  private callsWritten(f: ts.Node): readonly ts.CallExpression[] {
+    if (!this.calledFrom) {
+      const all = this.calledFrom = new Map<ts.Node, ts.CallExpression[]>(), walk = (n: ts.Node): void => {
+        const d = ts.isCallExpression(n) ? this.checker.getResolvedSignature(n)?.declaration : undefined;
+        if (d) push(all, d, n as ts.CallExpression);
+        ts.forEachChild(n, walk);
+      };
+      walk(this.file);
+    }
+    return this.calledFrom.get(f) ?? [];
+  }
 
   private object(e: ts.ObjectLiteralExpression): number {
     const d = this.temp(e);
@@ -9179,7 +9211,11 @@ class Lowering {
       for (const q of e.properties.slice(0, i)) if (ts.isSpreadAssignment(q)) push(hidden, q, k);
     });
     // (and what is spread into it has the names that its type says, or says at its place that it has not)
-    const given: [k: string, from: ts.Expression][] = [], giving = (from: ts.Expression, set = false): void => { for (const k of this.namesOf(this.typeOf(from))) if (!born.has(k) && !(set && this.settable.has(k))) given.push([k, from]); };
+    const given: [k: string, from: ts.Expression][] = [], giving = (from: ts.Expression, set = false): void => {
+      // (what may well be there, and is not, leaves what has been under that name before)
+      const told = new Set(this.namesOf(this.typeOf(from))), kept = new Set(given.map(([k]) => k));
+      for (const k of this.namesIn(from)) if (!born.has(k) && !(set && this.settable.has(k)) && (told.has(k) || !kept.has(k))) given.push([k, from]);
+    };
     e.properties.forEach((p) => { if (ts.isSpreadAssignment(p)) giving(p.expression); });
     let whole: ts.Expression = e;
     while (isAround(whole.parent)) whole = whole.parent;
@@ -9842,6 +9878,25 @@ class Lowering {
     if (ts.isStringLiteralLike(e) || this.named(e) === undefined) return this.expr(e);
     this.takeAll(e);
     return this.prim("sym", e);
+  }
+
+  /** `delete o[k]`: where k is one of the names that may well be meant only that is gone, and otherwise there may be nothing under any name. (Which names
+   *  are asked for takes nothing from what is said: those that o may well have, and k may be.) */
+  private deleteBy(o: number, k: number, at: ts.ElementAccessExpression, e: ts.Node): void {
+    let any = k;
+    const texts = (t: ts.Type): string[] => t.isUnion() ? t.types.flatMap(texts) : t.isStringLiteral() ? [t.value] : [], by = this.typeOf(at.argumentExpression);
+    const names = [...new Set([...this.propsTold(this.typeOf(at.expression)), ...this.namesIn(at.expression), ...texts(this.checker.getBaseConstraintOfType(by) ?? by)])].filter((n) => !n.startsWith("\ue000") && !unmadeNames.has(n));
+    for (const n of names.length > MANY_NAMES ? [] : names) {
+      const text = this.constant("str", n, e), is = this.temp(e), on = this.temp(e), other = this.temp(e);
+      this.emit(["assume", is, k, ["same", text], true], e);
+      this.emit(["assume", on, o, ["there", is], true], e);
+      this.emit(["delete", on, n], e);
+      this.emit(["assume", other, any, ["same", text], false], e);
+      any = other;
+    }
+    const rest = this.temp(e);
+    this.emit(["assume", rest, o, ["there", any], true], e);
+    this.emit(["delete", rest, null], e);
   }
 
   /** A method by its written name, including the one under the iterator symbol. */
@@ -10786,7 +10841,7 @@ class Lowering {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
         if (other === undefined) {
-          const taken = parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : [])), names = parts.some((x) => typeof x.key === "object" && !("from" in x.key)) ? [] : [...new Set(types.map((t) => this.namesOf(t)).reduce((a, b) => a.filter((k) => b.includes(k))))].filter((k) => !taken.some((x) => spell(x) === k)), sh = this.shapeOf(names);
+          const taken = parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : [])), told = types.map((t) => this.namesOf(t)).reduce((a, b) => a.filter((k) => b.includes(k))), source = ts.isVariableDeclaration(p.parent) ? p.parent.initializer : ts.isParameter(p.parent) ? p.parent : undefined, names = parts.some((x) => typeof x.key === "object" && !("from" in x.key)) ? [] : [...new Set([...told, ...(source && types.length === 1 ? this.namesIn(source) : [])])].filter((k) => !taken.some((x) => spell(x) === k)), sh = this.shapeOf(names);
           copying(this.out(node, true), o);
           this.emit(sh === 0 ? ["obj", q] : ["obj", q, sh], node);
           this.emit(["assign", q, o, taken], node);

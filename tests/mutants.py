@@ -377,7 +377,7 @@ MUTANTS = [
     ("a property of a name that nobody knows is undefined", P, "if (w === \"str\") for (const b of all) this.flow(this.anything(b), to);", "if (w === \"str\") this.put(to, this.flat[0]!);"),
     ('what is stored under a name that nobody knows is nowhere', P, '    into(() => (w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED)));\n', ''),
     ('an object as a name is asked for nothing', P, 'this.asks(x, this.to(i[3]));', ''),
-    ('what is deleted by an object is not asked for its name', L, 'else this.coerce(this.index(o.argumentExpression), o);', 'else this.index(o.argumentExpression);'),
+    ('what is deleted by an object is not asked for its name', L, 'else this.coerce(by!, o);', 'else by!;'),
     ("a function forgets what is stored under a number", T, 'case "cls": case "fn": case "shared": case "typed": return "key";', 'case "cls": case "shared": case "typed": return "key"; case "fn": return "plain";'),
     ('numbers forget what is stored under `undefined`', T, 'return k === "num" ? "number" : k === "bool" ? "key" : "flat";', 'return "number";'),
     ('`Array.from` gives its function no `this`', B, 'o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]);\n      o.emit(["assume", none', 'o.emit(["call", y, f, undef(o), [x, prim(o, "num")]]);\n      o.emit(["assume", none'),
@@ -716,7 +716,7 @@ MUTANTS = [
     ("an iterator's constructor is the class that is written here", B, '[EACH, { tagged: true, hidden: true, fields: constructors, methods: [', '[EACH, { tagged: true, hidden: true, methods: ['),
     ("an async generator's constructor is a function", B, '[ASYNC_GENERATOR, { tagged: true, hidden: true, fields: constructors, methods: [', '[ASYNC_GENERATOR, { tagged: true, hidden: true, methods: ['),
     ("what inherits from an error is asked for no text where it is shown", B, "      o.emit([\"coerce\", text]);\n      o.emit([\"coerce\", read(o, text, \"length\")]);\n", "      o.emit([\"coerce\", read(o, text, \"length\")]);\n"),
-    ("a delete is told to nobody", L, '        this.emit(["delete", less, (ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression)) ?? null], e);\n', ''),
+    ('a delete is told to nobody', L, '        if (name !== undefined || by === undefined) this.emit(["delete", less, name ?? null], e); else', '        if (name !== undefined || by === undefined) ; else'),
     ("Object.getPrototypeOf gives something from outside", B, '  "Object.getPrototypeOf": (o, [v], d) => { prototypeOf(o, d, v ?? undef(o)); return true; },', '  "Object.getPrototypeOf": (o, _args, d) => { o.emit(["outside", d]); return true; },'),
     ("a class's prototype cannot be read", T, 'k === "prototype" ? "proto" : leadsToPrototype(k)', 'k === "prototype" ? "unknown" : leadsToPrototype(k)'),
     ("a prototype is an instance of the class above it to the recorder", O, '  if (hasOf(protos, v)) return ["proto", getOf(protos, v)];\n', ''),
@@ -911,7 +911,7 @@ MUTANTS = [
     ("nothing is found above for a name that all objects have", T, "return what === \"own\" || what === \"member\" || what === \"made\" || what === \"library\"; }", "return what === \"own\"; }"),
     ("a class's prototype changes nothing for an object that is given it", T, '    if (s[0] === "proto" && s[1] === (', '    if (s[0] === "proto" && s[1] !== ('),
     # R2b: the prototypes of the library's classes, what is stored on one under any name, and what one loses
-    ("what `delete o[k]` deletes has no name", L, "(ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression)) ?? null], e);", "(ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : undefined) ?? null], e);"),
+    ('what `delete o[k]` deletes has no name', L, 'const name = ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression), by', 'const name = ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : undefined, by'),
     ("what Reflect deletes has no name", B, 'o.emit(["delete", args[0] ?? undef(o), keys?.[1] ?? null]);', 'o.emit(["delete", args[0] ?? undef(o), null]);'),
     ("a generator inherits from its class's prototype", L, "library: true, ...(hidden && { hidden }) };", "library: true };"),
     ("the prototypes of the library's errors have no texts", L, '      if (texts.length) {\n', '      if (texts.length && false) {\n'),
@@ -3202,6 +3202,11 @@ MUTANTS = [
     ('a function that a block has from its beginning on is made where it is written', L, '!(ts.isArrowFunction(f) || ts.isFunctionExpression(f) || (isFunction(f) && ts.isObjectLiteralExpression(f.parent)))) return false;', 'false) return false;'),
     ('another function that assigns the variable does not matter', L, '    if (!whole || !this.isFlowLocal(q) || !(ts.isArrowFunction(f)', '    if (!whole || !(ts.isArrowFunction(f)'),
     ('the variable of a `for..of` is one for all rounds', L, ' && !((ts.isForOfStatement(l) || ts.isForInStatement(l)) && inside(whole, l.initializer)));\n    });', ');\n    });'),
+    ("what a copy has is not asked of the program's calls", L, 'return [...new Set(this.callsWritten(e.parent).flatMap(', 'return !e.pos ? [] : [...new Set(this.callsWritten(e.parent).slice(0, 0).flatMap('),
+    ('what `delete o[k]` deletes is only what its types tell of', L, '    this.emit(["delete", rest, null], e);\n', ''),
+    ('`delete o[k]` deletes any name', L, '    for (const n of names.length > MANY_NAMES ? [] : names) {\n      const text', '    for (const n of [] as string[]) {\n      const text'),
+    ('one of the names that `delete o[k]` may delete is left', L, '      this.emit(["delete", on, n], e);\n', ''),
+    ('what may be missing in a copy hides what was there before', L, ' && (told.has(k) || !kept.has(k))) given.push([k, from]);', ') given.push([k, from]);'),
 ]
 
 

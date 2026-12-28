@@ -2167,6 +2167,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   function (since 5.4), and here it is read as it stands where the function is made. That is so if only the function around assigns it, in statements in
   front of the one that has the new function in it, and no loop goes round both, or one that has the variable anew each time. A declaration
   (`function f() {}`) is there before those statements have run, and is read as before.
+- **A copy has the names of what the program copies** (2026-12-29, `namesIn` in `src/lower.ts`): of `{ ...o }`, `Object.assign({}, o)` and `const { a, ...rest } = o` it was known
+  that the copy has a name only where the type of `o` says that name, so that under a type parameter or `any` everything read from the copy could be undefined. The names to
+  ask for are now also those of what the program's calls hand over for the parameter. They are only guessed: each is read at the source, and what lacks one gives undefined.
+  And `delete r[k]` with a name that is worked out took any name away. It takes one of the names away that `r` may well have, where `k` can be that, and
+  any only where `k` can be something else (`deleteBy`). So `omit(o, "a").b` is known to be there.
 - **The names of an object of a literal's are listed one by one** (2026-12-29, `shownNames` in `src/library.ts`): `Object.keys(o) as (keyof typeof o)[]` was open
   wherever it stood, for the names that an object has were any text. Now each name that the type of `o` tells of is listed if `o` has something
   under it, and any text only if `o` has something under another name. The type is trusted with nothing: it only says which names to ask for. So
