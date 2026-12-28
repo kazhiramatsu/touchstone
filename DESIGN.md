@@ -2001,6 +2001,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     Round a loop that assigns the variable nothing is known but what is tested in it. `ofOthers` in `tests/narrowed.ts` holds it to random functions.
     What the checker itself asks runs nothing: a field is also asked for what a getter would give that the library had put there, and since that
     is a call in the rules, a field with a type wrongly counted as one that calls every getter of its name (`onlyAsks`).
+  - `x[k]` is known like `x.k` where `k` is a parameter or a variable that nobody assigns again (since 2026-12-28, `byVariable`): it has a name of its
+    own there, after that variable. So `if (table[k] === undefined) table[k] = 1; return table[k];` is proved. A store under any name may be one under
+    this one (`matchName`), and so may an accessor of any class; an object as `k` may say another name each time, so what it is of is read anew.
+    An element that is stored under a number, and a property that is stored under a name, leave it if what they are stored in is not `x` (`sameArray`).
+    What is stored under a text has any name and ends it, whatever it is stored in. Nothing is known where more than instances of classes may have an
+    accessor (`looseAccessors`), and nothing of `x[k].a` beyond the value that `x[k]` had. `ofKeys` in `tests/narrowed.ts` holds it to random functions.
   - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
     `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
     nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.

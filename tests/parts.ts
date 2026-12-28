@@ -379,6 +379,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random methods write that only the object chooses"() { return wrongNarrowed("sent"); },
   "what is known of random variables that other functions assign"() { return wrongNarrowed("others"); },
   "what random programs know past a `?.`"() { return wrongNarrowed("past"); },
+  "what is known of random properties whose names variables say"() { return wrongNarrowed("keys"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },
   "array-returning helper split"() {
