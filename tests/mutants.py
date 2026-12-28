@@ -2348,7 +2348,7 @@ MUTANTS = [
     # (src/calls.ts: from where each function is called)
     ("nobody says that code from outside may call a function", G, "if (e.outer.has(y)) { outside = true; continue; }", "if (e.outer.has(y)) continue;"),
     ("what the library calls has no place in the program", G, "for (const e of this.entered.get(x) ?? []) yield* this.from(e.x, e.n, way, seen);", ""),
-    ("whatever calls a function there is the expression itself", G, "if (way.length > 1 || !l.direct.has(i)) return", "if (way.length > 1) return"),
+    ("whatever calls a function there is the expression itself", G, "if (way.length > 1 || !l.direct.has(i) ||", "if (way.length > 1 ||"),
     ("nobody says where something from outside is called", P, "    this.callsOut.add(this.x * APIECE + this.n);\n", ""),
     ("whoever calls the module is said to stand in it", L, "    if (this.entering) this.byCallers.add(s);\n    else if (CALLS", "    if (CALLS"),
     ("a place is counted in characters", G, "Buffer.byteLength(f.text.slice(f.getLineStarts()[line], pos));", "pos - f.getLineStarts()[line]!;"),
@@ -2357,7 +2357,7 @@ MUTANTS = [
     ("behind a spread each argument stands where it is written", G, "args.slice(0, end < 0 ? undefined : end)", "args"),
     ("where the checker stops no function is ever called", M, "none: { format: CALLS, functions: null,", "none: { format: CALLS, functions: [],"),
     ("where there is no answer no function is ever called", "src/report.ts", "functions: all && all.functions.map(", "functions: (all?.functions ?? []).map("),
-    ("what a function of the library's calls another by is what the program calls", G, ".findLast((s) => s !== undefined);", ".find((s) => s !== undefined);"),
+    ("what a function of the library's calls another by is what the program calls", G, ".findLast((s) => s !== undefined) ??", ".find((s) => s !== undefined) ??"),
     ("what the library calls something by has no name", L, "    else if (this.writtenFor !== undefined && CALLS.has(s[0])) this.libraryBy.set(s, this.writtenFor);\n", ""),
     ("`new` calls nothing itself", L, "this.itself(true, () => { construct(", "this.itself(false, () => { construct("),
     ("a getter that every object has is called like the method that it gives", L, 'this.itself(false, () => { say(["call", d, runs, self, []]); });', 'say(["call", d, runs, self, []]);'),
@@ -2542,7 +2542,7 @@ MUTANTS = [
     ('what the entry exports is known by its first declaration', U, '      if (name !== undefined) to.add(name);', '      if (name !== undefined && name === sym.name) to.add(name);'),
     ('nobody puts anything into the variable of a namespace', L, '(by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const)', '(by && ts.isVariableDeclaration(by))'),
     ('a namespace that is exported is handed to nobody', L, '!(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? []', '!ts.isModuleDeclaration(d)) ?? []'),
-    ('an enum to which a namespace adds is handed to nobody', L, 'if (q === undefined || !by || ts.isEnumDeclaration(by)) return;', 'if (q === undefined || !by || s.declarations!.some(ts.isEnumDeclaration)) return;'),
+    ('an enum to which a namespace adds is handed to nobody', L, '|| but && all.every(ts.isEnumDeclaration)) return {};', '|| but && all.some(ts.isEnumDeclaration)) return {};'),
     ('a module that exports a name of another kind keeps it', L, 'runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);', 'runDecl(s);'),
     ("a default that has no name is not one of the entry's", C, '&& !isNameless(one.source)) { if (all.open.size)', ') { if (all.open.size)'),
     ('a module alone is run from a file that need not be there', O, 'const alone = all?.files.length === 1 ? join(dir, basename(r.file.fileName)) : r.file.fileName;', 'const alone = r.file.fileName;'),
@@ -3153,6 +3153,12 @@ MUTANTS = [
     ('only the target says what fields are', C, 'const { target, useDefineForClassFields: asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 } = parsed.options;', 'const { target } = parsed.options, asNow = target !== undefined && target >= ts.ScriptTarget.ES2022;'),
     ('a plus before something may make a bigint', L, '    if (e.operator === K.PlusToken) { const n = this.temp(e); this.emit(["assume", n, d, ["typeof", "number"], true], e); return n; }\n', ''),
     ('a minus before something makes no bigint', L, 'if (e.operator === K.PlusToken) { const n = this.temp(e);', 'if (e.operator === K.PlusToken || e.operator === K.MinusToken) { const n = this.temp(e);'),
+    ('a getter that gives the same again is not called again', L, '    if (this.accessorPurity(name).pureIds.length) this.emit(raw(this.temp(e), o), e);\n', ''),
+    ('what `super` reads before it calls it is called', G, 'case "callSuper": return node && ts.isGetAccessor(node) ? "get" : "call";', 'case "callSuper": return "call";'),
+    ("a getter that the library reads is called where the library's method is", G, '|| libraryName(i, node) !== undefined) return "library";', ') return "library";'),
+    ('nobody knows which method of the library reads a getter', G, '.findLast((s) => s !== undefined) ?? libraryName(e.instr(way[0]!), node);', '.findLast((s) => s !== undefined);'),
+    ('a getter under a symbol is read by a method of the library', G, '(ts.isPropertyAccessExpression(of) ? SYMBOLS.get(of.name.text) : (of as ts.Identifier | ts.StringLiteral).text) === k', '(of as ts.Identifier | ts.StringLiteral).text === k'),
+    ('an enum that is only asked for its members has to stand somewhere', L, '|| but && all.every(ts.isEnumDeclaration)) return {};', ') return {};'),
 ]
 
 

@@ -1339,10 +1339,10 @@ class Lowering {
     if (open) return this.file.statements.flatMap((s) => declared(s)).filter((n) => open.has(n.text)).map((n) => this.checker.getSymbolAtLocation(n)!);
     return mod && isOpen(this.file) ? this.checker.getExportsOfModule(mod).map((s) => (s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s)) : [];
   }
-  /** Where that stands which the module exports so, and by what in the text. (Neither where it is a type.) */
-  private exportOf(s: ts.Symbol): { place?: number; by?: ts.Declaration } {
+  /** Where that stands which the module exports so, and by what in the text. (Neither where it is a type, nor, for `but`, an enum and nothing else.) */
+  private exportOf(s: ts.Symbol, but = false): { place?: number; by?: ts.Declaration } {
     const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
-    if (!d || !all.length) return {};
+    if (!d || !all.length || but && all.every(ts.isEnumDeclaration)) return {};
     const place = this.variables.get(d);
     if (place === undefined) this.refuse(all[0]!, "an export that nobody could follow");
     return { ...(place !== undefined && { place }), by: all[0]! };
@@ -1653,8 +1653,8 @@ class Lowering {
     // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
     //  enum gives are numbers and texts, but where a namespace adds to it)
     const runDecl = (s: ts.Symbol): void => {
-      const { place: q, by } = this.exportOf(s);
-      if (q === undefined || !by || ts.isEnumDeclaration(by)) return;
+      const { place: q, by } = this.exportOf(s, true);
+      if (q === undefined || !by) return;
       hand(q, this.checker.getTypeOfSymbolAtLocation(s, by), by);
       if (!(s.flags & ts.SymbolFlags.Class)) return;
       // (whatever type it came by: `instanceof` tells them what it is)
@@ -4698,6 +4698,8 @@ class Lowering {
   /** Reads a property of which a test has said something, and as it is where that may be another since. */
   private emitNarrowed({ q, by }: { q: number; by: Refined }, d: number, o: number, name: string, e: ts.Expression, raw: (to: number, of: number) => Instr): void {
     this.emit(["copy", d, by.copy], e);
+    // (a getter that gives the same again is called again all the same)
+    if (this.accessorPurity(name).pureIds.length) this.emit(raw(this.temp(e), o), e);
     for (const of of this.unsteady(o, name, e, true, by.fromStore === true)) this.emit(raw(d, of), e);
     this.againAt(q, e, by, d, (to) => raw(to, o), o, true);
   }

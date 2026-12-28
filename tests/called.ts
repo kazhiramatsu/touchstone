@@ -92,7 +92,7 @@ export function wrongCalls(h: Held): Seen {
     if (pos === undefined) continue;
     const node = callAt(source, pos);
     // (where something is stored V8 means the `=`)
-    const same = ({ at, how }: Called["calls"][number]): boolean => { const by = how === "set" && ts.isExpression(at) && ts.isExpression(at.parent) ? at.parent : at;
+    const same = ({ at, how }: Called["calls"][number]): boolean => { const by = how === "set" ? storing(at) : at;
       return node && how !== "get" && how !== "set" && how !== "library" ? at.pos === node.pos && at.end === node.end : by.getStart(source) <= pos && pos < by.getEnd(); };
     if (between.length > 1 && !f.calls.some((x) => same(x) && x.by !== undefined)) unnamed.push(between);
     if (!f.calls.some((x) => same(x) && (between === "0" || (x.how === "library" && (x.by === undefined || between === "1" || x.by.split(/[. ]/).at(-1) === between))))) {
@@ -107,12 +107,18 @@ export function wrongCalls(h: Held): Seen {
   return { functions: all.length, entered: entered.size, wrong, elsewhere, unnamed };
 }
 const classes = (source: ts.SourceFile): ts.ClassLikeDeclaration[] => { const all: ts.ClassLikeDeclaration[] = [], visit = (n: ts.Node): void => { if (ts.isClassLike(n) && !n.members.some(ts.isConstructorDeclaration)) all.push(n); ts.forEachChild(n, visit); }; visit(source); return all; };
-/** The call that V8 means by the place: the innermost of which it is in what is called. */
+/** The expression that stores something there. */
+function storing(at: ts.Node): ts.Node {
+  let n = at;
+  while (ts.isParenthesizedExpression(n.parent) || ts.isAsExpression(n.parent) || ts.isNonNullExpression(n.parent) || ts.isSatisfiesExpression(n.parent)) n = n.parent;
+  return ts.isExpression(n) && ts.isExpression(n.parent) ? n.parent : n;
+}
+/** The call that V8 means by the place: the innermost of which it is in what is called, or right behind it, where that is itself a call or a function. */
 function callAt(source: ts.SourceFile, pos: number): ts.Node | undefined {
   let best: ts.Node | undefined;
   const visit = (n: ts.Node): void => {
     if (pos < n.getStart(source) || pos >= n.getEnd()) return;
-    if ((ts.isCallExpression(n) && pos < n.expression.getEnd()) || (ts.isTaggedTemplateExpression(n) && pos < n.tag.getEnd()) || (ts.isNewExpression(n) && pos === n.getStart(source))) best = n;
+    if ((ts.isCallExpression(n) && pos < n.arguments.pos) || (ts.isTaggedTemplateExpression(n) && pos <= n.template.getStart(source)) || (ts.isNewExpression(n) && pos === n.getStart(source))) best = n;
     ts.forEachChild(n, visit);
   };
   visit(source);

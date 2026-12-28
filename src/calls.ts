@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import { joinOf, type Module } from "./bundle.ts";
 import type { Result } from "./check.ts";
-import type { AVal, Instr } from "./ir.ts";
+import { SYMBOLS, type AVal, type Instr } from "./ir.ts";
 import { bare } from "./lower.ts";
 import { isOutside } from "./tables.ts";
 
@@ -98,24 +98,32 @@ export interface Calls {
 }
 
 const reads = (n: ts.Node): boolean => ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isBindingElement(n) || ts.isIdentifier(n);
+/** The name under which a method is called that is no function of the program's but the library's, as `o.toString()` calls it: that reads a getter,
+ *  which nobody calls by name. */
+const libraryName = (i: Instr, node: ts.Node | undefined): string | undefined => {
+  if (!node || !ts.isGetAccessor(node) || (i[0] !== "callm" && i[0] !== "callSuper")) return undefined;
+  const k = i[0] === "callm" ? i[3] : i[4], { name } = node, of = ts.isComputedPropertyName(name) ? name.expression : name;
+  return (ts.isPropertyAccessExpression(of) ? SYMBOLS.get(of.name.text) : (of as ts.Identifier | ts.StringLiteral).text) === k ? undefined : k;
+};
 /** (Of a program that has an answer.) */
 export function calls(r: Result): Calls {
   const e = new Entries(r), { lowered: l, proof: { cert, callsOut } } = r;
   const how = (node: ts.Node | undefined, way: readonly Entry[]): How => {
     const i = e.instr(way[0]!), at = e.node(way[0]!);
-    if (way.length > 1 || !l.direct.has(i)) return "library";
+    if (way.length > 1 || !l.direct.has(i) || libraryName(i, node) !== undefined) return "library";
     switch (i[0]) {
       case "get": case "getSuper": case "index": return reads(at) ? "get" : "library";
       case "set": case "setIndex": return "set";
       case "update": return node && ts.isGetAccessor(node) ? "get" : node && ts.isSetAccessor(node) ? "set" : "library";
+      case "callSuper": return node && ts.isGetAccessor(node) ? "get" : "call";
       case "new": return "new";
       default: return ts.isCallExpression(at) && at.expression.kind === ts.SyntaxKind.SuperKeyword ? "super" : ts.isNewExpression(at) ? "new" : "call";
     }
   };
   /** What is known of a call that the library makes, of something that `is` so. */
-  const about = (is: (v: AVal) => boolean, way: readonly Entry[]): Partial<Reached> => {
+  const about = (is: (v: AVal) => boolean, way: readonly Entry[], node: ts.Node | undefined): Partial<Reached> => {
     // (of several functions of the library's that call each other, as `catch` calls `then`, the one that is written there)
-    const { x, n } = way.at(-1)!, at = e.node({ x, n }), by = way.map((w) => l.libraryBy.get(e.instr(w))).findLast((s) => s !== undefined);
+    const { x, n } = way.at(-1)!, at = e.node({ x, n }), by = way.map((w) => l.libraryBy.get(e.instr(w))).findLast((s) => s !== undefined) ?? libraryName(e.instr(way[0]!), node);
     if (!ts.isCallExpression(at) && !ts.isNewExpression(at)) return { ...(by !== undefined && { by }) };
     const callee = bare(at.expression), args = at.arguments ?? [], end = args.findIndex(ts.isSpreadElement), stands = (a: ts.Expression): boolean => {
       const q = l.valueOf.get(bare(a));
@@ -131,7 +139,7 @@ export function calls(r: Result): Calls {
       some = true;
       // (whoever calls the module stands nowhere in it, nor does what the library does by itself at any time)
       if (l.byCallers.has(e.instr(way[0]!)) || ts.isSourceFile(e.node(way.at(-1)!))) { outside = true; continue; }
-      const at = e.node(way.at(-1)!), as = how(node, way), more = as === "library" ? about(is, way) : {}, key = `${at.pos} ${at.end} ${as} ${more.by ?? ""}`, was = all.get(key);
+      const at = e.node(way.at(-1)!), as = how(node, way), more = as === "library" ? about(is, way, node) : {}, key = `${at.pos} ${at.end} ${as} ${more.by ?? ""}`, was = all.get(key);
       if (!was) all.set(key, { at, how: as, ...more });
       else if (more.arguments) was.arguments = [...new Set([...was.arguments ?? [], ...more.arguments])].sort((a, b) => a - b);
     }

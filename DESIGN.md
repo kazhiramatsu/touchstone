@@ -769,6 +769,9 @@ than a type says has to be shown at every place that calls the function, and Typ
   "outside" is never called. Where there is no answer there is no list, which is something else than an empty one (`null`).
 - **How it is called there the lowering says** (`direct`, `libraryBy`): by the expression itself, with what is written there for the arguments, or by the
   library, and then by which of its functions and as which argument of those that are written there. What it does not know it leaves out.
+- **Whatever runs has to be written down, though nothing comes of it**: a getter that only reads fields gives the same again after a test of what it
+  gives, so the second reading took the value of the first and the place was missing (`emitNarrowed`). What a method of the library's reads of the object
+  that it is called for (`super.toString()` its `Symbol.toStringTag`) is called by that method, and what `super.f()` reads before it calls it is read.
 - **What the library calls it may call later**, and the place is the one that has handed the function over: a listener, what `then` gets, a trap. What
   makes a text or a number of an object has no place, and counts as code from outside, as whatever a function meets where nobody follows it does.
 - **Where something is called of which nothing is known** (`unknown`) the prover says, which has to hand over what is given there to code from outside, or
