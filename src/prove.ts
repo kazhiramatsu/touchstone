@@ -1782,7 +1782,7 @@ class Prover {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": case "same": case "there": case "value": return false;
-      case "has": return this.t.mayHave(a, t[1], truth) || this.found(v).length > 0 || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessible("getters", v, t[1]) || this.accessible("setters", v, t[1])));
+      case "has": return this.t.mayHave(a, t[1], truth) || this.found(v).length > 0 || (!truth && this.t.read(a, t[1]) === "born" && (this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessible("getters", v, t[1]) || this.accessible("setters", v, t[1])));
       case "arr": return this.t.mayArr(a, truth);
       case "typeof": return this.t.mayTypeof(a, t[1], truth);
       case "truthy": return mayTruthy(a, truth);

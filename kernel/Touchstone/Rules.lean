@@ -385,6 +385,10 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeHas {a n d s k b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
       May p (p.holds a s v) → mayHave p v.sort k b = true → May p (p.holds a d v)
+  | assumeHasDeleted {a n d s k v q} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) false) →
+      May p (p.holds a s v) → May p (deleted v q) → (q = some k ∨ q = none) → readOf p v.sort k = .born → May p (p.holds a d v)
+  | assumeHasShrunk {a n d s k v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) false) →
+      May p (p.holds a s v) → May p (shrunk v) → readOf p v.sort k = .born → May p (p.holds a d v)
   | assumeHasOwn {a n d s k v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
       May p (p.holds a s v) → May p (field v k w) → May p (p.holds a d v)
   | assumeHasGetter {a n d s k v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →

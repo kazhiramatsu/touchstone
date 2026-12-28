@@ -3853,6 +3853,23 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     simp [mayPass, hnb.sort, hm]
+  | assumeHasDeleted _ hin _ _ hk hr ihr ihs ihd =>
+    obtain ⟨b, hb, hnb⟩ := see ihr ihs
+    have hdel := deleted_isDeleted ihd hk
+    rw [← hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hnb.sort] at hr
+    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
+    simp [mayPass, hr, hdel]
+  | @assumeHasShrunk _ _ _ _ k _ _ hin _ _ hr ihr ihs ihsh =>
+    obtain ⟨b, hb, hnb⟩ := see ihr ihs
+    rw [← hnb.sort] at hr
+    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
+    rcases ihsh.2 with hsh | hdel
+    · rw [← hnb.name (arr_ne_prim ihsh.1)] at hsh
+      simp [mayPass, hr, hsh]
+    · rw [← hnb.name (arr_ne_prim ihsh.1)] at hdel
+      have hdel : c.isDeleted b k = true := by simp only [Cert.isDeleted, hdel, Bool.true_or]
+      simp [mayPass, hr, hdel]
   | assumeHasOwn _ hin _ _ ihr ihs ihf =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     have hf := ihf.2

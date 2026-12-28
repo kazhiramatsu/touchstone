@@ -1038,7 +1038,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
         | .arr => mayArr p w.sort b
         | .inst q => (c.seen p x q).any fun e => mayInst p w.sort e.sort b || !(found p c w).isEmpty ||
             w.sort.isOutside && (c.gone p).any (·.sort = e.sort)
-  | .has k => mayHave p a.sort k b || !(found p c a).isEmpty ||
+  | .has k => mayHave p a.sort k b || !(found p c a).isEmpty || (!b && readOf p a.sort k == .born && (c.isDeleted a k || c.isShrunk a)) ||
       (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
         (settersOf p c a k).isEmpty))
   | .arr => mayArr p a.sort b

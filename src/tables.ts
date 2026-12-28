@@ -615,9 +615,9 @@ export class Tables {
   mayHave(v: AVal, k: string, truth: boolean): boolean {
     switch (v[0]) {
       case "undef": case "null": case "const": case "prim": return false;
-      case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth;
-      case "obj": return objectMembers.has(k) || !truth;
-      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || !truth;
+      case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth && (isPrivate(k) || this.read(v, k) !== "born");
+      case "obj": return objectMembers.has(k) || (!truth && this.read(v, k) !== "born");
+      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || (!truth && this.read(v, k) !== "born");
       default: return true;
     }
   }

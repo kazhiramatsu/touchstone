@@ -617,6 +617,10 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
   written once for all, the library's, is written without what holds where it is first needed (`writing`).
 - **What is equal to undefined or null is nothing at all**, and what is not equal to the one may be the other: the kernel has
   one value for both.
+- **What an object is born with it has, to `in` too** (`assumeHasDeleted`, `assumeHasShrunk`, 2026-12-28): where `"a" in x` says no, `{ a: 1 }`
+  does not go on, unless its `a` may have been deleted, or it is an array that has been made shorter. So `in` tells the members of a union
+  apart. A class whose fields may be asked for before they are all there is born with none of them, as for a read, and a private name may be
+  another evaluation's of the class.
 - **A test that a function makes says the same where the function is asked**, as long as no other function can stand there:
   `isCall(node)` is read like the text of `isCall`, through `if`, `switch` and the calls in it. Its declared type
   (`node is Call`) is not looked at. So is a test of what was read before (`const { kind } = node`).

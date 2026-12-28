@@ -954,15 +954,16 @@ def isMade (p : Program) (v : VSort) : Made → Bool
   | .isa t => match v with | .typed tid => subTy p tid t | _ => false
   | .born k => match v with | .obj sh => (p.shapeNames sh).contains k | _ => false
 
-/-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
+/-- May `"k" in v` come out as `truth`, whatever the object's own properties are? (What an object is born with it has, unless it is
+deleted: `assumeHasDeleted`.) -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   match v with
   | .undef | .null | .prim _ => false
-  -- (an instance has no private method yet while the classes above its own make it, nor one of another evaluation's)
-  | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth
+  -- (an instance has no private method yet while the classes above its own make it, nor a private name of another evaluation's)
+  | .inst c => if (p.member c k).isSome || objectMembers.contains k then truth || isPrivate k else !truth && (isPrivate k || readOf p v k != .born)
   -- (one that `Object.create(null)` has made has nothing)
-  | .obj _ => objectMembers.contains k || !truth
-  | .arr _ _ => arrayMembers.contains k || objectMembers.contains k || !truth
+  | .obj _ => objectMembers.contains k || (!truth && readOf p v k != .born)
+  | .arr _ _ => arrayMembers.contains k || objectMembers.contains k || (!truth && readOf p v k != .born)
   | _ => true
 
 /-- May `v` be what an array test says? Data from outside may be an array. -/

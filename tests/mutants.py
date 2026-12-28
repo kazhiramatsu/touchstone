@@ -2821,6 +2821,12 @@ MUTANTS = [
     ('a proxy may be the `prototype` of a function', L, '      this.unfollowed(this.file, [up]);\n', ''),
     ('the functions of the library do with a proxy what the language does', L, 'if (!this.asksProxies.has(f)) this.writing(f', 'if (false) this.writing(f'),
     ('a text that is shown first is one that a text is made of', C, 'ts.isCallExpression(node) && !prints(node.expression) && holds', 'ts.isCallExpression(node) && holds'),
+    ('an object may lack what it was born with, to `in`', T, '      case "obj": return objectMembers.has(k) || (!truth && this.read(v, k) !== "born");', '      case "obj": return objectMembers.has(k) || !truth;'),
+    ('an instance may lack a field that it was born with, to `in`', T, 'truth || isPrivate(k) : !truth && (isPrivate(k) || this.read(v, k) !== "born");', 'truth || isPrivate(k) : !truth;'),
+    ('an array may lack an element that it was born with, to `in`', T, '      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || (!truth && this.read(v, k) !== "born");', '      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || !truth;'),
+    ('the search does not ask `in` for what was deleted', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isShrunk(v)) || (truth'),
+    ('the search does not ask `in` for the elements of an array that is shorter now', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isDeleted(v, t[1])) || (truth'),
+    ('an instance has the private names of every evaluation of its class', T, '!truth && (isPrivate(k) || this.read(v, k) !== "born")', '!truth && this.read(v, k) !== "born"'),
 ]
 
 
