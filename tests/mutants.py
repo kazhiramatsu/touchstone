@@ -3015,6 +3015,14 @@ MUTANTS = [
     ('no `bind` is taken for that of a function', L, 'if (this.isOfFunctions(n)) this.bindsOne = true;', ''),
     ('a `bind` that no type tells of is that of a function no more', L, 'return !ds?.length || ds.some((d) => this.program.isSourceFileDefaultLibrary(d.getSourceFile()));', 'return !!ds?.some((d) => this.program.isSourceFileDefaultLibrary(d.getSourceFile()));'),
     ('the search passes over `new` of what `bind` has made', P, '    if (makes === "bound") this.gap("`new` of a function that `bind` has made and that a type hides");\n    else if', '    if'),
+    ('`callee` is an error in every script', L, 'if (strict) this.emit(["fn", thrown = this.temp(e)', 'if (strict || !strict) this.emit(["fn", thrown = this.temp(e)'),
+    ('what is stored in `arguments` never comes back into a parameter', L, 'if (!strict && this.sharesArguments(', 'if (!strict && !e.parent && this.sharesArguments('),
+    ("a strict function's parameters are one with its `arguments`", L, 'if (!strict && this.sharesArguments(', 'if (this.sharesArguments('),
+    ('`arguments` defined anew leave the parameters', L, 'if (this.redefines) this.emit(["norule", why], e);', ''),
+    ('parameters with default values are one with `arguments`', L, 'ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken)) return false;', 'ts.isIdentifier(p.name))) return false;'),
+    ("an arrow function's `arguments` are its own when a parameter changes", L, 'if (isFunction(n) && !ts.isArrowFunction(n)) return ts.forEachChild(n, (c) => (c !== n.name ?', 'if (isFunction(n)) return ts.forEachChild(n, (c) => (c !== n.name ?'),
+    ('what `arguments[0]()` is given as its `this` is not `arguments`', L, 'ts.isElementAccessExpression(p) && !(ts.isCallExpression(p.parent) && p.parent.expression === p)) && p.expression === on', 'ts.isElementAccessExpression(p)) && p.expression === on'),
+    ('a store into `arguments` only reads them', L, 'p.expression === on && !this.overwritten.has(p));', 'p.expression === on);'),
 ]
 
 

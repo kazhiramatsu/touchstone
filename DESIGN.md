@@ -1142,7 +1142,8 @@ answer.)
   is one of the library's functions there is no rule.
 - **`arguments` is one object for every call, there from the beginning on.** It has what the parameters were given, and what
   came beyond them, by numbers; asking for its `callee` throws. An arrow function sees that of the function around it. What is
-  stored in it does not come back into the parameters, for modules are strict.
+  stored in it does not come back into the parameters, for modules are strict. In a script that may not be strict it does, and
+  `callee` is the function: there is no rule for either (`sharesArguments`).
 - **Six of the library's symbols are names** (`SYMBOLS` in `src/ir.ts`): those of the two kinds of iterators, `toPrimitive`,
   `toStringTag`, `hasInstance` and `isConcatSpreadable`. Where the program puts one in a variable, every symbol that nobody knows may be it
   (`aliased` in `src/lower.ts`).

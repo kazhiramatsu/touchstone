@@ -8646,13 +8646,42 @@ class Lowering {
       this.emit(["defineIndex", d, this.prim("num", e), x], e);
       this.emit(["define", d, "length", this.prim("num", e)], e);
       this.emit(["define", d, ITERATOR, this.libraryValue("Array.prototype.values", e)!], e);
-      // (who asks it for its `callee` is thrown an error)
-      const f = this.temp(e);
-      this.emit(["fn", f, this.libraryCode(MADE, 0, false, () => {})], e);
-      this.emit(["getter", d, "callee", f], e);
-      this.emit(["setter", d, "callee", f, true], e);
+      // (who asks it for its `callee` is thrown an error, but in a script that may not be strict: there that is the function)
+      const strict = this.isStrictScope((f as ts.FunctionLikeDeclaration).body!), refusing = (why: string): number => {
+        const q = this.temp(e), code = this.libraryCode(MADE, 0, false, () => {});
+        this.writing(code, () => this.emit(["norule", why], e));
+        this.emit(["fn", q, code], e);
+        return q;
+      };
+      let thrown = 0;
+      if (strict) this.emit(["fn", thrown = this.temp(e), this.libraryCode(MADE, 0, false, () => {})], e); else thrown = refusing("the `callee` of `arguments` in a script that may not be strict");
+      this.emit(["getter", d, "callee", thrown], e);
+      this.emit(["setter", d, "callee", thrown, true], e);
+      // (there a parameter becomes what is stored under its number too)
+      if (!strict && this.sharesArguments(f as ts.FunctionLikeDeclaration)) {
+        const why = "storing in `arguments`, and by that in a parameter, in a script that may not be strict";
+        if (this.redefines) this.emit(["norule", why], e);
+        this.emit(["accessorIndex", d, this.prim("num", e), refusing(why), false], e);
+      }
     });
     return d;
+  }
+  /** Has a function that is not strict parameters which are one with what stands in its `arguments`, and may something be stored there: is it named
+   *  for anything but its length or something that is read of it? */
+  private sharesArguments(f: ts.FunctionLikeDeclaration): boolean {
+    const its = f.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"));
+    if (!its.length || !its.every((p) => ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken)) return false;
+    const leaves = (n: ts.Node): boolean => {
+      if (isFunction(n) && !ts.isArrowFunction(n)) return ts.forEachChild(n, (c) => (c !== n.name ? undefined : leaves(c) || undefined)) ?? false;
+      if (ts.isIdentifier(n) && n.text === "arguments") {
+        let on: ts.Node = n;
+        while (isAround(on.parent)) on = on.parent;
+        const p = on.parent;
+        return !((ts.isPropertyAccessExpression(p) && p.name.text === "length" || ts.isElementAccessExpression(p) && !(ts.isCallExpression(p.parent) && p.parent.expression === p)) && p.expression === on && !this.overwritten.has(p));
+      }
+      return ts.forEachChild(n, (c) => leaves(c) || undefined) ?? false;
+    };
+    return ts.forEachChild(f, (c) => leaves(c) || undefined) ?? false;
   }
   /** Why the name cannot be read or assigned as a variable, a function or a class of the program's. */
   private noVariable(e: ts.Identifier, s: ts.Symbol | undefined): string | undefined {
