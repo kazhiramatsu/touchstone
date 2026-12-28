@@ -347,17 +347,23 @@ export class Tables {
     return go(this.p.types.length + 1, tid);
   }
 
-  callRet(tid: number): number | undefined {
-    const go = (fuel: number, id: number): number | undefined => {
-      if (fuel === 0) return undefined;
+  /** What each signature of such a function gives, and the places to which goes what it is handed (`undefined`: nobody knows). */
+  private signatures(tid: number): ([number, readonly number[]] | undefined)[] {
+    const go = (fuel: number, id: number): ([number, readonly number[]] | undefined)[] => {
+      if (fuel === 0) return [undefined];
       const t = this.tyOf(id);
-      if (t[0] === "fn") return t[4];
+      if (t[0] === "fn") return [[t[4], t[5] ?? []]];
+      if (t[0] === "inter") return t[1].flatMap((u) => go(fuel - 1, u));
       // (where it is undefined or null there is nothing to call, and nothing comes of it)
-      if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : undefined; }
-      if (t[0] === "inter") { for (const u of t[1]) { const r = go(fuel - 1, u); if (r !== undefined) return r; } }
-      return undefined;
+      if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : [undefined]; }
+      return [];
     };
     return go(this.p.types.length + 1, tid);
+  }
+  /** What a function of this type gives, where all its signatures say the same: which of them a call is by is not known here. */
+  callRet(tid: number): number | undefined {
+    const all = this.signatures(tid), one = all[0]?.[0];
+    return all.every((s) => s !== undefined && s[0] === one) ? one : undefined;
   }
 
   /** Is it something from outside whose type says nothing of what stands there under the name? */
@@ -366,21 +372,14 @@ export class Tables {
   }
   /** The places to which goes what a function of this type is handed. (One that has two such types may do with it what either says: that is
    *  any code from outside.) */
-  callTo(a: AVal): number[] {
-    const go = (fuel: number, id: number): number[] | undefined => {
-      if (fuel === 0) return undefined;
-      const t = this.tyOf(id);
-      if (t[0] === "fn") return t[5] ?? [];
-      if (t[0] === "inter") { const all = t[1].map((u) => go(fuel - 1, u)).filter((u) => u !== undefined); return all.length === 1 ? all[0] : all.length ? [] : undefined; }
-      if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : undefined; }
-      return undefined;
-    };
-    return a[0] === "typed" ? go(this.p.types.length + 1, a[1]) ?? [] : [];
+  callTo(a: AVal): readonly number[] {
+    const all = a[0] === "typed" ? this.signatures(a[1]) : [], one = all[0]?.[1];
+    return one && all.every((s) => s !== undefined && s[1].length === one.length && s[1].every((q, i) => q === one[i])) ? one : [];
   }
   /** The one of these that comes at `i`, or the last. */
   takesAt(to: readonly number[], i: number): number { return to[i] ?? to.at(-1) ?? this.p.out; }
 
-  methodTo(tid: number, k: string): number[] {
+  methodTo(tid: number, k: string): readonly number[] {
     const r = this.propRead(tid, k);
     return r.kind === "known" && this.callRet(r.ty) !== undefined ? this.callTo(["typed", r.ty]) : [];
   }

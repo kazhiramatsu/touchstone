@@ -1657,7 +1657,7 @@ MUTANTS = [
     ('a function of theirs does nothing with what it is given', 'src/lower.ts', 'if (!rest(p)) { hand(fn.params[i]!, pt, node); return; }', 'if (!rest(p)) return;'),
     ('a function of theirs does nothing with the rest', 'src/lower.ts', 'this.checker.getTypeArguments(pt as ts.TypeReference) : []) hand(each, u, node);', 'this.checker.getTypeArguments(pt as ts.TypeReference) : []) void u;'),
     ('a function of theirs gives nothing', 'src/lower.ts', '            o.emit(["copy", fn.ret, theirs(g.getReturnType(), node)]);\n', ''),
-    ('who extends a class has no methods of their own', 'src/lower.ts', '          this.emit(["set", below, k, theirs(this.checker.getTypeOfSymbolAtLocation(p, node), node)], node);\n', ''),
+    ('who extends a class has no methods of their own', L, '          this.emit(["set", below, k, theirs(this.checker.getTypeOfSymbolAtLocation(p, node), node, true)], node);\n', ''),
     ('whoever imports it stores nothing in a field', 'src/lower.ts', 'if (setter || (!constant && !(p.flags & ts.SymbolFlags.Accessor)))', 'if (setter)'),
     ('whoever imports it puts nothing into an array', 'src/lower.ts', 'if (name === "Array") this.emit(["putElem"', 'if (false) this.emit(["putElem"'),
     ('what a module gives to whoever imports it is not asked', L, '      if (goal !== undefined) this.emit(["copy", asked((name ?', '      if (goal === -1) this.emit(["copy", asked((name ?'),
@@ -2577,7 +2577,7 @@ MUTANTS = [
     ("callers hand back the library's own things", L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["copy", this.back, all], this.file);'),
     ('callers hand nothing back', L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["undef", this.back], this.file);'),
     ('a field of an instance that a caller has made is not asked for', L, '        this.emit(["own", field, has, k], node);\n', ''),
-    ("what the program puts into a caller's object is not called on that", L, 'called(sig, node, (r, args, more) => ["call", r, put, has, args, ...with_(more)]);', 'called(sig, node, (r, args, more, self) => ["call", r, put, self, args, ...with_(more)]);'),
+    ("what the program puts into a caller's object is not called on that", L, 'called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);', 'called(sig, node, (r, args, more, self) => ["call", r, notTheirs(put), self, args, ...with_(more)]);'),
     ("what the program puts under a name of the library's nobody gets", L, 'if (k !== undefined && !namesElement(k)) this.emit(["own", this.gone, has, k], node); }', 'if (k === "") this.emit(["own", this.gone, has, k], node); }'),
     ('what the program puts under a symbol nobody gets', L, '          this.emit(k !== undefined ? ["own", this.gone, has, k] : ["copy", this.gone, putBy("symbol", node)], node);\n', ''),
     ('what the program puts under a number nobody gets', L, 'if (typeof k === "number" || kind === "number") this.writing(fn', 'if (kind === "symbol" && typeof k === "number") this.writing(fn'),
@@ -2630,6 +2630,14 @@ MUTANTS = [
     ('what code from outside has given a class is not found in one below it', L, '    this.write(["get", put, code, GONE], e);\n', '    this.write(["own", put, code, GONE], e);\n'),
     ('only a function or a class has got something from outside', L, '    this.emit(["assume", to, rest, ["has", GONE], true], e);\n', ''),
     ('no function and no class has got anything from outside', L, '    this.emit(["assume", to, code, ["there", some], true], e);\n', ''),
+    ('a function of several signatures gives what the first of them says', T, '    return all.every((s) => s !== undefined && s[0] === one) ? one : undefined;\n', '    return one;\n'),
+    ('a function of several signatures takes things as the first of them does', T, '    return one && all.every((s) => s !== undefined && s[1].length === one.length && s[1].every((q, i) => q === one[i])) ? one : [];\n', '    return one ?? [];\n'),
+    ('of a function of several signatures it is never known what it gives', T, '      if (t[0] === "inter") return t[1].flatMap((u) => go(fuel - 1, u));\n      // (where it', '      if (t[0] === "inter") return [undefined];\n      // (where it'),
+    ("a function of a caller's gives anything that one of its signatures says", L, '(!method && severally(t.getCallSignatures()))', 'false'),
+    ('each function of several signatures gives this or that', L, 'sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType())', 'sigs.length > 1'),
+    ('what stands in place of a method is told where it is called', L, '(!method && severally(', '(severally('),
+    ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
+    ('callers do not call what they find of several signatures', L, '          if (its !== undefined) this.emit(["get", its, ours, k], node);\n', ''),
 ]
 
 

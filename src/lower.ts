@@ -1195,6 +1195,8 @@ class Lowering {
       return { selfArg, args, more };
     };
     const functions = (t: ts.Type): ts.Type[] => (t.isUnion() ? t.types.flatMap(functions) : t.flags & ts.TypeFlags.Object && !this.isDefaultLibOnly(t.getSymbol()) && t.getCallSignatures().length ? [t] : []);
+    /** Does it depend on the call what such a function gives? */
+    const severally = (sigs: readonly ts.Signature[]): boolean => sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType());
     /** The library's own thing that a type stands for whose parts the program gets at by calling it: what is under which of its names. */
     const parts = (t: ts.Type): { of: string; under: readonly (readonly [string, ts.Type])[] } | undefined => {
       const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "", args = name ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
@@ -1207,7 +1209,7 @@ class Lowering {
     const isMade = (t: ts.Type): boolean => (t.isUnion() ? t.types.some(isMade) : functions(t).length > 0 || parts(t) !== undefined);
     // What they hand over. A function of theirs keeps to its type too: it does with what it is given what the types let it, and gives what
     // its type says. (Of one that is in an object of theirs nothing is known.)
-    const made = new Map<ts.Type, number>();
+    const made = new Map<ts.Type, number>(), above = new Map<ts.Type, number>();
     /** Types of one declaration whose arguments are all type parameters say the same: `map<U>(f: (x: T) => U): List<U>` makes one of itself each time. */
     const alike = new Map<ts.Type, ts.Type>(), first = (t: ts.Type): ts.Type => {
       const { target } = t as ts.TypeReference, args = t.flags & ts.TypeFlags.Object && target && !this.checker.isTupleType(t) ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
@@ -1216,14 +1218,14 @@ class Lowering {
     };
     /** So many types of the same declaration are being looked into, one inside of the other. */
     const within = new Map<ts.Symbol, number>(), around = (t: ts.Type): number => { const s = this.checker.isArrayType(t) ? undefined : t.getSymbol(); return s ? within.get(s) ?? 0 : 0; };
-    const theirs = (its: ts.Type, node: ts.Node): number => {
-      const t = first(its);
-      const known = made.get(t);
+    /** (With `method` it stands in place of a method of the program's, and is called for each thing that has it.) */
+    const theirs = (its: ts.Type, node: ts.Node, method = false): number => {
+      const t = first(its), known = (method ? above : made).get(t);
       if (known !== undefined) return known;
       let d = 0;
       this.writing(0, () => {
         if ((t.isUnion() ? t.types : [t]).some((u) => around(u) > 3)) { this.emit(["typed", d = this.temp(node), 0], node); return; }
-        made.set(t, d = this.temp(node));
+        (method ? above : made).set(t, d = this.temp(node));
         const fs = functions(t), its = parts(t);
         if (t.isUnion() && isMade(t)) { for (const u of t.types) this.emit(["copy", d, theirs(u, node)], node); return; }
         if (its) {
@@ -1232,8 +1234,8 @@ class Lowering {
           hand(d, t, node);
           return;
         }
-        // (what one gives that has type parameters of its own is told where it is called: `givenHere`)
-        if (!fs.length || (t.getCallSignatures().length === 1 && t.getCallSignatures()[0]!.typeParameters)) { this.emit(["typed", d, this.contract(this.lowerType(t))], node); return; }
+        // (what one gives that has type parameters of its own, or gives this or that, is told where it is called: `givenHere`)
+        if (!fs.length || (!method && severally(t.getCallSignatures())) || (t.getCallSignatures().length === 1 && t.getCallSignatures()[0]!.typeParameters)) { this.emit(["typed", d, this.contract(this.lowerType(t))], node); return; }
         const sigs = t.getCallSignatures(), rest = (p: ts.Symbol): boolean => p.valueDeclaration !== undefined && ts.isParameter(p.valueDeclaration) && p.valueDeclaration.dotDotDotToken !== undefined;
         const f = this.libraryCode("(theirs)", Math.max(...sigs.map((g) => g.getParameters().filter((p) => !rest(p)).length)), true, (o, fn) => {
           for (const g of sigs) {
@@ -1301,6 +1303,8 @@ class Lowering {
       // (what is theirs is what its type says, and does so: only the program can have put something else there, which they read)
       const ours = only(q, ["made", "typed"], false);
       const has = only(q, ["made", "typed"]);
+      /** What a function of theirs does when they call it is no matter of the program's. */
+      const notTheirs = (f: number): number => only(f, ["made", "typed"], false);
       /** They read there: of what is theirs, only what the program has put there. (What they have in it anyway is followed for its own type.) */
       const taken = (u: ts.Type, read: (to: number, o: number) => void, k?: string): void => {
         const v = d();
@@ -1323,7 +1327,7 @@ class Lowering {
         for (const p of this.checker.getPropertiesOfType(its)) {
           const k = this.lowerPropName(p), by = p.valueDeclaration;
           if (k === undefined || !by || by.getSourceFile() !== this.file || modified(by, K.PrivateKeyword) || p.name.startsWith("#") || !(p.flags & ts.SymbolFlags.Method || modified(by, K.AbstractKeyword))) continue;
-          this.emit(["set", below, k, theirs(this.checker.getTypeOfSymbolAtLocation(p, node), node)], node);
+          this.emit(["set", below, k, theirs(this.checker.getTypeOfSymbolAtLocation(p, node), node, true)], node);
         }
         hand(below, its, node);
       }
@@ -1432,12 +1436,15 @@ class Lowering {
         // (what the program has put into a thing of theirs is called as a method of that)
         const put = d();
         this.emit(["own", put, has, k], node);
-        for (const sig of sigs) called(sig, node, (r, args, more) => ["call", r, put, has, args, ...with_(more)]);
+        for (const sig of sigs) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
         if (p.flags & ts.SymbolFlags.Method) { hand(put, pt, node); for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]); continue; }
         const setter = p.declarations?.find(ts.isSetAccessorDeclaration);
         if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) {
           taken(pt, (v, o) => this.emit(["get", v, o, k], node), k);
-          for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
+          // (one that gives this or that may be theirs, and it is not known here which: `theirs`. So it is not looked at for each thing which one that has)
+          const its = severally(sigs) ? d() : undefined, code = its === undefined ? undefined : notTheirs(its);
+          if (its !== undefined) this.emit(["get", its, ours, k], node);
+          for (const sig of sigs) called(sig, node, (r, args, more) => (code === undefined ? ["callm", r, ours, k, args, ...with_(more)] : ["call", r, code, ours, args, ...with_(more)]));
         }
         const constant = ts.getCombinedModifierFlags(by as ts.Declaration) & ts.ModifierFlags.Readonly || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;

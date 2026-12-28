@@ -1639,7 +1639,9 @@ its message and its stack, as Node does.
 places now, one for `this`, one for each parameter and one for all behind them (`Ty.fn … to` in the rules), to which goes what a function of
 that type is handed, in place of `out`; and there `emitLibraryEntry` does what the type of the parameter lets them. The places belong to
 the type, so that all functions of one type share them. A type of which nobody says where it goes keeps `out`, and so does one with several
-signatures: which of them a call means the rules do not ask. So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
+signatures that say different things: which of them a call means the rules do not ask. (`signatures` in `Tables.lean`. What such a one gives was
+taken from the first of them: after `const g: (x: number) => string | number = h.f` for `{ (x: string): string; (x: number): number }` a test for
+a number was wrongly said never to be passed. It gives anything now, unless all say the same.) So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
 allows is the lowering's to do, as everything is that strangers do, and `tests/theirs.ts` asks it.
 
 **What one gives for this call** (2026-12-28, `givenHere` in `src/lower.ts`). `<T>(x: T) => T` said of its result that it is anything, and so
@@ -1649,6 +1651,9 @@ somebody who does with it what the parameter's type says for this call, and take
 is handed over says what a type parameter stands for: in `get<T>(k: string): T` and `on<T>(k: string, f: (x: T) => void)` whoever calls chooses
 it, and no function can keep to that. Those are casts with another name, and what comes of them is anything as before (`gives` looks for a
 value of the type parameter in what is handed over, through aliases and interfaces).
+A function that they hand over by itself was one with a text of its own here, which gave this or that where its signatures differ: it is
+known by its type now, as one in an object of theirs is, and is asked at each call. What it gives them when they call it is no matter of
+the program's (`notTheirs`). One that stands in place of a method of the program's keeps its text, for there the program calls it for each thing that has it.
 A method that a type of theirs has from one of the library's may be the library's own. It keeps to its type too, but where the type says
 `any` (`thisArg`) what is handed over is with somebody of whom nothing is known.
 

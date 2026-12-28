@@ -677,38 +677,32 @@ def indexFrom (p : Program) : Nat → TypeId → Option TypeId
 /-- What it says of every other name, if it says something. -/
 def indexed (p : Program) (tid : TypeId) : Option TypeId := indexFrom p (p.types.size + 1) tid
 
-def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
-  | 0, _ => none
+/-- What each signature of such a function gives, and the places to which goes what it is handed. `none` is one of which nobody knows. -/
+def signaturesFrom (p : Program) : Nat → TypeId → List (Option (TypeId × List PlaceId))
+  | 0, _ => [none]
   | fuel + 1, tid =>
     match p.tyOf tid with
-    | .fn _ _ _ ret _ => some ret
-    | .inter ts => ts.findSome? (callRetFrom p fuel)
+    | .fn _ _ _ ret to => [some (ret, to)]
+    | .inter ts => ts.flatMap (signaturesFrom p fuel)
     -- (where it is undefined or null there is nothing to call, and nothing comes of it)
     | .union ts => match ts.filter fun t => p.tyOf t ≠ .undef && p.tyOf t ≠ .null with
-      | [t] => callRetFrom p fuel t
-      | _ => none
-    | _ => none
+      | [t] => signaturesFrom p fuel t
+      | _ => [none]
+    | _ => []
 
-def callRet (p : Program) (tid : TypeId) : Option TypeId := callRetFrom p (p.types.size + 1) tid
+def signatures (p : Program) (tid : TypeId) : List (Option (TypeId × List PlaceId)) := signaturesFrom p (p.types.size + 1) tid
+
+/-- What all of them say, where that is one thing: which of them a call is by is not known here. -/
+def theSame [BEq α] : List (Option α) → Option α
+  | some a :: more => if more.all (· == some a) then some a else none
+  | _ => none
+
+def callRet (p : Program) (tid : TypeId) : Option TypeId := theSame ((signatures p tid).map (·.map (·.1)))
 
 /-- The places to which what a function of this type is handed goes. (One that has two such types may do with it what either says: that
 is any code from outside.) -/
-def callToFrom (p : Program) : Nat → TypeId → Option (List PlaceId)
-  | 0, _ => none
-  | fuel + 1, tid =>
-    match p.tyOf tid with
-    | .fn _ _ _ _ to => some to
-    | .inter ts => match ts.filterMap (callToFrom p fuel) with
-      | [] => none
-      | [to] => some to
-      | _ => some []
-    | .union ts => match ts.filter fun t => p.tyOf t ≠ .undef && p.tyOf t ≠ .null with
-      | [t] => callToFrom p fuel t
-      | _ => none
-    | _ => none
-
 def callTo (p : Program) : VSort → List PlaceId
-  | .typed tid => (callToFrom p (p.types.size + 1) tid).getD []
+  | .typed tid => (theSame ((signatures p tid).map (·.map (·.2)))).getD []
   | _ => []
 
 /-- The one of these that comes at `i`, or the last: `this` comes first, and then the arguments. -/

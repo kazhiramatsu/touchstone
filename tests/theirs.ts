@@ -7,7 +7,7 @@ import { checkSource, load } from "../src/check.ts";
 import { Random } from "./programs.ts";
 
 type Fn = ["fn", Ty[], Ty | undefined, Ty];
-type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | ["obj", [string, Ty][]] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["inst", number] | ["unknown"] | ["same"] | Fn;
+type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | ["obj", [string, Ty][]] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["over", Fn, Fn] | ["inst", number] | ["unknown"] | ["same"] | Fn;
 type Access = "" | "readonly " | "protected " | "private ";
 interface Class { name: string; given: Ty[]; fields: [string, Ty, Access][]; methods: [string, Fn, Access][]; accessors: [string, Ty, "get" | "set" | "both"][]; statics: [string, Fn][] }
 type Exported = [string, "a value" | "a class", Ty];
@@ -31,6 +31,7 @@ function show(t: Ty): string {
     case "set": return `Set<${show(t[1])}>`;
     case "one": return `(${show(t[1])} | ${show(t[2])})`;
     case "both": return `(${show(t[1])} & ${show(t[2])})`;
+    case "over": return `{ (${showParams(t[1][1], undefined)}): ${show(t[1][3])}; (${showParams(t[2][1], undefined)}): ${show(t[2][3])} }`;
     case "inst": return `C${t[1]}`;
     case "same": return "(<T>(x: T, f: (y: T) => number) => T)";
     case "fn": return `((${showParams(t[1], t[2])}) => ${show(t[3])})`;
@@ -42,7 +43,7 @@ function show(t: Ty): string {
 
 /** The types of what can stand where the type is asked for. (Enough of them: those that say less than they could.) */
 const fits = (s: Ty, t: Ty): boolean => show(s) === show(t) || t[0] === "unknown" || (t[0] === "opt" && fits(s[0] === "opt" ? s[1] : s, t[1])) || (s[0] === "arr" && t[0] === "arr" && fits(s[1], t[1])) ||
-  (s[0] === "obj" && t[0] === "obj" && t[1].every(([k, u]) => s[1].some(([l, w]) => k === l && fits(w, u)))) || (s[0] === "fn" && t[0] === "one" && (fits(s, t[1]) || fits(s, t[2])));
+  (s[0] === "obj" && t[0] === "obj" && t[1].every(([k, u]) => s[1].some(([l, w]) => k === l && fits(w, u)))) || (s[0] === "fn" && t[0] === "one" && (fits(s, t[1]) || fits(s, t[2]))) || (s[0] === "over" && t[0] === "fn" && (fits(s[1], t) || fits(s[2], t)));
 
 class Module {
   readonly classes: Class[] = [];
@@ -61,7 +62,7 @@ class Module {
     const r = this.r, of = (): Ty => this.type(depth + 1);
     if (depth > 2 || r.below(3) === 0) return r.pick<Ty>([["A"], ["A"], ["A"], ["number"], ["string"], ["opt", ["A"]]]);
     return r.pick<() => Ty>([() => ["opt", of()], () => ["obj", [["k", of()], ["l", of()]]], () => ["obj", [["k", of()]]], () => ["arr", of()], () => ["pair", of(), of()], () => ["some", of(), of()], () => ["any", of()], () => ["map", of()], () => ["set", of()], () => this.fn(depth), () => this.fn(depth), () => this.fn(depth),
-      () => { const f = this.fn(depth); return ["one", ["fn", f[1], undefined, f[3]], ["fn", [...f[1], of()], undefined, f[3]]]; }, () => ["both", ["obj", [["k", of()]]], ["obj", [["l", of()]]]], () => (this.classes.length ? ["inst", r.below(this.classes.length)] : ["A"]), () => ["unknown"], () => ["same"]])();
+      () => { const f = this.fn(depth); return ["one", ["fn", f[1], undefined, f[3]], ["fn", [...f[1], of()], undefined, f[3]]]; }, () => ["both", ["obj", [["k", of()]]], ["obj", [["l", of()]]]], () => ["over", ["fn", [["number"], of()], undefined, of()], ["fn", [["string"], of()], undefined, of()]], () => (this.classes.length ? ["inst", r.below(this.classes.length)] : ["A"]), () => ["unknown"], () => ["same"]])();
   }
   private fn(depth = 0): Fn { const r = this.r, of = (): Ty => this.type(depth + 1); return ["fn", Array.from({ length: r.below(3) }, of), r.below(4) ? undefined : of(), of()]; }
 
@@ -89,7 +90,7 @@ class Module {
   private give(t: Ty, depth = 0): string {
     const r = this.r;
     if (r.below(4) && depth < 4) {
-      const all = this.all(), found = [...all.filter(([, s]) => fits(s, t)).map(([e]) => e), ...all.flatMap(([e, s]) => (s[0] === "fn" && fits(s[3], t) ? [`${e}(${this.args(s, depth)})`] : s[0] === "same" && !r.below(4) ? [this.same(e, t, depth)] : []))];
+      const all = this.all(), found = [...all.filter(([, s]) => fits(s, t)).map(([e]) => e), ...all.flatMap(([e, s]) => (s[0] === "fn" && fits(s[3], t) ? [`${e}(${this.args(s, depth)})`] : s[0] === "over" ? [s[1], s[2]].filter((f) => fits(f[3], t)).map((f) => `${e}(${this.args(f, depth)})`) : s[0] === "same" && !r.below(4) ? [this.same(e, t, depth)] : []))];
       if (found.length) return r.pick(found);
     }
     const of = (u: Ty): string => this.give(u, depth + 1);
@@ -111,6 +112,7 @@ class Module {
       case "same": return "(<T>(x: T, f: (y: T) => number): T => { c(); f(x); return x; })";
       case "inst": return depth > 4 ? "null!" : `new C${t[1]}(${this.classes[t[1]]!.given.map(of).join(", ")})`;
       case "fn": return `((${this.params(t)}): ${show(t[3])} => { ${this.body(t, depth + 1)} })`;
+      case "over": return `((n: any, x: any): any => { ${t.slice(1).map((f) => { const ps = this.params(f as Fn).split(/, (?=x\d+_1:)/); return `if (typeof n === "${(f as Fn)[1][0]![0]}") { const ${ps[0]} = n, ${ps[1]} = x; ${this.body(f as Fn, depth + 1)} }`; }).join(" ")} })`;
     }
   }
   /** Calls what gives back what it is handed, whatever the type. */
@@ -143,6 +145,7 @@ class Module {
         return `{ const y: ${t[0]} = ${e}; if (y instanceof ${c}) { ${does} } }`;
       }
       if (t[0] === "fn" && depth < 4) return `${e}(${this.args(t, depth)});`;
+      if (t[0] === "over" && depth < 4) return `${e}(${this.args(r.pick([t[1], t[2]]), depth)});`;
       if (t[0] === "arr" && depth < 4) return r.pick([`${e}.push(${this.give(t[1], depth + 1)});`, `for (const z of ${e}) { ${this.site("z", t[1])} }`]);
       if (t[0] === "map" && depth < 4) return `${e}.set("s", ${this.give(t[1], depth + 1)});`;
       // (what can be stored to: a variable, or a property of what is no instance)
@@ -220,6 +223,7 @@ class Importer {
       case "one": return of(r.pick([t[1], t[2]]));
       case "inst": return new this.has[`C${t[1]}`]!(...this.classes[t[1]]!.given.map(of));
       case "unknown": { const all = [...this.pool.values()].flat(); return all.length ? r.pick(all) : 1; }
+      case "over": { const [a, b] = [of(t[1]), of(t[2])] as [(...given: unknown[]) => unknown, (...given: unknown[]) => unknown]; return (...given: unknown[]): unknown => (typeof given[0] === "number" ? a : b)(...given); }
       case "same": return (x: unknown, f: (y: unknown) => number): unknown => { if (r.below(2)) f(x); return x; };
       case "fn": return (...given: unknown[]): unknown => { t[1].forEach((p, i) => this.use(p, given[i], depth + 1)); for (const x of t[2] ? given.slice(t[1].length) : []) this.use(t[2]!, x, depth + 1); if (r.below(8) === 0) throw 1; return of(t[3]); };
     }
@@ -255,6 +259,7 @@ class Importer {
       case "same": { const u = r.pick<Ty>([["A"], ["number"], ["arr", ["A"]]]), y = this.value(u); this.use(u, (x as (x: unknown, f: (y: unknown) => number) => unknown)(y, (z) => { this.use(u, z, depth + 1); return 1; }), depth + 1); return; }
       case "fn": this.call(t, x as () => unknown, depth); return;
       case "one": this.call(t[2], x as () => unknown, depth); return;
+      case "over": this.call(r.pick([t[1], t[2]]), x as () => unknown, depth); return;
       case "inst": {
         const { fields, methods, accessors } = this.classes[t[1]]!, o = x as Record<string, unknown>;
         for (const [k, u, a] of fields) if (a === "" || a === "readonly ") this.member(o, k, u, a, depth);
@@ -277,7 +282,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [125, 154];
+const PROVED = [124, 148];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */
