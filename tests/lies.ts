@@ -487,7 +487,8 @@ export function silent(r: Result, found: Lie[], program: ts.Program): Lie[] {
     return v !== undefined && (at("variable", v) || at("parameter", v));
   };
   return found.filter((l) => {
-    if (at(l.kind, l.node)) return false;
+    // (a variable that a namespace exports is a property of its object)
+    if (at(l.kind, l.node) || (l.kind === "variable" && at("field", l.node))) return false;
     const n = l.node;
     // the object `this` has been asked where its function begins
     if (l.kind === "receiver" && n.kind === K.ThisKeyword) {

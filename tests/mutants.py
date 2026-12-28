@@ -137,7 +137,7 @@ MUTANTS = [
     ("`E?.K` is the constant", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before', "// (before"),
     ("an enum that is not read runs nothing", L, "if (this.enumValues(of) && !this.enumsAsObjects.has(key(of))) this.takeAll(s); else this.enumObject(e, of);", "this.takeAll(s);"),
     ("a variable that a namespace exports is another one inside", L, "return of.length && (s.flags & ts.SymbolFlags.Variable || !of.some((n) => inside(id, n.body!))) ? of[0] : undefined;", "return of.length && !of.some((n) => inside(id, n.body!)) ? of[0] : undefined;"),
-    ("what another declaration of a namespace exports has its bare name", L, "|| !there || s.name", "|| s.name"),
+    ('what another declaration of a namespace exports has its bare name', L, '|| !there || s.name', '|| s.name'),
     ("a function that a namespace exports is no property of it", L, "        this.exported(f, d);\n", ""),
     ("a class that a namespace exports is no property of it", L, "this.exported(s as ts.ClassDeclaration, this.classLike(s as ts.ClassDeclaration)); return normal();", "this.classLike(s as ts.ClassDeclaration); return normal();"),
     ("what a namespace exports is called for nothing", L, 'if (space) { this.take(c); this.emit(["copy", self, this.objectOf(space)], e); }', "if (space) this.take(c);"),
@@ -2641,6 +2641,10 @@ MUTANTS = [
     ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => d.getSourceFile() === this.file) === false', '!p.declarations?.some((d) => d.getSourceFile() === this.file)'),
     ('what a type takes from another one it cannot be stored to', L, 'const constant = (by && ts.getCombinedModifierFlags(by)', 'const constant = !by || (ts.getCombinedModifierFlags(by)'),
     ('where the checker stops `premises` says nothing of functions', M, '...(functions ? { functions: [] } : { causes: 0, goals: [] })', 'causes: 0, goals: []'),
+    ('a bare name of another part of the namespace may be a variable outside', L, '!this.checker.resolveName(s.name, own.parent, ts.SymbolFlags.Value, false) && !put(this.file)', '!put(this.file)'),
+    ('nobody puts on the global object what a part of a namespace asks for', L, 'own.parent, ts.SymbolFlags.Value, false) && !put(this.file)', 'own.parent, ts.SymbolFlags.Value, false)'),
+    ('the type of a bare name of another part is asked of the namespace', L, 'own !== undefined && !ts.isTypeOfExpression(at) &&', 'own !== undefined &&'),
+    ('a bare name of another part is stored to in the namespace', L, '(!stored && this.isNothing(e, s))', 'this.isNothing(e, s)'),
 ]
 
 

@@ -2708,14 +2708,27 @@ class Lowering {
     this.emit(["get", d, this.objectOf(space), s.name], e);
     return this.alsoPut(d, s.name, e);
   }
-  /** (Of what another declaration of the namespace exports Node's own translation leaves the bare name there: that is nothing, or
-   *  something else that is called so.) */
-  private noExport(e: ts.Identifier, s: ts.Symbol): string | undefined {
-    const by = s.declarations!, there = by.some((d) => { const n = exportedFrom(d); return n && inside(e, n.body!); });
+  /** (Of what another declaration of the namespace exports Node's own translation leaves the bare name there. Where that is nothing the
+   *  read throws, so the namespace's says all that may come: not where it is something else that is called so, nor where it is stored
+   *  to, or asked what type it is of, which throws nothing.) */
+  private noExport(e: ts.Identifier, s: ts.Symbol, stored = false): string | undefined {
+    const by = s.declarations!, there = by.some((d) => { const n = exportedFrom(d); return n && inside(e, n.body!); }) || (!stored && this.isNothing(e, s));
     return by.some((d) => ambient(d)) ? "which a namespace only says that it has" : this.unseen(e, s) || this.namedOtherwise(e, s) || !there || s.name === "__proto__" ? "which is not the same export in everything that makes JavaScript of TypeScript" : undefined;
   }
   /** The place of the namespace's object. */
   private objectOf(space: ts.ModuleDeclaration): number { return this.variable(this.checker.getSymbolAtLocation(space.name)!); }
+  /** Is nothing else called so where the declaration of the namespace stands in which the name is, and nothing on the global object, so
+   *  that the bare name throws? (`typeof` does not.) */
+  private isNothing(e: ts.Identifier, s: ts.Symbol): boolean {
+    const spaces = new Set(s.declarations!.map((d) => { const n = exportedFrom(d); return n && this.checker.getSymbolAtLocation(n.name); }));
+    const own = ts.findAncestor(e, (n) => ts.isModuleDeclaration(n) && spaces.has(this.checker.getSymbolAtLocation(n.name)));
+    let at: ts.Node = e.parent;
+    while (isAround(at)) at = at.parent;
+    // (the program may put it there itself: `globalThis.f = 1`, and `f = 1` in a script)
+    const put = (n: ts.Node): boolean => this.ownName(n) === s.name || (ts.isIdentifier(n) && n.text === s.name && !this.meaning(n)) || (ts.forEachChild(n, put) ?? false);
+    return own !== undefined && !ts.isTypeOfExpression(at) && !(s.name in globalThis) && !unmadeNames.has(s.name) && !this.globalGoes && !(this.strangers && !this.libraryMode) &&
+      !this.checker.resolveName(s.name, own.parent, ts.SymbolFlags.Value, false) && !put(this.file);
+  }
   private meaning(id: ts.Identifier): ts.Symbol | undefined {
     return ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id ? this.checker.getShorthandAssignmentValueSymbol(id.parent) : this.checker.getSymbolAtLocation(id);
   }
@@ -9633,7 +9646,7 @@ class Lowering {
     if (ts.isIdentifier(t)) {
       const all = this.meaning(t), space = all && this.spaceOf(t, all);
       if (space) {
-        const v = value(), why = all.flags & ts.SymbolFlags.Variable ? this.noExport(t, all) : "which another declaration of the namespace exports";
+        const v = value(), why = all.flags & ts.SymbolFlags.Variable ? this.noExport(t, all, true) : "which another declaration of the namespace exports";
         if (why) this.refuse(t, `an assignment to ${t.text}, ${why}`); else this.emit(["set", this.objectOf(space), all.name, v], t);
         return v;
       }
