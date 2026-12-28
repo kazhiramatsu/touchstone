@@ -2604,6 +2604,10 @@ MUTANTS = [
     ("a caller's list is an array where its method has the name of one of an array's", L, '          this.emit(["assume", says, typed, ["unsaid", k!], true], e);\n', '          this.emit(["copy", says, typed], e);\n'),
     ("a caller's array runs nothing where it may be no array by its type", L, '          this.emit(["assume", says, typed, ["unsaid", k!], true], e);\n', ''),
     ("a function of the library's keeps to `any` as a caller's does", L, 'if (by.declaration?.getSourceFile() !== this.file && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);', 'hand(q, t, node);'),
+    ('where no `JSX` says what an element is the function does', X, 'as ${c.type ? name(c.type) : "any"})`;', '${c.type ? `as ${name(c.type)}` : ""})`;'),
+    ("what the program puts on the prototype of an error's class its instances do not have", B, 'const put = o.temp(); o.emit(["own", put, up, k]); has(o, self, k, put); }', '}'),
+    ('an error has the name of its own class alone', B, '  o.emit(["protoOf", all, up]);\n', ''),
+    ('an alias within a namespace is a name of a module', U, '        if (s?.declarations?.some((d) => ts.isImportEqualsDeclaration(d) && !ts.isSourceFile(d.parent))) return;\n', ''),
 ]
 
 

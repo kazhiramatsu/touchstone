@@ -2473,6 +2473,12 @@ function failed(o: Out, self: number, message: number, options: number): void {
   const object = o.temp(), text = prim(o, "str");
   o.emit(["coerce", message]);
   for (const k of OF_EVERY_ERROR) has(o, self, k, text);
+  // (its name stands on a prototype, and so does the message of one that is given none: what the program puts there is this one's)
+  const all = o.temp(), up = o.temp();
+  o.emit(["protoOf", all, self]);
+  o.emit(["assume", up, all, ["made", "outside"], false]);
+  o.emit(["protoOf", all, up]);
+  for (const k of ["name", "message"]) { const put = o.temp(); o.emit(["own", put, up, k]); has(o, self, k, put); }
   for (const t of ["object", "function"]) o.emit(["assume", object, options, ["typeof", t], true]);
   has(o, self, "cause", read(o, object, "cause"));
   headed(o, self);

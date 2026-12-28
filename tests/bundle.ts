@@ -40,6 +40,8 @@ function typesOf(entry: string, joined: Joined, source: ts.SourceFile, program: 
     for (const n of nodesIn(g)) {
       const m = at.get(`${g.fileName} ${n.getStart(g)} ${n.getEnd() - 1} ${n.kind}`);
       if (!m || (ts.isExportAssignment(n.parent) && ts.isLiteralExpression(n))) continue;      // (of `export default 1` TypeScript says `any`)
+      // (`{...[1, 2]}` between two tags is what is spread into a call, and that TypeScript takes for a tuple)
+      if (ts.isArrayLiteralExpression(n) && ts.isJsxExpression(n.parent) && n.parent.dotDotDotToken) continue;
       seen++;
       const x = text(a, n), y = text(b, m);
       if (x !== y && wrong.push(`${basename(g.fileName)}:${position(n)}  \`${n.getText(g).slice(0, 50).replace(/\s+/g, " ")}\` is ${x.slice(0, 120)}, and then ${y.slice(0, 120)}`) > 5) return wrong;
@@ -59,6 +61,9 @@ try {
     const kept = source.statements.filter((s) => ts.isImportDeclaration(s) && /^\./.test((s.moduleSpecifier as ts.StringLiteral).text)).map((s) => s.getText(source));
     // (a program that is refused need not be one that means the same)
     if (readFileSync(entry, "utf8").startsWith("// no rule: ")) { left++; continue; }
+    // (and nobody tells there what an element is that stands for no call, or a name of the text's own module)
+    const bare = (p: string): string => p.replace(/\.[jt]sx?$/, ""), itself = source.statements.some((s) => ts.isImportDeclaration(s) && bare(resolve(dirname(entry), (s.moduleSpecifier as ts.StringLiteral).text)) === bare(entry));
+    if (all.elements || itself) { left++; console.log(`left   ${name}: ${itself ? "an import of itself" : "an element that is no call"}`); continue; }
     const types = typesOf(entry, all, source, program);
     for (const t of types) fail(t);
     const a = run(["--import", MODULES, entry], dirname(entry));

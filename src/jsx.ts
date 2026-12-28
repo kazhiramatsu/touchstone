@@ -20,7 +20,7 @@ export interface Path { names: readonly string[]; first: ts.Symbol | undefined }
 export interface Call {
   /** The function that is called, and what it is given for a fragment. */
   callee: Path; fragment: Path | undefined;
-  /** The type that TypeScript gives the whole, and the one by which the functions among the attributes know their parameters. */
+  /** The type that TypeScript gives the whole (`any` where `JSX` says none), and the one by which the functions among the attributes know their parameters. */
   type: Path | undefined; like: { of: Path; member: string } | { ofFirst: Path } | undefined;
 }
 
@@ -117,7 +117,7 @@ function literalOf(text: string, attribute: boolean): string | undefined {
 /** Writes the call in the place of the element. `patch`: this instead of what stands from there to there; `visit`: what is in there
  *  stays, but for the names that change; `name`: how the names are called where it is read. */
 export function write(n: Element, c: Call, patch: (start: number, end: number, text: string) => void, visit: (n: ts.Node) => void, name: (p: Path) => string): void {
-  const f = n.getSourceFile(), open = ts.isJsxFragment(n) ? n.openingFragment : openingOf(n), start = n.getStart(f), begin = `${c.type ? "(" : ""}${name(c.callee)}(`, end = `)${c.type ? ` as ${name(c.type)})` : ""}`;
+  const f = n.getSourceFile(), open = ts.isJsxFragment(n) ? n.openingFragment : openingOf(n), start = n.getStart(f), begin = `(${name(c.callee)}(`, end = `) as ${c.type ? name(c.type) : "any"})`;
   /** From there up to the expression something else, and then that. (A comma in it would be the call's.) */
   const put = (from: number, text: string, e: ts.Expression): number => {
     const both = ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.CommaToken;

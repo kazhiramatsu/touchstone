@@ -549,6 +549,8 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
       if (end && y) { patch(n.getStart(f), end.getEnd(), y); if (ts.isImportTypeNode(n)) n.typeArguments?.forEach(visit); return; }
       if (ts.isIdentifier(n)) {
         const s = refers(n) ? meant(n) : undefined;
+        // (`import a = b.c` within a namespace stays there, by its name)
+        if (s?.declarations?.some((d) => ts.isImportEqualsDeclaration(d) && !ts.isSourceFile(d.parent))) return;
         const space = spaceOf(n), alias = s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0 && !space;
         let t = s && called(s);
         if (space && !isOfType(n) && typeOnly(s!)) t = fresh(n.text);
