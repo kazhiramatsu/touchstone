@@ -13,7 +13,7 @@ function title(r: Result, g: GoalResult): string {
   return `${KIND[p.kind]} \`${name}\``;
 }
 /** What is taken for granted of whoever calls a library. */
-const KEPT = "  as long as whoever calls it keeps to its types, puts nothing in place of a method, leaves no hole in an array, makes no tuple\n  shorter, hands over no function where its type tells of none, and hands over or gives back no object under two of them, nor one that\n  changes or calls back when it is read or stored into, or that inherits what its type says it has (a copy would not have that)";
+const KEPT = "  as long as whoever calls it keeps to its types, puts nothing in place of a method, leaves no hole in an array, makes no tuple\n  shorter, hands over no function where its type tells of none, and hands over or gives back no object under two of them, nor one that\n  changes or calls back when it is read, made a text or stored into, or that inherits what its type says it has (a copy would not have that)";
 const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has.\n  Something open may give them what its type does not allow, and they may hand that on: the rest holds until then";
 const kept = (l: Result["lowered"]): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + (l.plain.length ? `,\n  nor for one of these one that is not the library's own, or that has more than its type tells of: ${l.plain.map((k) => `\`${k}\``).join(", ")}` : "") + LEFT;
 /** What a goal asks for. */

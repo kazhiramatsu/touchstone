@@ -521,7 +521,9 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   hono's routers. The lowering lets that on only where the object may keep such a thing itself, an accessor of its own may give it, or the
   program has put something above the object or on all objects. Else it says what stands there: one function for `toString` and the five
   others that a text may name, which does what they do; one for what every function has and one for what every array has, which do what code
-  from outside does; and nothing for what `Object.create(null)` has made.
+  from outside does; and nothing for what `Object.create(null)` has made. That an object inherits nothing is kept on it under a name that no
+  text of a run is: a store by a text is none under that name (`bares`). And what a caller has put there by its type is told from what may be
+  anything (`strange`): it goes on as what it is, and that the object keeps such a thing does not let the other through.
 
 - **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
   give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
@@ -1816,6 +1818,10 @@ a `c: C` of theirs was wrongly said to be of no consequence. Those are goals of 
 say what stood under a name the program was wrongly said to find nothing there: `(x as Dog).bark` behind an `x: Animal` that the module
 itself had given as an `Animal`, and `d.#p` for every `d` of theirs. A read, store or call there looks at what they have got hold of too
 that has the name, and a private name at the instances of its class (`theirThings`, `theirOnes`; the test `unsaid` in the rules).
+Three names no type has to tell of, for every object has them: `hasOwnProperty`, `propertyIsEnumerable` and `toString` (`OF_EACH`). Called on a
+thing of theirs they give a truth value and a text, as TypeScript says. It is promised that nobody puts something in place of a method, and a
+`toString` of theirs that gives a text and calls nobody is as good as the library's. What the program itself has put there is still asked, and
+a `toString` that is handed something is one of which nobody knows anything.
 
 **A thing of theirs is what its type says, and may have more** (2026-12-29). A function, a `Map`, a `Set` and a promise that a caller hands over by
 itself were made here before, as things of the program's that have nothing but what is written there: `(f as any).tag` and `"tag" in f` were
@@ -2096,8 +2102,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Where a thing has been asked for a property by its name it is there (since 2026-12-29, `askedFor`, `isThere`): by `Object.hasOwn(x, k)`,
     `x.hasOwnProperty(k)`, `Object.prototype.hasOwnProperty.call(x, k)` and `k in x`. What `x[k]` gives is then something that the x keeps itself, and
     undefined only where that is kept there; of `k in x` it may as well be what stands above, `toString` among it. So
-    `if (Object.hasOwn(this.rows, k)) return this.rows[k]!` is proved. This is so of an object that a literal makes; of anything else, and where a
-    method `hasOwnProperty` of its own may have answered, it is what the read gives. Nothing gets another prototype there (`linksStay`). A
+    `if (Object.hasOwn(this.rows, k)) return this.rows[k]!` is proved. This is so of an object that a literal makes, and of what a caller
+    hands over: that has under each name of its own what a copy of it would have. Of anything else, and where a method `hasOwnProperty` of its
+    own may have answered, it is what the read gives. A function stands there only where the object keeps one itself: that `toString` might
+    be what a caller has put there by the type of a list is no reason to let it through. Nothing gets another prototype there (`linksStay`). A
     literal and a function are told apart by the kernel's rule for `same` as well now. `ofOwned` in
     `tests/narrowed.ts` holds it to random functions.
   - What a Map or a WeakMap has for a key is followed (since 2026-12-29, `entryOf`, `isIn`): after `if (m.has(k))`, after `m.set(k, v)` and in a

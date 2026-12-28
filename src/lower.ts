@@ -632,6 +632,8 @@ const inParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesize
 /** The names of what lists all the names that a thing has, and not those alone that are counted. */
 /** The array's methods that do nothing with what they are given but put it there, compare it, call it or hand it to what they call. */
 /** What an instruction may call something by, and what reads something or stores it. */
+/** What methods give that every object has from the library. */
+const OF_EACH: ReadonlyMap<string, "bool" | "str"> = new Map([["hasOwnProperty", "bool"], ["propertyIsEnumerable", "bool"], ["toString", "str"]]);
 const CALLS: ReadonlySet<string> = new Set(["call", "callm", "callSuper", "new", "super"]), ACCESSES: ReadonlySet<string> = new Set(["get", "getSuper", "index", "set", "setIndex", "update"]);
 const PASSING: ReadonlySet<string> = new Set(["push", "unshift", "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce", "reduceRight", "flatMap"]);
 /** And these, but for where they are to begin. */
@@ -1050,6 +1052,8 @@ class Lowering {
   /** Those of the names that no text spells which is made as it runs that it has all the same: written out, or out of a list. It may
    *  store something under them. */
   private readonly unmade = new Set<string>();
+  /** May the program make an object that inherits from nothing? */
+  private bares = false;
   /** Where the program first has a prototype of the library's that is no class's here (`Array.prototype`), as a value. */
   private prototypeAt: ts.Node | undefined;
   private readonly saidByName = new Set<ts.Node>();
@@ -2252,6 +2256,7 @@ class Lowering {
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isRegularExpressionLiteral(n)) this.libraryNames.add("RegExp");
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(create|groupBy)$/.test(n.text)) this.bares = true;
       // (what a view stands on has a class that nobody has to name)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "buffer") this.libraryNames.add("ArrayBuffer");
       if (ts.isIdentifier(n)) {
@@ -2793,6 +2798,8 @@ class Lowering {
       for (const k of this.aliased) this.emit(["assume", as, this.constant("str", k, node), ["there", symbol], true], node);
       i = i.with(at, as) as unknown as Instr;
     }
+    // (no text of a run is the name by which an object says that nothing stands above it)
+    if (this.bares && i[0] === "setIndex" && !i[4] && !i[5]?.includes(BARE)) i = ["setIndex", i[1], i[2], i[3], false, [...(i[5] ?? []), BARE]];
     if (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") this.worked.push({ fn: this.fn, node, i });
     if (this.libraryMode && !this.entering && (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || ((i[0] === "set" || i[0] === "define") && namesElement(i[2])))) this.putIn.push({ fn: this.fn, node, o: i[1], k: i[2], v: i[3] });
     if (this.libraryMode && !this.entering) i = this.leaving(i, node);
@@ -5061,12 +5068,25 @@ class Lowering {
     if (q === undefined) return undefined;
     const x = this.asking ? b! : this.standsNow(b!, c), there = this.temp(c), test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(c); this.emit(["assume", to, q, t, truth], c); return to; };
     const plain = test(x, ["made", "literal"], true), all = this.got(plain, name!, c);
-    this.emit(["copy", there, this.got(test(x, ["made", "literal"], false), name!, c)], c);
+    let other = test(x, ["made", "literal"], false);
     this.emit(isBy(name!) ? ["values", there, plain] : ["own", there, plain, name!], c);
+    // (what whoever calls the module hands over has what a copy of it would have)
+    if (own && this.libraryMode && isBy(name!)) {
+      const copy = this.temp(c), typed = test(other, ["made", "typed"], true);
+      this.emit(["obj", copy], c);
+      this.emit(["assign", copy, typed, []], c);
+      this.emit(["values", there, copy], c);
+      other = test(other, ["made", "typed"], false);
+      if (method) { const by = this.temp(c); this.emit(["get", by, typed, "hasOwnProperty"], c); this.emit(["assume", other, typed, ["there", test(by, ["typeof", "function"], true)], true], c); }
+    }
+    this.emit(["copy", there, this.got(other, name!, c)], c);
     if (!own) this.emit(["assume", there, all, ["typeof", "undefined"], false], c);
     // (a function that it has under that name itself says what it likes. An accessor of a literal's own is followed by no name)
     if (method) { const by = this.temp(c); this.emit(["own", by, plain, "hasOwnProperty"], c); this.emit(["assume", there, all, ["there", test(by, ["typeof", "function"], true)], true], c); }
-    return new Map([[q, [[{ test: ["same", there], truth: true, from: this.asking?.at ?? c.end }]]]]);
+    const from = this.asking?.at ?? c.end, same = { test: ["same", there] as Test, truth: true, from };
+    // (what it has itself is a function only where it keeps one: so what every object has is told from what a caller may have put there)
+    if (own && isBy(name!)) return new Map([[q, [[same, { test: ["made", "function"], truth: false, from }], [same, { test: ["there", test(there, ["made", "function"], true)], truth: true, from }]]]]);
+    return new Map([[q, [[same]]]]);
   }
   /** That the map has something for the key: `m.has(k)` has said so, or `m.set(k, v)` has put it there. What `m.get(k)` gives is then one of the
    *  values that it keeps, unless it is none of the library's or has another method under one of the names. */
@@ -10014,13 +10034,16 @@ class Lowering {
     const give = (q: number, ...there: number[]): void => { this.emit(["copy", d, there.reduce((v, t) => where(out, v, t), q)], e); };
     if (this.follows) { give(raw, this.followed.those(e, o)); o = this.followed.others(e, o); }
     this.emit(["assume", d, raw, ["made", "outside"], false], e);
-    const theirs = test(raw, ["made", "outside"], true), kept = this.temp(e);
+    // (what keeps to its type is told from what may be anything: that a thing keeps the one says nothing of the other)
+    const strange = (q: number): number => { const out = test(q, ["made", "outside"], true); return this.libraryMode ? test(out, ["made", "typed"], false) : out; };
+    if (this.libraryMode) this.emit(["assume", d, raw, ["made", "typed"], true], e);
+    const theirs = strange(raw), kept = this.temp(e);
     const literal = test(o, ["made", "literal"], true), fn = test(test(o, ["made", "function"], true), ["made", "library"], false), array = test(test(test(o, ["arr"], true), ["made", "outside"], false), ["made", "numbers"], false);
     // (of undefined and null nothing is read)
     const rest = test(test(test(test(test(o, ["made", "literal"], false), ["made", "function"], false), ["arr"], false), ["typeof", "undefined"], false), ["same", this.nullVal(e)], false);
     for (const m of ["outside", "numbers"] as const) this.emit(["assume", rest, test(o, ["arr"], true), ["made", m], true], e);
     // (and what a function of the library's has that no other has: `String.fromCharCode`)
-    const by = [rest, test(test(o, ["made", "function"], true), ["made", "library"], true), test(kept, ["made", "outside"], true)];
+    const by = [rest, test(test(o, ["made", "function"], true), ["made", "library"], true), strange(kept)];
     for (const q of [literal, fn, array]) {
       this.emit(["values", kept, q], e);
       if (this.accessors.size) { const f = this.temp(e); this.emit(["accessor", f, q, null, true], e); by.push(f); }
@@ -10403,6 +10426,21 @@ class Lowering {
         if (k === "exec") patternExec(this.out(e), each, d, baseInfo);
         else pattern(this.out(e), o, each, d);
         return d;      // (one that has just been made is there, with the methods of all)
+      }
+      // (a thing of theirs has what every object has, where its type does not tell of the name: they put nothing in place of a method. What
+      //  the program made itself and they have got hold of answers as it always does)
+      const always = this.libraryMode && more === undefined && k !== undefined && (k !== "toString" || !fixed.length) ? OF_EACH.get(k) : undefined;
+      if (always) {
+        const typed = this.temp(e), quiet = this.temp(e), others = this.temp(e), own = this.temp(e), there = (q: number): number => where(this.out(e), q, quiet);
+        this.emit(["assume", typed, o, ["made", "typed"], true], e);
+        this.emit(["assume", others, o, ["made", "typed"], false], e);
+        this.emit(["assume", others, typed, ["unsaid", k!], false], e);
+        this.emit(["assume", quiet, typed, ["unsaid", k!], true], e);
+        this.emit(["assume", own, this.theirThings, ["has", k!], true], e);
+        this.emit(["copy", others, there(own)], e);
+        if (always === "str") this.emit(["coerce", quiet], e); else if (fixed[0] !== undefined) this.emit(["coerce", there(fixed[0])], e);
+        this.emit(["copy", d, there(this.prim(always, e))], e);
+        o = others;
       }
       // what is an array runs the array's method, a string its own, and something from outside what it may have; the rest
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
