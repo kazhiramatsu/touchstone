@@ -2162,6 +2162,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
+- **A variable is settled for a function that is made after its last assignment** (2026-12-29, `settles` in `src/lower.ts`): `let s = m.get(k); if (!s) m.set(k, s = new Set());
+  return () => s.size;` was open, because a function that is made in another one read of a variable whatever that ever has. TypeScript narrows such a variable in the
+  function (since 5.4), and here it is read as it stands where the function is made. That is so if only the function around assigns it, in statements in
+  front of the one that has the new function in it, and no loop goes round both, or one that has the variable anew each time. A declaration
+  (`function f() {}`) is there before those statements have run, and is read as before.
 - **The names of an object of a literal's are listed one by one** (2026-12-29, `shownNames` in `src/library.ts`): `Object.keys(o) as (keyof typeof o)[]` was open
   wherever it stood, for the names that an object has were any text. Now each name that the type of `o` tells of is listed if `o` has something
   under it, and any text only if `o` has something under another name. The type is trusted with nothing: it only says which names to ask for. So

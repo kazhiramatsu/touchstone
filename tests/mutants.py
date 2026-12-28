@@ -75,7 +75,7 @@ MUTANTS = [
     ("a tested variable is read as tested after it is assigned again", L, "      until = Math.min(until, ts.isForOfStatement(whole) ? whole.expression.end : whole.end);\n", ""),
     ("a tested variable is read as tested when a closure assigns it", L, "      if (owner(a) !== here) return undefined;             // (a closure may assign it at any call)", "      if (owner(a) !== here) continue;"),
     ("a tested variable is read as tested in the next round of a loop", L, "if (ts.isIterationStatement(p, false)) until = Math.min(", "if (ts.isIterationStatement(p, false)) void Math.min("),
-    ("a closure reads a variable as it was tested", L, "const out = this.refined.filter((r) => !this.assignments(r.place).length);", "const out = [...this.refined];"),
+    ('a closure reads a variable as it was tested', L, 'const out = this.refined.filter((r) => !this.assignments(r.place).length), settled', 'const out = [...this.refined], settled'),
     ("a closure reads a property as it was tested", L, "return `${this.fn} ${b} ${name}`;", "return `${b} ${name}`;"),
     ("a parameter is known by what declares the property of its name", L, "      given.push([p, q]);\n      this.bind(p, q);\n", "      given.push([p, q]);\n      this.bind(key(this.checker.getSymbolAtLocation(p.name) ?? { } as ts.Symbol) ?? p, q);\n"),
     ("a class of a function is taken to be evaluated once", L, "const once = !ts.findAncestor(d.parent, (p) =>", "const once = true || !ts.findAncestor(d.parent, (p) =>"),
@@ -1716,7 +1716,7 @@ MUTANTS = [
     ('flow joinFlowEntries subsumption ignores skip intersection', L, '            a = leaves[i] = this.withLeafSkip(a, this.intersectSkip(a.skip, b.skip));', '            void b;'),
     ('flow narrowEnvByFacts collapses non-total test as partition', L, '      const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));', '      const isTotal = split !== 0;'),
     ('flow between ignores n.end > from for flow', L, '(n.end > from || tests.some((t) => this.runsBehind(n, t, at)))', 'true'),
-    ('flow constants leaks reassigned locals into closures', L, '        if (seen.has(q) || this.pathOf.has(q) || this.assignments(q).length) continue;', '        if (seen.has(q) || this.pathOf.has(q)) continue;'),
+    ('flow constants leaks reassigned locals into closures', L, 'if (this.settles(q, scope)) settled.push(q); else continue;', 'settled.push(q);'),
     ('flow hoisted FunctionDeclaration leaks block flow', L, '        this.flow = this.flowKnown;\n        this.emit(["fn", d, this.lowerFunction(f)], s);', '        this.emit(["fn", d, this.lowerFunction(f)], s);'),
     # Task D: pure class getters and round-trip setters
     ('getter inspectPureGetterBody allows reassigned outer let', L, 'if (d && !(this.assigned.get(d)?.length) && (ts.isEnumDeclaration(d) || (ts.isVariableDeclaration(d) && (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) !== 0))) return "pure";', 'if (d) return "pure";'),
@@ -3194,6 +3194,14 @@ MUTANTS = [
     ('a type parameter tells of no names', L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    const all = t.isUnion()', '    const all = t.isUnion()'),
     ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size ? [] : this.propsTold(', 'this.propsTold('),
     ("a rest parameter of a type parameter's type has nothing in front", L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    if (t.isUnion()) return Math.max(', '    if (t.isUnion()) return Math.max('),
+    ('no variable that is assigned has its last value before a function is made', L, 'if (this.settles(q, scope)) settled.push(q); else continue;', 'continue;'),
+    ('what a function is made before is said to be settled', L, '      if (a.pos >= f.pos) return false;\n', ''),
+    ('a loop that comes back to the assignment does not matter', L, '      return !ts.findAncestor(both, (l) => l === this.flowRoot ? "quit" : ts.isIterationStatement(l, false) && !inside(whole, l.statement) && !((ts.isForOfStatement(l) || ts.isForInStatement(l)) && inside(whole, l.initializer)));', '      return true;'),
+    ('a `var` is another in each round of a loop', L, '    if (!ts.isParameter(whole) && !(ts.isVariableDeclaration(whole) && ts.getCombinedNodeFlags(whole) & ts.NodeFlags.BlockScoped)) return false;\n', ''),
+    ('an assignment has run before all that is written behind its beginning', L, '      if (!(ts.isBlock(both) || ts.isSourceFile(both) || ts.isModuleBlock(both) || ts.isCaseOrDefaultClause(both) || ts.isCaseBlock(both) || ts.isTryStatement(both) || (ts.isIfStatement(both) && both.expression === p))) return false;\n', ''),
+    ('a function that a block has from its beginning on is made where it is written', L, '!(ts.isArrowFunction(f) || ts.isFunctionExpression(f) || (isFunction(f) && ts.isObjectLiteralExpression(f.parent)))) return false;', 'false) return false;'),
+    ('another function that assigns the variable does not matter', L, '    if (!whole || !this.isFlowLocal(q) || !(ts.isArrowFunction(f)', '    if (!whole || !(ts.isArrowFunction(f)'),
+    ('the variable of a `for..of` is one for all rounds', L, ' && !((ts.isForOfStatement(l) || ts.isForInStatement(l)) && inside(whole, l.initializer)));\n    });', ');\n    });'),
 ]
 
 

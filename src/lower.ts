@@ -952,6 +952,8 @@ class Lowering {
   private lastCond: { node: ts.Expression; t: FlowEnv | null; f: FlowEnv | null } | undefined;
   /** Outermost enclosing loop start position inside the active function (`-1` when not inside any loop). */
   private flowLoopStart = -1;
+  /** The variables from around the function that nothing assigns any more once it has been made. */
+  private settled: ReadonlySet<number> = new Set();
   /** Reaching values at the start of the active block, inherited by hoisted `FunctionDeclaration`s. */
   private flowKnown: FlowEnv | undefined;
   /** Monotonic counter assigning a unique ID to each partitioning control-flow split (`if`, `&&`, `||`, `??`, `switch`). */
@@ -3305,7 +3307,7 @@ class Lowering {
   }
   private bind(d: ts.Declaration, q: number): void { this.variables.set(d, q); this.declaredAt.set(q, d); }
   /** Where the variable of the place is assigned after its declaration. (`this` never is.) */
-  private assignments(q: number): ts.Node[] { const d = this.declaredAt.get(q); return (d && this.assigned.get(d)) ?? []; }
+  private assignments(q: number): ts.Node[] { const d = this.declaredAt.get(q); return (d && !this.settled.has(q) && this.assigned.get(d)) || []; }
   /** The classes of the program that a class's type names: one, or none for a class that is only declared (`declare class`)
    *  or stands in another file, of which nothing here makes an instance. Undefined for a type that is no class's. */
   private classesOf(t: ts.Type): number[] | undefined {
@@ -10939,8 +10941,8 @@ class Lowering {
     this.fns.push(fn);
     this.at.push([]);
     this.fnOf.set(n, id);
-    const inherited = this.constants(n);
-    const outer = { fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
+    const settled = this.settled, inherited = this.constants(n);
+    const outer = { settled, fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
     this.fn = id;
     if (!arrow) { this.self = self; this.making = ts.isConstructorDeclaration(n) ? cls : undefined; if (cls === undefined) this.above = home === undefined ? undefined : { parent: null, value: null, fixed: false, home: ["object", home] }; }
     this.refined = inherited;
@@ -11038,7 +11040,7 @@ class Lowering {
     this.generator = generator;
     this.waiting = waiting;
     this.asyncGenerator = asyncGenerator;
-    ({ fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
+    ({ settled: this.settled, fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown } = outer);
     return id;
   }
 
@@ -11093,16 +11095,33 @@ class Lowering {
   /** What was tested and holds in a function written here, whenever that runs: of the variables that are never assigned. (Of a
    *  property nothing is known there: it has another place in each function.) */
   private constants(scope: ts.Node): Refined[] {
-    const out = this.refined.filter((r) => !this.assignments(r.place).length);
+    const out = this.refined.filter((r) => !this.assignments(r.place).length), settled: number[] = [];
     if (this.flow) {
       const seen = new Set(out.map((r) => r.place));
       for (const [q, fe] of this.flow) {
-        if (seen.has(q) || this.pathOf.has(q) || this.assignments(q).length) continue;
-        if (!this.isRead(q, [scope])) continue;
+        if (seen.has(q) || this.pathOf.has(q) || !this.isRead(q, [scope])) continue;
+        if (this.assignments(q).length) { if (this.settles(q, scope)) settled.push(q); else continue; }
         out.push({ place: q, copy: this.materializeFlow(q, fe, scope), until: Infinity, from: 0, tests: [], region: [scope], chosen: false, tells: false });
       }
     }
+    if (settled.length) this.settled = new Set([...this.settled, ...settled]);
     return out;
+  }
+  /** Has the variable, whenever the function `f` is made here, what it will have for good? Only the function here assigns it, then, and has done so
+   *  before: in a statement in front of the one that has `f` in it, and no loop goes round both but one that has the variable anew each time.
+   *  (`let x = m.get(k); if (!x) m.set(k, x = []); return () => x.length;`. A declaration is there before the statements in front of it have run.) */
+  private settles(q: number, f: ts.Node): boolean {
+    const d = this.declaredAt.get(q), whole = d && ts.isBindingElement(d) ? ts.walkUpBindingElementsAndPatterns(d) : d;
+    if (!whole || !this.isFlowLocal(q) || !(ts.isArrowFunction(f) || ts.isFunctionExpression(f) || (isFunction(f) && ts.isObjectLiteralExpression(f.parent)))) return false;
+    if (!ts.isParameter(whole) && !(ts.isVariableDeclaration(whole) && ts.getCombinedNodeFlags(whole) & ts.NodeFlags.BlockScoped)) return false;
+    return this.assignments(q).every((a) => {
+      if (a.pos >= f.pos) return false;
+      let p = a;
+      while (!inside(f, p.parent)) p = p.parent;
+      const both = p.parent;
+      if (!(ts.isBlock(both) || ts.isSourceFile(both) || ts.isModuleBlock(both) || ts.isCaseOrDefaultClause(both) || ts.isCaseBlock(both) || ts.isTryStatement(both) || (ts.isIfStatement(both) && both.expression === p))) return false;
+      return !ts.findAncestor(both, (l) => l === this.flowRoot ? "quit" : ts.isIterationStatement(l, false) && !inside(whole, l.statement) && !((ts.isForOfStatement(l) || ts.isForInStatement(l)) && inside(whole, l.initializer)));
+    });
   }
 
   /** May an instance of the class, or of one below it, find an accessor under the name? */
