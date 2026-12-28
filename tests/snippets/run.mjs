@@ -24,6 +24,7 @@ import { Console } from "node:console";
 import { Writable } from "node:stream";
 import ts from "typescript";
 import { load, mistaken, named as unruled } from "../../src/check.ts";
+import { BEHIND } from "../../src/ir.ts";
 import { ASYNC_GENERATOR, EACH, ERRORS, GENERATOR } from "../../src/library.ts";
 import { lower } from "../../src/lower.ts";
 import { prove } from "../../src/prove.ts";
@@ -108,7 +109,8 @@ function run(snippets) {
   // what the certificate has at each `see`
   const has = new Map();
   // (what an iterator gives is itself here, and an object in Node)
-  const name = (v) => (v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : ERRORS.includes(l.program.classes[v[1]].name) ? ["outside"] : [l.program.classes[v[1]].name]) : v[0] === "proto" ? [`proto ${l.program.classes[v[1]].name}`] : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
+  // (a proxy that is followed is an object that knows what it stands for)
+  const name = (v) => (v[0] === "obj" && l.program.shapes[v[2] ?? 0]?.includes(BEHIND) ? ["proxy"] : v[0] === "inst" ? (l.program.classes[v[1]].name === EACH ? ["Iterator", "obj"] : ERRORS.includes(l.program.classes[v[1]].name) ? ["outside"] : [l.program.classes[v[1]].name]) : v[0] === "proto" ? [`proto ${l.program.classes[v[1]].name}`] : [v[0] === "const" || v[0] === "prim" ? "prim" : v[0] === "cls" ? "fn" : v[0]]);
   const walk = (n) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "see" && n.arguments.length === 2 && ts.isNumericLiteral(n.arguments[0])) {
       const set = new Set();
@@ -124,7 +126,7 @@ function run(snippets) {
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?$/m, "");
   // (of an object whose prototype changes its class says what it is as it makes it, and an own `$` that it is none's)
   const saw = new Map(), known = new WeakMap(), place = vm.createContext({ }, { microtaskMode: "afterEvaluate" }), theirs = vm.runInContext(THEIRS, place);
-  const kind = (v) => (v === undefined ? "undef" : v === null ? "null" : isProxy(v) || known.get(v) === "outside" ? "outside" : isGeneratorObject(v) ? GENERATOR : typeof v === "object" && theirs.has(v) ? theirs.get(v) : typeof v === "object" && theirs.get(Object.getPrototypeOf(v)) === `proto ${GENERATOR}` ? `proto ${GENERATOR}` : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : typeof v === "bigint" ? "big" : "sym"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "made", "shown", "worked"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(madeBy(Object.getPrototypeOf(v)?.constructor)) ?? "obj");
+  const kind = (v) => (v === undefined ? "undef" : v === null ? "null" : isProxy(v) ? "proxy" : known.get(v) === "outside" ? "outside" : isGeneratorObject(v) ? GENERATOR : typeof v === "object" && theirs.has(v) ? theirs.get(v) : typeof v === "object" && theirs.get(Object.getPrototypeOf(v)) === `proto ${GENERATOR}` ? `proto ${GENERATOR}` : typeof v === "function" ? "fn" : typeof v !== "object" ? `#${typeof v === "number" ? "num" : typeof v === "string" ? "str" : typeof v === "boolean" ? "bool" : typeof v === "bigint" ? "big" : "sym"}:${String(v)}` : Array.isArray(v) ? "arr" : ArrayBuffer.isView(v) && !known.has(v) ? "nums" : known.get(v) ?? (["linked", "made", "shown", "worked"].includes(grammar) && Object.hasOwn(v, "$")) ? known.get(v) ?? "obj" : mine(v) ? `proto ${v.constructor.name}` : named(madeBy(Object.getPrototypeOf(v)?.constructor)) ?? "obj");
   // (what `new` makes of a function of the program's is of no class)
   const madeBy = (f) => (typeof f === "function" && !/^class\b|\{ \[native code\] \}$/.test(Function.prototype.toString.call(f)) ? "obj" : f?.name);
   // (what Node makes to show something is of a class that may be called anything there)
@@ -140,7 +142,7 @@ function run(snippets) {
   const out = [];
   let seen = 0;
   // (what comes from outside may be whatever the library makes of nothing of the program's, and what it makes for code from there)
-  const library = grammar === "handed" ? /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|Map|Function|(proto )?\(generator\)|.*Iterator|)$/ : /^(arr|obj|fn|nums|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
+  const library = grammar === "handed" ? /^(arr|obj|fn|nums|proxy|outside|Date|RegExp|Object|String|Number|Boolean|Map|Function|(proto )?\(generator\)|.*Iterator|)$/ : /^(arr|obj|fn|nums|proxy|outside|Date|RegExp|Object|String|Number|Boolean|.*Iterator)$/;
   const lies = (k, c) => c.has(k) || (c.has("outside") && library.test(k)) || (c.has("shared") && /^(proto .*|shared|fn)$/.test(k) && !/^proto [A-Z]\d/.test(k));
   for (const [id, s] of saw) for (const k of s) { seen++; const c = has.get(id); if (c && !(k[0] === "#" ? prim(k, c.prims) : lies(k, c))) out.push({ id, saw: k, has: c ? [...c, ...c.prims.map((v) => v.join(" "))] : undefined }); }
   return { misses: out, seen, sees: has.size, ran: saw.size };
