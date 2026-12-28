@@ -1211,7 +1211,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       if (ks.length) { o.emit(["obj", own]); o.emit(["assign", own, s, []]); }
       for (const k of ks) { const x = o.temp(); o.emit(["own", x, own, k]); o.emit(["set", by, k, x]); }
       o.emit(["obj", rest]); o.emit(["assign", rest, s, [...ks]]); o.emit(["values", more, rest]);
-      o.emit(["setIndex", by, name, more]);
+      o.emit(ks.length ? ["setIndex", by, name, more, false, ks] : ["setIndex", by, name, more]);
     }
     for (const t of ["object", "function"]) o.emit(["assume", d, to, ["typeof", t], true]);
     // (a primitive is given back in a wrapper, a new object of the library's, which has what it is given)

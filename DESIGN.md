@@ -516,7 +516,12 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **`Object.assign(this, options)` gives each its own** (2026-12-28, `toldBy` in `src/lower.ts`): into an instance, a function or an object with a
   setter it put every value under every name, for the kernel has no rule for a copy into those. Now the source is copied into an object of
   its own first, and what that has under each name that the type of any argument tells of is stored under that name. What it has besides
-  still goes under any: a type need not tell of all that is there. That the names come from types takes nothing away then.
+  goes under every name but those: a type need not tell of all that is there. That the names come from types takes nothing away then.
+  The instruction `setIndex` has the names that its key is none of (`but`: the rule applies to no key among them, and the library lists the ones
+  that it has stored by themselves). An object, an instance and a caller's thing keep such values apart from what they have under any name
+  (`othersOf` and `apart` in the certificate; a class, a function and an array still take them under any), so the fields that the types tell of
+  hold, and `(k as any).other` may be anything that came. Before that every field of `K` was open after `Object.assign(this, d)`. Where a type tells
+  of fewer names than the class has methods, the rest may stand in place of one of these, and calling it is open.
 - **A getter and a setter that are written together are one property** (2026-12-28, `beside` of the instruction `setter`): a setter takes the
   place of what stood under its name, so the kernel's `deleteSetter` has a read give undefined there, and that was so of every `{ get v() { … },
   set v(x) { … } }`. The lowering now says where a getter comes with the setter (`besideGetter`), and there nothing is taken away. It does not

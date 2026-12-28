@@ -87,7 +87,8 @@ export type Instr =
   | ["getSuper", number, number, number, string]
   | ["callSuper", number, number, number, string, ...Args]
   | ["index", number, number, number, boolean?]
-  | ["setIndex", number, number, number, boolean?]
+  /** (`i[5]`: under none of these names) */
+  | ["setIndex", number, number, number, boolean?, string[]?]
   | ["defineIndex", number, number, number]
   /** the object gets an accessor of its own under such a name: the function at `i[3]` is its getter (`true`), or its setter */
   | ["accessorIndex", number, number, number, boolean]

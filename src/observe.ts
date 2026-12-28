@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
-import { ANY_NAME, classGoals, NUMBERED, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
+import { ANY_NAME, classGoals, NUMBERED, OTHER, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
 import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName, BIGINT_STATS, nodeClasses } from "./node.ts";
@@ -710,8 +710,12 @@ export function compare(r: Result, seen: Recording): Miss[] {
   // (under each name that the holder may have in a run)
   for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
   for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
+  // (and what it may have under every name but these)
+  const but = new Map<string, Set<string>[]>();
+  for (const [h, ks] of cert.apart) for (const x of sight(cert.vals[h]!)) push(but, key(x, OTHER), [new Set(ks)]);
+  const others = (h: Sight, k: string): string[] => (but.get(key(h, OTHER))?.some((ks) => !ks.has(k)) ? [OTHER] : []);
   // (nobody says what something from outside holds)
-  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && (libraryClasses.has(h[1]) || nodeClasses.has(h[1]))) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])])].flatMap((at) => inside.get(key(h, at)) ?? [])))
+  for (const [h, k, v] of seen.held) if (!(h[0] === "inst" && (libraryClasses.has(h[1]) || nodeClasses.has(h[1]))) && !among(spelled(v), [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])]), ...others(h, spell(k))].flatMap((at) => inside.get(key(h, at)) ?? [])))
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   return out;
 }

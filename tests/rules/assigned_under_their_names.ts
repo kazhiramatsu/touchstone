@@ -1,4 +1,4 @@
-// open: 17:7, 21:13, 24:39, 27:34, 28:15, 28:34, 31:13, 31:28, 34:34, 34:64
+// open: 17:7, 21:13, 24:39, 27:34, 34:34, 34:64
 // `Object.assign` puts each value under its own name into an instance as well, and gives a setter that of its name.
 class Name { text(): string { return "name"; } }
 class Size { px(): string { return "size"; } }

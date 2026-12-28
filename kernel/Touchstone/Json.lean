@@ -159,6 +159,7 @@ def instr (j : Json) : M Instr := do
   | [.str "index", d, o, i, .bool b] => pure (.index (← nat d) (← nat o) (← nat i) b)
   | [.str "setIndex", o, i, s] => pure (.setIndex (← nat o) (← nat i) (← nat s) false)
   | [.str "setIndex", o, i, s, .bool b] => pure (.setIndex (← nat o) (← nat i) (← nat s) b)
+  | [.str "setIndex", o, i, s, .bool b, but] => pure (.setIndex (← nat o) (← nat i) (← nat s) b (← list (·.getStr?) but))
   | [.str "defineIndex", o, i, s] => pure (.defineIndex (← nat o) (← nat i) (← nat s))
   | [.str "accessorIndex", o, i, s, .bool get] => pure (.accessorIndex (← nat o) (← nat i) (← nat s) get)
   | [.str "elem", d, o] => pure (.elem (← nat d) (← nat o))
@@ -419,7 +420,7 @@ def ofInstr : Instr → Json
   | .setter o k s b => row "setter" (if b then [ofNat o, .str k, ofNat s, .bool true] else [ofNat o, .str k, ofNat s])
   | .getSuper d o u k => row "getSuper" [ofNat d, ofNat o, ofNat u, .str k]
   | .index d o i b => row "index" (if b then [ofNat d, ofNat o, ofNat i, .bool true] else [ofNat d, ofNat o, ofNat i])
-  | .setIndex o i s b => row "setIndex" (if b then [ofNat o, ofNat i, ofNat s, .bool true] else [ofNat o, ofNat i, ofNat s])
+  | .setIndex o i s b but => row "setIndex" ([ofNat o, ofNat i, ofNat s] ++ if !but.isEmpty then [.bool b, .arr (but.map .str).toArray] else if b then [.bool true] else [])
   | .defineIndex o i s => row "defineIndex" [ofNat o, ofNat i, ofNat s]
   | .accessorIndex o i s get => row "accessorIndex" [ofNat o, ofNat i, ofNat s, .bool get]
   | .elem d o => row "elem" [ofNat d, ofNat o]

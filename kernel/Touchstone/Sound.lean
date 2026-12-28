@@ -1758,26 +1758,30 @@ theorem in_loose {a : AVal} {k : Key} {v : Value} (hk : a.sort.isArr = true → 
   exact ⟨b, by simp only [Cert.fieldOf, followed_spelled hf, cat_eq, List.mem_append, Bool.false_eq_true, ite_false, ite_eq_right hk]; exact Or.inl (Or.inr hb), hn⟩
 
 /-- What may stand under others may stand under this one, where it is not one of those that are left out. -/
-theorem in_others {a : AVal} {k : Key} {v : Value} (hk : k ∉ c.apartOf a) (h : In c (c.othersOf a) v) : In c (c.fieldOf a k) v := by
+theorem in_others {a : AVal} {k : Key} {v : Value} (hk : k ∉ c.apartOf a) (hf : a.sort.isObj = false → Followed k)
+    (h : In c (c.othersOf a) v) : In c (c.fieldOf a k) v := by
   obtain ⟨b, hb, hn⟩ := h
-  exact ⟨b, by simp only [Cert.fieldOf, cat_eq, List.mem_append]; exact Or.inr (by simpa [Cert.otherAt, hk] using hb), hn⟩
+  exact ⟨b, by simp only [Cert.fieldOf, cat_eq, List.mem_append]; exact Or.inr (by simpa [Cert.otherAt, hk, followed_spelled hf] using hb), hn⟩
 
 theorem others_entry {a : AVal} {k : Key} {b : AVal} (h : b ∈ c.otherAt a k) :
-    a.sort.isObj = true ∧ k ∉ c.apartOf a ∧ b ∈ c.othersOf a := by
+    a.sort.keepsOthers = true ∧ k ∉ c.apartOf a ∧ b ∈ c.othersOf a := by
   unfold Cert.otherAt at h
   split at h
   · cases h
   · rename_i hk
-    refine ⟨?_, by simpa using hk, h⟩
+    refine ⟨?_, (by simpa using hk : k ∉ c.apartOf a ∧ _).1, h⟩
     unfold Cert.othersOf at h
     split at h
     · assumption
     · cases h
 
-theorem others_none {a : AVal} (h : a.sort.isObj = false) (k : Key) : c.otherAt a k = [] := by
+theorem others_none {a : AVal} (h : a.sort.keepsOthers = false) (k : Key) : c.otherAt a k = [] := by
   simp [Cert.otherAt, Cert.othersOf, h]
 
-theorem others_nothing {a : AVal} (h : a.sort.isObj = false) : c.othersOf a = [] := by simp [Cert.othersOf, h]
+theorem others_nothing {a : AVal} (h : a.sort.keepsOthers = false) : c.othersOf a = [] := by simp [Cert.othersOf, h]
+
+theorem others_at {a : AVal} {k : Key} (h : k ∉ c.apartOf a) (hu : Cert.unspelled a k = false) : c.otherAt a k = c.othersOf a := by
+  simp [Cert.otherAt, h, hu]
 
 theorem others_field {a : AVal} {b : AVal} (h : b ∈ c.othersOf a) : ∃ S, (Cert.other, S) ∈ c.fieldsOf a ∧ b ∈ S := by
   unfold Cert.othersOf at h
@@ -1809,7 +1813,7 @@ theorem field_entry {a : AVal} {k : Key} {b : AVal} (h : b ∈ c.fieldOf a k) :
     (∃ S, (k, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨ b ∈ c.elemsOf a ∨
       (a.sort.isArr = false ∧ namesElement k = true ∧ ∃ S, (Cert.numbered, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨
       (a.sort.isArr = true ∧ namesElement k = false ∧ ∃ j S, (j = Cert.anyName ∨ j = Cert.taken) ∧ (j, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨
-      (a.sort.isObj = true ∧ k ∉ c.apartOf a ∧ b ∈ c.othersOf a) := by
+      (a.sort.keepsOthers = true ∧ k ∉ c.apartOf a ∧ b ∈ c.othersOf a) := by
   unfold Cert.fieldOf at h
   rw [cat_eq] at h
   rcases List.mem_append.mp h with h | h
@@ -1867,7 +1871,7 @@ theorem elem_in {a : AVal} {k : Key} {v : Value} {f : List AVal → Bool} (hf : 
   · exact ⟨_, hf.1, b, hb, hn⟩
   · rw [ha] at hne; cases hne
   · rw [hk] at hne; cases hne
-  · cases hs : a.sort <;> rw [hs] at ha ho <;> simp [VSort.isArr, VSort.isObj] at ha ho
+  · cases hs : a.sort <;> rw [hs] at ha ho <;> simp [VSort.isArr, VSort.keepsOthers] at ha ho
 
 /-- The same for any thing that keeps indexed elements (arrays and external typed values). -/
 theorem index_in {a : AVal} {k : Key} {v : Value} {f : List AVal → Bool} (hf : everyIndex c a f = true)
@@ -1919,7 +1923,7 @@ theorem moved_in {u t : AVal} {drop to i j : Nat} {v : Value} (hu : u.sort.isArr
   obtain ⟨b, hb, hn⟩ := hv
   rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨hne, _⟩ | ⟨_, hne, _⟩ | ⟨ho, _⟩
   rotate_left 4
-  · cases hs : u.sort <;> rw [hs] at hu ho <;> simp [VSort.isArr, VSort.isObj] at hu ho
+  · cases hs : u.sort <;> rw [hs] at hu ho <;> simp [VSort.isArr, VSort.keepsOthers] at hu ho
   · have := h.2 _ hS
     simp only [show toString j = j.repr from rfl, Nat.toNat?_repr, Bool.or_eq_true, decide_eq_true_eq] at this
     rcases this with this | this
@@ -2450,7 +2454,7 @@ theorem not_constructor {a : AVal} {k : Key} (h : k ∉ namesOf p c a) : k ≠ "
 theorem no_member {q : ClassId} {s : Nat} {k : Key} (h : k ∉ namesOf p c (.inst q s)) : p.member q k = none := by
   refine member_none (not_constructor h) ?_
   simp only [namesOf, List.mem_append, not_or] at h
-  exact h.1.2.1
+  exact h.1.2.1.1
 
 theorem no_member_proto {q : ClassId} {k : Key} (h : k ∉ namesOf p c (.proto q)) : p.member q k = none := by
   refine member_none (not_constructor h) ?_
@@ -2458,6 +2462,10 @@ theorem no_member_proto {q : ClassId} {k : Key} (h : k ∉ namesOf p c (.proto q
   exact h.1.2
 
 theorem not_born {q : ClassId} {s : Nat} {k : Key} (h : k ∉ namesOf p c (.inst q s)) : k ∉ p.bornNames q := by
+  simp only [namesOf, List.mem_append, not_or] at h
+  exact h.1.2.1.2
+
+theorem not_apart_inst {q : ClassId} {s : Nat} {k : Key} (h : k ∉ namesOf p c (.inst q s)) : k ∉ c.apartOf (.inst q s) := by
   simp only [namesOf, List.mem_append, not_or] at h
   exact h.1.2.2
 
@@ -2496,7 +2504,7 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
     have hr : readOf p (.fn f) k = .own := by simp [readOf, hpr, hp.1, hf, ho, hs]
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
-    simp [readSet, AVal.sort, VSort.isArr, VSort.isObj, hr, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu,
+    simp [readSet, AVal.sort, VSort.isArr, VSort.keepsOthers, hr, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu,
       Cert.otherAt, Cert.othersOf]
   · rename_i q
     have hr : readOf p (.cls q) k = .own := by simp [readOf, hpr, hq, hf, ho]
@@ -2506,9 +2514,9 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
       have hne : b.sort.isArr = false := by
         simp only [classesUp, List.mem_cons, List.mem_map] at hb
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isArr]
-      have hno : b.sort.isObj = false := by
+      have hno : b.sort.keepsOthers = false := by
         simp only [classesUp, List.mem_cons, List.mem_map] at hb
-        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isObj]
+        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.keepsOthers]
       simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu, others_none hno, others_nothing hno]
     simp only [readSet, AVal.sort, hr, heldOf, lookedUp, List.flatMap_def,
       List.map_congr_left hs, inherited, protosAbove, List.map_nil, List.flatten_nil, List.append_nil]
@@ -2521,10 +2529,12 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
       have hne : b.sort.isArr = false := by
         simp only [lookedUp, List.mem_cons, List.mem_map] at hb
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isArr]
-      have hno : b.sort.isObj = false := by
+      have hno : c.otherAt b k = c.othersOf b := by
         simp only [lookedUp, List.mem_cons, List.mem_map] at hb
-        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isObj]
-      simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu, others_none hno, others_nothing hno]
+        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb
+        · exact others_at (not_apart_inst h) (hu _)
+        · rw [others_none (by simp [AVal.sort, VSort.keepsOthers]), others_nothing (by simp [AVal.sort, VSort.keepsOthers])]
+      simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu, hno]
     simp only [lookedUp, List.flatMap_cons] at hs
     simp only [readSet, AVal.sort, hr, heldOf, inherited, protosAbove, lookedUp, List.flatMap_cons, hs]
   · rename_i q
@@ -2536,9 +2546,9 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
       have hne : b.sort.isArr = false := by
         simp only [lookedUp, List.mem_cons, List.mem_map] at hb
         rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isArr]
-      have hno : b.sort.isObj = false := by
+      have hno : b.sort.keepsOthers = false := by
         simp only [lookedUp, List.mem_cons, List.mem_map] at hb
-        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.isObj]
+        rcases hb with hb | ⟨_, _, hb⟩ <;> subst hb <;> simp [AVal.sort, VSort.keepsOthers]
       simp [Cert.fieldOf, Cert.looseOf, (hl b hb).1, hne, hu, others_none hno, others_nothing hno]
     simp only [lookedUp, List.flatMap_cons] at hs
     simp only [readSet, AVal.sort, hr, heldOf, inherited, protosAbove, lookedUp, List.flatMap_cons, hs]
@@ -3066,8 +3076,24 @@ theorem getAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : 
   obtain ⟨T, hT, h⟩ := callsAny_call hk (fun hm => (calls_other hm).1) hf (h b hm).2
   exact ⟨hg.2.1, a, hn, callsOk_call h hT⟩
 
-theorem storeAny_names {x : Ctx} {n : Nat} {a : AVal} {w : PKind} {k : Key} {s : PlaceId}
-    (h : storeAnyOk p c x n a w s = true) (hb : a.sort.bag = true) (hk : maySpell w k = true)
+/-- What the object has taken under every name but these stands under every other. -/
+theorem othersOk_in {t : AVal} {S : List AVal} {ks : List Key} {k : Key} {v : Value} (ha : t.sort.isArr = false)
+    (hf : t.sort.isObj = false → Followed k) (h : othersOk c t S ks = true) (hk : k ∉ ks) (hv : In c S v) :
+    In c (c.fieldOf t k) v := by
+  simp only [othersOk, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
+  rcases h with h | h
+  · exact in_elems (fun hc => by rw [ha] at hc; cases hc) hf (hv.sub h)
+  · by_cases hm : k ∈ c.apartOf t
+    · exact hv.sub ((h.2 k hm).resolve_left hk)
+    · exact in_others hm hf (hv.sub h.1.2)
+
+/-- (of an object that a literal has made, which keeps every name) -/
+theorem othersOk_obj {t : AVal} {S : List AVal} {ks : List Key} {k : Key} {v : Value} (ht : t.sort.isObj = true)
+    (h : othersOk c t S ks = true) (hk : k ∉ ks) (hv : In c S v) : In c (c.fieldOf t k) v :=
+  othersOk_in (by cases hs : t.sort <;> rw [hs] at ht <;> simp [VSort.isObj, VSort.isArr] at ht ⊢) (fun h => by rw [ht] at h; cases h) h hk hv
+
+theorem storeAny_names {x : Ctx} {n : Nat} {a : AVal} {w : PKind} {k : Key} {s : PlaceId} {but : List Key}
+    (h : storeAnyOk p c x n a w s but = true) (hb : a.sort.bag = true) (hk : maySpell w k = true)
     (hm : k ∈ namesOf p c a) : storeOf p a.sort k ≠ .unknown := by
   simp only [storeAnyOk, hb, ite_true, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
     bne_iff_ne] at h
@@ -3090,9 +3116,9 @@ theorem takesAny_length {a : AVal} {v : Value} {S : List AVal} (h : takesAny c a
   simp only [takesAny, Bool.and_eq_true] at h
   exact coercible_in h.2 hv
 
-theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId}
-    (hn : Names c a o) (hw : maySpell w k = true) (hl : Followed k) (hv : In c (c.seen p x s) v)
-    (hf : storeOf p o.sort k = .field ∨ storeOf p o.sort k = .accessor) (h : storeAnyOk p c x n a w s = true) :
+theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key}
+    (hbut : k ∉ but) (hn : Names c a o) (hw : maySpell w k = true) (hl : Followed k) (hv : In c (c.seen p x s) v)
+    (hf : storeOf p o.sort k = .field ∨ storeOf p o.sort k = .accessor) (h : storeAnyOk p c x n a w s but = true) :
     Covered p c (field o k v) := by
   have hk := storeOf_keeps hf
   refine ⟨hk, ?_⟩
@@ -3123,7 +3149,9 @@ theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} 
       rcases hf with hf | hf <;> split at hf <;> cases hf
   simp only [storeAnyOk, hb, ite_true, Bool.and_eq_true] at h
   have hne : a.sort.isArr = false := by simpa using ha
-  obtain ⟨b, hbm, hbn⟩ := hv.sub h.2
+  rcases Bool.or_eq_true _ _ ▸ h.2 with h | h
+  case inr => exact othersOk_in hne (fun _ => hl) h hbut hv
+  obtain ⟨b, hbm, hbn⟩ := hv.sub h
   rcases List.mem_append.mp hbm with hbm | hbm
   · exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun _ => hl) ⟨b, hbm, hbn⟩
   · split at hbm
@@ -3218,9 +3246,9 @@ theorem definesAny_bag {a : AVal} (h : definesAny p a = true) : a.sort.bag = tru
   simp only [definesAny, Bool.and_eq_true] at h
   exact h.1
 
-theorem storeAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId}
+theorem storeAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key}
     {g : FnId} {e : Act} (hn : Names c a o) (hk : maySpell w k = true) (hg : Covered p c (setter o k g e))
-    (h : storeAnyOk p c x n a w s = true) :
+    (h : storeAnyOk p c x n a w s but = true) :
     Fits c e ∧ ∃ b, Names c b o ∧ callOk p c x (some n) g (c.ctx e) b ⟨[s], none⟩ none = true := by
   have hb : a.sort.bag = true := by rw [hn.sort]; exact hg.1
   have hf := hg.2.2
@@ -3230,9 +3258,9 @@ theorem storeAny_call {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k 
   obtain ⟨T, hT, h⟩ := callsAny_call hk (fun hm => (calls_other hm).2) hf (List.all_eq_true.mp h.1.2 b hm)
   exact ⟨hg.2.1, a, hn, callsOk_call h hT⟩
 
-theorem storeAny_flat {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId}
+theorem storeAny_flat {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key}
     (hn : Names c a o) (hv : In c (c.seen p x s) v) (hf : storeOf p o.sort k = .flat)
-    (h : storeAnyOk p c x n a w s = true) : v.flat = true := by
+    (h : storeAnyOk p c x n a w s but = true) : v.flat = true := by
   rw [← hn.sort] at hf
   cases hs : a.sort <;> rw [hs] at hf <;> simp only [storeOf] at hf <;> try (first | (cases hf; done) | (split at hf <;> cases hf; done) | (split at hf <;> first | cases hf | (split at hf <;> cases hf); done))
   simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
@@ -3244,9 +3272,9 @@ theorem store_length {s : VSort} {k : Key} (h : storeOf p s k = .length) : s.isA
     (split at h <;> first | cases h | (split at h <;> first | cases h | (split at h <;> cases h))))
   all_goals rfl
 
-theorem storeAny_out {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} (hn : Names c a o)
+theorem storeAny_out {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key} (hn : Names c a o)
     (hv : In c (c.seen p x s) v) (hf : storeOf p o.sort k = .out ∨ storeOf p o.sort k = .typedStore)
-    (h : storeAnyOk p c x n a w s = true) : In c (c.outsAt (takenBy p o.sort)) v := by
+    (h : storeAnyOk p c x n a w s but = true) : In c (c.outsAt (takenBy p o.sort)) v := by
   rcases hf with hf | hf
   · have ho := store_out hf
     rw [ho]
@@ -3260,9 +3288,10 @@ theorem storeAny_out {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k
     simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
     exact hv.sub h.1
 
-theorem storeAny_typedField {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} (hn : Names c a o)
+theorem storeAny_typedField {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key} 
+    (hbut : k ∉ but) (hn : Names c a o)
     (hl : Followed k) (hv : In c (c.seen p x s) v) (hf : storeOf p o.sort k = .typedStore)
-    (h : storeAnyOk p c x n a w s = true) : Covered p c (field o k v) := by
+    (h : storeAnyOk p c x n a w s but = true) : Covered p c (field o k v) := by
   have ht := store_typed hf
   have hk : Keeps o.sort k := Or.inr (Or.inr (Or.inr ht))
   refine ⟨hk, ?_⟩
@@ -3270,10 +3299,10 @@ theorem storeAny_typedField {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PK
   rw [← hn.sort] at ht
   cases hs : a.sort <;> rw [hs] at ht <;> simp only [VSort.isTyped, Bool.false_eq_true] at ht
   simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
-  exact in_elems (fun ha => by rw [hs] at ha; cases ha) (fun _ => hl) (hv.sub h.2)
+  exact othersOk_in (by rw [hs]; rfl) (fun _ => hl) h.2 hbut hv
 
-theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} (hn : Names c a o)
-    (hk : maySpell w k = true) (hf : Followed k) (h : storeAnyOk p c x n a w s = true) :
+theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key} (hn : Names c a o)
+    (hk : maySpell w k = true) (hf : Followed k) (h : storeAnyOk p c x n a w s but = true) :
     storeOf p o.sort k ≠ .unknown := by
   have hl := hf.1
   by_cases hb : a.sort.bag = true
@@ -3367,17 +3396,6 @@ theorem kept_in {t : AVal} {j k : Key} {v : Value} (ht : t.sort.isObj = true)
       · exact absurd (Or.inl hj) ha
       · contradiction
 
-/-- What the object has taken under every name but these stands under every other. -/
-theorem othersOk_in {t : AVal} {S : List AVal} {ks : List Key} {k : Key} {v : Value} (ht : t.sort.isObj = true)
-    (h : othersOk c t S ks = true) (hk : k ∉ ks) (hv : In c S v) : In c (c.fieldOf t k) v := by
-  have hne : t.sort.isArr = false := by cases hs : t.sort <;> rw [hs] at ht <;> simp [VSort.isObj, VSort.isArr] at ht ⊢
-  simp only [othersOk, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
-  rcases h with h | h
-  · exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun hf => by rw [ht] at hf; cases hf) (hv.sub h)
-  · by_cases hm : k ∈ c.apartOf t
-    · exact hv.sub ((h.2 k hm).resolve_left hk)
-    · exact in_others hm (hv.sub h.1.2)
-
 theorem assignOk_parts {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} (h : assignOk p c x n t u but = true) :
     copiedOk p c x n t u but = true ∧ othersOk c t (c.othersOf u) (c.apartOf u ++ but) = true ∧
       ∀ tid, u.sort = .typed tid → typedInto p c t u tid but = true := by
@@ -3394,7 +3412,7 @@ theorem assignOk_field {x : Ctx} {n : Nat} {t u : AVal} {but : List Key} {k : Ke
   obtain ⟨b, hb, hn⟩ := hv
   rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨_, hkn, S, hS, hb⟩ | ⟨_, _, j, S, hj, hS, hb⟩ | ⟨_, hka, hb⟩
   rotate_left 4
-  · exact othersOk_in ht ho (by simp [hka, hk]) ⟨b, hb, hn⟩
+  · exact othersOk_in hne hno ho (by simp [hka, hk]) ⟨b, hb, hn⟩
   · exact kept_in ht (Or.inl rfl) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => hk h.1.1.1)))
   · exact in_elems (fun h => by rw [hne] at h; cases h) hno (In.sub ⟨b, hb, hn⟩ h.1.1.1.1.1.1)
   · exact kept_in ht (Or.inr (Or.inr ⟨rfl, hkn⟩)) (In.sub ⟨b, hb, hn⟩ ((h.1.1.1.1.1.2 _ hS).resolve_left (fun h => h.1.2 rfl)))
@@ -4320,7 +4338,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         · exact hsh
       · exact hd
     exact ⟨Or.inr ha, Or.inr hd⟩
-  | @deleteArrSetIndexKey _ _ _ _ _ _ _ _ k _ hin _ _ ha hkey hsp hk ihr iho ihi =>
+  | @deleteArrSetIndexKey _ _ _ _ _ _ _ _ _ k _ hin _ _ ha hkey hsp hk ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5087,7 +5105,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       subst hk
       exact (see ihr ihs).sub h
     · exact in_elems (fun _ => hk) (fun _ => names_followed hk) ((see ihr ihs).sub h)
-  | setIndexKey _ hin _ _ _ hx hsp hf ihr iho ihi ihs =>
+  | setIndexKey _ hin _ _ _ hx hsp hbut hf ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5102,8 +5120,8 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       have h := (h _ (keys_spell hnj hks hsp)).1
       exact storeOk_field hnb (see ihr ihs) hf h
     · rename_i hks
-      exact storeAny_there hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inl hf) h
-  | setIndexOwn _ hin _ _ _ hx hsp hf _ ihr iho ihi ihs ihu =>
+      exact storeAny_there hbut hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inl hf) h
+  | setIndexOwn _ hin _ _ _ hx hsp hbut hf _ ihr iho ihi ihs ihu =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5118,8 +5136,8 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       have h := (h _ (keys_spell hnj hks hsp)).1
       exact storeOk_own hnb (see ihr ihs) hf ihu h
     · rename_i hks
-      exact storeAny_there hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
-  | setIndexFound _ hin _ _ _ hx hsp hf _ ihr iho ihi ihs ihq =>
+      exact storeAny_there hbut hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
+  | setIndexFound _ hin _ _ _ hx hsp hbut hf _ ihr iho ihi ihs ihq =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5134,8 +5152,8 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       have h := (h _ (keys_spell hnj hks hsp)).1
       exact storeOk_found hnb (see ihr ihs) hf ihq h
     · rename_i hks
-      exact storeAny_there hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
-  | setIndexInherited _ hin _ _ _ hx hsp hf hq hr _ ihr iho ihi ihs ihu =>
+      exact storeAny_there hbut hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
+  | setIndexInherited _ hin _ _ _ hx hsp hbut hf hq hr _ ihr iho ihi ihs ihu =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5150,7 +5168,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       have h := (h _ (keys_spell hnj hks hsp)).1
       exact storeOk_inherited hnb (see ihr ihs) hf hq hr ihu h
     · rename_i hks
-      exact storeAny_there hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
+      exact storeAny_there hbut hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) (Or.inr hf) h
   | setIndexCalls _ hin _ _ hx hsp _ ihr iho ihi ihg =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -5215,7 +5233,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [List.all_eq_true, Bool.and_eq_true] at h
       exact (storeOk_out hnb (see ihr ihs) hf (h _ (keys_spell hnj hks hsp)).1)
     · exact (storeAny_out hnb (see ihr ihs) hf h)
-  | setIndexTypedField _ hin _ _ _ hx hsp hf ihr iho ihi ihs =>
+  | setIndexTypedField _ hin _ _ _ hx hsp hbut hf ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5229,7 +5247,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [List.all_eq_true, Bool.and_eq_true] at h
       exact (storeOk_typedField hnb (see ihr ihs) hf (h _ (keys_spell hnj hks hsp)).1)
     · rename_i hks
-      exact (storeAny_typedField hnb (any_spells hnj hks hsp).2 (see ihr ihs) hf h)
+      exact (storeAny_typedField hbut hnb (any_spells hnj hks hsp).2 (see ihr ihs) hf h)
   | setIndexFlat _ hin _ _ _ hx hsp hf hw ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -5816,7 +5834,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨u, hu, hnu⟩ := see ihr ihs
     have h := (assignOk_parts ((this b hb).2 u hu)).2.2 _ (hnu.sort.trans hs)
     simp only [typedInto, Bool.and_eq_true, ht] at h
-    exact into_obj hnb hv (othersOk_in (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) ihc)
+    exact into_obj hnb hv (othersOk_obj (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) ihc)
   | assignIndexed _ hin _ _ hs hk hd ht hm hmv hv ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -5824,7 +5842,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨u, hu, hnu⟩ := see ihr ihs
     have h := (assignOk_parts ((this b hb).2 u hu)).2.2 _ (hnu.sort.trans hs)
     simp only [typedInto, Bool.and_eq_true, ht] at h
-    exact into_obj hnb hv (othersOk_in (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) (inhabit_val hm hmv))
+    exact into_obj hnb hv (othersOk_obj (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) (inhabit_val hm hmv))
   | assignIndexedAny _ hin _ _ hs hk hd ht ha _ hv ihr iho ihs ihc =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -5832,7 +5850,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨u, hu, hnu⟩ := see ihr ihs
     have h := (assignOk_parts ((this b hb).2 u hu)).2.2 _ (hnu.sort.trans hs)
     simp only [typedInto, Bool.and_eq_true, ht] at h
-    exact into_obj hnb hv (othersOk_in (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) (inhabit_any ha ihc))
+    exact into_obj hnb hv (othersOk_obj (by rw [hnb.sort]; exact hv) h.1 (by simp [hd, hk]) (inhabit_any ha ihc))
   | assignShared _ hin _ _ hs hw hv ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -6427,16 +6445,18 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
           cases hvs; exact Or.inr ⟨_, _, rfl, hsh⟩
       have field_mem : ∀ {k w}, namesElement k = true → May p (Fact.field v k w) →
           ∃ b, Names c b w ∧ ((∃ S, (k, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨
-            b ∈ c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)) := by
+            b ∈ c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a) := by
         intro k w hk hf
         have hcov := covered hc hf
         have hf' := hcov.2
         rw [← hnv.name (keeps_ne_prim hcov.1)] at hf'
         obtain ⟨b, hb, hnb⟩ := hf'
         refine ⟨b, hnb, ?_⟩
-        have hno : a.sort.isObj = false := by cases a <;> simp_all [AVal.sort, VSort.isObj]
         unfold Cert.fieldOf at hb
-        rw [others_none hno, cat_eq, List.append_nil, cat_eq] at hb
+        rw [cat_eq] at hb
+        rcases List.mem_append.mp hb with hb | hb
+        case inr => exact Or.inr (List.mem_append_right _ (others_entry hb).2.2)
+        rw [cat_eq] at hb
         rcases List.mem_append.mp hb with hb | hb
         · exact Or.inl (lookup_entry hb)
         · split at hb
@@ -6445,11 +6465,11 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
             · rename_i ha; rw [names_keeps hk] at ha; cases ha.2
             · unfold Cert.looseOf at hb
               split at hb
-              · exact Or.inr (List.mem_append_left _ hb)
+              · exact Or.inr (List.mem_append_left _ (List.mem_append_left _ hb))
               · rename_i hne
                 rw [cat_eq] at hb
                 have hbeq : a.sort.isArr = false := by simpa using hne
-                exact Or.inr (by simpa [hbeq] using hb)
+                exact Or.inr (List.mem_append_left _ (by simpa [hbeq] using hb))
       refine ⟨hshape, fun i t w hi hf => ?_, fun k w hk hno hf => ?_, fun harr i t hi hr => ?_⟩
       · obtain ⟨b, hnb, hmem⟩ := field_mem (names_index i) hf
         rcases hmem with ⟨S, hS, hb⟩ | hb

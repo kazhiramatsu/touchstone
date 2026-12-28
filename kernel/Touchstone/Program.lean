@@ -235,8 +235,9 @@ inductive Instr where
   | getSuper (d o u : PlaceId) (k : Key)
   /-- `o[i]` (`inBounds`: the lowering verified `0 <= i < o.length` for an integer `i` with no intervening length shrink) -/
   | index (d o i : PlaceId) (inBounds : Bool := false)
-  /-- `o[i] = s` (`inBounds`: the lowering verified `0 <= i <= o.length` at store time with no intervening shrink, introducing no holes) -/
-  | setIndex (o i s : PlaceId) (inBounds : Bool := false)
+  /-- `o[i] = s` (`inBounds`: the lowering verified `0 <= i <= o.length` at store time with no intervening shrink, introducing no holes;
+  `but`: under none of these names) -/
+  | setIndex (o i s : PlaceId) (inBounds : Bool := false) (but : List Key := [])
   /-- the object gets a property of its own under the name that `i` spells: a field whose name is worked out -/
   | defineIndex (o i s : PlaceId)
   /-- the object gets an accessor of its own under such a name: the function at `s` is its getter, or its setter -/

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { load, mistaken, named } from "../src/check.ts";
-import { ANY_NAME, HAS_INSTANCE, NUMBERED, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test, type Ty } from "../src/ir.ts";
+import { ANY_NAME, HAS_INSTANCE, NUMBERED, OTHER, TO_PRIMITIVE, TO_STRING_TAG, spell, type Args, type AVal, type Cert, type Instr, type Makes, type Member, type Numeric, type PKind, type Program, type Test, type Ty } from "../src/ir.ts";
 import { ask, echo, type Goal } from "../src/kernel.ts";
 import { lower, type Meant } from "../src/lower.ts";
 import { prove, type Proof } from "../src/prove.ts";
@@ -187,7 +187,7 @@ function ir(r: Random): { program: Program; places: number } {
       () => ["accessor", q(), q(), r.chance(0.3) ? null : k(), r.chance(0.5)], () => ["delete", q(), r.chance(0.3) ? null : k()],
       () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["bitwise", q(), q(), q(), r.pick(["or", "and", "xor"])], () => ["update", q(), q(), k(), q(), r.pick(["or", "and", "xor"])],
       () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["copy", q(), q()], () => ["assume", q(), q(), test(), r.chance(0.5)], () => ["assume", q(), q(), test(), r.chance(0.5)],
-      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["defineIndex", q(), q(), q()], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["putNamed", q(), q()], () => ["values", q(), q()],
+      () => ["get", q(), q(), k()], () => ["get", q(), q(), k()], () => ["set", q(), k(), q()], () => ["set", q(), k(), q()], () => ["define", q(), k(), q()], () => ["own", q(), q(), k()], () => ["getter", q(), k(), q()], () => ["setter", q(), k(), q()], () => ["index", q(), q(), q()], () => ["setIndex", q(), q(), q()], () => ["setIndex", q(), q(), q(), false, r.chance(0.7) ? [k()] : [k(), k()]], () => ["defineIndex", q(), q(), q()], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["accessorIndex", q(), q(), q(), r.chance(0.5)], () => ["elem", q(), q()], () => ["putElem", q(), q()], () => ["putNamed", q(), q()], () => ["values", q(), q()],
       () => ["spread", list, q(), small(), small()], () => ["assign", bag, q(), r.chance(0.5) ? [k()] : []], () => ["assign", r.chance(0.8) ? bag : q(), q(), []],
       () => ["coerce", q()], () => ["call", q(), q(), q(), ...given()], () => ["call", q(), q(), q(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["callm", q(), q(), k(), ...given()], () => ["throw", q()], () => ["catch", q()],
     ])();
@@ -209,8 +209,10 @@ function* without(c: Cert): Generator<[string, Cert]> {
   const spare = (vs: number[], i: number): boolean => { const v = c.vals[vs[i]!]!; return (v[0] === "const" || answers(v) !== undefined) && vs.some((j, n) => { const w = c.vals[j]!; return n !== i && w[0] === "prim" && w[1] === v[1] && covers(w, v); }); };
   const kept = new Set(c.field.flatMap(([, k, s]) => (leadsToPrototype(k) ? of(s) : [])));
   for (const [n, [x, q, s]] of c.place.entries()) for (const i of of(s).keys()) if (!spare(of(s), i) && !kept.has(of(s)[i]!)) yield [`${is(of(s)[i]!)} at ${q} in context ${x}`, less(s, i, (t) => ({ place: c.place.with(n, [x, q, t]) }))];
-  // (an object has under a number's name what it may have under any, or under any number's; under some names not even that)
-  const anywhere = (o: number, k = ""): number[] => unspelled(c.vals[o]!, k) ? [] : [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
+  // (an object has under a number's name what it may have under any, or under any number's, and under each but those that are listed what
+  //  it may have under the others; under some names not even that)
+  const anywhere = (o: number, k = ""): number[] => unspelled(c.vals[o]!, k) ? [] : [c.elems.find(([v]) => v === o)?.[1], c.vals[o]![0] !== "arr" && namesElement(k) && k !== NUMBERED ? c.field.find(([v, l]) => v === o && l === NUMBERED)?.[2] : undefined,
+    k !== OTHER && c.apart.some(([v, ks]) => v === o && !ks.includes(k)) ? c.field.find(([v, l]) => v === o && l === OTHER)?.[2] : undefined].flatMap((s) => (s === undefined ? [] : of(s)));
   for (const [n, [o, k, s]] of c.field.entries()) for (const [i, v] of of(s).entries()) if (!spare(of(s), i) && !anywhere(o, k).includes(v) && !spare([...anywhere(o, k), v], anywhere(o, k).length)) yield [`${is(v)} in .${k} of ${is(o)}`, less(s, i, (t) => ({ field: c.field.with(n, [o, k, t]) }))];
   for (const [n, [o, s]] of c.anys.entries()) for (const i of of(s).keys()) if (!spare(of(s), i) && !kept.has(of(s)[i]!)) yield [`${is(of(s)[i]!)} under any name of ${is(o)}`, less(s, i, (t) => ({ anys: c.anys.with(n, [o, t]) }))];
   for (const [n, [o, s]] of c.elems.entries()) for (const i of of(s).keys()) if (!spare(of(s), i)) yield [`${is(of(s)[i]!)} in ${is(o)}`, less(s, i, (t) => ({ elems: c.elems.with(n, [o, t]) }))];

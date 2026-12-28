@@ -285,9 +285,9 @@ def looseOf (c : Cert) (a : AVal) (num : Bool) : List AVal :=
   else cat (c.elemsOf a) (if num then c.numberedOf a else [])
 def takenOf (c : Cert) (a : AVal) : List AVal := ((c.fieldsOf a).lookup taken).getD []
 def apartOf (c : Cert) (a : AVal) : List Key := c.apart.getD a []
-def othersOf (c : Cert) (a : AVal) : List AVal := if a.sort.isObj then ((c.fieldsOf a).lookup other).getD [] else []
+def othersOf (c : Cert) (a : AVal) : List AVal := if a.sort.keepsOthers then ((c.fieldsOf a).lookup other).getD [] else []
 /-- Of those the ones that it may hold under this name. -/
-def otherAt (c : Cert) (a : AVal) (k : Key) : List AVal := if (c.apartOf a).contains k then [] else c.othersOf a
+def otherAt (c : Cert) (a : AVal) (k : Key) : List AVal := if (c.apartOf a).contains k || unspelled a k then [] else c.othersOf a
 /-- What it may hold under the name, with what it may hold under any. -/
 def fieldOf (c : Cert) (a : AVal) (k : Key) : List AVal :=
   cat (cat (((c.fieldsOf a).lookup k).getD []) (if unspelled a k then [] else
@@ -391,7 +391,7 @@ def everyElem (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
   f (c.elemsOf a) && (c.fieldsOf a).all fun e => !namesElement e.1 || f e.2
 /-- Every indexed element (including `numberedOf` for non-arrays like `typed`). -/
 def everyIndex (c : Cert) (a : AVal) (f : List AVal → Bool) : Bool :=
-  everyElem c a f && (a.sort.isArr || f (c.numberedOf a)) && (!a.sort.isObj || f (c.othersOf a))
+  everyElem c a f && (a.sort.isArr || f (c.numberedOf a)) && (!a.sort.keepsOthers || f (c.othersOf a))
 
 /-- What the array `u` has at index `drop` the array `t` has at index `to`, and so on. -/
 def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
@@ -435,7 +435,7 @@ name. -/
 def namesOf (p : Program) (c : Cert) (a : AVal) : List Key :=
   objectMembers ++ functionMembers ++
     (match a with
-      | .inst q _ => memberNames p q ++ p.bornNames q
+      | .inst q s => memberNames p q ++ p.bornNames q ++ c.apartOf (.inst q s)
       | .proto q => memberNames p q
       | .obj sh s => p.shapeNames sh ++ c.apartOf (.obj sh s)
       | .fn f _ => ownStatics p f
@@ -878,9 +878,13 @@ def getAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind)
 def takesAny (c : Cert) (a : AVal) (S : List AVal) : Bool :=
   sub S (c.looseOf a true) && sub S (c.looseOf a false) && sub S (c.takenOf a) && coercible c S
 
+/-- The object `t` may have these under every name but the ones listed. -/
+def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=
+  sub S (c.elemsOf t) || t.sort.keepsOthers && sub S (c.othersOf t) && (c.apartOf t).all fun k => ks.contains k || sub S (c.fieldOf t k)
+
 /-- It stores under such a name: what it stores is among all that may stand under any, so of those that are listed it is only asked
 whether anybody knows what a store under them does. -/
-def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) : Bool :=
+def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) (but : List Key) : Bool :=
   if a.sort.bag then
     (match a with
       | .cls q => !p.fromOutside q && !p.isLibrary q
@@ -889,12 +893,12 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
       | _ => true) &&
     (namesOf p c a).all (fun k => !maySpell w k || storeOf p a.sort k != .unknown) &&
     (a :: found p c a).all (fun b => callsAny p c x n (settersOf p c) a b w ⟨[s], none⟩ none) &&
-    sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else [])
+    (sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else []) || othersOk c a (c.seen p x s) but)
   else match a.sort with
     | .undef | .null | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals && (!maySpell w "parent" || sub (c.seen p x s) (c.fieldOf a "parent"))
     | .outside => sub (c.seen p x s) (c.outs p)
-    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.elemsOf a)
+    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && othersOk c a (c.seen p x s) but
     | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
@@ -987,10 +991,6 @@ def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) 
 number that is listed.) -/
 def keptAt (c : Cert) (t : AVal) (k : Key) : List AVal :=
   if k = Cert.anyName ∨ k = Cert.taken then c.elemsOf t else if k = Cert.numbered then cat (c.elemsOf t) (c.numberedOf t) else c.fieldOf t k
-
-/-- The object `t` may have these under every name but the ones listed. -/
-def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=
-  sub S (c.elemsOf t) || t.sort.isObj && sub S (c.othersOf t) && (c.apartOf t).all fun k => ks.contains k || sub S (c.fieldOf t k)
 
 /-- What comes with this type gives the object `t` what the type says under the names that it tells of, and under others what it says
 of all, or anything. -/
@@ -1168,7 +1168,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .flat => sub (c.comes p) (c.seen p x d)
       | .plain => sub (answer p c a) (c.seen p x d)
       | .throws => true
-  | .setIndex o i s inBounds => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
+  | .setIndex o i s inBounds but => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
           ((inBounds && j.sort == .prim .num) || ((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a).contains none) &&
@@ -1178,7 +1178,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .key => coercible c [j] &&
           match keysOf j with
           | some ks => ks.all fun k => storeOk p c x n a k s && (!a.sort.isArr || !(namesElement k || k == "length") || (c.deletedOf a).contains none)
-          | none => storeAnyOk p c x n a (kindOf j) s
+          | none => storeAnyOk p c x n a (kindOf j) s but
       | .char | .throws => true
       | .number => coercible c (c.seen p x s)
       | .flat => sub (c.seen p x s) flatVals
@@ -1348,7 +1348,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       everyIndex c a (·.all (ok · elem))
   | .tuple elems rest =>
       (match a with | .arr _ _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
-      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)).all (fun w =>
+      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a).all (fun w =>
         elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
       ((c.fieldsOf a).all fun (k, S) =>
         (elems.zipIdx.all fun (t, i) => k != toString i || S.all (ok · t)) &&
@@ -1384,10 +1384,10 @@ def collectStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
     (tid : TypeId) (a : AVal) : List (AVal × TypeId) :=
   match p.tyOf tid with
   | .arr elem =>
-      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++
+      (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a ++
         ((c.fieldsOf a).filter fun e => namesElement e.1).flatMap (·.2)).map (·, elem)
   | .tuple elems rest =>
-      let any := c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a)
+      let any := c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a
       let anyPairs := any.flatMap fun w => (elems ++ rest.toList).map (w, ·)
       let fieldPairs := (c.fieldsOf a).flatMap fun (k, S) =>
         if !isIndex k then []
@@ -1490,7 +1490,7 @@ def Instr.reads : Instr → List PlaceId
   | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s _ | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
   | .getSuper _ o u _ => [o, u]
   | .index _ o i _ => [o, i]
-  | .setIndex o i s _ | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
+  | .setIndex o i s _ _ | .defineIndex o i s | .accessorIndex o i s _ => [o, i, s]
   | .call _ f self args => f :: self :: args.reads
   | .callm _ o _ args => o :: args.reads
   | .callSuper _ o u _ args => o :: u :: args.reads

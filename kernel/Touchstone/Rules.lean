@@ -502,13 +502,13 @@ inductive May (p : Program) : Fact → Prop where
   | deleteArrSet {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       v.sort.isArr = true → namesElement k = true → May p (deleted v none)
   /-- (not under the number of an element that the array has had from its beginning on, unless it has been made shorter) -/
-  | deleteArrSetIndexElem {a n o i s ib v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | deleteArrSetIndexElem {a n o i s ib but v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
       (ib = false ∨ x.sort ≠ .prim .num) → Value.arrHit v.sort x = none → May p (deleted v none)
-  | deleteArrSetIndexShrunk {a n o i s ib v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | deleteArrSetIndexShrunk {a n o i s ib but v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
       (ib = false ∨ x.sort ≠ .prim .num) → May p (shrunk v) → May p (deleted v none)
-  | deleteArrSetIndexKey {a n o i s ib v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | deleteArrSetIndexKey {a n o i s ib but v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .key →
       x.spells k = true → (namesElement k = true ∨ k = "length") → May p (deleted v none)
   | deleteArrDefine {a n o k s v len sh} : May p (runs a) → p.instr a.fn n = some (.define o k s) →
@@ -721,51 +721,51 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d w)
   | indexAsks {a n d o i ib v x} : May p (runs a) → p.instr a.fn n = some (.index d o i ib) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .key → May p (coerced x)
-  | setIndex {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) → May p (p.holds a o v) →
+  | setIndex {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) → May p (p.holds a o v) →
       May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .elem → x.spells k = true →
       namesElement k = true → May p (field v k w)
-  | setIndexKey {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexKey {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .field → May p (field v k w)
-  | setIndexOwn {a n o i s ib v x k u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+      x.spells k = true → k ∉ but → storeOf p v.sort k = .field → May p (field v k w)
+  | setIndexOwn {a n o i s ib but v x k u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
-  | setIndexFound {a n o i s ib v x k q w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+      x.spells k = true → k ∉ but → storeOf p v.sort k = .accessor → May p (field v k u) → May p (field v k w)
+  | setIndexFound {a n o i s ib but v x k q w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
-  | setIndexInherited {a n o i s ib v x k c c' j u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+      x.spells k = true → k ∉ but → storeOf p v.sort k = .accessor → May p (finds v q) → May p (field v k w)
+  | setIndexInherited {a n o i s ib but v x k c c' j u w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .accessor → v.chainOf = some c → c' ∈ p.chain c →
+      x.spells k = true → k ∉ but → storeOf p v.sort k = .accessor → v.chainOf = some c → c' ∈ p.chain c →
       May p (field (.proto c' j) k u) → May p (field v k w)
-  | setIndexCalls {a n o i s ib v x k g e} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexCalls {a n o i s ib but v x k g e} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
-  | setIndexOut {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexOut {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (given (takenBy p v.sort) w)
-  | setIndexTypedField {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexTypedField {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .typedStore → May p (field v k w)
-  | setIndexLength {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+      x.spells k = true → k ∉ but → storeOf p v.sort k = .typedStore → May p (field v k w)
+  | setIndexLength {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .length → May p (coerced w)
-  | setIndexKeyUnknown {a n o i s ib v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexKeyUnknown {a n o i s ib but v x k} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → x.spells k = true →
       storeOf p v.sort k = .unknown → May p unknown
-  | setIndexFlat {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexFlat {a n o i s ib but v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .flat → w.flat = false → May p unknown
-  | setIndexOther {a n o i s ib v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexOther {a n o i s ib but v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .flat →
       w.flat = false → May p unknown
   /-- what is stored in an array of numbers becomes one -/
-  | setIndexNumber {a n o i s ib v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexNumber {a n o i s ib but v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .number →
       May p (coerced w)
-  | setIndexPlain {a n o i s ib v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexPlain {a n o i s ib but v x w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .plain →
       v.sort = .outside → May p (gone w)
-  | setIndexAsks {a n o i s ib v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
+  | setIndexAsks {a n o i s ib but v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → indexOf v.sort x.sort = .key → May p (coerced x)
   /-- the object gets the property, and no accessor of its class is asked -/
   | defineIndex {a n o i s v x k w} : May p (runs a) → p.instr a.fn n = some (.defineIndex o i s) →

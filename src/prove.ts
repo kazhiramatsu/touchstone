@@ -532,7 +532,7 @@ class Prover {
         const base = lookup(fieldsOf(v), k);
         if (unspelled(a, k)) return base;
         if (a[0] === "arr" && !arrayKeeps(k)) return [...base, ...lookup(fieldsOf(v), TAKEN)];
-        return [...base, ...looseOf(v, namesElement(k)), ...(a[0] === "obj" && !ix.apart.get(v)?.has(k) ? lookup(fieldsOf(v), OTHER) : [])];
+        return [...base, ...looseOf(v, namesElement(k)), ...((a[0] === "obj" || a[0] === "inst" || a[0] === "typed") && !ix.apart.get(v)?.has(k) ? lookup(fieldsOf(v), OTHER) : [])];
       };
       const isDel = (v: number, k: string): boolean => { const ds = ix.deleted.get(v); return ds !== undefined && (ds.includes(null) || ds.includes(k)); };
       const isShr = (v: number): boolean => ix.shrunk.has(v);
@@ -1061,7 +1061,7 @@ class Prover {
       const read = [...this.field.get(v) ?? []];
       this.without.set(v, (without = but));
       const h = this.fieldOf(v, OTHER);
-      for (const [k, f] of read) if (f !== h && k !== NUMBERED && !but.has(k)) this.flow(h, f);
+      for (const [k, f] of read) if (f !== h && k !== NUMBERED && !but.has(k) && !unspelled(this.vals[v]!, k)) this.flow(h, f);
     }
     return [this.fieldOf(v, OTHER), ...[...without].filter((k) => !but.has(k)).map((k) => this.fieldOf(v, k))];
   }
@@ -1593,16 +1593,18 @@ class Prover {
     this.accessAny("getters", v, w, from, [[]], d);
   }
   /** It stores under such a name. */
-  private storeAny(v: number, w: PKind, s: number, from?: Holder): void {
+  private storeAny(v: number, w: PKind, s: number, from: Holder, but: readonly string[]): void {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); if (w === "str" || w === "bool") this.flow(this.to(s), this.fieldOf(v, "parent")); return; }
     if (a[0] === "outside") { this.goes(this.to(s)); return; }
-    if (a[0] === "typed") { this.goes(this.to(s), this.stored); this.flow(this.to(s), this.anyOf(v)); return; }
+    // (what is stored under every name but some is kept as that, where these say what the thing has)
+    const into = (all: () => Holder): void => { if (but.length && (a[0] === "obj" || a[0] === "inst" || a[0] === "typed") && w === "str") for (const to of this.othersOf(v, new Set(but))) this.flow(this.to(s), to); else this.flow(this.to(s), all()); };
+    if (a[0] === "typed") { this.goes(this.to(s), this.stored); into(() => this.anyOf(v)); return; }
     if (a[0] === "arr") { this.markDeleted(v, null); this.takesAny(v, this.to(s)); return; }
     if (!bag(a)) { if (!noThing(a)) gap(); return; }
     if (!this.t.definesAny(a) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     this.accessAny("setters", v, w, from, [[s]], undefined);
-    this.flow(this.to(s), w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED));
+    into(() => (w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED)));
   }
   /** An array takes it under a text of which nobody knows more: an element's name, its length, or another. */
   private takesAny(v: number, h: Holder): void { this.flow(h, this.elemsOf(v)); this.flow(h, this.fieldOf(v, ANY_NAME)); this.flow(h, this.fieldOf(v, TAKEN)); this.coerce(h); }
@@ -2046,7 +2048,7 @@ class Prover {
             if (ks) for (const k of ks) {
               if (this.vals[v]![0] === "arr" && (namesElement(k) || k === "length")) this.markDeleted(v, null);
               this.storeInto(v, k, i[3], this.to(i[1]));
-            } else this.storeAny(v, a[0] === "prim" ? a[1] : "str", i[3], this.to(i[1]));
+            } else this.storeAny(v, a[0] === "prim" ? a[1] : "str", i[3], this.to(i[1]), i[5] ?? []);
             break;
           }
           case "char": case "throws": break;

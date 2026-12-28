@@ -120,8 +120,12 @@ MUTANTS = [
     ("a copy of a copy has only what is known by name", '  copiedOk p c x n t u but && othersOk c t (c.othersOf u) (c.apartOf u ++ but) &&\n', '  copiedOk p c x n t u but &&\n'),
     ("a copy lists the names that the other object lists", 'othersOk c t (c.othersOf u) (c.apartOf u ++ but)', 'othersOk c t (c.othersOf u) (c.apartOf t ++ but)'),
     ("a copy of what comes with a type is like that of any other thing", '  match u.sort with | .typed tid => typedInto p c t u tid but | _ => true\n', '  true\n'),
-    ("what may stand under every other name stands under none", 'if (c.apartOf a).contains k then [] else c.othersOf a', 'if (c.apartOf a).contains k then [] else []'),
-    ("an index finds nothing that no type tells of", ' && (!a.sort.isObj || f (c.othersOf a))', ''),
+    ("what may stand under every other name stands under none", 'if (c.apartOf a).contains k || unspelled a k then [] else c.othersOf a', 'if (c.apartOf a).contains k || unspelled a k then [] else []'),
+    ("what an instance has under the names that are listed is not looked for there", ' ++ p.bornNames q ++ c.apartOf (.inst q s)', ' ++ p.bornNames q'),
+    ("a store leaves out the names that the object lists", '|| othersOk c a (c.seen p x s) but)\n', '|| othersOk c a (c.seen p x s) (but ++ c.apartOf a))\n'),
+    ("a store into a thing whose type is known leaves out the names that it lists", '(c.outsAt p.given) && othersOk c a (c.seen p x s) but', '(c.outsAt p.given) && othersOk c a (c.seen p x s) (but ++ c.apartOf a)'),
+    ("a class keeps what it may have under every other name", 'def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=\n  sub S (c.elemsOf t) || t.sort.keepsOthers && ', 'def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=\n  sub S (c.elemsOf t) || '),
+    ("an index finds nothing that no type tells of", ' && (!a.sort.keepsOthers || f (c.othersOf a))', ''),
     ("anything may be given what another thing has", 't.sort.isObj && (c.seen p x s).all (assignOk p c x n t · but)', '(c.seen p x s).all (assignOk p c x n t · but)'),
     ("what a thing has itself is not asked for", '  | .values d o => (c.seen p x o).all fun a => everyValue c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d) &&\n', '  | .values d o => (c.seen p x o).all fun a =>\n'),
     # names that nobody knows, and the library's own
@@ -443,7 +447,7 @@ MUTANTS = [
     ('an argument goes to the place of the one in front of it', '(c.outsAt (takesAt p to (s.2 + 1)))) &&\n', '(c.outsAt (takesAt p to s.2))) &&\n'),
     ('what a spread hands over goes to the first of the places alone', '(List.range (to.length + 1)).all fun i =>', '(List.range 1).all fun i =>'),
     ('what is stored in a thing whose type is known has gone nowhere', '  | .typedStore => sub (c.seen p x s) (c.outsAt p.given) && sub', '  | .typedStore => sub'),
-    ('what is put under an index of a thing whose type is known has gone nowhere', '    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && sub', '    | .typed _ => sub'),
+    ('what is put under an index of a thing whose type is known has gone nowhere', '    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && othersOk', '    | .typed _ => othersOk'),
     ('what a method of a thing whose type is known is handed goes to code from outside', '      | .typed tid => handedWith p c x (methodTo p tid k) b args', '      | .typed tid => handedWith p c x [] b args'),
 ]
 

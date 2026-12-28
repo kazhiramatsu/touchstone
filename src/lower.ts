@@ -418,6 +418,7 @@ function spelled(i: Instr): Instr {
     case "callm": { const [op, d, o, k, ...args] = i; return [op, d, o, spell(k), ...args]; }
     case "callSuper": { const [op, d, o, c, k, ...args] = i; return [op, d, o, c, spell(k), ...args]; }
     case "assign": return ["assign", i[1], i[2], i[3].map(spell)];
+    case "setIndex": return i[5] ? ["setIndex", i[1], i[2], i[3], i[4] ?? false, i[5].map(spell)] : i;
     case "assume": { const t = i[3]; return t[0] === "has" ? ["assume", i[1], i[2], ["has", spell(t[1])], i[4]] : t[0] === "tag" ? ["assume", i[1], i[2], ["tag", spell(t[1]), t[2]], i[4]] : t[0] === "number" ? ["assume", i[1], i[2], ["number", spell(t[1]), ...(t.slice(2) as unknown as Numeric)], i[4]] : t[0] === "prop" ? ["assume", i[1], i[2], ["prop", spell(t[1]), t[2]], i[4]] : i; }
     case "norule": return ["norule", spell(i[1])];
     default: return i;

@@ -45,6 +45,11 @@ def isObj : VSort → Bool
   | .obj _ => true
   | _ => false
 
+/-- Is it one that may be given things under every name but some? -/
+def keepsOthers : VSort → Bool
+  | .obj _ | .inst _ | .typed _ => true
+  | _ => false
+
 def isArr : VSort → Bool
   | .arr _ _ => true
   | _ => false
