@@ -256,7 +256,7 @@ export function $T(at, cs, v) {
     throw new TypeError("what is said to stand here does not");
   }
   if (v === undefined ? cs.includes("undefined") : v === null ? cs.includes("null") : false) return v;
-  if (typeof v === "number") for (let i = 0; i < cs.length; i++) if (cs[i] === "= " + v || ((v | 0) === v && (cs[i].startsWith("& ") ? (v & +cs[i].slice(2)) === 0 : cs[i].startsWith("[ ") && v >= +cs[i].split(" ")[1] && v <= +cs[i].split(" ")[2]))) return v;
+  if (typeof v === "number") for (let i = 0; i < cs.length; i++) if (cs[i] === "= " + v || ((v | 0) === v && (cs[i].startsWith("& ") ? (v & +cs[i].slice(2)) === 0 || (v & +cs[i].slice(2)) === +cs[i].slice(2) : cs[i].startsWith("[ ") && v >= +cs[i].split(" ")[1] && v <= +cs[i].split(" ")[2]))) return v;
   for (let p = typeof v === "object" || typeof v === "function" ? proto(v) : null; p !== null; p = proto(p)) {
     const c = getOf(protos, p)?.split(" ")[0];
     for (let i = 0; i < cs.length; i++) if (cs[i] === c) return v;

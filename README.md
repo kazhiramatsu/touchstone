@@ -90,8 +90,8 @@ from a pattern with capturing groups (a group without a match is `undefined`, an
 numeric enum where a number
 arrives that is no member (`Kind.A + 1`). There a part is asked for — that it is a text, an object of the library's of
 that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", and so does what is
-put together of flags (`flags | NodeFlags.X`): where one member of an enum is written with a shift or as others put together, and none
-has a bit that is no flag of its own, the type is taken to mean every whole number of 32 bits that has only bits of its members. With
+put together of flags (`flags | NodeFlags.X`, `~NodeFlags.X`): where one member of an enum is written with a shift or as others put
+together, the type is taken to mean every whole number of 32 bits that has only bits of its flags, or all bits but some of these. With
 string enums, mixed enums, plain unions of numbers (`1 | 2 | 3`), with what is no number, and with an unexpected `undefined` the
 answer stays "open".
 The exit status is that of an open goal.
@@ -136,7 +136,7 @@ of the program if `x as A`, with a class A, throws a `TypeError` where x is no A
 and spoils no place after it. The casts and non-null assertions that can throw are listed, and the others are proved like everything else. The same
 goes for what a generic function gives for its `T` (`held.get<A>("a")`), which is a cast that nobody has written. Outside
 `--classes` a cast to an enum of numbers is a test as well: `JSON.parse(text) as Kind` throws where it is none of the members, or,
-for flags, where it has a bit that no member has. The exit status counts these as no open goals. The test for a class is
+for flags, where it has some of the bits that are no flags, and not all. The exit status counts these as no open goals. The test for a class is
 `instanceof`, which a prototype can deceive: a cast that lets through what was made with `Object.create(A.prototype)` is open.
 
 `--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, `$isA` gives back what it is given or

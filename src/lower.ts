@@ -3255,15 +3255,16 @@ class Lowering {
       (m.flags & ts.TypeFlags.Enum) !== 0;
     return members.every(isNum) ? members : undefined;
   }
-  /** The bits of the members, where these are flags: one of them is written with a shift or as others put together, and there is no bit in them
-   *  that is not one's own. What is put together of flags is one of the enum as well: so TypeScript takes it, and so it is meant. */
+  /** The bits of the flags, where the members are flags: one of them is written with a shift or as others put together. A bit is one of theirs that
+   *  is a member, or is in one that is written so (`(1 << 27) - 1`). What is put together of flags is one of the enum as well: so TypeScript takes
+   *  it, and so it is meant. */
   private flagsOf(members: readonly ts.Type[]): number | undefined {
     const values = members.map((m) => (m.flags & ts.TypeFlags.NumberLiteral ? (m as ts.NumberLiteralType).value : NaN));
     if (values.some((v) => (v | 0) !== v && v >>> 0 !== v)) return undefined;
-    const written = (e: ts.Expression): boolean => (ts.isParenthesizedExpression(e) ? written(e.expression) : ts.isBinaryExpression(e) && (e.operatorToken.kind === K.LessThanLessThanToken || e.operatorToken.kind === K.BarToken));
-    if (!this.enumSymbolOf(members[0]!)?.declarations?.some((d) => ts.isEnumDeclaration(d) && d.members.some((m) => m.initializer && written(m.initializer)))) return undefined;
-    const alone = values.filter((v) => ((v >>> 0) & ((v >>> 0) - 1)) === 0).reduce((all, v) => (all | v) >>> 0, 0);
-    return values.every((v) => (v & ~alone) === 0) ? alone : undefined;
+    const written = (e: ts.Expression): boolean => (ts.isParenthesizedExpression(e) ? written(e.expression) : ts.isBinaryExpression(e)
+      && (e.operatorToken.kind === K.LessThanLessThanToken || e.operatorToken.kind === K.BarToken || (e.operatorToken.kind === K.MinusToken && written(e.left))));
+    const all = (this.enumSymbolOf(members[0]!)?.declarations ?? []).filter(ts.isEnumDeclaration).flatMap((d) => d.members), by = all.filter((m) => m.initializer && written(m.initializer)).map((m) => Number(this.checker.getConstantValue(m)));
+    return by.length ? [...values.filter((v) => ((v >>> 0) & ((v >>> 0) - 1)) === 0), ...by].reduce((all, v) => (all | v) >>> 0, 0) : undefined;
   }
   /** The first and the last of the members, where these are so many that a place holds them one by one no longer, and every number between is
    *  one. */
@@ -3283,25 +3284,27 @@ class Lowering {
       }
     }
     const name = this.checker.typeToString(t), flags = this.flagsOf(members), range = flags === undefined ? this.rangeOf(members) : undefined;
-    const exact = flags !== undefined ? this.internTy(["like", [...(flags === 0xffffffff ? [] : [[true, "bits", ~flags >>> 0, 0] as Answer]), [true, "whole"]]], name)
+    const literal = (i: number): string => (this.types[i] as Extract<Ty, ["lit", ...unknown[]]>)[2], others = ~(flags ?? 0) >>> 0, beside = flags === undefined ? exactIds : exactIds.filter((i) => ((n) => n !== 0 && n >>> 0 !== others)(Number(literal(i)) & others));
+    // (`~Flags.A` has every bit that is none of theirs, and with that `&` takes away one flag: this is put together of them too)
+    const exact = flags !== undefined ? this.unionTy([...new Set([0, others])].map((is) => this.internTy(["like", [...(others === 0 ? [] : [[true, "bits", others, is] as Answer]), [true, "whole"]]], name)).concat(beside))
       : range ? this.internTy(["like", [[true, "least", range[0]], [false, "least", range[1] + 1], [true, "whole"]]], name) : exactIds.length ? this.unionTy(exactIds) : this.internTy(["never"], "never");
     const id = this.types.push(["prim", "num"]) - 1;
     this.tsTypeIds.set(t, id);
     this.typeNames.set(id, name);
     this.looseBy.set(id, { all: exact, whole: false, name });
     this.looseEnums.add(id);
-    if (exactIds.length === members.length) this.members.set(id, flags ?? range ?? exactIds.map((i) => (this.types[i] as Extract<Ty, ["lit", ...unknown[]]>)[2]));
+    if (exactIds.length === members.length) this.members.set(id, { members: range ? [] : beside.map(literal), flags, range });
     return id;
   }
-  /** Of each enum of which every member is known: these, or the bits of its flags, or the first and the last. */
-  private readonly members = new Map<number, number | string[] | readonly [first: number, last: number]>();
+  /** Of each enum of which every member is known: these, or the bits of its flags and those that are more than that, or the first and the last. */
+  private readonly members = new Map<number, { members: readonly string[]; flags?: number | undefined; range?: readonly [first: number, last: number] | undefined }>();
   /** What a test at run time lets through for a type of enums, undefined and null. */
   private numbersOf(goal: number): Numbers | undefined {
-    const members = new Set<string>(), flags: number[] = [], ranges: (readonly [number, number])[] = [], isRange = (m: string[] | readonly [number, number]): m is readonly [number, number] => typeof m[0] === "number";
+    const members = new Set<string>(), flags: number[] = [], ranges: (readonly [number, number])[] = [];
     let undef = false, nil = false;
     const look = (id: number): boolean => {
       const m = this.members.get(id), t = this.types[id]!;
-      if (typeof m === "number") flags.push(m); else if (m && isRange(m)) ranges.push(m); else if (m) for (const k of m) members.add(k);
+      if (m) { if (m.flags !== undefined) flags.push(m.flags); if (m.range) ranges.push(m.range); for (const k of m.members) members.add(k); }
       else if (t[0] === "undef") undef = true; else if (t[0] === "null") nil = true;
       else return t[0] === "union" && t[1].every(look);
       return true;
@@ -7844,7 +7847,7 @@ class Lowering {
       if (ns.members.length) only(q, ["same", this.placeOfNumbers(ns.members, e)], d);
       // (that a text has these bits, or is so much, may be true as well)
       const whole = ns.flags.length + ns.ranges.length ? only(only(q, ["typeof", "number"]), ["value", "whole"]) : q;
-      for (const f of ns.flags) only(whole, ["value", "bits", ~f >>> 0, 0], d);
+      for (const f of ns.flags) for (const is of new Set([0, ~f >>> 0])) only(whole, ["value", "bits", ~f >>> 0, is], d);
       for (const [first, last] of ns.ranges) only(only(whole, ["value", "least", first]), ["value", "least", last + 1], d, false);
       if (ns.undef) only(q, ["typeof", "undefined"], d);
       if (ns.null) only(q, ["same", this.nullVal(e)], d);

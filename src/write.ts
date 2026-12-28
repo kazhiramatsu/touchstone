@@ -171,7 +171,7 @@ export function withTests(r: Result): Written {
         f = `${$}is${what.join("Or")}`;
         while ([...tests.values()].includes(f)) f += "_";
         tests.set(key, f);
-        const asked = [...(undef ? ["x === undefined"] : []), ...(nil ? ["x === null"] : []), ...members.map((k) => `x === ${k}`), ...flags.map((b) => `typeof x === "number" && (x | 0) === x && (x & ${~b}) === 0`), ...ranges.map(([a, b]) => `typeof x === "number" && (x | 0) === x && x >= ${a} && x <= ${b}`)];
+        const asked = [...(undef ? ["x === undefined"] : []), ...(nil ? ["x === null"] : []), ...members.map((k) => `x === ${k}`), ...flags.flatMap((b) => [...new Set([0, ~b])].map((is) => `typeof x === "number" && (x | 0) === x && (x & ${~b}) === ${is}`)), ...ranges.map(([a, b]) => `typeof x === "number" && (x | 0) === x && x >= ${a} && x <= ${b}`)];
         const text = `function ${f}<T>(x: T | {} | undefined | null): T${undef ? " | undefined" : ""}${nil ? " | null" : ""} { if (${asked.join(" || ")}) return x as any; throw new TypeError("no ${what.join(" or ")}"); }`;
         put.push({ at: file.end, kind: 1, start: file.end, end: file.end, outerEnd: file.end, text: `\n${text}\n` });
       }

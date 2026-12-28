@@ -1934,14 +1934,19 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     never string enums, mixed numeric+string enums, plain numeric literal unions `1 | 2 | 3`, single members of multi-member enums like
     `SyntaxKind.Identifier`, or proper member subsets) lower to `["prim", "num"]` as `least` and the exact union of their numeric member
     literals as `all` (`looseBy` with `whole: false`).
-  - **Flags** (`flagsOf`): where a member is written with `<<` or `|`, and each bit of every member is a member by itself, `all` is not the
-    literals but `["like", answers]`: a whole number of 32 bits with no other bits than those. TypeScript gives `A | B` the type `number`
-    and takes that for the enum, so a program cannot be meant otherwise. An enum that only has 0, 1, 2, 4 written out is not taken for
-    flags: nothing says that it is no list of sizes.
+  - **Flags** (`flagsOf`): where a member is written with `<<` or `|`, `all` is not the literals but `["like", answers]`: a whole number of 32
+    bits that has only bits of the flags, or every bit that is none of theirs as well. That is all that `|`, `&`, `^` and `~` can put
+    together: TypeScript gives `A | B` and `~A` the type `number` and takes that for the enum, so a program cannot be meant otherwise. A bit
+    is a flag's that is a member by itself or is in one that is written so (`(1 << 27) - 1`); a member that is written out and has others (`Six = 6`
+    beside `One = 1 << 0`) is one of the enum, and no more. An enum that only has 0, 1, 2, 4 written out is not taken for
+    flags: nothing says that it is no list of sizes. (Until 2026-12-28 one member such as `~Flags.A` or -1 kept an enum from being flags, and
+    `~Flags.A` itself was proved in part.)
   - Of `|`, `&` and `^` the rules said which bits the result has, not that it is the whole number with these bits (`Gives`, `Prim.ofWord`). With
     that the kernel has the number itself where all bits are known (`kind | 0`, `result &= related`), and otherwise `whole` beside the bits.
     What a loop puts together would be a number for each set of flags: the prover counts those that an operator makes with those of which
-    only something is known, and goes on with what they have in common after eight (`combined`, `FEW`).
+    only something is known, and goes on with what they have in common after eight (`combined`, `FEW`), those with the highest bit apart from
+    those without. Where many numbers have come through a test it says of each only the test's answer, and which bits no flags have that have
+    all of its (`roughly`): until 2026-12-28 that was forgotten, and what a compiler hands down as its mode was flags no longer.
   - **Large enums** (`rangeOf`): with more members than a place holds one by one in a large program (32), and every number between the first
     and the last one a member, `all` is `at least the first, less than the last + 1, whole`. Where a place gets too many of its numbers,
     the prover says that of them (`inCommon`), and also of one that a test has asked where there are many (`roughly`). An operator that

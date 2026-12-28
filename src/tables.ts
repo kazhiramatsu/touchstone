@@ -689,6 +689,8 @@ function wordOf(a: AVal): [mask: number, is: number] {
   const n = int(a), t = answers(a)?.find((t) => t[0] && t[1] === "bits") as [true, "bits", number, number] | undefined;
   return n !== undefined ? [0xffffffff, n >>> 0] : t ? [t[2], t[3]] : [0, 0];
 }
+/** The highest of its 32 bits, where that is known. */
+export function highest(a: AVal): boolean | undefined { const [mask, is] = wordOf(a); return mask >>> 31 === 0 ? undefined : is >>> 31 === 1; }
 const WHOLE: Answer = [true, "whole"];
 /** The number that comes of the two: that one where all of its bits are known, and the one of the two where it is whole and stays as it
  *  is. */

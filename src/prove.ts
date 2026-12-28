@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -234,6 +234,8 @@ class Prover {
   private readonly tested = new Map<Holder, AVal>();
   /** The numbers of the enums that are asked for as those from one to another, the fewest first. */
   private readonly ranges: readonly AVal[];
+  /** The bits of the flags that are asked for. */
+  private readonly flags: readonly number[];
   /** The number of a function's first instruction among all, and of each instruction the function; of a place its number among
    *  those of its function, and how many each has. */
   private readonly begins: Int32Array;
@@ -334,6 +336,7 @@ class Prover {
     this.apart = apart;
     const width = (t: Ty): number => (t[0] === "like" && t[1].length === 3 && t[1][0]![1] === "least" && t[1][1]![1] === "least" ? t[1][1]![2] - t[1][0]![2] : 0);
     this.ranges = p.types.filter((t): t is Extract<Ty, ["like", ...unknown[]]> => width(t) > 0).sort((a, b) => width(a) - width(b)).map((t) => ["prim", "num", ...t[1]] as unknown as AVal);
+    this.flags = p.types.flatMap((t) => (t[0] === "like" && t[1][0]?.[0] && t[1][0][1] === "bits" && t[1][0][3] === 0 ? [~t[1][0][2]] : []));
     this.relinks = relinks || p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
     this.loose = p.fns.some((f) => f.code.some((i) => i[0] === "accessorIndex"));
     this.tagged = this.loose || p.fns.some((f) => f.code.some((i) => i[0] === "getter" && i[2] === TO_STRING_TAG)) || p.classes.some((c) => c.members.some((m) => m[0] === TO_STRING_TAG && m[1] === "accessor"));
@@ -874,16 +877,20 @@ class Prover {
     const v = bitwise(op, a, b), of = (w: AVal): boolean => w[0] === "const" && v[0] === "const" && w[1] === "num" && w[2] === v[2];
     this.come(h, this.val(v), 0, 0, !(of(a) || of(b)));
   }
-  /** What the numbers have in common. (Where all of them lie between the first and the last member of a large enum, that is said of them and not
+  /** What the numbers have in common, of which all have the highest bit, or none, or of none it is known: what is put together of flags has it, or
+   *  not, and with one of each nothing would be left. (Where all of them lie between the first and the last member of a large enum, that is said of them and not
    *  what the two are that lie farthest apart: a next one lies there as well, and changes nothing.) */
   private inCommon(those: readonly AVal[], a: AVal): AVal {
     const all = those.reduce<AVal>(either, a), range = this.ranges.find((r) => [...those, a].every((b) => covers(r, b)));
     return range ? answers(range)!.reduce(withAnswer, all) : all;
   }
-  /** One of many numbers that have given these answers: which it is is no longer said, but that it is whole, and the enum that has it. */
+  /** One of many numbers that have given these answers: which it is is no longer said, but that it is whole, and the enum that has it. (And where
+   *  there are flags that have all of its bits, that it has none but what all of these have: so it is still one of each of them. It may have
+   *  all others as well, `~Flags.A`.) */
   private roughly(a: AVal, asked: AVal): AVal {
-    const in_ = this.ranges.find((r) => covers(r, a)) ?? (covers(SOME_WHOLE, a) ? SOME_WHOLE : undefined);
-    return in_ ? answers(in_)!.reduce(withAnswer, asked) : asked;
+    if (!covers(SOME_WHOLE, a)) return asked;
+    const n = Number(a[2]), of = (n: number): number => this.flags.reduce((all, m) => ((n & ~m) === 0 ? all & m : all), -1), has = of(n), bits = has === -1 ? of(~n) : has, in_ = answers(this.ranges.find((r) => covers(r, a)) ?? SOME_WHOLE)!.reduce(withAnswer, asked);
+    return bits === -1 ? in_ : withAnswer(in_, [true, "bits", ~bits >>> 0, has === -1 ? ~bits >>> 0 : 0]);
   }
   /** The value comes there: by an edge, or an origin (`by`), or as the instruction puts it there, from another holder or not. `made`: it is
    *  one of those that an operator makes. */
@@ -898,7 +905,7 @@ class Prover {
         if (number && likes?.some((l) => answers(this.vals[l]!) && this.covers(l, v))) return;
         if (made && this.values.has(h, v)) return;
         // (where there are many, what they have in common is known of one more)
-        if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.inCommon(this.values.all(h).map((w) => this.vals[w]!).filter((b) => (b[0] === "const" || b[0] === "prim") && b[1] === "num"), a)) : whole;
+        if (known ? (likes?.length ?? 0) >= FEW : this.holders.of[h * HOLDER + LITERALS]!++ >= this.way.literals) v = number ? this.val(this.inCommon(this.values.all(h).map((w) => this.vals[w]!).filter((b) => (b[0] === "const" || b[0] === "prim") && b[1] === "num" && highest(b) === highest(a)), a)) : whole;
         if ((made || answers(this.vals[v]!)) && this.vals[v]!.length > 2 && !this.values.has(h, v)) if (likes) likes.push(v); else this.likes.set(h, [v]);
       }
     }
