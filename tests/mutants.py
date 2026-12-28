@@ -2980,6 +2980,9 @@ MUTANTS = [
     ('what stands around the target of an assignment hides what a class is given', L, 'e.operatorToken.kind === K.EqualsToken ? bare(e.left) : undefined;\n', 'e.operatorToken.kind === K.EqualsToken ? e.left : undefined;\n'),
     ('what stands around the target of an assignment hides what an instance is given', L, 'e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e && bare(e.left);', 'e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e?.left;'),
     ('an assignment in parentheses gives an instance nothing', L, 'const by = ts.isExpressionStatement(s) ? bare(s.expression) : undefined, e = by', 'const by = ts.isExpressionStatement(s) ? s.expression : undefined, e = by'),
+    ('a member that is only said has decorators', L, '(ts.isPropertyDeclaration(n) ? isOnlySaid(n) : (ts.isMethodDeclaration(n)', '(ts.isPropertyDeclaration(n) ? false : (ts.isMethodDeclaration(n)'),
+    ('a method that is only said has decorators', L, '(ts.isMethodDeclaration(n) || ts.isAccessor(n)) && !n.body) ? [] : ts.getDecorators(n)', 'ts.isAccessor(n) && !n.body) ? [] : ts.getDecorators(n)'),
+    ('an accessor that is only said has decorators', L, '(ts.isMethodDeclaration(n) || ts.isAccessor(n)) && !n.body) ? [] : ts.getDecorators(n)', 'ts.isMethodDeclaration(n) && !n.body) ? [] : ts.getDecorators(n)'),
 ]
 
 

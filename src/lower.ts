@@ -469,7 +469,10 @@ const modified = (n: ts.Node, by: ts.SyntaxKind): boolean => ts.canHaveModifiers
 const isOnlySaid = (m: ts.PropertyDeclaration): boolean => modified(m, K.DeclareKeyword) || modified(m, K.AbstractKeyword);
 /** The types of what a decorator is given, and of what one of an `accessor` gives. */
 const DECORATING = /^Class\w*Decorator(Context|Target|Result)$/;
-export const decoratorsOf = (n: ts.Node): readonly ts.Decorator[] => (ts.canHaveDecorators(n) ? ts.getDecorators(n) ?? [] : []);
+/** (Those of a member that is there for the types alone, a signature or one that is `abstract`, are gone at run time like the member: it is an
+ *  error to write them.) */
+export const decoratorsOf = (n: ts.Node): readonly ts.Decorator[] =>
+  !ts.canHaveDecorators(n) || (ts.isPropertyDeclaration(n) ? isOnlySaid(n) : (ts.isMethodDeclaration(n) || ts.isAccessor(n)) && !n.body) ? [] : ts.getDecorators(n) ?? [];
 /** Has the class decorators, or one of its members? */
 const isDecorated = (n: ts.ClassLikeDeclaration): boolean => decoratorsOf(n).length > 0 || n.members.some((m) => decoratorsOf(m).length > 0);
 /** Only declared (`declare const x: T`, or in a `declare global { }`): whatever it is, it is not in the program. */
