@@ -244,7 +244,7 @@ const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: nu
 const PARENTS = 12;
 /** Is it something that no class can extend? That throws. (Null can be extended; undefined cannot.) */
 const throwsExtended = (p: Lowered["program"], v: AVal): boolean => ["undef", "prim", "const", "obj", "arr", "nums", "inst", "proto"].includes(v[0]) || (v[0] === "fn" && (p.fns[v[1]]!.makes === "nothing" || p.fns[v[1]]!.makes === "generators"));
-const makesObjects = (p: Lowered["program"], f: number): boolean => p.fns[f]!.makes === "objects" || p.fns[f]!.makes === "unknown";
+const makesObjects = (p: Lowered["program"], f: number): boolean => ["objects", "bound", "unknown"].includes(p.fns[f]!.makes);
 /** What stands where a class extends one of several and is none of them. (Where it is a single one the kernel asks.) */
 export function strayBases(l: Lowered, proof: Proof): { why: string; node: ts.Node }[] {
   const { program: p, extending, bases, classOf, copies, circles, places } = l, begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), sure = (all: readonly string[]): boolean => all.length === 1 && all[0] !== "" && all[0] !== FUNCTION;

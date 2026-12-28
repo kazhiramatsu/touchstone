@@ -1702,7 +1702,8 @@ class Prover {
    *  `prototype`. What comes is that object, or another that the function returns. */
   private make(d: number, g: number, n: number, args: Args, at: Holder): void {
     const f = this.vals[g]! as ["fn", number, number], makes = this.t.makes(f[1]);
-    if (makes === "library" || makes === "unknown") this.gap(`new of ${this.name(g)}`);
+    if (makes === "bound") this.gap("`new` of a function that `bind` has made and that a type hides");
+    else if (makes === "library" || makes === "unknown") this.gap(`new of ${this.name(g)}`);
     if (makes !== "objects") return;                        // (an arrow function, a method and a generator make nothing: the call throws)
     if (!this.relinks) throw LINKED;
     const v = this.val(["obj", this.site()]), to = this.to(d), prototype = this.fieldOf(g, "prototype");
@@ -1780,6 +1781,7 @@ class Prover {
     switch (by) {
       case "library": return makes === "library" || (a[0] === "cls" && theirs);
       case "maker": return makes === "objects" || (a[0] === "cls" && !theirs);
+      case "bound": return makes === "bound";
       case "theirs": return a[0] === "proto" && theirs;
       case "outside": return a[0] === "outside" || a[0] === "shared" || a[0] === "typed";
       default: return a[0] === { literal: "obj", function: "fn", numbers: "nums", prototype: "proto", shared: "shared", typed: "typed" }[by];

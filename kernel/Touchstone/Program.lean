@@ -50,6 +50,8 @@ inductive Made where
   | library
   /-- of the program's: a class, or a function of which `new` makes objects -/
   | maker
+  /-- what `bind` gives -/
+  | bound
   /-- one of the library's own things, into which others look -/
   | shared
   /-- what code from outside hands over that keeps to its types -/
@@ -283,7 +285,10 @@ inductive Makes where
   | generators
   /-- one of the library's, which has more of its own (`String.raw`), and may itself look at what is put there -/
   | library
-  /-- what `bind` gives, which makes what the function makes that it calls -/
+  /-- what `bind` gives, which has no `prototype` of its own and makes what the function makes that it calls: there is no rule for
+  `new` of it, and the lowering writes `new` of the other -/
+  | bound
+  /-- nobody has said it -/
   | unknown
   deriving DecidableEq, Repr, Inhabited
 

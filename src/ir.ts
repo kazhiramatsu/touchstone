@@ -10,7 +10,7 @@ export type Answer = [truth: boolean, ...Numeric];
 export type Bitwise = "or" | "and" | "xor";
 export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
 export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made] | ["unsaid", string] | ["isa", number] | ["born", string];
-export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared" | "typed";
+export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "bound" | "shared" | "typed";
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
 export type Args = [fixed: number[], more?: number | undefined];
@@ -110,8 +110,9 @@ export type Instr =
 
 /** What `new` makes of a function, and what stands under its `prototype`: an object that inherits from what stands there, as
  *  of any `function`; nothing at all, since an arrow function and a method are no constructors; nor of a generator, but what
- *  stands there nobody follows; one of the library's, which it may look into itself; and what `bind` gives. */
-export type Makes = "objects" | "nothing" | "generators" | "library" | "unknown";
+ *  stands there nobody follows; one of the library's, which it may look into itself; and what `bind` gives, which has none of its
+ *  own and makes what the other makes (`construct` in src/library.ts). "unknown" is what nobody has said. */
+export type Makes = "objects" | "nothing" | "generators" | "library" | "bound" | "unknown";
 
 export interface Fn {
   name: string;
@@ -284,6 +285,10 @@ export const CUSTOM = "\ue001custom";
 export const ABOVE = "\ue001above";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
+/** What only an object has that the lowering hands over for `this` where what `bind` gives is called with `new`. */
+export const ANEW = "\ue001anew";
+/** And what it has besides where code from outside does that. */
+export const ANEW_THERE = "\ue001anew there";
 /** What a proxy stands for, and whom it asks (src/proxies.ts). */
 export const BEHIND = "\ue001behind";
 export const ASKS = "\ue001asks";

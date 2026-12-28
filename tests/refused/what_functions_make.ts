@@ -1,11 +1,11 @@
-// no rule: 5:6, 6:6, 7:6, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 16:1, 19:69, 22:81
+// no rule: 5:6, 6:6, 7:9, 7:37, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 16:1, 19:69, 22:81
 // What functions can be given or asked for, and what `new` makes of them, where nobody follows it.
 class A { a = 1; }
 const f: any = function (this: any): void { }, arrow: any = (): number => 1, name = "prototype", at: number = Math.floor(0.5);
 void (function* (): any { } as any).prototype;
 void (async function* (): any { } as any).prototype;
-void f.bind(undefined).prototype;
-new (f.bind(undefined))();
+{ const B: any = f.bind(undefined); B.prototype = { }; class C extends B { } new C(); }
+new (([Object.keys] as any)[at].bind(undefined))();
 arrow.prototype = { };
 arrow[name] = { };
 Object.defineProperty(arrow, "prototype", { value: { } });

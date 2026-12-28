@@ -974,7 +974,8 @@ with an object and with descriptors, `{ __proto__: p }`, `o.__proto__ = p`, `Ref
   (`BARE`), and only where such a thing may stand is the store refused.
 - **`super.k` is a read of what the method's home inherits from** (`home`, `protoOf`), in a class as in an object literal, so
   what a program puts there `super` finds. Where the class has none above it, that is what all objects inherit from.
-- **`new.target` is the class of `this`** (`target`), as `Reflect.construct` with a class of its own as third argument is refused.
+- **`new.target` is the class of `this`** (`target`), or whatever `Reflect.construct` has been told to make something for (`newTargets`): until
+  2026-12-28 the class itself was all that it was wrongly said to be then.
 - **A test finds more than a class type means.** `Sub.prototype instanceof Base` holds, and so does it of an object made with
   `Object.create(Base.prototype)`, but neither is a `Base`. So a cast to which one of these may come is no longer one of those
   that a test makes good (`--tested-casts`): it is open, and what passes is told. Since R2 made prototypes values the
@@ -1089,7 +1090,14 @@ on it. (Until then `new` of a function had no rule, nor had anything that is sto
   that comes as well (`newGives`). No goal for a class takes such an object, whatever its `prototype` is.
 - **The kernel is told of each function what `new` makes of it** (`Makes` in `Program.lean`), for the text shows it: an object, of a
   `function`; nothing, of an arrow function, a method or an async function, for the call throws; nothing of a generator, whose
-  `prototype` nobody follows; and of one of the library's functions, or what `bind` gives, there is no rule.
+  `prototype` nobody follows; and of one of the library's functions there is no rule.
+- **`new` of what `bind` gives is written out** (`construct` in `src/library.ts`, 2026-12-28): the kernel has no rule for it either (`Makes.bound`). The
+  code of a bound function is called with a `this` that nobody else has, an object that is born with a name of the checker's own (`ANEW`), and does
+  `new` of what it was made of, with the arguments bound and given. Under its `prototype` stands nothing but what the program puts there. A text
+  will not do for that `this`: the name of any function that goes out is one, so that code from outside would have it as well.
+  Only a program in which the types tell of a function's `bind`, or tell nothing, has its `new` taken apart like this (`bindsOne`): in tsc-ts,
+  which has a method of its own called `bind`, 7,777 values more were open otherwise, as a call is not known to write to new things alone. If a
+  cast hides that a `bind` is that of a function, `new` of what it gives has no rule.
 - **A `function` has a `prototype` from the beginning on**, an object with the function for its `constructor` (`fnProto`, `fnMade`),
   and may be given another. As everywhere, what stood there once stands there for good: an object that was made before still
   finds what is put there later, which is more than it does.
@@ -1105,7 +1113,7 @@ on it. (Until then `new` of a function had no rule, nor had anything that is sto
   for a function from outside, to which that may have been done. It is said where a member is read. Where a type asks for it
   (`(x: { name: string }) => …`, given a class) the kernel finds nothing under the name, and the goal is open.
   `tests/snippets/titled.mjs` asks random functions and other things for both, in programs that do one of these things or none.
-- **In a function `new.target` is the function or undefined.** Whether `new` has called it is a question of the call, and the
+- **In a function `new.target` is the function or undefined**, or what something is made for, as in a class. Whether `new` has called it is a question of the call, and the
   contexts do not say it.
 - **`x instanceof f` may come out either way for any object.** What stands under `prototype` when it is asked nobody knows. Where
   there is no `prototype` the question throws.
@@ -1603,8 +1611,8 @@ that would take longer than all of the lowering does. Asked for many names at on
 be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a program makes stay with it.
 
 - **A proxy is an object of the program's that is born with two names of the checker's own**: what it stands for (`BEHIND`) and whom it asks
-  (`ASKS`, `src/proxies.ts`). The kernel has no rule for it. It has one more test, `["born", k]`: is this an object whose literal gives it
-  something under the name from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
+  (`ASKS`, `src/proxies.ts`). The kernel has no rule for it. It has one more test, `["born", k]`: is this an object whose literal, or an instance or a
+  class whose fields give it something under the name from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
   handler's trap is called, for the handler, with the target, the name and the proxy, as the language does it; where the handler has nothing there the
   same is done with the target, with the proxy for `this` of whatever runs; and for all else the instruction is what it was.
 - **What a proxy keeps to is asked of its getters.** Where the kernel asks an object whether it keeps to a type, or how it becomes a text, it runs

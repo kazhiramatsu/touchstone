@@ -1,4 +1,4 @@
-// no rule: 7:1, 10:1, 11:1, 12:1, 14:1, 15:1, 16:1, 17:1, 19:8, 20:8, 21:36, 22:1, 23:11, 24:11, 25:1, 26:29, 27:18, 27:69, 28:18, 28:38, 28:55, 29:1
+// no rule: 7:1, 10:1, 11:1, 12:1, 14:1, 15:1, 16:1, 17:1, 19:8, 20:8, 21:36, 22:1, 23:11, 24:11, 25:1, 26:29, 27:18, 27:69, 28:18, 28:38, 28:55
 // An array and one of the library's own things are no prototypes here, and an array, a function and a class get no other one.
 // A promise with another prototype has no species that anybody would know.
 class A { a: string = "a"; }

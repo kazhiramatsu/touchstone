@@ -248,7 +248,7 @@ its `;` that goes on when Node blanks out the types below it.
 
 A program that uses something without a rule gets "cannot tell", and today that is one in seventeen: 57 of the 994 in the
 conformance tests of [garnet](https://github.com/kazhiramatsu/garnet) ([which, and why](DESIGN.md#the-programs-without-an-answer)). Without rules so far are JSX by `react/jsx-runtime`, `import()` of a module that the program or Node may have, a module's
-namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, `new` of what `bind` gives, namespaces in blocks, the library's functions as tags, the library's symbols but for the
+namespace as a value, classes that extend something else than a class or a function of the text, an error, a `Date`, a collection, `String` or `EventEmitter`, what `bind` gives as the class above another, namespaces in blocks, the library's functions as tags, the library's symbols but for the
 iterators', `toPrimitive`, `toStringTag`, `hasInstance`, `isConcatSpreadable`, `dispose` and `asyncDispose`, what an array is given under one of the
 library's symbols or as its `constructor`, another prototype for an array, a function or a class, an array or one of the library's own things as the prototype of what is there already (`Object.prototype` has a rule), what a program stores on the library's
 own things, on its classes or their prototypes, defines there or deletes from there under a name that the library looks for itself

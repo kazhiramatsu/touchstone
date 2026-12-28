@@ -6261,7 +6261,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     exact put ihr (In.sub ⟨b, List.mem_filter.mpr ⟨hb, by rw [hnb.sort, hw]; rfl⟩, hnb⟩ (hs _ hfe))
   | newUnknown _ hin _ hm ihr ihg =>
     have h := (new_fn (hi ihr hin) (see ihr ihg)).1
-    rcases hm with hm | hm <;> simp [newOk, hm] at h
+    rcases hm with hm | hm | hm <;> simp [newOk, hm] at h
   | newOutside _ hin _ ihr ihg =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this

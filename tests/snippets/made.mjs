@@ -54,7 +54,7 @@ export class Maker {
   made() {
     const r = this.r, f = this.f(), x = () => (r.chance(0.5) ? this.value() : "");
     return r.pick([
-      () => `new (${f} as any)(${x()})`, () => `new (${f} as any)(${x()})`, () => `new (${f} as any)(${x()})`, () => `Reflect.construct(${f}, [${x()}])`,
+      () => `new (${f} as any)(${x()})`, () => `new (${f} as any)(${x()})`, () => `new (${f} as any)(${x()})`, () => `Reflect.construct(${f}, [${x()}])`, () => `new (${f}.bind(${this.v()}${r.pick(["", `, ${this.value()}`])}) as any)(${x()})`, () => `new (${f}.bind(null).bind(${this.v()}, ${this.value()}) as any)(${x()})`, () => `Reflect.construct(${f}${r.pick(["", ".bind(null)"])}, [${x()}], ${this.f()})`,
       () => `Object.defineProperty(Object.create(${f}.prototype ?? { }), "$", { value: 0 })`, () => (this.cs.length ? `new ${this.cs[0]}()` : `new (${f} as any)()`),
     ])();
   }

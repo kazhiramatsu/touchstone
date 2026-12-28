@@ -153,7 +153,7 @@ export class Tables {
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : this.own[a[1]]!.has(k) ? "born" : this.chain(a[1]).some((c) => this.own[c]!.has(k)) ? "member" : "own";
       case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" || k === "\ue001of" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
-      case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]
+      case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", bound: "own", unknown: "unknown" } as const)[this.makes(a[1])]
         : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
       case "outside": return k === "__proto__" ? "unknown" : "plain";
       case "typed": return k === "__proto__" ? "unknown" : "typedRead";
@@ -175,7 +175,7 @@ export class Tables {
       case "nums": return leadsToPrototype(k) ? "unknown" : k === "parent" ? "field" : "flat";
       // (the name and the length of a function and of a class cannot be stored, but what is said to be there then is more than
       //  there is. An arrow function that has got a `prototype` could stand behind `instanceof`)
-      case "fn": return this.makes(a[1]) === "library" || k === "__proto__" || (k === "prototype" && this.makes(a[1]) !== "objects") ? "unknown" : "field";
+      case "fn": return this.makes(a[1]) === "library" || k === "__proto__" || (k === "prototype" && this.makes(a[1]) !== "objects" && this.makes(a[1]) !== "bound") ? "unknown" : "field";
       // (what others look into, a prototype of the library's, is one of its own things)
       case "outside": return k === "__proto__" ? "unknown" : "out";
       case "typed": return k === "__proto__" ? "unknown" : "typedStore";
@@ -217,7 +217,7 @@ export class Tables {
       case "cls": return !leadsToPrototype(k) && !this.p.classes[a[1]]!.library;
       case "proto": return k !== "__proto__" && !this.p.classes[a[1]]!.library;
       // (`f.call(o)` is written out as the call that it makes, which asks nobody what stands there)
-      case "fn": return this.makes(a[1]) !== "library" && !leadsToPrototype(k) && k !== "call" && k !== "apply" && k !== "bind";
+      case "fn": return this.makes(a[1]) !== "library" && (!leadsToPrototype(k) || (k === "prototype" && this.makes(a[1]) === "bound")) && k !== "call" && k !== "apply" && k !== "bind";
       default: return false;
     }
   }

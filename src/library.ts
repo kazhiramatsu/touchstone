@@ -4,7 +4,7 @@
 //
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
-import { ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
+import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
 import { namesElement, sharedNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
@@ -51,6 +51,8 @@ export interface Out {
   readonly deleted: { has(k: string | undefined): boolean };
   /** Does it name `bind`? */
   readonly binds: boolean;
+  /** And by its types that of a function? */
+  readonly bindsOne: boolean;
   /** Was the program seen to give something an accessor by a descriptor under a name that is worked out? */
   readonly describes: boolean;
   /** Does it define anything by a descriptor? (Only so does a method of a class come to be listed.) */
@@ -82,6 +84,8 @@ export interface Out {
   readonly madeThere: number | undefined;
   /** `new` of the class at `f` gives what its constructor has returned as well. */
   instead(d: number, f: number): void;
+  /** It makes something for another than the constructor that it calls. */
+  madeFor(by: number): void;
   /** The library keeps it where the program can find it again (`Program.kept`). */
   keep(v: number): void;
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
@@ -911,6 +915,18 @@ export function madeOutside(o: Out, d: number, v: number): void {
   opaque(o, theirs);
   o.emit(["copy", d, where(o, theirs, one)]);
 }
+/** What `new` of the function gives. One that `bind` has made is told so (`ANEW`), and does the same with what it was made of. */
+export function construct(o: Out, d: number, f: number, [args, more]: Args, anew?: number): void {
+  if (o.bindsOne) {
+    const bound = o.temp(), other = o.temp();
+    o.emit(["assume", bound, f, ["made", "bound"], true]);
+    if (anew === undefined) o.emit(["obj", anew = o.temp(), o.shape([ANEW])]);
+    o.emit(more === undefined ? ["call", d, bound, anew, args] : ["call", d, bound, anew, args, more]);
+    o.emit(["assume", other, f, ["made", "bound"], false]);
+    f = other;
+  }
+  o.emit(more === undefined ? ["new", d, f, args] : ["new", d, f, args, more]);
+}
 /** What the value inherits from. (That may be the prototype of a class of theirs, below the program's.) */
 export function prototypeOf(o: Out, d: number, v: number): void {
   o.userProto();
@@ -1288,9 +1304,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Reflect.construct": (o, args, d) => {
     const [f, list, by] = args;
     if (f === undefined || list === undefined) return false;
-    o.emit(["new", d, f, ...o.applied(0, list)]);
+    construct(o, d, f, o.applied(0, list));
     o.instead(d, f);
     if (by === undefined) return true;
+    o.madeFor(by);
     const theirs = o.temp(), mine = o.temp(), made = o.temp(), proto = read(o, by, "prototype"), other = o.temp(), none = o.temp(), from = o.temp();
     o.emit(["assume", theirs, f, ["made", "outside"], true]);
     o.emit(["lib", o.temp(), [where(o, by, theirs)]]);
@@ -1300,7 +1317,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["assume", none, proto, ["same", nullVal(o)], true]);
     o.emit(["copy", from, where(o, nullVal(o), none)]);
     o.emit(["assume", mine, f, ["made", "outside"], false]);
-    o.emit(["new", made, mine, ...o.applied(0, list)]);
+    construct(o, made, mine, o.applied(0, list));
     below(o, made, from);
     o.emit(["copy", d, made]);
     return true;

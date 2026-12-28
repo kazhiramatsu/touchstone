@@ -14,7 +14,8 @@ K = "Touchstone/Kernel.lean"
 MUTANTS = [
     ("new of a function is passed over", "      | .fn h e => newOk p c x n d h e args\n", "      | .fn _ _ => true\n"),
     ("new of something from outside is passed over", '      | .outside | .typed _ => handedOk p c x .undef args (some d)\n', '      | .outside | .typed _ => true\n'),
-    ("new of a function of the library's is passed over", "  | .library | .unknown => false\n", "  | .library | .unknown => true\n"),
+    ("new of a function of the library's is passed over", "  | .library | .bound | .unknown => false\n", "  | .bound | .unknown => false\n  | .library => true\n"),
+    ("new of what `bind` gives is passed over", "  | .library | .bound | .unknown => false\n", "  | .library | .unknown => false\n  | .bound => true\n"),
     ("what `new` makes of a function is nowhere", "      (c.seen p x d).contains a && callOk p c x (some n) h e a args none &&\n", "      callOk p c x (some n) h e a args none &&\n"),
     ("a function is not called by `new`", "      (c.seen p x d).contains a && callOk p c x (some n) h e a args none &&\n", "      (c.seen p x d).contains a &&\n"),
     ("what stands under a function's `prototype` nobody inherits from", "        | .links => (c.linksOf a).contains w\n        | .nothing => true\n        | .unknown => false) &&\n      match p.fns", "        | .links => true\n        | .nothing => true\n        | .unknown => false) &&\n      match p.fns"),

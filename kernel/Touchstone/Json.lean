@@ -106,6 +106,7 @@ def test (j : Json) : M Test := do
   | [.str "made", .str "theirs"] => pure (.made .theirs)
   | [.str "made", .str "library"] => pure (.made .library)
   | [.str "made", .str "maker"] => pure (.made .maker)
+  | [.str "made", .str "bound"] => pure (.made .bound)
   | [.str "made", .str "typed"] => pure (.made .typed)
   | [.str "unsaid", .str k] => pure (.made (.unsaid k))
   | [.str "isa", t] => pure (.made (.isa (← nat t)))
@@ -187,7 +188,7 @@ def member (j : Json) : M (Key × Member) := do
   | _ => throw s!"not a member of a class: {j.compress}"
 
 def makesNames : List (String × Makes) :=
-  [("objects", .objects), ("nothing", .nothing), ("generators", .generators), ("library", .library), ("unknown", .unknown)]
+  [("objects", .objects), ("nothing", .nothing), ("generators", .generators), ("library", .library), ("bound", .bound), ("unknown", .unknown)]
 
 def makes (j : Json) : M Makes := do
   match makesNames.lookup (← j.getStr?) with
@@ -217,7 +218,7 @@ def propEntry (j : Json) : M (Key × Bool × TypeId) := do
   | _ => throw s!"not an object type property: {j.compress}"
 
 def madeNames : List (String × Made) :=
-  [("outside", .outside), ("shared", .shared), ("literal", .literal), ("function", .function), ("numbers", .numbers), ("prototype", .prototype), ("theirs", .theirs), ("library", .library), ("maker", .maker), ("typed", .typed)]
+  [("outside", .outside), ("shared", .shared), ("literal", .literal), ("function", .function), ("numbers", .numbers), ("prototype", .prototype), ("theirs", .theirs), ("library", .library), ("maker", .maker), ("bound", .bound), ("typed", .typed)]
 
 def made (j : Json) : M Made := do
   let s ← j.getStr?
@@ -384,7 +385,7 @@ def ofTest : Test → Json
   | .made (.born k) => row "born" [.str k]
   | .made m => row "made" [.str (match m with
       | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
-      | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker" | .typed => "typed"
+      | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker" | .bound => "bound" | .typed => "typed"
       | .shared => "shared" | .unsaid _ => "unsaid" | .isa _ => "isa" | .born _ => "born")]
 
 def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat

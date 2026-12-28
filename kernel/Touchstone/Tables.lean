@@ -330,7 +330,7 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if k = "parent" || k = "\uE001slice" then .own
     else .plain
   | .fn f =>
-    if k = "prototype" then (match p.makes f with | .objects => .born | .nothing => .own | _ => .unknown)
+    if k = "prototype" then (match p.makes f with | .objects => .born | .nothing | .bound => .own | _ => .unknown)
     else if k = "__proto__" then .unknown
     else if functionMembers.contains k || objectMembers.contains k || (ownStatics p f).contains k then .static
     else .own
@@ -381,7 +381,7 @@ def storeOf (p : Program) (s : VSort) (k : Key) : Store :=
   | .nums => if leadsToPrototype k then .unknown else if k = "parent" then .field else .flat
   -- (the name and the length of a function and of a class cannot be stored, but what is said to be there then is more than
   -- there is. An arrow function that has got a `prototype` could stand behind `instanceof`)
-  | .fn f => if p.makes f = .library || k = "__proto__" || k = "prototype" && p.makes f ≠ .objects then .unknown else .field
+  | .fn f => if p.makes f = .library || k = "__proto__" || k = "prototype" && p.makes f ≠ .objects && p.makes f ≠ .bound then .unknown else .field
   -- (what others look into, a prototype of the library's, is one of its own things)
   | .outside => if k = "__proto__" then .unknown else .out
   | .typed _ => if k = "__proto__" then .unknown else .typedStore
@@ -400,7 +400,7 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
-  | .fn f => p.makes f ≠ .library && k ≠ "__proto__" && (k ≠ "prototype" || p.makes f = .objects)
+  | .fn f => p.makes f ≠ .library && k ≠ "__proto__" && (k ≠ "prototype" || p.makes f = .objects || p.makes f = .bound)
   | _ => false
 
 /-- May it get an accessor? An instance may, of its own beside those of its class (`Object.defineProperty`). -/
@@ -410,7 +410,7 @@ def accessorOn (p : Program) (s : VSort) (k : Key) : Bool :=
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
   -- (`f.call(o)` is written out as the call that it makes, which asks nobody what stands there)
-  | .fn f => p.makes f ≠ .library && !leadsToPrototype k && !["call", "apply", "bind"].contains k
+  | .fn f => p.makes f ≠ .library && (!leadsToPrototype k || k = "prototype" && p.makes f = .bound) && !["call", "apply", "bind"].contains k
   | _ => false
 
 /-- What `Object.setPrototypeOf(o, s)` comes to, by the sorts of both. -/
@@ -955,6 +955,7 @@ def isMade (p : Program) (v : VSort) : Made → Bool
   | .theirs => match v with | .proto c => p.isLibrary c | _ => false
   | .library => match v with | .fn f => p.makes f = .library | .cls c => p.isLibrary c | _ => false
   | .maker => match v with | .fn f => p.makes f = .objects | .cls c => !p.isLibrary c | _ => false
+  | .bound => match v with | .fn f => p.makes f = .bound | _ => false
   | .unsaid k => match v with
     | .typed tid => match propRead p tid k with | .any => true | _ => false
     | _ => false

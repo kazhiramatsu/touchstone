@@ -6,12 +6,12 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { declared, joinOf } from "./bundle.ts";
 import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -804,6 +804,8 @@ class Lowering {
   private readonly aliased = new Set<string>();
   /** Does it name `bind`? Does it give something an accessor by a descriptor under a name that is worked out? */
   private binds = false;
+  /** And by its types that of a function? (If a type lies here there is no rule for `new` of what it gives.) */
+  private bindsOne = false;
   /** Under which of these names the program or a type of its may have something of its own. */
   private readonly otherwise = new Set<string>();
   private describes = false;
@@ -1093,6 +1095,7 @@ class Lowering {
   private lessenedAt: readonly [number, number] | undefined;
   private nobodysAt: number | undefined;
   private madeAt: number | undefined;
+  private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
   constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
@@ -1941,6 +1944,14 @@ class Lowering {
   /** What says of a value whether it is an instance of something, where the program has put that under the library's symbol without
    *  naming it: a proxy's trap was told it. (Where the program does name it, all that may have something there is asked.) */
   private get saying(): number | undefined { return this.proxies && !this.symbols.has(HAS_INSTANCE) ? (this.sayingAt ??= this.place("", "value", this.file, undefined, 0)) : undefined; }
+  /** What `Reflect.construct` has been told to make something for: any `new.target` may be that. */
+  private get newTargets(): number {
+    if (this.targetsAt === undefined) {
+      const q = this.targetsAt = this.place("", "value", this.file, undefined, 0);
+      this.writing(0, () => { this.emit(["copy", q, q], this.file); });
+    }
+    return this.targetsAt;
+  }
   /** And that of what such code makes with `new`: instances of the program's classes, or of its own below them. */
   private get madeThere(): number { return this.madeAt ??= this.place("what code from outside makes", "outside", this.file, undefined, 0); }
   /** What code from outside does with what it has got hold of (`gone`), whenever that is: all that any code can do. It reads
@@ -1972,8 +1983,10 @@ class Lowering {
     say(["copy", back, gives]);
     // (of the library's own things it knows none but by what the program puts under a name, gives it back or throws)
     if (this.prototypeAt) for (const q of [under, gives, caught]) say(["assume", gone, q, ["made", "shared"], true]);
-    // (what `bind` makes says itself what `new` of it gives, and nothing else that is no maker gives anything)
-    say(["new", this.madeThere, of(code, [["made", "maker"], true]), [], more]);
+    // (nothing gives anything that is neither a maker nor made by `bind` of one)
+    const makers = of(code, [["made", "maker"], true]), anew = this.temp(n);
+    if (this.binds) { say(["assume", makers, code, ["made", "bound"], true]); say(["obj", anew, this.shapeOf([ANEW, ANEW_THERE])]); }
+    construct(this.out(n), this.madeThere, makers, [[], more], anew);
     say(["copy", back, this.madeThere]);
     const things = (q: number): number => of(q, [["typeof", "object"], true], [["arr"], false], [["made", "numbers"], false], [prototype, false]);
     // (that may be of a class of its own below this one: it has another `constructor` then)
@@ -2119,7 +2132,7 @@ class Lowering {
         if (k !== undefined) this.symbols.add(k);
         if (k !== undefined && !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n)) this.aliased.add(k);
       }
-      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "bind") this.binds = true;
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "bind") { this.binds = true; if (this.isOfFunctions(n)) this.bindsOne = true; }
       if ((ts.isStringLiteralLike(n) || (ts.isIdentifier(n) && (n.parent as Partial<ts.NamedDeclaration>).name === n && !ts.isPropertyAccessExpression(n.parent))) && isReceiving(n.text)) this.otherwise.add(n.text);
       // (where one is read nothing comes to stand there. A text may be one of JSON, with the name in it)
       if (ts.isIdentifier(n) && unmadeNames.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) this.unmade.add(n.text);
@@ -2301,6 +2314,13 @@ class Lowering {
   private givesValue(e: ts.Expression | undefined): boolean {
     e = e && bare(e);
     return e !== undefined && ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !["get", "set", "__proto__"].includes(this.nameOf(p.name!) ?? "get"));
+  }
+  /** Is the member that is named there one that a function has from the library, as far as the types tell? */
+  private isOfFunctions(n: ts.Identifier | ts.StringLiteralLike): boolean {
+    const p = n.parent;
+    if (!(ts.isPropertyAccessExpression(p) && p.name === n) && !(ts.isElementAccessExpression(p) && p.argumentExpression === n) && !ts.isBindingElement(p)) return false;
+    const ds = this.checker.getSymbolAtLocation(n)?.declarations;
+    return !ds?.length || ds.some((d) => this.program.isSourceFileDefaultLibrary(d.getSourceFile()));
   }
   /** And has it a `value` that is written there? */
   private hasValue(e: ts.Expression | undefined): boolean {
@@ -2923,8 +2943,8 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
-      unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+      unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs, stand) => { this.shown.push({ fn: this.fn, node: n, vs, stand }); },
@@ -8369,7 +8389,7 @@ class Lowering {
         }
         const f = this.expr(c.expression);
         const d = this.temp(e);
-        this.emit(["new", d, f, ...this.given(c)], e);
+        construct(this.out(e, true), d, f, this.given(c));
         this.instead(d, f, e);
         return d;
       }
@@ -8383,6 +8403,7 @@ class Lowering {
         const d = this.temp(e);
         this.emit(["target", d, self], e);
         if (made) this.emit(["undef", d], e);
+        this.emit(["copy", d, this.newTargets], e);
         madeOutside(this.out(e), d, self);
         return d;
       }
@@ -9345,7 +9366,7 @@ class Lowering {
     else {
       // (the new function gets its length and its name from this one, which may have accessors there)
       for (const own of ["length", "name"]) if (this.accessors.has(own)) this.emit(["get", this.temp(e), f, own], e);
-      const bound = this.libraryCode(MADE, more === undefined ? Math.max(0, takes - args.length) : 0, true, (o, fn) => {
+      this.emit(["fn", d, this.libraryCode(MADE, more === undefined ? Math.max(0, takes - args.length) : 0, true, (o, fn) => {
         // (after a spread nobody knows where the later arguments begin)
         if (more !== undefined) {
           const v = o.temp();
@@ -9353,17 +9374,23 @@ class Lowering {
           o.emit(["elem", v, fn.rest!]);
           o.emit(["putElem", fn.rest!, v]);
         }
-        o.emit(["call", fn.ret, f, receiver, [...args, ...fn.params], fn.rest!]);
-        // (`new` of it is `new` of what it was made of, without the receiver, and nobody but code from outside has a rule for that)
+        // (`new` of it is `new` of what it was made of, without the receiver)
+        const given: Args = [[...args, ...fn.params], fn.rest!], called = o.temp(), anew = o.temp();
+        o.emit(["assume", called, fn.self, ["born", ANEW], false]);
+        o.emit(["call", fn.ret, where(o, f, called), receiver, ...given]);
+        o.emit(["assume", anew, fn.self, ["born", ANEW], true]);
+        let of = where(o, f, anew);
+        // (for code from outside a function of the library's makes nothing that anyone here would see, or throws)
         if (this.meets) {
-          const maker = o.temp(), v = o.temp();
-          o.emit(["assume", maker, f, ["made", "maker"], true]);
-          o.emit(["new", v, maker, [...args, ...fn.params], fn.rest!]);
-          o.instead(v, maker);
-          o.emit(["lib", o.temp(), [v]]);
+          const some = o.temp(), theirs = o.temp(), here = o.temp();
+          o.emit(["assume", some, of, ["made", "library"], false]);
+          o.emit(["assume", theirs, of, ["made", "library"], true]);
+          o.emit(["assume", here, anew, ["born", ANEW_THERE], false]);
+          o.emit(["copy", some, where(o, theirs, here)]);
+          of = some;
         }
-      }, "unknown");
-      this.emit(["fn", d, bound], e);
+        construct(o, fn.ret, of, given, anew);
+      }, "bound")], e);
     }
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;

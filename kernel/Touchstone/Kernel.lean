@@ -993,7 +993,7 @@ def newOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (d : PlaceId) (h : FnId) 
       | some fn => sub ((c.seen p (c.enterAt x (some n) h e a) fn.ret).filter (!·.sort.noThing)) (c.seen p x d)
       | none => true
   | .nothing | .generators => true
-  | .library | .unknown => false
+  | .library | .bound | .unknown => false
 
 /-- Where the object keeps what it is given under the name, or under any. (What it may have under others it may not have under a
 number that is listed.) -/

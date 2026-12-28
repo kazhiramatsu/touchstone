@@ -1033,7 +1033,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds (.call a (some n) h e (.obj 0 a n j)) fn.ret w) → w.sort.noThing = false → May p (p.holds a d w)
   /-- (an arrow function, a method and a generator make nothing: the call throws) -/
   | newUnknown {a n d g args h e} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
-      May p (p.holds a g (.fn h e)) → p.makes h = .library ∨ p.makes h = .unknown → May p unknown
+      May p (p.holds a g (.fn h e)) → p.makes h = .library ∨ p.makes h = .bound ∨ p.makes h = .unknown → May p unknown
   | newOutside {a n d g args i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
       May p (p.holds a g (.outside i)) → May p (handed (.outside i) a .undef args (some d))
   | newTyped {a n d g args tid i} : May p (runs a) → p.instr a.fn n = some (.new d g args) →
