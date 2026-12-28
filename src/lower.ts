@@ -10335,7 +10335,9 @@ class Lowering {
     if (e.operator === K.MinusToken && ts.isBigIntLiteral(e.operand)) return this.constant("big", String(-BigInt(bigOf(e.operand))), e);
     const d = this.temp(e);
     if (e.operator !== K.TildeToken) this.emit(["op", d, [s], false], e);
-    else {
+    // (of a bigint, or of an object whose `valueOf` gives one, `+x` gives nothing: it throws)
+    if (e.operator === K.PlusToken) { const n = this.temp(e); this.emit(["assume", n, d, ["typeof", "number"], true], e); return n; }
+    if (e.operator === K.TildeToken) {
       // (`~x` is `x ^ -1`, and a bigint of what is one as a number: a bigint, or an object whose `valueOf` gives one)
       const big = this.temp(e);
       this.emit(["bitwise", d, s, this.constant("num", "-1", e), "xor"], e);

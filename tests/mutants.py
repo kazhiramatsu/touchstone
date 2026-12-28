@@ -3151,6 +3151,8 @@ MUTANTS = [
     ("fields are the language's whatever the target", C, 'asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 }', 'asNow = true }'),
     ("fields are the language's where no target is named", C, 'asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 }', 'asNow = target === undefined || target >= ts.ScriptTarget.ES2022 }'),
     ('only the target says what fields are', C, 'const { target, useDefineForClassFields: asNow = target !== undefined && target >= ts.ScriptTarget.ES2022 } = parsed.options;', 'const { target } = parsed.options, asNow = target !== undefined && target >= ts.ScriptTarget.ES2022;'),
+    ('a plus before something may make a bigint', L, '    if (e.operator === K.PlusToken) { const n = this.temp(e); this.emit(["assume", n, d, ["typeof", "number"], true], e); return n; }\n', ''),
+    ('a minus before something makes no bigint', L, 'if (e.operator === K.PlusToken) { const n = this.temp(e);', 'if (e.operator === K.PlusToken || e.operator === K.MinusToken) { const n = this.temp(e);'),
 ]
 
 
