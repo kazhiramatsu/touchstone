@@ -1003,6 +1003,7 @@
  "a run knows several methods of the library's by one name only": "rules/library_methods_by_every_name.ts",
  "a run stops at an element of a list that is spread": "rules/first_in_a_list_that_is_spread.ts",
  "a search among numbers finds something": "rules/arrays_of_numbers.ts",
+ "a search that has given up goes on when more comes": "a search that is given up",
  "a second call to a store goes by the guard of the first": "rules/two_ways_to_one_store.ts",
  "a second declaration of an enum makes another object": "rules/enums_that_are_objects.ts",
  "a second declaration of what a namespace exports makes another object": "rules/namespaces.ts",

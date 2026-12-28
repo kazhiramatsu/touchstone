@@ -137,17 +137,17 @@ const INDICES = 8;
 export interface Apart { fns: ReadonlyMap<number, "calls" | "object">; classes: ReadonlySet<number> }
 /** `library`: the functions that belong to the library's classes. `limit`: how many values may be kept. (The tests ask for
  *  certificates that are not finished, and for little room: `room` before the last way is gone, `most` in that one, too, which is
- *  given up then like the others where it only looks again and again.) `endsAt`: where
+ *  given up then like the others where it only looks again and again. `looks`: what `LOOKS` and `AGAINST` say.) `endsAt`: where
  *  something has no rule for this reason, nobody asks for the rest. */
-export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number; endsAt?: string }
-export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity, endsAt }: Wanted = {}): Proof {
+export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number; looks?: readonly [number, number]; endsAt?: string }
+export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity, looks = [LOOKS, AGAINST], endsAt }: Wanted = {}): Proof {
   // (a large program has no room for the first way, and it takes time to find that out)
   const large = p.fns.reduce((n, f) => n + f.code.length, 0) > LARGE;
   try {
-    for (const way of large ? WAYS.slice(1) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity, endsAt); if (found) return found; }
+    for (const way of large ? WAYS.slice(1) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity ? undefined : looks, endsAt); if (found) return found; }
   } catch (e) { if (e !== NO_RULE) throw e; }
   // (nothing is left but to say so)
-  return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, true, undefined)!, finished: false };
+  return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, undefined, undefined)!, finished: false };
 }
 /** A prototype has lost something that its class has declared, or `new` has made an object of a function, which inherits from what
  *  stands under that one's `prototype`. Then whatever finds something in a prototype has to look where that is found now, which
@@ -156,12 +156,12 @@ const LINKED = new Error("a thing inherits from something else than its class's 
 /** What nobody asks for the rest of a program with has turned up. */
 const NO_RULE = new Error("something has no rule");
 /** (What is too much is let go of before the search begins again.) */
-function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, patient: boolean, endsAt: string | undefined, relinks = false): Proof | undefined {
-  const s = new Prover(p, library, apart, way, Math.min(limit, room), patient, endsAt, relinks);
+function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, room: number, most: Wanted["looks"], endsAt: string | undefined, relinks = false): Proof | undefined {
+  const s = new Prover(p, library, apart, way, Math.min(limit, room), most, endsAt, relinks);
   let enough = true;
   try { s.run(); } catch (e) {
     if (e !== NO_ROOM) s.drop();
-    if (e === LINKED) return search(p, library, apart, way, limit, room, patient, endsAt, true);
+    if (e === LINKED) return search(p, library, apart, way, limit, room, most, endsAt, true);
     if (e !== NO_ROOM) throw e;
     enough = false;
   }
@@ -183,7 +183,7 @@ class Prover {
   private readonly calls: readonly number[];
   private readonly way: Way;
   /** Does it go on, however often it has looked? */
-  private readonly patient: boolean;
+  private readonly most: Wanted["looks"];
   private readonly endsAt: string | undefined;
   /** The places into which one test alone puts anything. */
   private readonly onlyTested: ReadonlySet<number>;
@@ -338,9 +338,9 @@ class Prover {
   /** How what the step puts somewhere has come there (one for all that comes from one holder). */
   private origin = 0;
 
-  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, patient: boolean, endsAt: string | undefined, relinks: boolean) {
+  constructor(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way, limit: number, most: Wanted["looks"], endsAt: string | undefined, relinks: boolean) {
     this.p = p;
-    this.patient = patient;
+    this.most = most;
     this.library = library;
     this.apart = apart;
     const width = (t: Ty): number => (t[0] === "like" && t[1].length === 3 && t[1][0]![1] === "least" && t[1][1]![1] === "least" ? t[1][1]![2] - t[1][0]![2] : 0);
@@ -383,8 +383,10 @@ class Prover {
     this.flat = this.outside.slice(1);
   }
 
+  /** Has it given up? What was still to be done then is gone, however much comes after that. */
+  lost = false;
   /** Has it looked at things too often? (What tells nothing apart goes on to the end.) */
-  get lost(): boolean { return !this.patient && this.looks > LOOKS + AGAINST * this.size; }
+  private tooOften(): boolean { return this.most !== undefined && this.looks > this.most[0] + this.most[1] * this.size; }
   run(): void {
     this.begin(0, 0, 0, "", undefined);
     this.gone = this.in(0, this.p.out);
@@ -398,7 +400,7 @@ class Prover {
         if ((of[i + STATE]! & AGAIN) !== 0) of[i + DONE] = of[i + DONE + 1] = 0;
         of[i + STATE] = 0;
         this.turnTo(s);
-        if (this.lost) break;
+        if ((this.lost = this.tooOften())) break;
         if (v === 0) this.step(this.p.fns[this.f]!.code[this.n]!); else if (v > 0) this.primitive(v - 1); else this.rests[-v - 1]!();
       }
       // (first everything goes as far as it does by itself)

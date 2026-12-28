@@ -312,6 +312,17 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       rmSync(dir, { recursive: true, force: true });
     }
   },
+  // (one that has found out that it looks too often has thrown away what was left to do: no more values make up for that)
+  "a search that is given up"() {
+    const { made } = lowered(ALL), refused: number[] = [];
+    let given = 0;
+    for (let first = 0; first < 400; first += 10) {
+      const proof = prove(made.program, { library: made.library, apart: made.apart, looks: [first, 1] });
+      if (proof.way > 0) given++;
+      if (!ask(made.program, [], proof.cert).accepted) refused.push(first);
+    }
+    return [...same("what the kernel refuses", refused, []), ...same("some are given up", given > 0, true)];
+  },
   "kernel wellFormed check"() {
     const { made } = lowered(`function f(x: number): number { return x + 1; }\nfunction g(): number { return 0; }\nconsole.log(f(1));\n`);
     const proof = prove(made.program, { library: made.library, apart: made.apart });

@@ -43,10 +43,10 @@ function judge(text: string): Verdict {
     return { kind: r.status, detail: "" };
   } catch (e) { return { kind: "stopped", detail: (e as Error).stack?.split("\n").slice(0, 3).join(" ") ?? "" }; }
 }
-/** Drops what is not needed for the wrong answer: lines, then statements and balanced parts. */
+/** Drops what is not needed for the wrong answer: lines, then statements and balanced parts. (Of a program that takes seconds what it has after some minutes.) */
 function reduce(text: string, kind: string): string {
   let best = text, changed = true;
-  const still = (t: string): boolean => judge(t).kind === kind;
+  const till = Date.now() + 300_000, still = (t: string): boolean => Date.now() < till && judge(t).kind === kind;
   while (changed) {
     changed = false;
     const lines = best.split("\n");
@@ -71,6 +71,7 @@ for (let seed = first; seed < first + count; seed++) {
   if (v.kind === "cannot tell") for (const w of new Set(v.detail.split("; ").map((x) => x.replace(/[CgG]\d+/g, "_")))) reasons.set(w, (reasons.get(w) ?? 0) + 1);
   if (["WRONG", "SILENT", "LOST", "OTHERWISE", "TESTED", "FIRST", "fault", "stopped", "changed"].includes(v.kind)) {
     bad++;
+    console.log(`\nseed ${seed}: ${v.kind}: ${v.detail.slice(0, 1000)}`);
     const small = reduce(text, v.kind);
     console.log(`\nseed ${seed}: ${v.kind}: ${judge(small).detail}\n${small}\n`);
     if (bad >= 5) break;
