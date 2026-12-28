@@ -3187,7 +3187,7 @@ MUTANTS = [
     ('what stands under a symbol is listed', B, '[...those, ...o.symbols]]', '[...those]]'),
     ("`for..in` lists what is above the library's own things", B, '  o.emit(["assume", all, up, ["made", "shared"], false]);\n  return shownNames', '  o.emit(["copy", all, up]);\n  return shownNames'),
     ('a type parameter tells of no names', L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    const all = t.isUnion()', '    const all = t.isUnion()'),
-    ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size ? [] : this.namesToldOf(', 'this.namesToldOf('),
+    ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size || this.typeOf(f.expression).flags & ts.TypeFlags.Any ? []', 'this.typeOf(f.expression).flags & ts.TypeFlags.Any ? []'),
     ("a rest parameter of a type parameter's type has nothing in front", L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    if (t.isUnion()) return Math.max(', '    if (t.isUnion()) return Math.max('),
     ('no variable that is assigned has its last value before a function is made', L, 'if (this.settles(q, scope)) settled.push(q); else continue;', 'continue;'),
     ('what a function is made before is said to be settled', L, '      if (a.pos >= f.pos) return false;\n', ''),

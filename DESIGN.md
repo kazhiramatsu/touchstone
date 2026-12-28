@@ -2213,6 +2213,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   that always throws gives no value by which it could be seen.
   Where the type is a type parameter's the names are those of what the program hands over for it (`namesIn`), as they are for a copy: `keys<T extends object>(o: T): (keyof T)[]`
   gives `"a"[]` for `{ a: 1 }`.
+  `for..in` over an `any` lists none: there the names are only a guess, and to read each of them by itself told less of what a test in the loop had said.
 - **What stands under the names of a type parameter** (2026-12-29, `underNames` in `src/lower.ts`). TypeScript tells of no name in `Record<K, V>` or `{ [P in keyof T]: V }` until it knows `K` and `T`,
   so such a type was read as `{}`: `{ [k]: "x" as any }` was wrongly said to be a `Record<K, number>`, and callers were wrongly said never to call what stands there. Now the type parameter is read as
   any text, as it is elsewhere. What stands for the type parameters of an alias (`Record`, `Partial`, `Pick`, those of the program) is found by the declaration of the alias; where that cannot be told

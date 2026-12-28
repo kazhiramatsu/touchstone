@@ -12348,7 +12348,7 @@ class Lowering {
         const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
         const of = names ? this.lookedInto(s, this.expr(f.expression)) : undefined;
         this.unfollowed(s, [of]);
-        const x = of !== undefined ? everyName(this.out(s), of, this.everywhere.size ? [] : this.namesToldOf(f.expression)) : waits ? this.eachAwaited(f.expression, s).each : this.each(f.expression, s), l = f.initializer;
+        const x = of !== undefined ? everyName(this.out(s), of, this.everywhere.size || this.typeOf(f.expression).flags & ts.TypeFlags.Any ? [] : this.namesToldOf(f.expression)) : waits ? this.eachAwaited(f.expression, s).each : this.each(f.expression, s), l = f.initializer;
         if (waits) this.recordFlowThrow();
         if (this.flowLoopStart < 0) this.flowLoopStart = f.pos;
         const entry = this.flow && this.flowLive ? this.flow : null;
