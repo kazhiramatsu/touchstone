@@ -506,6 +506,10 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   undefined that a function of the library is handed so (`xs.push(...ys)` is told of its own way).
 - **A rest parameter whose type is a tuple has parameters in front** (2026-12-28): `(...args: [A, B]) => pair(...args)` takes two, and its array has
   them from the beginning on. One that is handed less has undefined there, which the array then lacks: that is asked of `args` as of any tuple.
+- **So has one that is only handed on** (2026-12-29, `handedOn`): `(...a) => f(...a)`, `f.apply(this, a)`, as every debounce, log and memo has it. The first
+  four are parameters of their own then, whatever the type says, and `f` gets undefined only for what the call has left out. The array itself has
+  undefined at their places all the same, for nobody can tell what was left out from an undefined that was written there. So it is not done where the
+  function goes through the list or its type has no undefined.
 - **A rest parameter's array is made by the function**, by an instruction like any other, and the rule for calls puts what
   is beyond the parameters into it, each at its index there. Which index that is takes arithmetic on names (`"3"` becomes
   `"1"`), and the kernel a lemma: the text of a number reads as that number.

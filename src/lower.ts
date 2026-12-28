@@ -8,7 +8,7 @@
 import ts from "typescript";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
-import { declared, inert, isOpen, joinOf } from "./bundle.ts";
+import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { LESS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
@@ -8493,11 +8493,13 @@ class Lowering {
     let read: (i: number) => number;
     if (args.length > spread + 1) { this.fill(more, args.slice(spread)); read = (i) => { const q = this.temp(at); this.emit(["get", q, more, String(i)], at); return q; }; }
     else { this.take(at); read = this.oneOf(this.spread(more, at as ts.SpreadElement, 0), more, at); }
+    const some = args.length === spread + 1 && this.isHandedOn((at as ts.SpreadElement).expression) ? APART : 0;
     for (let i = known; i < own; i++) handed.push(ask(read(i - known), at, ps[i]!, [typeOf(ps[i]!)]));
+    if (!rest) for (let i = Math.max(own, known); i < known + some; i++) handed.push(read(i - known));
     if (rest) {
       // (by their index go those that the parameter's type has in front, or all where their number is known. Behind them
       // nobody knows which is which)
-      const others = this.temp(at), each = count === Infinity ? front : count - own;
+      const others = this.temp(at), each = count === Infinity ? Math.max(front, known + some - own) : count - own;
       for (let j = Math.max(0, known - own); j < each; j++) handed.push(ask(read(own + j - known), at, rest, behind(j)));
       this.emit(["arr", others], at);
       this.emit(["spread", others, more, Math.max(0, own + each - known), 0], at);
@@ -8522,6 +8524,38 @@ class Lowering {
     this.emit(["assume", other, from, ["arr"], false], at);
     this.emit(["assume", rest, more, ["there", other], true], at);
     return (i) => { const q = this.temp(at); for (const o of [list, rest]) this.emit(["get", q, o, String(i)], at); return q; };
+  }
+  /** Is it a parameter that takes all the rest, and is only handed on? */
+  private isHandedOn(e: ts.Expression): boolean {
+    const x = bare(e), s = ts.isIdentifier(x) ? this.symbol(x) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+    return d !== undefined && ts.isParameter(d) && d.dotDotDotToken !== undefined && this.handedOn(d);
+  }
+  private readonly onlyHanded = new Map<ts.ParameterDeclaration, boolean>();
+  /** `(...xs) => f(...xs)`, `f.apply(this, xs)`: the first few of what the call hands over are parameters of their own then, so that `f` gets each
+   *  where it belongs, and undefined only where the call has left it out. (Whoever goes through the list would be told of an undefined that nobody
+   *  has put there, and so would a type that has none.) */
+  private handedOn(p: ts.ParameterDeclaration): boolean {
+    let is = this.onlyHanded.get(p);
+    if (is !== undefined) return is;
+    const s = ts.isIdentifier(p.name) ? this.symbol(p.name) : undefined, t = this.typeOf(p), each = this.checker.getIndexTypeOfType(this.checker.getBaseConstraintOfType(t) ?? t, ts.IndexKind.Number);
+    let some = false;
+    const only = (n: ts.Node): boolean => {
+      if (n !== p.name && ts.isIdentifier(n) && refers(n) && this.symbol(n) === s) {
+        let x: ts.Node = n;
+        while (isAround(x.parent)) x = x.parent;
+        // (as a tuple it has no more elements than that says)
+        const by = x.parent, call = ts.isSpreadElement(by) ? by.parent : by;
+        if (x !== n && this.checker.isTupleType(this.typeOf(x as ts.Expression))) return false;
+        if (ts.isPropertyAccessExpression(by)) return by.name.text === "length";
+        if (!(ts.isCallExpression(call) || ts.isNewExpression(call)) || call.expression === x) return false;
+        if (ts.isSpreadElement(by) ? call.arguments?.at(-1) === by : ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === "apply" && call.arguments!.length > 1 && call.arguments!.at(-1) === x) return some = true;
+        return ts.isPropertyAccessExpression(call.expression) && call.expression.getText() === "JSON.stringify";
+      }
+      return !ts.forEachChild(n, (c) => !ts.isTypeNode(c) && !only(c));
+    };
+    is = s !== undefined && each !== undefined && (each.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0 && !ts.forEachChild(p.parent, (c) => !only(c)) && some;
+    this.onlyHanded.set(p, is);
+    return is;
   }
   /** What a list hands over to a function that takes so many. */
   private appliedTo(takes: number, from: number, e: ts.Node): Args {
@@ -9836,7 +9870,7 @@ class Lowering {
       const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
       if (from === undefined) this.emitFor(["call", d, f, receiver, []], lib === "Reflect.apply" ? lib : "Function.prototype.apply", e);
       else {
-        const given = this.appliedTo(takes, from, e);
+        const list = argumentsOf(e)[lib === "Reflect.apply" ? 2 : 1], given = this.appliedTo(Math.max(takes, list && this.isHandedOn(list) ? APART : 0), from, e);
         this.emitFor(["call", d, f, receiver, ...given], lib === "Reflect.apply" ? lib : "Function.prototype.apply", e);
       }
     } else if (k === "call") this.emitFor(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], "Function.prototype.call", e);
@@ -10934,7 +10968,7 @@ class Lowering {
         this.emit(["arr", fn.rest = this.temp(p)], p);
         // (as many as its type tells apart are parameters of their own, and stand in the array from its beginning on: one that is handed nothing
         //  is undefined there as well, and one that is handed behind them stands behind them)
-        const front = this.inFront(this.typeOf(p));
+        const front = this.inFront(this.typeOf(p)) || (this.handedOn(p) ? APART : 0);
         if (front) {
           const all = this.temp(p);
           this.emit(["arr", all, front], p);

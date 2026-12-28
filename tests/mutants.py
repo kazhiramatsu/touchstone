@@ -3175,6 +3175,15 @@ MUTANTS = [
     ('the groups stand under no name', B, '    o.emit(["setIndex", d, key, list]);\n', ''),
     ('a map of groups has no keys', B, '    o.emit(["new", d, o.classOf("Map"), []]);\n    o.emit(["set", d, KEYS, key]);\n', '    o.emit(["new", d, o.classOf("Map"), []]);\n'),
     ('a map of groups has no groups', B, '    o.emit(["set", d, VALUES, list]);\n    return true;\n', '    return true;\n'),
+    ('what is only handed on comes as one list', L, ' || (this.handedOn(p) ? APART : 0);', ';'),
+    ('a function that takes all the rest gets a list in which anything may be missing', L, 'Math.max(front, known + some - own)', 'front'),
+    ('a function of which no parameter is known gets a list in which anything may be missing', L, '    if (!rest) for (let i = Math.max(own, known); i < known + some; i++) handed.push(read(i - known));\n', ''),
+    ('`apply` hands over a list in which anything may be missing', L, 'this.appliedTo(Math.max(takes, list && this.isHandedOn(list) ? APART : 0), from, e)', 'this.appliedTo(takes, from, e)'),
+    ('a list whose type has no undefined is told that it has one', L, ' && (each.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0', ''),
+    ('a list that somebody goes through is told that it has undefined', L, ' && !ts.forEachChild(p.parent, (c) => !only(c)) && some;', ' && (ts.forEachChild(p.parent, (c) => !only(c)), some);'),
+    ('who asks for the length of a list goes through it', L, 'if (ts.isPropertyAccessExpression(by)) return by.name.text === "length";', 'if (ts.isPropertyAccessExpression(by)) return false;'),
+    ('who makes a text of a list goes through it', L, 'return ts.isPropertyAccessExpression(call.expression) && call.expression.getText() === "JSON.stringify";', 'return false;'),
+    ('a list that is taken for a tuple has more than the tuple', L, '        if (x !== n && this.checker.isTupleType(this.typeOf(x as ts.Expression))) return false;\n', ''),
 ]
 
 
