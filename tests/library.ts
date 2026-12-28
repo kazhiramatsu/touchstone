@@ -256,10 +256,12 @@ const NODES: Record<string, string[][]> = {
 };
 /** What is not run here: it ends the process by a signal, or stands in a package that Node does not have. */
 const UNRUN = /^process\.(abort|reallyExit)$|^@|^garnet:/;
-const plain = (path: string): [line: string, name: string] => { const m = /^(node:\w+)\.(\w+)$/.exec(path); return m ? [`import { ${m[2]} } from "${m[1]}";`, m[2]!] : ["", path]; };
+const plain = (path: string): [line: string, name: string] => { const m = /^(node:[\w/]+)\.(\w+)((?:\.\w+)*)$/.exec(path); return m ? [`import { ${m[2]} } from "${m[1]}";`, m[2]! + m[3]!] : ["", path]; };
 for (const path of nodeCalls.keys()) if (!UNRUN.test(path)) {
-  const [, name] = plain(path), m = new Maker();
-  for (const as of NODES[name] ?? (path.startsWith("process.") ? [[]] : [["nobody has written down what it takes"]])) for (const args of ways(m, as)) m.line(`const r: any = ${name}(${args}); console.log(typeof r, Array.isArray(r)); ${through("r")}`);
+  // (what gives a promise of what another gives takes the same)
+  const [, name] = plain(path), m = new Maker(), waits = /^node:fs[/.]promises\.(\w+)$/.exec(path)?.[1];
+  if (waits) for (const as of waits === "access" ? [['"/"'], ['"/nowhere"']] : NODES[`${waits}Sync`]!) for (const args of ways(m, as)) m.line(`const p: any = ${name}(${args}); console.log(typeof p.then); const r: any = await p; console.log(typeof r, Array.isArray(r)); ${through("r")}`);
+  else for (const as of NODES[name] ?? (path.startsWith("process.") ? [[]] : [["nobody has written down what it takes"]])) for (const args of ways(m, as)) m.line(`const r: any = ${name}(${args}); console.log(typeof r, Array.isArray(r)); ${through("r")}`);
   const text = m.text(), lines = new Set([...nodeCalls.keys()].map(plain).filter(([l, n]) => l && new RegExp(`\\b${n}\\(`).test(text)).map(([l]) => l));
   libraryPrograms.set(path, `${[...lines].join("\n")}\n${text}`);
 }
