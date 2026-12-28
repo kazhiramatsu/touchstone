@@ -2117,6 +2117,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Where `x?.k` or `x?.m()` has given something else than undefined there was an x (since 2026-12-28, `linksOf`), and what `x?.k` has given is `x.k`. So
     `if (c?.next?.v === 1) return c.next.v` and `if (s?.startsWith("a")) return s.length` are proved. That it has given undefined, or not the constant, says
     nothing of x. What is known counts from where x was read, so what `m` stores is looked at as well. `ofPast` in `tests/narrowed.ts` holds it to random functions.
+  - A test of `x = v` tells of `x` (2026-12-29, `justGot`), so `while ((m = re.exec(s)) !== null)`, `if ((m = f()))`, `(p = f()).kind === "a"` and `Array.isArray(m = f())` narrow
+    as TypeScript has them. A test goes for the value that the variable got there, and each test says of which assignment that is (`given`): where tests of two values
+    meet, or another assignment stands in the same condition, nothing is known. That a variable has got a value before it is read (`definitelyAssigned`) is asked for each
+    outcome of a condition by itself, because `a && (x = v)` has assigned x only where it is true. It tells of x only: in
+    `if ((m = f()).a) return m.a.b` nothing is known of `m.a` where it is read again.
+    Where one way through a test knows more than another, but another function may have changed the variable on the one and not on the other, the two are kept apart
+    until the variable is read (`joinFlowEntries`): joined, they forgot that nothing had run on the other.
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
     and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no

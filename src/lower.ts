@@ -137,10 +137,11 @@ export interface Lowered {
 }
 
 /** What a path of tests says of a variable: every test on it came out as said. `from`: of a test of a property, where it has
- *  been read for that. */
-type Path = { test: Test; truth: boolean; from?: number }[];
+ *  been read for that. `given`: what has been tested is the value that the variable got there (`(x = v) !== null`). */
+type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node }[];
 /** For a variable's place, the paths that lead here. A variable that is not in it may be anything. */
 type Facts = Map<number, Path[]>;
+const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node } => (given ? { given } : {});
 /** What is known where one of the two holds: what both say something of. */
 const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [number, Path[]][] => { const b = r.get(q); return b ? [[q, [...a, ...b]]] : []; }));
 /** What is known where both hold. (How many paths and tests that may come to: more than there are kinds of nodes in a
@@ -355,8 +356,8 @@ const returns = (n: ts.Node): boolean => ts.isReturnStatement(n) || (!ts.isFunct
  *  `continue` to what is around it ("break", or "break name"). And of each way whether what `look` looks for has happened on
  *  every path to it. */
 type Ways = ReadonlyMap<string, boolean>;
-/** What is evaluated there, and whether it had happened before: has it then? */
-type Look = (n: ts.Node, before: boolean) => boolean;
+/** What is evaluated there, and whether it had happened before: has it then? (`truth`: where a condition has come out so.) */
+type Look = (n: ts.Node, before: boolean, truth?: boolean) => boolean;
 const meet = (...all: Ways[]): Map<string, boolean> => {
   const out = new Map<string, boolean>();
   for (const w of all) for (const [k, v] of w) out.set(k, (out.get(k) ?? true) && v);
@@ -375,7 +376,7 @@ function waysOfAll(ss: readonly ts.Statement[], before = true, look: Look = (_, 
 }
 /** `labels`: those of the statement itself. */
 function ways(s: ts.Statement, before = true, look: Look = (_, b) => b, labels: readonly string[] = [], exits: (e: ts.Expression) => boolean = () => false): Ways {
-  const at = (n: ts.Node | undefined, b: boolean): boolean => (n ? look(n, b) : b);
+  const at = (n: ts.Node | undefined, b: boolean, truth?: boolean): boolean => (n ? look(n, b, truth) : b);
   /** The ways of `w`, of which those by `names` go on to the next statement; or only those, or the others. */
   const by = (w: Ways, names: readonly string[]): Ways => meet(...[...w].filter(([k]) => names.includes(k)).map(([, v]) => on(v)));
   const but = (w: Ways, names: readonly string[]): Ways => new Map([...w].filter(([k]) => !names.includes(k)));
@@ -401,8 +402,8 @@ function ways(s: ts.Statement, before = true, look: Look = (_, b) => b, labels: 
       return meet(but(w, [`break ${name}`]), by(w, [`break ${name}`]));
     }
     case K.IfStatement: {
-      const c = s as ts.IfStatement, b = at(c.expression, before);
-      return meet(ways(c.thenStatement, b, look, [], exits), c.elseStatement ? ways(c.elseStatement, b, look, [], exits) : on(b));
+      const c = s as ts.IfStatement, not = at(c.expression, before, false);
+      return meet(ways(c.thenStatement, at(c.expression, before, true), look, [], exits), c.elseStatement ? ways(c.elseStatement, not, look, [], exits) : on(not));
     }
     case K.SwitchStatement: {
       const { expression, caseBlock: { clauses } } = s as ts.SwitchStatement;
@@ -414,12 +415,12 @@ function ways(s: ts.Statement, before = true, look: Look = (_, b) => b, labels: 
       return meet(but(w, ["break"]), by(w, ["break"]));
     }
     case K.ForStatement: {
-      const f = s as ts.ForStatement, b = at(f.condition, at(f.initializer, before)), { out } = loop(f.statement, b, (r) => at(f.incrementor, r));
-      return isAlwaysTrue(f.condition) ? out : meet(out, on(b));
+      const f = s as ts.ForStatement, b = at(f.initializer, before), { out } = loop(f.statement, at(f.condition, b, true), (r) => at(f.incrementor, r));
+      return isAlwaysTrue(f.condition) ? out : meet(out, on(at(f.condition, b, false)));
     }
     case K.WhileStatement: {
-      const w = s as ts.WhileStatement, b = at(w.expression, before), { out } = loop(w.statement, b, (r) => r);
-      return isAlwaysTrue(w.expression) ? out : meet(out, on(b));
+      const w = s as ts.WhileStatement, { out } = loop(w.statement, at(w.expression, before, true), (r) => r);
+      return isAlwaysTrue(w.expression) ? out : meet(out, on(at(w.expression, before, false)));
     }
     case K.DoStatement: {
       const d = s as ts.DoStatement, { out, end } = loop(d.statement, before, (r) => at(d.expression, r));
@@ -4209,6 +4210,13 @@ class Lowering {
       return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
     });
   }
+  /** The variable that has the value of the expression because that is what the expression leaves in it: `x = v`, `x ??= v`. */
+  private justGot(e: ts.Expression): { q: number; given: ts.Node } | undefined {
+    return this.meant(e, (e) => {
+      const x = ts.isBinaryExpression(e) && stores(e.operatorToken.kind) ? bare(e.left) : undefined, q = x && ts.isIdentifier(x) ? this.refinable(x) : undefined;
+      return q === undefined ? undefined : { q, given: x! };
+    });
+  }
   private partAt(b: number, name: string, e: ts.Expression): number | undefined {
     // (what a getter has given may be another thing each time. `againAt` asks whether it was one, for the first name. Of the parts of
     //  what a map has for a key nothing is kept: a test tells the thing itself apart by them)
@@ -4898,10 +4906,13 @@ class Lowering {
   }
   /** The variable and the name of its property whose value the expression is: `x.k`, or a `const` that has been given that, of
    *  an x that is still the same. (Whenever it was read, it is something that the x has had there, and more is not asked of a
-   *  tag.) `maybe`: there may be no x (`x?.k`). */
-  private propertyOf(e: ts.Expression, deep = 0): { q: number; k: string; maybe: boolean } | undefined {
+   *  tag.) `maybe`: there may be no x (`x?.k`). `given`: x has only got its value there (`(x = v).k`). */
+  private propertyOf(e: ts.Expression, deep = 0): { q: number; k: string; maybe: boolean; given?: ts.Node } | undefined {
     return this.meant(e, (e) => {
-      const of = (x: ts.Expression, k: string, maybe: boolean): { q: number; k: string; maybe: boolean } | undefined => { const q = this.refinable(x); return q === undefined ? undefined : { q, k, maybe }; };
+      const of = (x: ts.Expression, k: string, maybe: boolean): { q: number; k: string; maybe: boolean; given?: ts.Node } | undefined => {
+        const q = this.refinable(x), to = q === undefined ? this.justGot(x) : undefined;
+        return q !== undefined ? { q, k, maybe } : to && { ...to, k, maybe };
+      };
       if (ts.isPropertyAccessExpression(e)) return ts.isIdentifier(e.name) ? of(e.expression, e.name.text, ts.isOptionalChain(e)) : undefined;
       if (ts.isElementAccessExpression(e)) return ts.isStringLiteralLike(e.argumentExpression) ? of(e.expression, e.argumentExpression.text, ts.isOptionalChain(e)) : undefined;
       const s = ts.isIdentifier(e) && deep < 4 ? this.symbol(e) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
@@ -4956,11 +4967,13 @@ class Lowering {
       const out: Facts = new Map();
       const missing = test[0] === "typeof" ? (test[1] === "undefined") === t : !t, q = this.refinable(e), from = this.asking?.at ?? e.end;
       if (q !== undefined) out.set(q, [[{ test, truth: t, from }]]);
+      const to = this.justGot(e);
+      if (to) out.set(to.q, [[{ test, truth: t, from, given: to.given }]]);
       const is = this.propertyOf(e);
       if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined) {
         const pt: PropTest | undefined = test[0] === "truthy" || test[0] === "typeof" || test[0] === "arr" || test[0] === "inst" ? test : undefined;
         const undefPasses = pt ? (pt[0] === "truthy" ? !t : pt[0] === "typeof" ? (pt[1] === "undefined") === t : !t) : true;
-        if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e) }]]);
+        if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e), ...inTest(is) }]]);
       }
       return missing ? out : this.linksOf(e, out);
     };
@@ -4978,7 +4991,7 @@ class Lowering {
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
-    if (!ts.isBinaryExpression(c)) return one(c, ["truthy"], truth);
+    if (!ts.isBinaryExpression(c) || stores(c.operatorToken.kind)) return one(c, ["truthy"], truth);
     const op = c.operatorToken.kind;
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
       // (what stands on the right is asked only where the left has come out so)
@@ -5019,7 +5032,7 @@ class Lowering {
             const nullQ = this.nullVal(none), out = one(target, ["same", nullQ], want);
             const is = this.propertyOf(target);
             if (is && is.k !== "__proto__" && this.libraryPath(target) === undefined && (!is.maybe || want)) {
-              out.set(is.q, [[{ test: ["tag", is.k, nullQ], truth: want, from: this.readAt(target) }]]);
+              out.set(is.q, [[{ test: ["tag", is.k, nullQ], truth: want, from: this.readAt(target), ...inTest(is) }]]);
             }
             return out;
           }
@@ -5118,9 +5131,11 @@ class Lowering {
   /** That the expression is undefined or null, or that it is neither. */
   private nullish(e: ts.Expression, truth: boolean): Facts {
     const out: Facts = new Map(), q = this.refinable(e), at = this.readAt(e), nullQ = this.nullVal(e), is = this.propertyOf(e);
-    const says = (q: number, tests: readonly Test[], from: number): void => { const all = tests.map((test) => ({ test, truth, from })); out.set(q, truth ? all.map((t) => [t]) : [all]); };
+    const says = (q: number, tests: readonly Test[], from: number, given?: ts.Node): void => { const all = tests.map((test) => ({ test, truth, from, ...inTest({ given }) })); out.set(q, truth ? all.map((t) => [t]) : [all]); };
     if (q !== undefined) says(q, [["same", nullQ], ["typeof", "undefined"]], this.asking?.at ?? e.end);
-    if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at);
+    const to = this.justGot(e);
+    if (to) says(to.q, [["same", nullQ], ["typeof", "undefined"]], e.end, to.given);
+    if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at, is.given);
     return truth ? out : this.linksOf(e, out);
   }
   /** Where `a?.b.c` or `a?.b()` has given something else than undefined there is an `a`, and an `a.b`. */
@@ -5147,7 +5162,7 @@ class Lowering {
     if (!is || (is.maybe && !there)) return there ? this.linksOf(a, out) : out;
     const e = c !== undefined ? this.constantAt(c, v) : this.asking ? undefined : this.written(v);
     // (the getter of a tag may store another object where this one has been read)
-    if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a) }]]);
+    if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a), ...inTest(is) }]]);
     return there ? this.linksOf(a, out) : out;
   }
   private constantAt(c: number | string, n: ts.Node): number {
@@ -5176,8 +5191,8 @@ class Lowering {
       // (undefined is 0 to `&`, and what is compared with it is neither more nor less)
       const there = !missing && (t[0] === "bits" ? (t[2] === 0) !== came : came);
       if (is.maybe && !there) return out;
-      const paths: Path[] = [[{ test: ["number", is.k, ...t], truth: came, from }], ...(nan ? [[{ test: ["number", is.k, ...NAN] as Test, truth: false, from }]] : [])];
-      out.set(is.q, missing ? [...paths, [{ test: ["tag", is.k, this.undef(c)], truth: true, from }]] : paths);
+      const paths: Path[] = [[{ test: ["number", is.k, ...t], truth: came, from, ...inTest(is) }], ...(nan ? [[{ test: ["number", is.k, ...NAN] as Test, truth: false, from, ...inTest(is) }]] : [])];
+      out.set(is.q, missing ? [...paths, [{ test: ["tag", is.k, this.undef(c)], truth: true, from, ...inTest(is) }]] : paths);
       return there ? this.linksOf(e, out) : out;
     };
     const masked = (e: ts.Expression): [ts.Expression, number] | undefined => {
@@ -5704,6 +5719,9 @@ class Lowering {
           const b = leaves[j]!;
           if (!this.sameFlowRoot(a, b)) continue;
           const p = this.commonGuardPrefix(a.guards, b.guards);
+          const [wide, more] = p === a.guards.length ? [a, b] : [b, a];
+          // (what may have run on the one way has not on the other: for something that others may change the two are kept apart)
+          if (wide.skip?.length && !wide.skip.every((x) => more.skip?.includes(x)) && this.mayChange(q)) continue;
           if (p === a.guards.length) {
             a = leaves[i] = this.withLeafSkip(a, this.intersectSkip(a.skip, b.skip));
             leaves.splice(j, 1);
@@ -5839,8 +5857,9 @@ class Lowering {
       const isProp = !isLocal && this.isFlowProp(q), isKept = !isLocal && !isProp && this.isKept(q);
       if (!isLocal && !isProp && !isKept) continue;
       const base = isProp ? this.pathOf.get(q)!.base : q;
-      // (`x ??= v` asks the very thing that it assigns, and before it does)
-      if (this.assignments(base).some((a) => tests.some((t) => a !== bare(t as ts.Expression) && inside(a, t)))) continue;
+      // (`x ??= v` asks the very thing that it assigns, and before it does. And where all that is known is of the value that it got in the test, it got no other there)
+      const said = paths.flat(), given = said.length && said.every((t) => t.given === said[0]!.given) ? said[0]!.given : undefined;
+      if (this.assignments(base).some((a) => a !== given && tests.some((t) => a !== bare(t as ts.Expression) && inside(a, t)))) continue;
       if (!this.isFlowUsedAfter(q, n) && !this.isChoice(q)) continue;
       const says = paths.flat().some(({ test }) => test[0] === "inst" || (test[0] === "prop" && test[2][0] === "inst")) ? this.saying : undefined;
       const since = isProp || isKept ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
@@ -12514,12 +12533,35 @@ class Lowering {
     const at = scope.statements.indexOf(stmt), others = l.declarations.slice(l.declarations.indexOf(d) + 1);
     if (early(scope) || [...scope.statements.slice(0, at), ...others].some(names)) return false;
     let sure = true, some = false;
-    const look: Look = (n, before) => {
+    /** Has it got something where `n` has been evaluated (and has come out as `truth`)? Undefined where it may have been read or handed over before. */
+    const got = (n: ts.Node, truth?: boolean): boolean | undefined => {
+      if (!names(n)) return false;
+      const e = ts.isExpression(n) ? bare(n) : n;
+      if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken) return got(e.operand, truth === undefined ? undefined : !truth);
+      // (what is evaluated first there)
+      const lead = ts.isConditionalExpression(e) ? [e.condition] : ts.isCallExpression(e) ? [e.expression, ...(ts.isOptionalChain(e) ? [] : e.arguments)] :
+        ts.isTypeOfExpression(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? [e.expression] : [];
+      for (const x of lead) { const is = got(x); if (is !== false) return is; }
+      if (!ts.isBinaryExpression(e)) return undefined;
+      const op = e.operatorToken.kind;
+      if (op === K.EqualsToken && ts.isIdentifier(bare(e.left)) && names(e.left)) return names(e.right) ? undefined : true;
+      if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
+        // (what stands on the right is evaluated only where the left has come out so)
+        const on = op === K.AmpersandAmpersandToken, l = got(e.left, on), r = l || l === undefined ? l : got(e.right, truth);
+        if (truth === on || r === undefined) return r;
+        const past = got(e.left, !on);
+        return past && r;
+      }
+      if (stores(op) || op === K.QuestionQuestionToken) return undefined;
+      const l = got(e.left);
+      return l || l === undefined ? l : got(e.right);
+    };
+    const look: Look = (n, before, truth) => {
       if (before) return true;
-      const e = bare((ts.isExpressionStatement(n) ? n.expression : n) as ts.Expression), gives = ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isIdentifier(bare(e.left)) && names(e.left) ? e.right : undefined;
-      if (names(gives ?? n)) sure = false;
-      some ||= gives !== undefined;
-      return gives !== undefined;
+      const is = got(ts.isExpressionStatement(n) ? n.expression : n, truth);
+      if (is === undefined) sure = false;
+      some ||= is === true;
+      return is === true;
     };
     this.waysOfAll(scope.statements.slice(at + 1), false, look);
     return sure && some;
