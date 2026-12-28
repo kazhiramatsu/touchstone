@@ -2339,7 +2339,7 @@ MUTANTS = [
     ("what may be left out has to be handed over", Q, '(from === "nothing" ? !t.may && !tyAcceptsNullish', '(from === "nothing" ? !tyAcceptsNullish'),
     ("code from outside is not among those that call", Q, "for (const { x, n } of outer.has(y) ? [{ x: 0, n: null }] : entered.get(y) ?? [])", "for (const { x, n } of entered.get(y) ?? [])"),
     ("of a parameter only that is asked of which there is a rule", Q, "const ty = l.whole.get(place.goal) ?? place.goal;", "const ty = place.goal;"),
-    ("nobody asks what a call hands over for `this`", Q, 'if (place.home !== f || place.goal === undefined || (place.kind !== "parameter" && !(place.kind === "this" && q === fns[f]!.self))) return [];', 'if (place.home !== f || place.goal === undefined || place.kind !== "parameter") return [];'),
+    ('nobody asks what a call hands over for `this`', Q, 'if (goal !== undefined && (kind === "parameter" || kind === "this"))', 'if (goal !== undefined && kind === "parameter")'),
     ("a parameter that is proved in part has all that its type says", Q, 'verdicts.get(t.q) !== "proved" && verdicts.get(t.q) !== "unreached"', 'verdicts.get(t.q) === "open"'),
     ("a setter's call does not say what it hands over", Q, '    case "set": return { self: i[1], given: handsOn(i) };\n', ""),
     ("a constructor's call does not say what it hands over", Q, '    case "new": case "super": return i[4] === undefined ? { given: i[3] } : undefined;\n', ""),

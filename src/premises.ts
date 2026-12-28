@@ -72,17 +72,21 @@ interface Taken { place: Place; q: number; ty: number; nth: number | "this"; may
 export function premises(r: Result, kernel = ask): Premise[] {
   const { lowered: l, proof } = r, { cert } = proof, { fns } = l.program;
   const text = new Map<number, ts.Node>([...l.fnOf].map(([n, f]) => [f, n])), verdicts = new Map(r.goals.map((g) => [g.id, g.verdict]));
-  const slots = new Map<string, readonly number[]>(cert.place.map(([x, q, s]) => [`${x} ${q}`, cert.sets[s]!]));
-  const at = (x: number, q: number): readonly number[] => slots.get(`${x} ${q}`) ?? [];
+  const slots = new Map<number, Map<number, number>>();
+  for (const [x, q, s] of cert.place) { let of = slots.get(x); if (!of) slots.set(x, (of = new Map())); of.set(q, s); }
+  const at = (x: number, q: number): readonly number[] => { const s = slots.get(x)?.get(q); return s === undefined ? [] : cert.sets[s]!; };
   const entered = new Map<number, { x: number; n: number | null }[]>();      // by the context
-  for (const [x, n, , , , y] of cert.enter) entered.set(y, [...(entered.get(y) ?? []), { x, n }]);
+  for (const [x, n, , , , y] of cert.enter) { const all = entered.get(y); if (all) all.push({ x, n }); else entered.set(y, [{ x, n }]); }
   const contexts = new Map<number, number[]>();
   for (const [y, [f]] of cert.ctxs.entries()) if (y > 0) contexts.set(f, [...(contexts.get(f) ?? []), y]);
   const outer = new Set(cert.outer.map(([, , y]) => y));
 
+  const asking = new Map<number, number[]>();                 // by the function
+  l.places.forEach(({ home, goal, kind }, q) => { if (goal !== undefined && (kind === "parameter" || kind === "this")) { const all = asking.get(home); if (all) all.push(q); else asking.set(home, [q]); } });
   /** What the parameters of the function ask of a call. (`may`: one with a default may be left out.) */
-  const takes = (f: number, node: ts.Node): Taken[] => l.places.flatMap((place, q): Taken[] => {
-    if (place.home !== f || place.goal === undefined || (place.kind !== "parameter" && !(place.kind === "this" && q === fns[f]!.self))) return [];
+  const takes = (f: number, node: ts.Node): Taken[] => (asking.get(f) ?? []).flatMap((q): Taken[] => {
+    const place = l.places[q]!;
+    if (place.goal === undefined || (place.kind === "this" && q !== fns[f]!.self)) return [];
     const ty = l.whole.get(place.goal) ?? place.goal;
     if (place.kind === "this") return [{ place, q, ty, nth: "this", may: false }];
     const p = place.node as ts.ParameterDeclaration, ps = (node as ts.FunctionLikeDeclaration).parameters.filter((a) => !(ts.isIdentifier(a.name) && a.name.text === "this"));

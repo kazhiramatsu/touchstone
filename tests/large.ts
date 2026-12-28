@@ -2,12 +2,14 @@
 //
 //    node tests/large.ts DIR       (DIR holds the branch `touchstone` of https://github.com/kazhiramatsu/tsc-ts, as checks.yml has it)
 //
-// It says how many goals have which answer, and of which types those are that are proved in part. What it had to say of that version is
-// written in large.json: with less that is proved, or more that is open, it fails. (That branch says more to the checker than tsc-ts
+// It says how many goals have which answer, and of which types those are that are proved in part, and of how many functions every call keeps
+// to the types of their parameters. What it had to say of that version is written in large.json: with less that is proved, more that is
+// open or fewer such functions, it fails. (That branch says more to the checker than tsc-ts
 // itself, in which for all its types so much comes together that there is no answer.)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, position, type GoalResult } from "../src/check.ts";
+import { premises } from "../src/premises.ts";
 import { asked, causes, report } from "../src/report.ts";
 
 const root = process.argv[2];
@@ -29,8 +31,14 @@ for (const [t, n] of [...types].sort((a, b) => b[1] - a[1]).slice(0, 40)) consol
 const before = JSON.parse(readFileSync(new URL("large.json", import.meta.url), "utf8")) as Record<string, number>;
 console.log(`${r.goals.length} goals`);
 for (const v of VERDICTS) console.log(`${String(counts[v]).padStart(7)}  ${v}${before[v] === undefined ? "" : `  (${before[v]} before)`}`);
-console.log(JSON.stringify(counts));
-if (counts.proved! < (before.proved ?? 0) || counts.open! > (before.open ?? Infinity)) {
+const from = performance.now(), functions = premises(r), kept = (v: string): number => functions.filter((f) => f.verdict === v).length, others = functions.filter((f) => f.verdict === "open");
+console.log(`${functions.length} functions, whose types all calls keep to in ${kept("holds")}, and not in ${kept("open")}; ${kept("unreached")} are never called  (${Math.round((performance.now() - from) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB)`);
+const broken = new Map<string, number>();
+for (const f of others) for (const b of new Set(f.calls.flatMap((c) => c.breaks.map((b) => `${b.asks}: ${b.hands[0] ? `${b.hands[0].unclear ? "perhaps not " : ""}${b.hands[0].value}` : "?"}`)))) broken.set(b, (broken.get(b) ?? 0) + 1);
+for (const [t, n] of [...broken].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`${String(n).padStart(7)}  ${t.slice(0, 200)}`);
+for (const f of others.slice(0, 40)) console.log(`  ${f.name} ${f.at}: ${f.calls.filter((c) => c.keeps).length} of ${f.calls.length} calls`);
+console.log(JSON.stringify({ ...counts, holds: kept("holds") }));
+if (kept("holds") < (before.holds ?? 0) || counts.proved! < (before.proved ?? 0) || counts.open! > (before.open ?? Infinity)) {
   // (where to look: what most of the others are open because of)
   console.log("open because of:");
   for (const { goal, rest } of causes(r).slice(0, 60)) {
