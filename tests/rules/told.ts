@@ -46,6 +46,7 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open from 22 causes
 
   4:93  the variable `box` has to be Box<A>
       it can be Box
+        its .v can be B
         made 4:107
       and so is open: the object of `[...] =` 25:9
 
@@ -61,11 +62,13 @@ the program: 62 goals, 19 proved, 3 never reached, 40 open from 22 causes
 
   31:74  the cast `list as A[]` has to be A[]
       it can be the array made at 6:42
+        its [...] can be B
         made 6:42, `list` 6:28
       and so is open: the object of `[...]` 31:73
 
   31:125  the cast `list as any as Sub[]` has to be Sub[]
       it can be the array made at 6:42
+        its [...] can be B
         made 6:42, `list` 6:28
       and so is open: the object of `[...]` 31:124
 

@@ -43,10 +43,12 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open from 26 c
 
   8:67  the object of `[, v]` has to be [any, A]
       it can be an array that the library makes
+        its [1] can be B
         made 8:56, a value 8:56
 
   9:7  the object of `{ held, list: [first], none = bad }` has to be { held: A; list: A[]; none?: A | undefined; }
       it can be the object made at 11:16
+        its .held can be B
         made 11:16
 
   9:9  the variable `held` has to be A
@@ -55,6 +57,7 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open from 26 c
 
   9:23  the object of `[first]` has to be A[]
       it can be the array made at 11:35
+        its [...] can be B
         made 11:35, kept in .list 9:15
 
   9:24  the variable `first` has to be A
@@ -67,6 +70,7 @@ the program: 92 goals, 46 proved, 2 in part, 13 never reached, 31 open from 26 c
 
   12:17  the object of `[...]` has to be [any, A][]
       it can be the array made at 12:17
+        its [...][1] can be B
         made 12:17
 
   12:7  the variable `pair` has to be A
