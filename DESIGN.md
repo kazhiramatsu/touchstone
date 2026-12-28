@@ -764,6 +764,11 @@ touchstone is for from here on; that every program of others gets an answer is n
   call is never said to keep to the types, unless the parameter is proved. When something is wrong at a parameter and no call has
   brought it there, that is a fault of touchstone and no answer.
 - **`this` is asked for as well**, where the function has a type for it.
+- **What in a value is not of the type is said** (`against`, 2026-12-29), here and in `check`: `its .ok can be false`. An exported function that gives back
+  `{ ok: true, value }` for a `Result<T>` is open because its caller may store `ok = false`, and the report named the object alone. The prover looks for it
+  where the kernel has said no: down to the first thing that is wrong itself, not along what comes back to a value that is being asked for. Of a union it takes
+  the member that has the fewest against it; where two of these speak of one name it says both values (`.ok can be true or false`). It is a
+  help for reading, and no verdict hangs on it.
 - **What it does not say**: that a result keeps to its type (`check` does), that the built-ins are the original ones, that there is
   enough stack, or anything of numbers beyond their types. And the two proofs are not one: that a function's contract holds at a call which
   keeps to its types is said by neither kernel, but by whoever reads both answers.

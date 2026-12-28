@@ -3316,6 +3316,20 @@ MUTANTS = [
     ('what the program put in place of toString is not asked', L, '        this.emit(["copy", others, there(own)], e);\n', ''),
     ('what is handed to a toString of theirs is with nobody', L, '(k !== "toString" || !fixed.length)', 'true'),
     ('a type that tells of hasOwnProperty is not asked what it says', L, 'this.emit(["assume", others, typed, ["unsaid", k!], false], e);\n        this.emit(["assume", quiet, typed, ["unsaid", k!], true], e);', 'this.emit(["copy", quiet, typed], e);'),
+    ('what speaks against a value is not said', C, '...against(lowered, proof, v, tid) });', '});'),
+    ('what speaks against a value stands under one name only', P, 'if (more) return [{ at: [k, ...more.at], values: more.values }];', 'if (more) return [{ at: [k], values: more.values }];'),
+    ('a value that comes back to itself speaks against itself', P, '        said.set(pair, []);\n        const bad', '        const bad'),
+    ('of several types the last speaks against a value', P, 'some.filter((r) => r.length === Math.min(...some.map((s) => s.length)))', 'some.slice(-1)'),
+    ('one of several types speaks for all of them', P, 'values: [...new Set(least.flatMap(([r]) => r!.values))] }, ...least[0]!.slice(1)]', 'values: least[0]![0]!.values }, ...least[0]!.slice(1)]'),
+    ('of several types that all have to hold the first speaks', P, 't[1].filter((u) => bad(a, u)).map((u) => reasons(a, u, deep - 1))', 't[1].slice(0, 1).map((u) => reasons(a, u, deep - 1))'),
+    ('nothing under an index speaks against no tuple', P, '...(lacks(a, n) ? [["undef"] as AVal] : [])], u))', '], u))'),
+    ('one too many in a tuple does not speak against it', P, '(t[2] === null ? more.map(([k, S]) => ({ at: [k], values: all(S.slice(0, 1)) }))', '(t[2] === null ? []'),
+    ('what a getter gives does not speak against the object', P, ', ...gives.flat().flatMap(all)], u, opt);', '], u, opt);'),
+    ('a getter that has not run speaks against nothing', P, 'return r.length || gives.every((R) => R.length) ? r : [{ at: [k], values: [] }];', 'return r;'),
+    ('a primitive is asked for what an object keeps', P, '              if (a[0] === "prim" || a[0] === "const") return true;\n', ''),
+    ('under which name of an index signature it stands is not said', P, 'k !== null && /^[^\\ue001]/.test(k) ? k : null', 'null'),
+    ('what is `undefined` where it may be missing speaks against the object', P, 'if (!(opt && b[0] === "undef") && bad(b, u))', 'if (bad(b, u))'),
+    ('`premises` does not say what in a value is wrong', Q, '...against(l, proof, h.id, t.ty), ', ''),
 ]
 
 

@@ -112,7 +112,7 @@ function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOp
 export interface Step { what: string; node: ts.Node }
 
 /** A value that a goal does not let through, and how it gets there. */
-export interface Stray { value: AVal; name: string; route: Step[] }
+export interface Stray { value: AVal; name: string; route: Step[]; against?: string }
 
 export interface GoalResult {
   id: number;
@@ -450,7 +450,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
       const else_ = cls ? proof.isOne(value, cls) : false, name = describe(value, lowered, proof) + (typeof else_ === "object" ? `, which inherits from something else since ${position(at[else_.f]![else_.n]!)}` : "");
       if (names.has(name)) continue;
       names.add(name);
-      if (told.length < TOLD || (value[0] === "outside" && !told.some((s) => s.value[0] === "outside"))) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node) });
+      if (told.length < TOLD || (value[0] === "outside" && !told.some((s) => s.value[0] === "outside"))) told.push({ value, name, route: route(lowered, proof, v, origin, places[id]!.node), ...against(lowered, proof, v, tid) });
     }
     // (a value from outside may be a primitive too, and all that has got there: one thing to say, when they come by one way)
     const way = (s: Stray): string => s.route.map((x) => `${x.what} ${x.node.pos}`).join(), theirs = [p.out, p.kept].map((q) => `\`${places[q]!.name}\``);
@@ -481,6 +481,19 @@ function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: numbe
     if (g?.values.has(key)) return g.id;
   }
   return undefined;
+}
+
+/** What there is in the value that is not of the type: `.ok can be false`. */
+export function against(l: Lowered, proof: Proof, v: number, tid: number): { against?: string } {
+  const a = proof.against(v, tid);
+  const name = (k: string | null): string => {
+    if (k === null) return "[...]";
+    for (const [symbol, by] of SYMBOLS) if (by === k) return `[Symbol.${symbol}]`;
+    const plain = k.replace(/^\ue001\d+(?=#)/, "");
+    if (/^\d+$/.test(plain)) return `[${plain}]`;
+    return /^#?[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(plain) ? `.${plain}` : `[${JSON.stringify(plain)}]`;
+  };
+  return a ? { against: `${a.at.map(name).join("")} ${a.values.length ? "can be " : "comes from a getter that never gives anything"}${[...new Set(a.values.map((w) => describe(w, l, proof)))].slice(0, 3).join(" or ")}` } : {};
 }
 
 /** Where the object has it. (`#x` has its class before it.) */

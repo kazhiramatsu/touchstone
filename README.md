@@ -91,7 +91,7 @@ at any other place nothing is called but what is listed for it, and the library.
 |---|---|
 | proved | nothing else can stand there |
 | in part | what is asked for is proved, but the type says more than that ([below](#what-is-proved-in-part)) |
-| open | something else can, as far as the program shows: what it is, and by which way it first came |
+| open | something else can, as far as the program shows: what it is, what in it is not of the type (`its .at.x can be "1"`), and by which way it first came |
 | never reached | the function never runs in this file; that is no proof, for another file may call it (`--library`) |
 | cannot tell | the program uses something without a rule; the report has the place, and never a guess |
 

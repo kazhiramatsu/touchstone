@@ -71,11 +71,17 @@ export interface Proof {
   isOne(v: AVal, classes: readonly number[]): boolean | Origin;
   /** Does value `id` satisfy declared type `tid` in the certificate (mirroring the kernel's `proved`)? */
   satisfies(id: number, tid: number): boolean;
+  /** Where a value that does not satisfy the type speaks against it, if that is something that it keeps: the names on the way there, each
+   *  a property's or null for any of many, and what stands there: more than one thing where some of several types speak against each, and
+   *  none where a getter gives it that has not run. */
+  against(id: number, tid: number): Against | undefined;
   /** May `instanceof` say so of it, whether or not it is one? */
   seems(v: AVal, classes: readonly number[]): boolean;
   /** Where a thing with this name is made. */
   madeAt(name: number): { f: number; n: number };
 }
+
+export interface Against { at: readonly (string | null)[]; values: readonly AVal[] }
 
 /** `told`: which of its function's calls it is for, roughly. `by`: the context that entered it first, and where (outside of
  *  the library). `self`: the object that its method was called on. `places`: where the holders of its places begin. `outer`:
@@ -527,9 +533,9 @@ class Prover {
       return idx;
     };
     // (whether a value satisfies a type is decided once: many places ask it of the same ones)
-    let judge: ((id: number, tid: number) => boolean) | undefined;
-    const satisfies = (id: number, tid: number): boolean => (judge ??= judging())(id, tid);
-    const judging = (): ((id: number, tid: number) => boolean) => {
+    let judge: { is: (id: number, tid: number) => boolean; against: (id: number, tid: number) => Against | undefined } | undefined;
+    const satisfies = (id: number, tid: number): boolean => (judge ??= judging()).is(id, tid), against = (id: number, tid: number): Against | undefined => (judge ??= judging()).against(id, tid);
+    const judging = (): NonNullable<typeof judge> => {
       const ix = index();
       const valIds = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i]));
       const idOf = (v: AVal): number => valIds.get(v.join("\u0000")) ?? -1;
@@ -766,7 +772,7 @@ class Prover {
       // been decided once stays so, for everything that it leads to has been looked at with it.
       const ids = new Map<string, number>(cert.vals.map((v, i) => [v.join("\u0000"), i])), known = new Map<number, boolean>(), T = this.p.types.length;
       const pairOf = (a: AVal, tid: number): number => { const k = a.join("\u0000"); let id = ids.get(k); if (id === undefined) ids.set(k, (id = ids.size)); return id * T + tid; };
-      return (id, tid) => {
+      const is = (id: number, tid: number): boolean => {
         const root = id * T + tid, before = known.get(root);
         if (before !== undefined) return before;
         const pairs = new Map<number, [AVal, number]>([[root, [cert.vals[id]!, tid]]]), of = new Map<number, number[]>();
@@ -793,9 +799,57 @@ class Prover {
         for (const k of pairs.keys()) known.set(k, !wrong.has(k));
         return known.get(root)!;
       };
+      // Each thing that the value keeps and that the type does not let stand there, or `true` where it is the value itself that is of another kind.
+      // Of several types the one that has the fewest against it is meant. What comes back to a value that is being asked for says nothing.
+      const said = new Map<number, readonly Against[] | true>(), DEEP = 12;
+      const reasons = (a: AVal, tid: number, deep: number): readonly Against[] | true => {
+        const t = this.t.tyOf(tid), v = idOf(a), pair = pairOf(a, tid), before = said.get(pair);
+        if (before) return before;
+        if (deep === 0) return [];
+        if (v < 0 || cannotBe(a, tid)) return true;
+        said.set(pair, []);
+        const bad = (b: AVal, u: number): boolean => cannotBe(b, u) || known.get(pairOf(b, u)) === false;
+        const under = (k: string | null, bs: readonly AVal[], u: number, opt = false): Against[] => {
+          for (const b of bs) if (!(opt && b[0] === "undef") && bad(b, u)) {
+            const r = reasons(b, u, deep - 1), more = r === true ? { at: [], values: [b] } : r[0];
+            if (more) return [{ at: [k, ...more.at], values: more.values }];
+          }
+          return [];
+        };
+        const all = (vs: readonly number[]): AVal[] => vs.map((w) => cert.vals[w]!), numbers = (): AVal[] => all(fieldsOf(v).flatMap(([k, S]) => (namesElement(k) ? S : [])));
+        const out = ((): readonly Against[] | true => {
+          switch (t[0]) {
+            case "union": {
+              const each = t[1].map((u) => reasons(a, u, deep - 1)), some = each.filter((r) => r !== true && r.length > 0) as (readonly Against[])[], least = some.filter((r) => r.length === Math.min(...some.map((s) => s.length))), at = least[0]?.[0]!.at;
+              if (at === undefined) return each.every((r) => r === true) || [];
+              return least.every(([r]) => r!.at.join("\u0000") === at.join("\u0000")) ? [{ at, values: [...new Set(least.flatMap(([r]) => r!.values))] }, ...least[0]!.slice(1)] : least[0]!;
+            }
+            case "inter": return t[1].filter((u) => bad(a, u)).map((u) => reasons(a, u, deep - 1)).find((r) => r === true || r.length) ?? [];
+            case "arr": return a[0] !== "arr" || under(null, [...all(elemsOf(v)), ...numbers()], t[1]);
+            case "tuple": {
+              if (a[0] !== "arr") return true;
+              const more = fieldsOf(v).filter(([k]) => isIndex(k) && Number(k) >= t[1].length);
+              return [...t[1].flatMap((u, n) => under(String(n), [...all([...fieldOf(v, String(n))]), ...(lacks(a, n) ? [["undef"] as AVal] : [])], u)), ...(t[2] === null ? more.map(([k, S]) => ({ at: [k], values: all(S.slice(0, 1)) })) : under(null, all([...elemsOf(v), ...more.flatMap(([, S]) => S)]), t[2]))];
+            }
+            case "obj": {
+              if (a[0] === "prim" || a[0] === "const") return true;
+              const out = t[1].flatMap(([k, opt, u]): Against[] => {
+                const gives = gettersAll(v, k).map((g) => (g[0] === "fn" ? ix.everywhere.get(this.p.fns[g[1]]?.ret ?? -1) ?? [] : [])), r = under(k, [...(readAll(a, k) ?? []), ...gives.flat().flatMap(all)], u, opt);
+                return r.length || gives.every((R) => R.length) ? r : [{ at: [k], values: [] }];
+              });
+              if (t[2] !== null) for (const [k, S] of [...fieldsOf(v), [null, elemsOf(v)] as const]) out.push(...under(k !== null && /^[^\ue001]/.test(k) ? k : null, all(S), t[2]));
+              return out;
+            }
+            default: return true;
+          }
+        })();
+        said.set(pair, out);
+        return out;
+      };
+      return { is, against: (id, tid) => { const r = is(id, tid) || reasons(cert.vals[id]!, tid, DEEP); return r === true ? undefined : r[0]; } };
     };
     return { cert, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.indexOf(h, v); return i < 0 ? undefined : this.cameBy(this.arrivedAs(h, i)); },
-      runs: (f) => called.has(f), isOne, satisfies, seems, madeAt: (s) => this.things[s]! };
+      runs: (f) => called.has(f), isOne, satisfies, against, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
   private placesIn(c: Context, x: number): Holder[] {

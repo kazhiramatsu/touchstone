@@ -48,7 +48,7 @@ export function report(name: string, r: Result): string {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
       const steps = s.route.map((x) => `${x.what} ${position(x.node)}`);
-      out.push(`      it can be ${s.name}`, `        ${steps.length > 8 ? [...steps.slice(0, 4), "...", ...steps.slice(-3)].join(", ") : steps.join(", ")}`);
+      out.push(`      it can be ${s.name}`, ...(s.against ? [`        its ${s.against}`] : []), `        ${steps.length > 8 ? [...steps.slice(0, 4), "...", ...steps.slice(-3)].join(", ") : steps.join(", ")}`);
     }
     if (g.others) out.push(`      and ${g.others} more`);
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
@@ -73,14 +73,14 @@ function entry(path: string, r: Result): object {
   return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
-      strays: g.strays.map((s) => ({ value: s.name, route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
+      strays: g.strays.map((s) => ({ value: s.name, ...(s.against && { against: s.against }), route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }
 
 /** The functions of a program, each with the calls that do not keep to its types. */
 export function premisesReport(name: string, r: Result, all: readonly Premise[]): string {
   const holds = all.filter((p) => p.verdict === "holds"), open = all.filter((p) => p.verdict === "open"), never = all.filter((p) => p.verdict === "unreached"), list = (ps: readonly Premise[]): string => ps.map((p) => `\`${p.name}\` ${p.at}`).join(", ");
   const out = [`${name}: ${all.length} ${all.length === 1 ? "function" : "functions"}, ${holds.length} called only with what the types say${open.length ? `, ${open.length} also with something else` : ""}${never.length ? `, ${never.length} never called` : ""}`];
-  const says = (b: Breach): string[] => (b.hands.length ? b.hands.slice(0, 5).map((h) => `        \`${b.parameter}\` has to be ${b.asks}, ${h.nothing ? "and nothing is handed over" : h.unclear ? `and whether ${h.value} is that is not known` : `and can be ${h.value}`}${h.route.length ? `: ${h.route.length > 8 ? [...h.route.slice(0, 4), "...", ...h.route.slice(-3)].join(", ") : h.route.join(", ")}` : ""}`)
+  const says = (b: Breach): string[] => (b.hands.length ? b.hands.slice(0, 5).map((h) => `        \`${b.parameter}\` has to be ${b.asks}, ${h.nothing ? "and nothing is handed over" : h.unclear ? `and whether ${h.value} is that is not known` : `and can be ${h.value}${h.against ? `, whose ${h.against}` : ""}`}${h.route.length ? `: ${h.route.length > 8 ? [...h.route.slice(0, 4), "...", ...h.route.slice(-3)].join(", ") : h.route.join(", ")}` : ""}`)
     : [`        \`${b.parameter}\` has to be ${b.asks}: this call cannot be told from others`]).concat(b.hands.length > 5 ? [`        and ${b.hands.length - 5} more`] : []);
   for (const p of open) {
     const bad = p.calls.filter((c) => !c.keeps);

@@ -8,7 +8,7 @@
 // stands at the call where it is handed over is. What a call can hand over instead is read off the certificate.
 import ts from "typescript";
 import { Entries, nameOf } from "./calls.ts";
-import { describe, position, route, type Result } from "./check.ts";
+import { against, describe, position, route, type Result } from "./check.ts";
 import { handsOn, receives, target, tyAcceptsNullish, type Instr, type Program, type Ty } from "./ir.ts";
 import { ask, type Goal } from "./kernel.ts";
 import type { Place } from "./lower.ts";
@@ -17,7 +17,8 @@ import { asked } from "./report.ts";
 
 /** Something that a call can hand over and that the parameter's type does not allow, and the way it takes to the call. (`nothing`: the
  *  call has too few arguments. `unclear`: the type says more than is asked here, and what is asked the value is.) */
-export interface Handed { value: string; nothing?: true; unclear?: true; route: string[] }
+/** `against`: what in the value it is that the type does not allow. */
+export interface Handed { value: string; against?: string; nothing?: true; unclear?: true; route: string[] }
 export interface Breach {
   /** The parameter's name, or `this`. */
   parameter: string;
@@ -113,7 +114,7 @@ export function premises(r: Result, kernel = ask): Premise[] {
     const all = proof.at(q).filter((h: Held) => here.has(h.id) && !proof.satisfies(h.id, t.ty) && !(t.may && h.value[0] === "undef"));
     // (something from outside may be any primitive too)
     const out = all.find((h) => h.value[0] === "outside"), bad = out ? [out, ...all.filter((h) => !["outside", "undef", "null", "prim", "const"].includes(h.value[0]))] : all;
-    return [...new Map(bad.map((h) => [describe(h.value, l, proof), h])).entries()].map(([value, h]) => ({ value, ...(proof.satisfies(h.id, t.place.goal!) && { unclear: true as const }), route: route(l, proof, h.id, h.origin, node ?? t.place.node).map((s) => `${s.what} ${position(s.node)}`) }));
+    return [...new Map(bad.map((h) => [describe(h.value, l, proof), h])).entries()].map(([value, h]) => ({ value, ...against(l, proof, h.id, t.ty), ...(proof.satisfies(h.id, t.place.goal!) && { unclear: true as const }), route: route(l, proof, h.id, h.origin, node ?? t.place.node).map((s) => `${s.what} ${position(s.node)}`) }));
   };
   /** Does something stand where the function takes the parameter that is not allowed there? (Not where the function gives that place
    *  something else later: then nothing says who has put it there.) */
