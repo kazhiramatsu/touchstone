@@ -237,8 +237,17 @@ function ofTheIr(seed: number): void {
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
   // (with no room for more, the search tells nothing apart)
   const coarse = prove(program, { room: 0 }), answers = coarse.gaps.length === 0;
-  const names = (of: Proof, q: number): Set<string> => new Set(of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? `${x[0]} ${x[1]}` : x[0] === "obj" || x[0] === "arr" ? `${x[0]} ${of.madeAt(x[1]).f} ${of.madeAt(x[1]).n}` : x.join(" "))));
-  for (let q = 0; q < places; q++) { const all = names(coarse, q), more = [...names(proof, q)].find((x) => !all.has(x) && !all.has(x.replace(/^const (\w+) [^]*$/, "prim $1"))); if (more !== undefined) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more}`, text()); break; } }
+  // (one name may stand for what several instructions make: where an instruction makes an object and an instance of a class with many of them, both
+  //  have the name of the class's. So it is named by each of them, and one is enough)
+  const names = (of: Proof): ((q: number) => string[][]) => {
+    const by = new Map<number, string[]>();
+    for (const [x, n, s] of of.cert.site) by.set(s, [...(by.get(s) ?? []), `${of.cert.ctxs[x]![0]} ${n}`]);
+    return (q) => of.at(q).map(({ value: x }) => (x[0] === "fn" || x[0] === "inst" ? [`${x[0]} ${x[1]}`] : x[0] === "obj" || x[0] === "arr" ? by.get(x[1])!.map((at) => `${x[0]} ${at}`) : [x.join(" ")]));
+  }, told = names(proof), untold = names(coarse);
+  for (let q = 0; q < places; q++) {
+    const all = new Set(untold(q).flat()), more = told(q).find((xs) => !xs.some((x) => all.has(x) || all.has(x.replace(/^const (\w+) [^]*$/, "prim $1"))));
+    if (more) { fail(`seed ${seed}: only with calls told apart place ${q} has ${more.join(", ")}`, text()); break; }
+  }
   if (answers !== ask(program, [], coarse.cert).accepted || (answers && gaps.size > 0)) fail(`seed ${seed}: with no calls told apart the search has ${coarse.gaps.length} gaps, with them ${gaps.size}, and the kernel ${answers ? "refuses" : "accepts"}`, text());
   if (answers) kernel.coarse++;
   if (!v.accepted) return;
