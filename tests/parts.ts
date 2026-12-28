@@ -381,6 +381,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random programs know past a `?.`"() { return wrongNarrowed("past"); },
   "what is known of random properties whose names variables say"() { return wrongNarrowed("keys"); },
   "what is known of random properties that have been asked for"() { return wrongNarrowed("owned"); },
+  "what is known of random things that other functions swap"() { return wrongNarrowed("swapped"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },
   "array-returning helper split"() {

@@ -2601,6 +2601,7 @@
  "what an object takes over is not asked for its class": "rules/prototypes_as_values.ts",
  "what another declaration of a namespace exports has its bare name": "refused/namespaces.ts",
  "what another function assigns is not asked for": "rules/what_goes_wrong_first.ts",
+ "what another function assigns is not at the place": "rules/what_another_function_puts_there.ts",
  "what another module exports under a name of its own nobody gets": "joined/exported_through_others/entry.ts",
  "what callers read in a thing of theirs may be one of the library's own": "rules/what_stands_under_a_number.ts",
  "what callers read under a number may be one of the library's own things": "rules/what_stands_under_a_number.ts",

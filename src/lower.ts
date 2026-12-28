@@ -6800,6 +6800,7 @@ class Lowering {
   /** Initializes settle-time lookup tables in one pass before `settle()` emits any fallback instructions. */
   private initSettleState(): NonNullable<Lowering["settleState"]> {
     if (this.settleState) return this.settleState;
+    if (!this.complete) throw new Error("asked too early what may stand at a place");
     const allWriters = new Map<number, { fn: number; instr: Instr; node: ts.Node }[]>();
     for (let f = 0; f < this.fns.length; f++) {
       const code = this.fns[f]!.code, at = this.at[f]!;
@@ -6809,6 +6810,8 @@ class Lowering {
         if (d !== undefined) push(allWriters, d, { fn: f, instr: i, node });
       }
     }
+    // (what is known at a place may be known no more when all is written: then whatever the variable or the property has stands there too)
+    for (const { fn, at, base, names, to } of this.again) push(allWriters, to, { fn, instr: names.length ? ["get", to, base, names[names.length - 1]!] : ["copy", to, base], node: at });
     const freshLiteralDefines = new Set<Instr>();
     for (let f = 0; f < this.fns.length; f++) {
       const code = this.fns[f]!.code, at = this.at[f]!;

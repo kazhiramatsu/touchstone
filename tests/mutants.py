@@ -3088,6 +3088,7 @@ MUTANTS = [
     ('whether prototypes change is asked of what stands in front', L, 'const name = !this.relinks && !this.proxies && !this.everywhere.size ?', 'if (!this.complete) { this.complete = true; this.linksStay(); this.complete = false; }\n    const name = !this.relinks && !this.proxies && !this.everywhere.size ?'),
     ('what Object.assign puts into an object leaves what is known of it', L, 'return is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], texts: () => i[2], guards });', 'return guards.length ? is({ guards }) : undefined;'),
     ('what a literal is spread into may be any object', L, 'if (state.allWriters.get(i[1])?.every(({ instr }) => instr[0] === "obj")) return guards.length ? is({ guards }) : undefined;', ''),
+    ('what another function assigns is not at the place', L, 'instr: names.length ? ["get", to, base, names[names.length - 1]!] : ["copy", to, base], node: at });', 'instr: names.length ? ["get", to, base, names[names.length - 1]!] : ["undef", to], node: at });'),
 ]
 
 
