@@ -1906,11 +1906,12 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
    - **Lowering conditions for `inBounds = true` (trusted).** The lowering emits `inBounds = true` for `e = arr[idx]` (never for
      optional chaining `arr?.[idx]`) only when all four hold:
      1. *Non-negative integer index.* Either `idx` is a non-negative safe integer literal (under a matching `minLen` bound), or
-        `arr.length - k` with positive literal `k <= minLen` on the same `arr`, or an expression proven syntactically by a least fixed
-        point per function (`nonNegInts`) to hold only non-negative integers (`0, 1, ...`, or `+Infinity`, never negative, fractional,
+        `arr.length - k` with positive literal `k <= minLen` on the same `arr`, or an expression proven syntactically by a greatest fixed
+        point per function (`computeNonNegInts`) to hold only non-negative integers (`0, 1, ...`, or `+Infinity`, never negative, fractional,
         `NaN`, or non-number): non-negative safe integer literals, `e >>> 0`, sums of non-negative integers, and local `let`/`const`
         variables (never `var`, never closure-written, never destructuring targets) initialized to a non-negative integer and mutated
-        only by `++`, `+= nonNegInt`, or `= nonNegInt`.
+        only by `++`, `+= nonNegInt`, or `= nonNegInt`. (Greatest since 2026-12-29: each is taken for one until something else is put
+        into it, because what is read of a variable has been put there before. The least one had nothing to say of `let j = i; while (...) j++; i = j;`.)
      2. *Active upper bound.* An enclosing test (`for`, `while`, `if`, early-return `if`, `&&`, `||`, `?:`) establishes `idx < arr.length`
         (including `!(idx >= arr.length)` only when `idx` is a proven non-negative integer and thus cannot be `NaN`), a transitive chain
         `idx < u` through `u <= arr.length` (`const u = arr.length`, `const u = Math.min(arr.length, ...)`, or an outer `u < arr.length`

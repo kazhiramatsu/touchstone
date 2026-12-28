@@ -6200,8 +6200,9 @@ class Lowering {
     this.fnNonNegReturnCache.set(fn, res);
     return res;
   }
-  /** Least fixed point over local `let`/`const` declarations in `scope` proved to hold only non-negative integers (or `+Infinity`),
-   *  including real array/string/TypedArray `.length` and interprocedural calls proved by `fnNonNegReturn`. */
+  /** Greatest fixed point over local `let`/`const` declarations in `scope` proved to hold only non-negative integers (or `+Infinity`),
+   *  including real array/string/TypedArray `.length` and interprocedural calls proved by `fnNonNegReturn`. (Each is taken to be one until
+   *  something else is put into it: what is read of a variable has been put there before, so `let j = i; ... i = j` rest on each other.) */
   private computeNonNegInts(scope: ts.Node): ReadonlyMap<ts.Declaration, { guards: readonly Guard[]; needsProtoSafe: boolean }> {
     const canGuard = scope === this.flowRoot;
     const cacheKey = `${canGuard ? this.fn : -1}:${scope.pos}:${scope.end}`;
@@ -6266,25 +6267,26 @@ class Lowering {
       };
       return { fn: ms[0]!, guards: [guard] };
     };
-    const exprInfo = (e: ts.Expression, self: ts.Declaration | undefined): Info | undefined => {
+    // (the guards of a place are the same ones each time that it is asked for)
+    const asked = new Map<ts.Node, unknown>(), once = <T>(n: ts.Node, make: () => T): T => { if (!asked.has(n)) asked.set(n, make()); return asked.get(n) as T; };
+    const exprInfo = (e: ts.Expression): Info | undefined => {
       e = bare(e);
       if (ts.isNumericLiteral(e)) { const n = Number(e.text); return Number.isSafeInteger(n) && n >= 0 ? { guards: [], needsProtoSafe: false } : undefined; }
       if (ts.isIdentifier(e)) {
         const s = this.symbol(e), d = s && this.inProgram(s) ? key(s) : undefined;
         if (d === undefined) return undefined;
-        if (d === self) return { guards: [], needsProtoSafe: false };
         const hit = known.get(d);
         return hit ? { guards: [...hit.guards], needsProtoSafe: hit.needsProtoSafe } : undefined;
       }
       if (ts.isBinaryExpression(e)) {
         if (e.operatorToken.kind === K.PlusToken) {
-          const l = exprInfo(e.left, self), r = exprInfo(e.right, self);
+          const l = exprInfo(e.left), r = exprInfo(e.right);
           return l && r ? mergeInfo(l, r) : undefined;
         }
         if (e.operatorToken.kind === K.GreaterThanGreaterThanGreaterThanToken && this.constantOf(e.right) === 0) return { guards: [], needsProtoSafe: false };
       }
       if (ts.isConditionalExpression(e)) {
-        const t = exprInfo(e.whenTrue, self), f = exprInfo(e.whenFalse, self);
+        const t = exprInfo(e.whenTrue), f = exprInfo(e.whenFalse);
         return t && f ? mergeInfo(t, f) : undefined;
       }
       // `arr.length` on a real Array or string is always a non-negative integer.
@@ -6294,13 +6296,13 @@ class Lowering {
           : ts.isElementAccessExpression(e2) && !ts.isOptionalChain(e2) && this.named(e2.argumentExpression) === "length" ? e2.expression
           : undefined;
         if (recv) {
-          const gs = this.realArrayGuards(fnId, recv, e2, undefined, true);
+          const gs = once(e2, () => this.realArrayGuards(fnId, recv, e2, undefined, true));
           if (gs) return { guards: gs, needsProtoSafe: false };
         }
       }
       if (ts.isCallExpression(e) && !ts.isOptionalChain(e) && !e.arguments.some(ts.isSpreadElement)) {
         const fnDecl = this.calledByName(e, e.arguments.length);
-        const meth = fnDecl ? undefined : methodCallTarget(e);
+        const meth = fnDecl ? undefined : once(e, () => methodCallTarget(e));
         const target = fnDecl ?? meth?.fn;
         if (target) {
           const sum = this.fnNonNegReturn(target);
@@ -6308,7 +6310,7 @@ class Lowering {
             let acc: Info = { guards: meth ? [...meth.guards] : [], needsProtoSafe: meth !== undefined };
             for (const req of sum.reqParams) {
               if (req >= e.arguments.length) return undefined;
-              const ai = exprInfo(e.arguments[req]!, self);
+              const ai = exprInfo(e.arguments[req]!);
               if (!ai) return undefined;
               acc = mergeInfo(acc, ai);
             }
@@ -6318,31 +6320,30 @@ class Lowering {
       }
       return undefined;
     };
-    const assignInfo = (a: ts.Node, d: ts.Declaration): Info | undefined => {
+    const assignInfo = (a: ts.Node): Info | undefined => {
       const p = a.parent;
       if (ts.isPostfixUnaryExpression(p) || ts.isPrefixUnaryExpression(p)) return p.operand === a && p.operator === K.PlusPlusToken ? { guards: [], needsProtoSafe: false } : undefined;
-      if (ts.isBinaryExpression(p) && p.left === a && (p.operatorToken.kind === K.PlusEqualsToken || p.operatorToken.kind === K.EqualsToken)) return exprInfo(p.right, d);
+      if (ts.isBinaryExpression(p) && p.left === a && (p.operatorToken.kind === K.PlusEqualsToken || p.operatorToken.kind === K.EqualsToken)) return exprInfo(p.right);
       return undefined;
     };
-    let changed = true;
-    while (changed) {
+    const allInfo = (d: ts.VariableDeclaration): Info | undefined => {
+      let acc = exprInfo(d.initializer!);
+      for (const a of this.assigned.get(d) ?? []) { const is = acc && assignInfo(a); acc = is && mergeInfo(acc!, is); }
+      return acc;
+    };
+    for (const d of candidates) known.set(d, { guards: [], needsProtoSafe: false });
+    for (let changed = true; changed;) {
       changed = false;
-      for (const d of candidates) {
-        const init = exprInfo(d.initializer!, undefined);
-        if (!init) continue;
-        let acc = init;
-        let ok = true;
-        for (const a of this.assigned.get(d) ?? []) {
-          const ai = assignInfo(a, d);
-          if (!ai) { ok = false; break; }
-          acc = mergeInfo(acc, ai);
-        }
-        if (!ok) continue;
-        const prev = known.get(d);
-        if (!prev || prev.guards.length !== acc.guards.length || prev.needsProtoSafe !== acc.needsProtoSafe) {
-          known.set(d, acc);
-          changed = true;
-        }
+      for (const d of candidates) if (known.has(d) && !allInfo(d)) changed = known.delete(d);
+    }
+    // (what one of them rests on, those rest on that got something of it)
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [d, prev] of known) {
+        const acc = candidates.includes(d as ts.VariableDeclaration) ? allInfo(d as ts.VariableDeclaration)! : prev;
+        if (prev.guards.length === acc.guards.length && prev.needsProtoSafe === acc.needsProtoSafe) continue;
+        known.set(d, acc);
+        changed = true;
       }
     }
     this.nonNegIntCache.set(cacheKey, known);
