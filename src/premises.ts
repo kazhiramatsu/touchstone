@@ -7,6 +7,7 @@
 // "Holds" is the kernel's word, and so is "keeps" of a call: either the goal of the parameter is proved, or that of what
 // stands at the call where it is handed over is. What a call can hand over instead is read off the certificate.
 import ts from "typescript";
+import { Entries, nameOf } from "./calls.ts";
 import { describe, position, route, type Result } from "./check.ts";
 import { handsOn, receives, target, tyAcceptsNullish, type Instr, type Program, type Ty } from "./ir.ts";
 import { ask, type Goal } from "./kernel.ts";
@@ -55,31 +56,13 @@ function hands(i: Instr): { self?: number; given: readonly number[] } | undefine
   }
 }
 
-/** What the program calls the function: by its own name, or that of the variable or the property that it is written for. */
-export function nameOf(n: ts.Node, name: string): { name: string; at: ts.Node } {
-  const own = ts.getNameOfDeclaration(n as ts.Declaration);
-  if (own && own.parent === n) return { name, at: own };
-  let up = n.parent;
-  while (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up)) up = up.parent;
-  const by = (ts.isVariableDeclaration(up) || ts.isPropertyAssignment(up) || ts.isPropertyDeclaration(up)) && up.name;
-  return by ? { name: by.getText(), at: by } : { name, at: n };
-}
-
 /** One of the function's own places that a call fills. `nth`: which argument it is, or `this`. */
 interface Taken { place: Place; q: number; ty: number; nth: number | "this"; may: boolean }
 
 /** For each function of the program, in the order of the text. (Of a program that has an answer.) */
 export function premises(r: Result, kernel = ask): Premise[] {
   const { lowered: l, proof } = r, { cert } = proof, { fns } = l.program;
-  const text = new Map<number, ts.Node>([...l.fnOf].map(([n, f]) => [f, n])), verdicts = new Map(r.goals.map((g) => [g.id, g.verdict]));
-  const slots = new Map<number, Map<number, number>>();
-  for (const [x, q, s] of cert.place) { let of = slots.get(x); if (!of) slots.set(x, (of = new Map())); of.set(q, s); }
-  const at = (x: number, q: number): readonly number[] => { const s = slots.get(x)?.get(q); return s === undefined ? [] : cert.sets[s]!; };
-  const entered = new Map<number, { x: number; n: number | null }[]>();      // by the context
-  for (const [x, n, , , , y] of cert.enter) { const all = entered.get(y); if (all) all.push({ x, n }); else entered.set(y, [{ x, n }]); }
-  const contexts = new Map<number, number[]>();
-  for (const [y, [f]] of cert.ctxs.entries()) if (y > 0) contexts.set(f, [...(contexts.get(f) ?? []), y]);
-  const outer = new Set(cert.outer.map(([, , y]) => y));
+  const e = new Entries(r), { contexts, entered, outer } = e, at = e.at.bind(e), verdicts = new Map(r.goals.map((g) => [g.id, g.verdict]));
 
   const asking = new Map<number, number[]>();                 // by the function
   l.places.forEach(({ home, goal, kind }, q) => { if (goal !== undefined && (kind === "parameter" || kind === "this")) { const all = asking.get(home); if (all) all.push(q); else asking.set(home, [q]); } });
@@ -104,7 +87,7 @@ export function premises(r: Result, kernel = ask): Premise[] {
   /** One way into the function: the instruction, and the place that it hands over for each parameter that is not proved to get
    *  what it asks for anyway (`undefined`: nothing, where that is allowed; "unknown": the instruction does not say). */
   interface Way { x: number; n: number | null; y: number; needs: { t: Taken; from: number | "nothing" | "unknown"; goal?: number }[] }
-  const found = [...text].sort(([, a], [, b]) => a.getStart(r.file) - b.getStart(r.file)).map(([f, node]) => {
+  const found = [...e.text].sort(([, a], [, b]) => a.getStart(r.file) - b.getStart(r.file)).map(([f, node]) => {
     const open = takes(f, node).filter((t) => verdicts.get(t.q) !== "proved" && verdicts.get(t.q) !== "unreached"), ways: Way[] = [];
     for (const y of contexts.get(f) ?? []) for (const { x, n } of outer.has(y) ? [{ x: 0, n: null }] : entered.get(y) ?? []) {
       const i = n === null ? undefined : fns[cert.ctxs[x]![0]]!.code[n]!, h = i && hands(i);
@@ -123,18 +106,7 @@ export function premises(r: Result, kernel = ask): Premise[] {
   if (!verdict.accepted) throw new Error("the kernel refuses the certificate that it has accepted");
 
   /** The call's place in the text; where the library makes it, those from which the program has come to that. */
-  const callers = (x: number, n: number | null): (ts.Node | undefined)[] => {
-    const out: ts.Node[] = [], seen = new Set<number>(), look = (x: number, n: number | null): void => {
-      if (n === null) return;
-      const f = cert.ctxs[x]![0];
-      if (!l.library.has(f)) { out.push(l.at[f]![n]!); return; }
-      if (seen.has(x)) return;
-      seen.add(x);
-      for (const e of entered.get(x) ?? []) look(e.x, e.n);
-    };
-    look(x, n);
-    return out.length ? [...new Set(out)] : [undefined];
-  };
+  const callers = (x: number, n: number | null): (ts.Node | undefined)[] => { const out = new Set([...e.from(x, n)].map((way) => e.node(way.at(-1)!))); return out.size ? [...out] : [undefined]; };
   const said = (t: Taken, from: number | "nothing" | "unknown", x: number, y: number, node: ts.Node | undefined): Handed[] => {
     if (from === "nothing") return [{ value: "undefined", nothing: true, route: [] }];
     const q = from === "unknown" ? t.q : from, here = new Set(from === "unknown" ? at(y, t.q) : at(x, from));

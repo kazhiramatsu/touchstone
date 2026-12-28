@@ -8,9 +8,10 @@
 // itself, in which for all its types so much comes together that there is no answer.)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { calls } from "../src/calls.ts";
 import { check, position, type GoalResult } from "../src/check.ts";
 import { premises } from "../src/premises.ts";
-import { asked, causes, report } from "../src/report.ts";
+import { asked, callsOf, causes, report } from "../src/report.ts";
 
 const root = process.argv[2];
 if (root === undefined) { console.error("node tests/large.ts DIR"); process.exit(2); }
@@ -37,7 +38,12 @@ const broken = new Map<string, number>();
 for (const f of others) for (const b of new Set(f.calls.flatMap((c) => c.breaks.map((b) => `${b.asks}: ${b.hands[0] ? `${b.hands[0].unclear ? "perhaps not " : ""}${b.hands[0].value}` : "?"}`)))) broken.set(b, (broken.get(b) ?? 0) + 1);
 for (const [t, n] of [...broken].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`${String(n).padStart(7)}  ${t.slice(0, 200)}`);
 for (const f of others.slice(0, 40)) console.log(`  ${f.name} ${f.at}: ${f.calls.filter((c) => c.keeps).length} of ${f.calls.length} calls`);
+const then = performance.now(), all = calls(r), length = JSON.stringify(callsOf(entry, r, all)).length, never = all.functions.filter((f) => !f.calls.length && !f.outside).length;
+console.log(`called from ${all.functions.reduce((n, f) => n + f.calls.length, 0)} places, ${all.functions.filter((f) => f.outside).length} functions perhaps from outside as well, ${never} never; at ${all.unknown.length} places something is called of which nothing is known  (${length} characters, ${Math.round((performance.now() - then) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB)`);
+for (const f of [...all.functions].sort((a, b) => b.calls.length - a.calls.length).slice(0, 12)) console.log(`${String(f.calls.length).padStart(7)}  ${f.name} ${position(f.named)}`);
 console.log(JSON.stringify({ ...counts, holds: kept("holds") }));
+// (two ways to ask the same)
+if (never !== kept("unreached")) { console.log(`${never} functions have no place that calls them, but ${kept("unreached")} are never called`); process.exit(1); }
 if (kept("holds") < (before.holds ?? 0) || counts.proved! < (before.proved ?? 0) || counts.open! > (before.open ?? Infinity)) {
   // (where to look: what most of the others are open because of)
   console.log("open because of:");

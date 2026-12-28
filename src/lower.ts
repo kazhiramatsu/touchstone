@@ -57,6 +57,13 @@ export interface Lowered {
   argumentsAt: ReadonlyMap<ts.Node, ts.Node>;
   /** The functions of the library's classes, which no text of the program is. */
   library: Set<number>;
+  /** The instructions by which an expression of the program calls something itself, with what is written there for the arguments; and
+   *  those by which it reads a property or stores something in one. What else runs a function is the library or the language. */
+  direct: ReadonlySet<Instr>;
+  /** Those that stand for what whoever calls the module does. (`--library`) */
+  byCallers: ReadonlySet<Instr>;
+  /** By which function of the library's an instruction is there. */
+  libraryBy: ReadonlyMap<Instr, string>;
   /** The place of `this` in a constructor that is given something else for it by the one above. */
   thisOf: ReadonlyMap<ts.Node, number>;
   /** The functions and the classes whose types leave open what they hold. */
@@ -597,7 +604,7 @@ export function canTestNonNull(e: ts.NonNullExpression): boolean {
   return true;
 }
 /** The expression in them. */
-const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
+export const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
 /** Split a regular expression literal `/source/flags` into its source and flags strings. */
 const literalRegexParts = (e: ts.RegularExpressionLiteral): [source: string, flags: string] => {
   const end = e.text.lastIndexOf("/");
@@ -607,6 +614,8 @@ const literalRegexParts = (e: ts.RegularExpressionLiteral): [source: string, fla
 const inParens = (e: ts.Expression): ts.Expression => { while (ts.isParenthesizedExpression(e)) e = e.expression; return e; };
 /** The names of what lists all the names that a thing has, and not those alone that are counted. */
 /** The array's methods that do nothing with what they are given but put it there, compare it, call it or hand it to what they call. */
+/** What an instruction may call something by, and what reads something or stores it. */
+const CALLS: ReadonlySet<string> = new Set(["call", "callm", "callSuper", "new", "super"]), ACCESSES: ReadonlySet<string> = new Set(["get", "getSuper", "index", "set", "setIndex", "update"]);
 const PASSING: ReadonlySet<string> = new Set(["push", "unshift", "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce", "reduceRight", "flatMap"]);
 /** And these, but for where they are to begin. */
 const COMPARING: ReadonlySet<string> = new Set(["includes", "indexOf", "lastIndexOf"]);
@@ -887,6 +896,18 @@ class Lowering {
   private buildingWild = false;
   /** True while emitting instructions from `src/library.ts` via `out().emit`. */
   private inLibEmit = false;
+  private readonly direct = new Set<Instr>();
+  private readonly byCallers = new Set<Instr>();
+  private readonly libraryBy = new Map<Instr, string>();
+  /** Is it being written what an expression of the program calls itself? */
+  private calling = false;
+  /** Which of the library's functions is being written out? */
+  private writtenFor: string | undefined;
+  private emitCall(i: Instr, e: ts.Node): void { this.itself(true, () => this.emit(i, e)); }
+  private itself(so: boolean, write: () => void): void { const was = this.calling; this.calling = so; try { write(); } finally { this.calling = was; } }
+  private emitFor(i: Instr, name: string, e: ts.Node): void { this.inName(name, () => { this.emit(i, e); }); }
+  /** What `write` writes the library does in its function by that name. */
+  private inName<T>(name: string | undefined, write: () => T): T { const was = this.writtenFor; this.writtenFor = name; try { return write(); } finally { this.writtenFor = was; } }
   /** Library-emitted `call` instructions (e.g. `byItsSymbol`, `replaces`, `ownly`, `serialized`). */
   private readonly libCallInstrs = new Set<Instr>();
   /** `assume` instructions emitted by `instead()` for constructor-returned objects. */
@@ -1250,7 +1271,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2583,7 +2604,7 @@ class Lowering {
   private readonly followed = new Proxies({
     names: this.proxied,
     // (a trap is called only where there is one, as what the library writes)
-    emit: (i, n) => { const written = this.inLibEmit; this.inLibEmit = true; try { this.besideAll(() => this.emitted(i, n)); } finally { this.inLibEmit = written; } },
+    emit: (i, n) => { const written = this.inLibEmit; this.inLibEmit = true; try { this.itself(false, () => { this.besideAll(() => this.emitted(i, n)); }); } finally { this.inLibEmit = written; } },
     temp: (n) => this.temp(n), shape: (keys) => this.shapeOf(keys), lost: () => this.lostAt ??= this.place("", "value", this.file, undefined, 0), reads: (k) => { const f = this.readsOfProxies(k); this.asksProxies.add(f); return f; }, within: () => this.fn,
   });
   private lostAt: number | undefined;
@@ -2741,6 +2762,9 @@ class Lowering {
     this.at[this.fn]!.push(node);
     if (i[0] === "delete") this.lessens(i[1], node);
     if (this.inLibEmit && !this.everywhere.size && s[0] === "call") this.libCallInstrs.add(s);
+    if (this.entering) this.byCallers.add(s);
+    else if (CALLS.has(s[0]) ? this.calling : !this.inLibEmit && ACCESSES.has(s[0])) this.direct.add(s);
+    else if (this.writtenFor !== undefined && CALLS.has(s[0])) this.libraryBy.set(s, this.writtenFor);
   }
   private commonAt(k: string): Common {
     let all = this.commons.get(k);
@@ -2769,7 +2793,8 @@ class Lowering {
     const found = (k: string, d: number, self: number, by: number): void => {
       const { value, getter } = this.commonAt(k);
       there(value, by, d);
-      say(["call", d, there(getter, by), self, []]);
+      const runs = there(getter, by);
+      this.itself(false, () => { say(["call", d, runs, self, []]); });
     };
     /** Not what has a method or an accessor of its class there. (A primitive has not, but `in` throws for it.) */
     const without = (o: number, k: string): number => { const d = test(o, ["has", k], false); return test(o, ["typeof", "object"], false, d); };
@@ -3000,7 +3025,7 @@ class Lowering {
     this.libraryPlaces.set(name, q);
     this.libraryPlaceNames.set(q, name);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
-    const write = (what: string, [params, body, rest]: LibraryFunction): number => this.libraryCode(`${name}.${what}`, params, rest === true, (o, fn) => body(o, fn.self, fn.params, fn.ret, fn.rest ?? undefined));
+    const write = (what: string, [params, body, rest]: LibraryFunction): number => this.libraryCode(`${name}.${what}`, params, rest === true, (o, fn) => { this.inName(hidden ? undefined : what === "constructor" ? name : `${name}.prototype.${what}`, () => { body(o, fn.self, fn.params, fn.ret, fn.rest ?? undefined); }); });
     if (fields) cls.init = write("(fields)", fields);
     if (ctor) cls.ctor = write("constructor", ctor);
     for (const [k, f, s] of getters ?? []) cls.members.push([k, "accessor", write(k, f), s ? write(`set ${k}`, s) : null]);
@@ -3231,8 +3256,7 @@ class Lowering {
     if (!entry && !call) return undefined;
     return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
       const [args, more] = this.oneByOne([[], fn.rest!], this.file, entry && path.startsWith("Array.") ? alike.get(path.slice(path.lastIndexOf(".") + 1)) : undefined);
-      if (entry) entry.method(into, fn.self, args, fn.ret);
-      else if (!call!(into, args, fn.ret, [], more)) into.emit(["norule", `this use of ${path}`]);
+      if (!this.inName(entry?.name ?? path, () => (entry ? (entry.method(into, fn.self, args, fn.ret), true) : call!(into, args, fn.ret, [], more)))) into.emit(["norule", `this use of ${path}`]);
     }, DOING_MORE.has(path) ? "nothing" : "library")]);
   }
   private isValue(path: string | undefined): boolean { return path !== undefined && (libraryConstants.has(path) || borrowed.has(path) || nodeConstants.has(path) || isVariable(path)); }
@@ -8711,17 +8735,18 @@ class Lowering {
             if (lib === "Proxy") { const of = c.arguments?.[0] && this.typeOf(c.arguments[0]).getSymbol(), stands = of && this.classIds.get(key(of)); if (stands !== undefined) this.stoodFor.add(stands); this.followed.make(e, d, args[0]!, args[1]!, this.namesOfProxy(this.typeOf(c), this.checker.getContextualType(c), c.arguments?.[0] && this.typeOf(c.arguments[0]))); return d; }
             this.unfollowed(e, args, more);
           }
-          if (f) { f(this.out(e), args, d, this.saidOf(c), more); return d; }
+          if (f) { this.inName(lib, () => { f(this.out(e), args, d, this.saidOf(c), more); }); return d; }
           // (whatever it is, `new` gives an object)
           const u = this.temp(e), some = this.temp(e);
-          if (its) its(this.out(e), args, u, this.saidOf(c), more); else this.asUnwritten(lib, args, u, e, `new ${lib}`);
+          if (its) this.inName(lib, () => { its(this.out(e), args, u, this.saidOf(c), more); }); else this.asUnwritten(lib, args, u, e, `new ${lib}`);
           for (const t of ["object", "function"]) this.emit(["assume", some, u, ["typeof", t], true], e);
           this.emit(["assume", d, some, ["has", "toString"], true], e);
           return d;
         }
         const f = this.expr(c.expression);
         const d = this.temp(e);
-        construct(this.out(e, true), d, f, this.given(c));
+        const args = this.given(c);
+        this.itself(true, () => { construct(this.out(e, true), d, f, args); });
         this.instead(d, f, e);
         return d;
       }
@@ -9744,14 +9769,15 @@ class Lowering {
       more = rest;
     }
     const receiver = self ?? this.undef(e), c = bare(ts.isTaggedTemplateExpression(e) ? e.tag : e.expression);
-    const takes = this.takes(this.libraryPath(c) === "Reflect.apply" ? argumentsOf(e)[0]! : ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c) ? c.expression : c);
+    const lib = this.libraryPath(c), takes = this.takes(lib === "Reflect.apply" ? argumentsOf(e)[0]! : ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c) ? c.expression : c);
     if (k === "apply") {
       const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
-      if (from === undefined) this.emit(["call", d, f, receiver, []], e);
+      if (from === undefined) this.emitFor(["call", d, f, receiver, []], lib === "Reflect.apply" ? lib : "Function.prototype.apply", e);
       else {
-        this.emit(["call", d, f, receiver, ...this.appliedTo(takes, from, e)], e);
+        const given = this.appliedTo(takes, from, e);
+        this.emitFor(["call", d, f, receiver, ...given], lib === "Reflect.apply" ? lib : "Function.prototype.apply", e);
       }
-    } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
+    } else if (k === "call") this.emitFor(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], "Function.prototype.call", e);
     else {
       // (the new function gets its length and its name from this one, which may have accessors there)
       for (const own of ["length", "name"]) if (this.accessors.has(own)) this.emit(["get", this.temp(e), f, own], e);
@@ -9766,7 +9792,8 @@ class Lowering {
         // (`new` of it is `new` of what it was made of, without the receiver)
         const given: Args = [[...args, ...fn.params], fn.rest!], called = o.temp(), anew = o.temp();
         o.emit(["assume", called, fn.self, ["born", ANEW], false]);
-        o.emit(["call", fn.ret, where(o, f, called), receiver, ...given]);
+        const its = where(o, f, called);
+        this.inName("Function.prototype.bind", () => { o.emit(["call", fn.ret, its, receiver, ...given]); });
         o.emit(["assume", anew, fn.self, ["born", ANEW], true]);
         let of = where(o, f, anew);
         // (for code from outside a function of the library's makes nothing that anyone here would see, or throws)
@@ -9802,7 +9829,7 @@ class Lowering {
     if (UNLIKE.test(path)) return this.refuse(e, what);
     if (FILLING.test(path)) this.fills = true;
     this.unfollowed(e, args);
-    unwritten(this.out(e), path, args, d);
+    this.inName(path, () => { unwritten(this.out(e), path, args, d); });
     this.lent.push({ fn: this.fn, node: e, args, asked: false });
     return d;
   }
@@ -9861,7 +9888,7 @@ class Lowering {
       for (const c of all) {
         const above = this.classes[c]!.parent, of = above === null && !this.aboveIs.has(c) || all.length === 1 ? self : this.temp(e);
         if (of !== self) this.emit(["assume", of, self, ["inst", this.classPlace(c, e)], true], e);
-        if (above !== null) this.emit(["super", of, above, ...args], e);
+        if (above !== null) this.emitCall(["super", of, above, ...args], e);
         else if (this.aboveIs.has(c)) this.superFunction(c, of, args, e);
       }
       return this.self;                          // (the value of `super(...)` is `this`)
@@ -9894,7 +9921,7 @@ class Lowering {
       if (lib === "Reflect.deleteProperty") push(this.deletes, this.fn, { node: e, name: more === undefined ? keys[1] : undefined });
       if (lib === "Object.create") this.makers.set(e, "obj");
       if (lib === "Object.getOwnPropertyDescriptors" && args[0] !== undefined) this.describedAt.set(e, args[0]);
-      const ok = this.follows && this.givenProxies(lib!, e, args, more, d, keys) || known(this.out(e), args, d, this.saidOf(e), more, keys);
+      const ok = this.inName(lib!, () => this.follows && this.givenProxies(lib!, e, args, more, d, keys) || known(this.out(e), args, d, this.saidOf(e), more, keys));
       if (ok && ts.isOptionalChain(e)) this.emit(["undef", d], e);
       return ok ? d : this.asUnwritten(lib!, args, d, e, `this use of ${lib}`);
     }
@@ -9940,14 +9967,14 @@ class Lowering {
         // (what all objects have from the library asks `this`)
         const top = (k: string): boolean => { const all = borrowed.get(`Object.prototype.${k}`); if (all) { const each = this.oneByOne(args, e)[0]; this.unfollowed(e, [this.self, ...each]); all.method(this.out(e), this.self, each, d); } return all !== undefined; };
         if (f !== undefined) {
-          this.emit(["call", d, f, this.self, ...args], e);
+          this.emitCall(["call", d, f, this.self, ...args], e);
           if (k === undefined && !above?.fixed && above?.parent === null) LOOKING.forEach(top);
         } else {
           const { up, theirs } = this.overHome(above!, e);
-          this.emit(["callSuper", d, this.self, up, k!, ...args], e);
-          if (this.everywhere.has(k!)) this.emit(["callSuper", d, this.self, this.nullVal(e), k!, ...args], e);
+          this.emitCall(["callSuper", d, this.self, up, k!, ...args], e);
+          if (this.everywhere.has(k!)) this.emitCall(["callSuper", d, this.self, this.nullVal(e), k!, ...args], e);
           // (what none of them has would throw)
-          if (theirs !== undefined && !top(k!) && objectMembers.has(k!)) this.emit(["callSuper", d, this.self, theirs, k!, ...args], e);
+          if (theirs !== undefined && !top(k!) && objectMembers.has(k!)) this.emitCall(["callSuper", d, this.self, theirs, k!, ...args], e);
         }
         if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
         return d;
@@ -9983,14 +10010,14 @@ class Lowering {
         }
         this.emit(["copy", d, where(this.out(e), this.withReceiver(k, f, args, e), f)], e);
         this.emit(["own", own, its, k], of);
-        this.emit(["call", d, own, its, ...args], e);
+        this.emitCall(["call", d, own, its, ...args], e);
       }
       if (alias !== undefined && k !== undefined) {
         const path = `${alias}.${k}`, method = libraryCalls.get(path);
         if (method) {
           const [each, rest] = this.oneByOne(args, e);
           this.unfollowed(e, each, rest);
-          return method(this.out(e), each, d, this.saidOf(e), rest) ? d : this.asUnwritten(path, each, d, e, `this use of ${path}`);
+          return this.inName(path, () => method(this.out(e), each, d, this.saidOf(e), rest)) ? d : this.asUnwritten(path, each, d, e, `this use of ${path}`);
         }
       }
       // (a pattern made here has never been in the hands of the program)
@@ -10032,13 +10059,14 @@ class Lowering {
         }
         const each = this.oneByOne(args, e, 0)[0].map(there);
         this.unfollowed(e, each);
-        theirs(this.out(e), a, each, r);
+        this.inName(`Array.prototype.${k}`, () => { theirs(this.out(e), a, each, r); });
         this.emit(["copy", d, there(r)], e);
         this.emit(["assume", other, from, ["arr"], false], e);
         this.emit(["assume", own, o, ["made", "outside"], false], e);
         this.emit(["copy", own, other], e);
         o = own;
       }
+      const KINDS = new Map([["string", "String"], ["number", "Number"], ["numbers", "TypedArray"]]);
       const kinds: [Test, ArrayCall | undefined][] = [[["made", "outside"], outside], [["typeof", "string"], written(stringCalls)], [["typeof", "number"], written(numericCalls)], [["arr"], written(arrayCalls)], [["made", "numbers"], written(numberCalls)]];
       for (const [test, method] of kinds) {
         // (something from outside may be an array and may be a string. If it is not asked here it is not asked as one of
@@ -10048,7 +10076,7 @@ class Lowering {
         // (where there is none nothing of it happens)
         const there = (q: number): number => where(this.out(e), q, a);
         this.emit(["assume", a, o, test, true], e);
-        if (method) {
+        if (method) this.inName(test[1] === "outside" ? undefined : `${KINDS.get(test[1] as string) ?? "Array"}.prototype.${k}`, () => {
           const each = this.oneByOne(args, e, 0)[0], by = argumentsOf(e)[0];
           this.unfollowed(e, test[0] === "arr" && (PASSING.has(k!) || (COMPARING.has(k!) && each.length === 1)) ? [a] : [a, ...each.map(there)]);
           const freshArg = test[0] === "typeof" && test[1] === "string" && by && !ts.isSpreadElement(by) ? this.freshPatternInfo(by) : undefined;
@@ -10073,7 +10101,7 @@ class Lowering {
           // (its result apart: what the library makes for the method it goes on writing to)
           if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);
           this.emit(["copy", d, there(r)], e);
-        } else this.emit(["callm", d, this.givenHere(e, d, a, k!, args), k!, ...args], e);
+        }); else { const at = this.givenHere(e, d, a, k!, args); this.emitCall(["callm", d, at, k!, ...args], e); }
         this.emit(["assume", rest, o, test, false], e);
         o = rest;
       }
@@ -10083,7 +10111,7 @@ class Lowering {
       const signed = this.signedHere(e, args)?.declaration;
       if (k !== undefined && (this.accessors.has(k) || (signed && !ts.isMethodSignature(signed) && !ts.isMethodDeclaration(signed)))) { f = this.temp(of); this.emit(["get", f, o, k], of); }
       if (f === undefined) o = this.givenHere(e, d, o, k!, args); else f = this.givenHere(e, d, f, undefined, args);
-      this.emit(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);
+      this.emitCall(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);
       if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
       return d;
     }
@@ -10094,7 +10122,8 @@ class Lowering {
     const f = space ? this.ofSpace(c as ts.Identifier, all, space) : this.expr(c);
     const args = this.given(e);
     const d = this.temp(e);
-    this.emit(["call", d, this.givenHere(e, d, f, undefined, args), self, ...args], e);
+    const called = this.givenHere(e, d, f, undefined, args);
+    this.emitCall(["call", d, called, self, ...args], e);
     if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
     return d;
   }
@@ -10750,7 +10779,7 @@ class Lowering {
    *  that is what the class makes. */
   private superFunction(c: number, self: number, args: Args, e: ts.Node): void {
     const r = this.temp(e), o = this.temp(e);
-    this.emit(["call", r, this.aboveIs.get(c)!, self, ...args], e);
+    this.emitCall(["call", r, this.aboveIs.get(c)!, self, ...args], e);
     if (this.belowUnread.has(c)) return;                    // (which gives back the instance)
     for (const t of ["object", "function"]) this.emit(["assume", o, r, ["typeof", t], true], e);
     this.emit(["define", this.classPlace(c, e), RETURNS, o], e);

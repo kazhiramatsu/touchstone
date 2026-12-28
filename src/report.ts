@@ -2,6 +2,7 @@
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 import { formatTy, SYMBOLS } from "./ir.ts";
+import { Files, type Calls, type Reached } from "./calls.ts";
 import type { Breach, Premise } from "./premises.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", nonnull: "the assertion", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in", left: "what is left behind by" };
@@ -92,6 +93,26 @@ export function premisesReport(name: string, r: Result, all: readonly Premise[])
   if (r.lowered.promised) out.push("", kept(r.lowered));
   return named(r, out.join("\n"));
 }
+/** The functions of a program, each with the places from which it can be called. */
+export function callsReport(name: string, r: Result, { functions: all, unknown }: Calls): string {
+  const count = all.reduce((n, c) => n + c.calls.length, 0), never = all.filter((c) => !c.calls.length && !c.outside);
+  const as = (c: Reached): string => (c.how !== "library" ? HOW[c.how] : `called by ${c.by === undefined ? "the library or the language" : `\`${c.by}\``}${c.arguments?.length ? `, as ${c.arguments.map((a) => `argument ${a + 1}`).join(" or ")}` : ""}`);
+  const out = [`${name}: ${all.length} ${all.length === 1 ? "function" : "functions"}, called from ${count} ${count === 1 ? "place" : "places"}${never.length ? `, ${never.length} never called` : ""}`];
+  for (const c of all) if (!never.includes(c)) out.push("", `  \`${c.name}\` ${position(c.named)}`, ...c.calls.map((x) => `      ${position(x.at)}  ${as(x)}`), ...(c.outside ? ["      and code from outside may call it"] : []));
+  if (never.length) out.push("", `  never called: ${never.map((c) => `\`${c.name}\` ${position(c.named)}`).join(", ")}`);
+  if (unknown.length) out.push("", "  something is called of which nothing is known, whatever else is:", ...unknown.map((x) => `      ${position(x.at)}  ${as(x)}`));
+  if (r.lowered.promised) out.push("", kept(r.lowered));
+  return named(r, out.join("\n"));
+}
+const HOW: Record<Exclude<Reached["how"], "library">, string> = { call: "called", new: "called by `new`", super: "called by `super`", get: "read", set: "stored in" };
+/** The same for another tool. Where it cannot tell all of them there is no list, which is something else than an empty one. */
+export function callsOf(path: string, r: Result, all: Calls | null): object {
+  const at = new Files(r), { gaps, fault } = json(path, r) as { gaps: unknown; fault: unknown }, call = ({ at: n, how, by, receiver, arguments: as }: Reached): object => ({ at: at.span(n), how, ...(how === "library" && { by: by ?? null, receiver: receiver ? at.span(receiver) : null, arguments: as ?? [] }) });
+  return { ...(JSON.parse(named(r, JSON.stringify({ format: CALLS, file: path, status: all ? "complete" : "cannot tell", library: r.lowered.promised, files: at.list(),
+    functions: all && all.functions.map((c) => ({ name: c.name, at: at.span(c.node), named: at.span(c.named), outside: c.outside, calls: c.calls.map(call) })), unknown: all && all.unknown.map(call) }))) as object), fault, gaps };
+}
+/** (With another number where what a reader of an earlier one goes by is no longer so.) */
+export const CALLS = "touchstone calls 1";
 export function premisesOf(path: string, r: Result, all: readonly Premise[]): object {
   const { gaps, fault } = json(path, r) as { gaps: unknown; fault: unknown };
   return { ...(JSON.parse(named(r, JSON.stringify({ file: path, status: r.status === "cannot tell" ? r.status : all.some((p) => p.verdict === "open") ? "open" : "holds", functions: all }))) as object), fault, gaps };

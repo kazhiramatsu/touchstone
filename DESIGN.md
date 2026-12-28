@@ -758,6 +758,22 @@ arithmetic had given "a number" beside it whatever stood there, and a bigint and
 (`--library`): what `xs.map(f)` calls `f` with is what stands in `xs`, by its type, and what it gives is a new array. Before, it was
 anything. So it is assumed that whoever calls hands over no array with a `map` of its own that does something else.
 
+**From where a function is called** is the other half of what such a verifier has to know (`calls`, `src/calls.ts`, 2026-12-29): a contract that asks for more
+than a type says has to be shown at every place that calls the function, and TypeScript finds only those that name it.
+
+- **That the list is whole is the kernel's word**: every call in every run enters a context as `enter` or `outer` says. A function without a place and without
+  "outside" is never called. Where there is no answer there is no list, which is something else than an empty one (`null`).
+- **How it is called there the lowering says** (`direct`, `libraryBy`): by the expression itself, with what is written there for the arguments, or by the
+  library, and then by which of its functions and as which argument of those that are written there. What it does not know it leaves out.
+- **What the library calls it may call later**, and the place is the one that has handed the function over: a listener, what `then` gets, a trap. What
+  makes a text or a number of an object has no place, and counts as code from outside, as whatever a function meets where nobody follows it does.
+- **Where something is called of which nothing is known** (`unknown`) the prover says, which has to hand over what is given there to code from outside, or
+  the kernel refuses its certificate. At any other place nothing is called but the functions that have it in their lists, and the library's.
+- **The place in bytes** is counted in the file as it stands on the disk, with the mark that it may begin with, and the file's digest says which that was.
+
+`tests/called.ts` holds it to V8: every function tells from the stack who has called it, and that place has to be in the list as what it is, under
+the name that V8 has for the library's function.
+
 ## What goes wrong first
 
 `--first` answers for the program that Node runs, up to a point (2026-12-28). A program of others has a few values that are not
@@ -2189,6 +2205,7 @@ less precise shows there.
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
+| `tests/called.ts` | (the programs of the tests) | from where V8's stack says that each function was called, against `calls` |
 | `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it |
 
 `tests/callers.ts` (2026-12-28) takes programs that are there already: the fixtures that are judged as libraries, or any files that are named. It

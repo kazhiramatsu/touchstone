@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { declared, joinOf } from "../src/bundle.ts";
 import { checkSource, load, position } from "../src/check.ts";
-import { nameOf, premises, type Premise } from "../src/premises.ts";
+import { nameOf } from "../src/calls.ts";
+import { premises, type Premise } from "../src/premises.ts";
 import { NUMBERS } from "../src/library.ts";
 
 /** A type as the run knows it, by its number in the table. (`own`: it has members that only its class can give it. `any`: the function is one

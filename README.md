@@ -57,6 +57,34 @@ $ node src/cli.ts premises tests/commands/premises/entry.ts
 With `--library` the exported functions are also called by somebody who keeps to their types, for a module that has no program around
 it. `--json` gives the same to another tool.
 
+A contract may ask for more than a type can say, as that a divisor is not 0. Then it has to be shown at every place that calls the function.
+`calls` lists them, by whatever name or callback the function is reached there:
+
+```
+$ node src/cli.ts calls tests/commands/calls/entry.ts
+  `twice` under.ts:2:14
+      entry.ts:6:16  called
+      entry.ts:6:29  called by `Array.prototype.map`, as argument 1
+      entry.ts:6:48  called by `Function.prototype.call`
+```
+
+What stands there as called, called by `new` or by `super`, gets the arguments that are written there. What the library or the language calls gets what these
+hand over, there or from then on (a listener, a trap). "Code from outside may call it" is said where a function has gone where nobody
+follows it, and of what makes a text or a number of an object. Where something is called of which nothing is known, that is said as well:
+at any other place nothing is called but what is listed for it, and the library.
+
+`--json` gives a list with one entry for each file that was asked for:
+
+| | |
+|---|---|
+| `format` | `touchstone calls 1`, with another number when what a reader goes by has changed |
+| `status` | `complete`, or `cannot tell`: then `functions` and `unknown` are `null`, and `fault` and `gaps` say why. An empty list says that there are none |
+| `library` | whether `--library` was asked for |
+| `files` | the modules of the program: `file`, seen from the first one's folder, and the `bytes` and the `sha256` of what stands on the disk |
+| `functions` | of each its `name`; where it stands (`at`, without an `export` before it) and where its name does (`named`, the place by which `premises` calls it); whether code from `outside` may call it; and its `calls` |
+| `calls`, `unknown` | the place (`at`), and `how` it is called there: by the expression itself (`call`, `new`, `super`, and `get` and `set` for accessors), or by the `library`. Then `by` is the function of the library's, `receiver` what that is a method of, and `arguments` as which of the arguments written there the function can stand, from 0; `by` and `receiver` are `null` where there is none or it is not known |
+| a place | `file`, and its bytes in UTF-8 from `start`, the first in the file being 0, up to but not including `end`; `line` and `column` count from 1, as an editor does |
+
 ## What it answers
 
 | | |

@@ -49,6 +49,8 @@ export interface Held { value: AVal; id: number; origin: Origin }
 
 export interface Proof {
   cert: Cert;
+  /** Where something from outside is called: context and instruction. (The kernel sees to it that what is handed over there has gone out.) */
+  callsOut: readonly (readonly [x: number, n: number])[];
   /** Is it all that there is? Not where there was no room for that. */
   finished: boolean;
   /** Which of the ways to tell calls apart has come to an end: the later ones tell less apart. */
@@ -205,6 +207,8 @@ class Prover {
   private readonly enters = new Keyed(ENTER, ENTERED);
   /** The context in which code from outside runs a function, by that and the context that it was made in. */
   private readonly outers = new Map<number, number>();
+  /** The instructions, with their contexts, by which something is called that comes from outside. */
+  private readonly callsOut = new Set<number>();
   /** Of a holder behind a test of what made a value the one in front of it. */
   private readonly sieved = new Map<Holder, Holder>();
   /** What a call does but for its `this`, for a context that code from outside runs: a step by itself, once for each of the
@@ -790,7 +794,7 @@ class Prover {
         return known.get(root)!;
       };
     };
-    return { cert, finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.indexOf(h, v); return i < 0 ? undefined : this.cameBy(this.arrivedAs(h, i)); },
+    return { cert, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const i = this.values.indexOf(h, v); return i < 0 ? undefined : this.cameBy(this.arrivedAs(h, i)); },
       runs: (f) => called.has(f), isOne, satisfies, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
@@ -1384,6 +1388,7 @@ class Prover {
    *  functions may be `Object.defineProperty`.) */
   private handed(g: AVal, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, retTid?: number, to = this.t.callTo(g)): void {
     if (g[0] === "shared") { this.gap("calling one of the library's own things"); return; }
+    this.callsOut.add(this.x * APIECE + this.n);
     const at = (i: number): Holder => this.in(0, this.t.takesAt(to, i));
     if (!foreign(this.vals[self]!)) this.put(at(0), self, from);
     fixed.forEach((a, i) => this.goes(this.to(a), at(i + 1)));
