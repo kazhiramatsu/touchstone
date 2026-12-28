@@ -2659,7 +2659,7 @@
  "what a caller hands over is never the program's own": "rules/theirs_may_be_ours.ts",
  "what a caller hands over is read by name though it was listed": "rules/names_listed_of_what_callers_hand_over.ts",
  "what a caller hands over is said to be the program's own where its type tells of the name": "rules/theirs_may_be_ours.ts",
- "what a caller hands over runs something when its names are listed": "rules/names_listed_of_what_callers_hand_over.ts",
+ "what a caller hands over runs something when its names are listed": "rules/names_listed_beside_code_that_nobody_knows.ts",
  "what a caller hands over that is no promise is lost where it is waited for": "rules/what_a_caller_goes_through.ts",
  "what a caller has got hold of never comes back": "rules/what_a_caller_hands_back.ts",
  "what a caller has under a name of its own is not asked for": "rules/functions_that_callers_get_by_name.ts",
