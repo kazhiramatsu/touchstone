@@ -2252,6 +2252,8 @@ class Lowering {
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
       if (ts.isRegularExpressionLiteral(n)) this.libraryNames.add("RegExp");
+      // (what a view stands on has a class that nobody has to name)
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "buffer") this.libraryNames.add("ArrayBuffer");
       if (ts.isIdentifier(n)) {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)

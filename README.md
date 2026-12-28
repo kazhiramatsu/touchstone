@@ -97,7 +97,7 @@ at any other place nothing is called but what is listed for it, and the library.
 
 Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an arbitrary index is within an array is a
 question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and
-pairs from `Map` and `Object.entries`), bounds-checked reads under `0 <= i < xs.length` (including cached lengths, length equalities,
+pairs from `Map` and `Object.entries`), bounds-checked reads of arrays and strings under `0 <= i < xs.length` (including cached lengths, length equalities,
 interprocedural non-negative integer helpers, and loop-exiting mutations when nothing shrinks the array in between), and in-bounds writes under `0 <= i <= xs.length` (including `xs[0] = v`,
 `xs[xs.length] = v`, and `xs[xs.length - k] = v`, which leave a dense array hole-free when nothing shrinks it before the store), while unchecked `xs[i]` stays open unless a test stands before it. (With `--library` the same holds of the arrays that callers hand over, and
 a place where the module leaves a hole in one, as `xs.length = 5` may, is open.) The calls of a function are told apart (what one is given does not mix

@@ -2351,6 +2351,7 @@
  "the certificate finds nothing under the other names of a caller's thing": "rules/assigned_into_what_a_caller_holds.ts",
  "the certificate finds nothing under the other names of an instance": "rules/assigned_but_for_these_names.ts",
  "the certificate says of what is deleted from a class that it is found below": "rules/statics_from_the_beginning.ts",
+ "the class of what a view stands on is one that has to be named": "rules/a_clone_of_a_buffer.ts",
  "the class whose instance it is to be does not go to a constructor from outside": "rules/constructed_by_a_class_from_outside.ts",
  "the condition of a loop is always about what counts": "rules/grows_through_an_enum.ts",
  "the constructor of a class does not know what is above the others of it": "rules/extends_one_of_several.ts",

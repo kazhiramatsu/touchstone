@@ -3301,6 +3301,7 @@ MUTANTS = [
     ('how long a text is goes by how long an array is', L, 'if (r.key !== bound.arr.key) one = false; });', '; });'),
     ('a text has no character at an index that was asked for', P, 'case "char": if (!i[4]) this.put(d, this.flat[0]!);', 'case "char": this.put(d, this.flat[0]!);'),
     ('a text has a character at every index', P, 'case "char": if (!i[4]) this.put(d, this.flat[0]!);', 'case "char": '),
+    ('the class of what a view stands on is one that has to be named', L, ' && n.text === "buffer") this.libraryNames.add("ArrayBuffer");', ' && n.text === "buffers") this.libraryNames.add("ArrayBuffer");'),
 ]
 
 
