@@ -1,7 +1,8 @@
 // What a way through a test has not run is not taken for something that it may have changed, where another way that knows more has run it.
 export {};
 class A { kind = "a"; }
-const c = (): boolean => Math.random() < 0.5, a = (): A => new A();
+let n = 0;
+const c = (): boolean => ++n % 2 === 0, a = (): A => new A();
 function f(x: any): void {
   let y: any = a();
   const g = (): void => { y = y === undefined ? y : a(); };

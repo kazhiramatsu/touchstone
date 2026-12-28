@@ -1,4 +1,4 @@
-// open: 7:37, 8:1, 8:14
+// open: 8:1, 8:14
 class N { constructor(readonly kind: number, public init: N | undefined) {} }
 const all = [new N(1, undefined), new N(2, undefined)], text = "abc";
 function clear(): void { for (const n of all) n.init = undefined; }
