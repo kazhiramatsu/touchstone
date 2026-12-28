@@ -1,4 +1,4 @@
-// open: 9:7, 9:42, 9:90, 9:99, 13:7, 13:52, 17:7, 17:37, 17:93, 17:102, 20:7, 20:109, 22:7, 22:58, 24:7, 24:56, 26:7, 26:55, 31:7, 31:48, 34:37, 34:42, 34:88, 35:7, 35:54
+// open: 9:7, 9:42, 9:90, 9:99, 13:7, 13:52, 17:7, 17:37, 17:93, 17:102, 20:7, 20:109, 22:7, 22:58, 24:7, 24:56, 26:7, 26:55, 31:7, 31:48, 35:7, 35:54
 // A function that chooses by what it is given which class it makes gives each call only what that can be.
 enum Kind { Leaf, Pair, List, Other = 8 }
 class Tree { kind: Kind; constructor(kind: Kind) { this.kind = kind; } }

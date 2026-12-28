@@ -1,8 +1,8 @@
-// open: 7:38, 8:40, 9:38, 12:37, 13:70, 14:73, 15:96, 18:82, 19:37, 20:79, 20:136, 22:79, 24:86, 25:66, 25:100
+// open: 7:38, 8:40, 9:38, 19:37, 20:79, 20:136, 22:79, 25:66, 25:100
 // What `typeof` says of a variable, whichever way it comes out. (The rules do not tell undefined from null.)
 class A { a: string = "a"; }
 class B { b: string = "b"; }
-const fn = (): number => 1, all: any[] = [new A(), 1, "s", true, 10n, undefined, null, fn, B], some = (x: any, b: boolean): any => (b ? x : "s");
+const fn = (): number => 1, all: any[] = [new A(), 1, "s", true, 10n, undefined, null, fn, B], some = (x: any, b: boolean): any => [x, "s"][b ? 0 : 1];
 for (const x of all) {
   if (typeof x !== "object") { const y: A = x; void y; }                           // all but the A and null
   if (typeof x === "function") { const y: A = x; void y; }                         // the class and the function

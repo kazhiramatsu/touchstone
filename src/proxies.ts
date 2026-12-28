@@ -149,6 +149,14 @@ export class Proxies {
     }
     return i;
   }
+  /** For each of the names that a trap is most often told: what of o has something under it, and what has not. */
+  named(n: ts.Node, o: number): { text: number; has: number; lacks: number }[] {
+    return this.host.names.size > NAMES ? [] : [...this.host.names].map((k) => {
+      const text = this.host.temp(n);
+      this.host.emit(["const", text, "str", k], n);
+      return { text, has: this.test(n, o, ["has", k], true), lacks: this.test(n, o, ["has", k], false) };
+    });
+  }
   /** The getters, or the setters, that something finds there. (What whoever calls a library hands over has none: that is taken for granted.) */
   private accessors(n: ts.Node, t: number, k: Key, get: boolean): number {
     const f = this.host.temp(n);

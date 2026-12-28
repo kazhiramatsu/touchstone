@@ -1827,7 +1827,7 @@ MUTANTS = [
     ('emitFallthrough ignores missing else branch on if', L, '        if (a === null || !s.elseStatement) return null;', '        if (a === null) return null;\n        if (!s.elseStatement) return a;'),
     ('emitFallthrough ignores else branch falling through', L, '        return b === null ? null : [...a, ...b];', '        return b === null ? a : [...a, ...b];'),
     ('emitFallthrough skips unmatched discriminant guard', L, '      this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', '      void rest;'),
-    ('returnsArrayParam does not split array-returning helper', L, ' || this.returnsArrayParam(d)) fns.set(f, "calls");', ') fns.set(f, "calls");'),
+    ('returnsArrayParam does not split array-returning helper', L, ' || this.returnsArrayParam(d) || (this.follows', ' || (this.follows'),
     # non-null assertions under --tested-casts
     ('non-null assertion tested without --tested-casts', L, 'if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (this.onlyClasses || !canTestNonNull(nn)) return s;'),
     ('non-null assertion tested under --classes', L, 'if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (!this.tested || !canTestNonNull(nn)) return s;'),
@@ -2827,6 +2827,20 @@ MUTANTS = [
     ('the search does not ask `in` for what was deleted', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isShrunk(v)) || (truth'),
     ('the search does not ask `in` for the elements of an array that is shorter now', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isDeleted(v, t[1])) || (truth'),
     ('an instance has the private names of every evaluation of its class', T, '!truth && (isPrivate(k) || this.read(v, k) !== "born")', '!truth && this.read(v, k) !== "born"'),
+    ('only what makes something chooses by what it is given', L, 'hasNew(f.body) || this.saysNothing(f as ts.FunctionLikeDeclaration)', 'hasNew(f.body)'),
+    ('a trap of a proxy says what it gives', L, ' || (this.follows && isTrap(d));', ';'),
+    ('what stands in front of the colon is there for every call', L, 'this.emit(["copy", d, this.guarded(r.val, c.whenTrue)], c.whenTrue);', 'this.emit(["copy", d, r.val], c.whenTrue);'),
+    ('what stands behind the colon is there for every call', L, 'this.emit(["copy", d, this.guarded(r.val, c.whenFalse)], c.whenFalse);', 'this.emit(["copy", d, r.val], c.whenFalse);'),
+    ('what stands behind `&&` is there for every call', L, 'this.emit(["copy", d, this.guarded(R.val, e.right)], e.right);\n        afterRight', 'this.emit(["copy", d, R.val], e.right);\n        afterRight'),
+    ('what is assigned in a branch is there for every call', L, 'value = () => this.guarded(given(), t);', 'value = given;'),
+    ('a branch in which something is only assigned is none that is chosen', L, ' || storesInside(n)))', ' ))'),
+    ('behind a `switch` that leaves in every case any of them may stand', L, 'ways.at(-1)!.has("")) this.refine(this.noneOf(s)', 'ways.at(-1)!.has("") && s.pos < 0) this.refine(this.noneOf(s)'),
+    ('behind a `switch` that somebody breaks out of stands none of the cases', L, '!ways.some((w) => w.has("break")) && !ways', '!ways'),
+    ('behind a `switch` whose last case goes on stands none of the cases', L, '&& !ways.at(-1)!.has("")) this.refine(this.noneOf(s)', ') this.refine(this.noneOf(s)'),
+    ('nothing is known of `k in o`', L, 'if (names && asked !== undefined) {', 'if (names && asked !== undefined && !names) {'),
+    ('`k in o` says the same whichever way it comes out', L, '{ test: ["there", truth ? has : lacks], truth: true }', '{ test: ["there", has], truth: true }'),
+    ('`k in o` knows of the names that nobody asks for as well', L, 'return new Map([[asked, [...out, names.map(({ text }) => ({ test: ["same", text], truth: false }))]]]);', 'return new Map([[asked, out]]);'),
+    ('a proxy that is cast has no names of its target', L, 'this.checker.getContextualType(c), c.arguments?.[0] && this.typeOf(c.arguments[0]))', 'this.checker.getContextualType(c))'),
 ]
 
 

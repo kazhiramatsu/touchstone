@@ -497,6 +497,8 @@ function exportedFrom(d: ts.Node): ts.ModuleDeclaration | undefined {
   const v = ts.isBindingElement(d) ? ts.walkUpBindingElementsAndPatterns(d) : d, s = ts.isVariableDeclaration(v) ? v.parent.parent : v;
   return s.parent && ts.isModuleBlock(s.parent) && modified(s, K.ExportKeyword) ? s.parent.parent : undefined;
 }
+/** Does it stand in an object literal under the name by which a proxy asks what is read of it? */
+const isTrap = (d: ts.Node): boolean => { const by = ts.isMethodDeclaration(d) ? d : ts.isPropertyAssignment(d.parent) && d.parent.initializer === d ? d.parent : undefined; return by !== undefined && ts.isObjectLiteralExpression(by.parent) && ts.isIdentifier(by.name) && by.name.text === "get"; };
 /** Does the code make an instance itself, and not only a function in it? */
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is it the pattern on the left of an assignment? */
@@ -699,6 +701,8 @@ function isReceived(e: ts.Expression): boolean {
 const extendedBy = (d: ts.ClassLikeDeclaration): ts.Expression | undefined => d.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
 /** Does it give a value back anywhere, as a constructor may? */
 const givesInside = (s: ts.Node): boolean => (ts.isReturnStatement(s) ? s.expression !== undefined : !isFunction(s) && !ts.isClassLike(s) && (ts.forEachChild(s, (c) => givesInside(c) || undefined) ?? false));
+/** Is something assigned in it? */
+const storesInside = (s: ts.Node): boolean => (ts.isBinaryExpression(s) && s.operatorToken.kind === K.EqualsToken) || (!isFunction(s) && (ts.forEachChild(s, (c) => storesInside(c) || undefined) ?? false));
 /** Can the statement leave the function before its end? */
 const leavesInside = (s: ts.Node): boolean => ts.isReturnStatement(s) || (!isFunction(s) && (ts.forEachChild(s, (c) => leavesInside(c) || undefined) ?? false));
 
@@ -1966,17 +1970,23 @@ class Lowering {
     for (const info of params.values()) if (info.returned && info.arrayUse) return true;
     return false;
   }
-  /** Where the types leave open what is given and what comes back: a type parameter, `any`, or several signatures. */
+  /** Do the types of the function leave open what is given and what comes back: a type parameter, `any`, or several signatures? (And what
+   *  a trap of a proxy gives is read under a name, of which each has a type of its own.) */
+  private saysNothing(d: ts.FunctionLikeDeclaration): boolean {
+    const s = this.checker.getSignatureFromDeclaration(d), open = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0;
+    return d.typeParameters !== undefined || (s !== undefined && (open(this.checker.getReturnTypeOfSignature(s)) || d.parameters.some((p) => open(this.typeOf(p))))) || (d.name !== undefined && (this.checker.getSymbolAtLocation(d.name)?.declarations?.length ?? 0) > 1) || this.returnsArrayParam(d) || (this.follows && isTrap(d));
+  }
+  /** Whose calls are told apart. */
   private leftOpen(): Apart {
-    const fns = new Map<number, "calls" | "object">(), classes = new Set<number>(), open = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0;
+    const fns = new Map<number, "calls" | "object">(), classes = new Set<number>();
     for (const [n, c] of this.classOf) if ((n as ts.ClassLikeDeclaration).typeParameters) {
       const { init } = this.classes[c]!;                    // (what a field begins with each of its objects has for itself)
       for (const d of this.copiesOf(c)) classes.add(d);
       if (init !== null) fns.set(init, "object");
     }
     for (const [n, f] of this.fnOf) {
-      const d = n as ts.FunctionLikeDeclaration, s = this.checker.getSignatureFromDeclaration(d), c = ts.isClassLike(d.parent) ? this.classOf.get(d.parent) : undefined;
-      if (d.typeParameters || (s && (open(this.checker.getReturnTypeOfSignature(s)) || d.parameters.some((p) => open(this.typeOf(p))))) || (d.name && (this.checker.getSymbolAtLocation(d.name)?.declarations?.length ?? 0) > 1) || this.returnsArrayParam(d)) fns.set(f, "calls");
+      const d = n as ts.FunctionLikeDeclaration, c = ts.isClassLike(d.parent) ? this.classOf.get(d.parent) : undefined;
+      if (this.saysNothing(d)) fns.set(f, "calls");
       else if (c !== undefined && classes.has(c)) fns.set(f, "object");
     }
     // (who hands a number of its own on to one that chooses by it chooses too)
@@ -2460,6 +2470,8 @@ class Lowering {
     temp: (n) => this.temp(n), shape: (keys) => this.shapeOf(keys), lost: () => this.lostAt ??= this.place("", "value", this.file, undefined, 0), reads: (k) => { const f = this.readsOfProxies(k); this.asksProxies.add(f); return f; }, within: () => this.fn,
   });
   private lostAt: number | undefined;
+  /** What is known of `k in o` for some k. */
+  private readonly askedIn = new Map<ts.BinaryExpression, readonly { text: number; has: number; lacks: number }[]>();
   /** The functions of the library's that do with a proxy what the language says. */
   private readonly asksProxies = new Set<number>();
   /** The getter of a proxy under the name, which the kernel asks where it is to say whether something keeps to a type. */
@@ -4515,6 +4527,12 @@ class Lowering {
       const [first, ...more] = [lib, ...(lib === "Uint8Array" ? ["Buffer"] : [])].map((k) => one(c.left, ["tag", OF, this.constantAt(k, c)], truth));
       return both(truth ? either(is, one(c.left, ["made", "numbers"], true)) : is, either(one(c.left, ["made", "numbers"], false), more.reduce(truth ? either : both, first!)));
     }
+    // (`k in o`: for each of the names that a trap is most often told whether something there has it. Of any other nobody knows)
+    const names = op === K.InKeyword ? this.askedIn.get(c) : undefined, asked = names && this.choice(c.left);
+    if (names && asked !== undefined) {
+      const out: Path[] = names.map(({ text, has, lacks }) => [{ test: ["same", text], truth: true }, { test: ["there", truth ? has : lacks], truth: true }]);
+      return new Map([[asked, [...out, names.map(({ text }) => ({ test: ["same", text], truth: false }))]]]);
+    }
     if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
@@ -4733,7 +4751,7 @@ class Lowering {
       const tells = chosen && paths.some((path) => path.some(({ test: t }) => t[0] === "value" || (t[0] === "same" && !this.nulls.has(t[1]))));
       // Flow-tracked locals and 1-level properties are tracked directly in `this.flow` unless needed for `chosen`.
       if (this.flow && !chosen && (this.isFlowProp(q) || this.isFlowLocal(q) || this.isKept(q))) continue;
-      if (!this.isRead(q, own) && !(chosen && own.some((n) => leavesInside(n) || hasNew(n)))) continue;
+      if (!this.isRead(q, own) && !(chosen && own.some((n) => ts.isExpression(n) || leavesInside(n) || hasNew(n) || storesInside(n)))) continue;
       const since = Math.min(...paths.flat().map((t) => t.from ?? 0));
       const until = this.holds(this.pathOf.get(q)?.base ?? q, tests, region);
       if (until === undefined) continue;
@@ -4763,7 +4781,7 @@ class Lowering {
     const f = ts.findAncestor(node, isFunction);
     if (!f?.body) return false;
     let makes = this.withNew.get(f);
-    if (makes === undefined) this.withNew.set(f, makes = hasNew(f.body));
+    if (makes === undefined) this.withNew.set(f, makes = hasNew(f.body) || this.saysNothing(f as ts.FunctionLikeDeclaration));
     return makes;
   }
   private choice(e: ts.Expression): number | undefined { const q = ts.isIdentifier(bare(e)) ? this.refinable(e) : undefined; return q !== undefined && this.isChoice(q) ? q : undefined; }
@@ -8199,7 +8217,7 @@ class Lowering {
           const d = this.temp(e);
           const [args, more] = this.oneByOne(this.given(c), e);
           if (this.follows) {
-            if (lib === "Proxy") { this.followed.make(e, d, args[0]!, args[1]!, this.namesOfProxy(this.typeOf(c), this.checker.getContextualType(c))); return d; }
+            if (lib === "Proxy") { this.followed.make(e, d, args[0]!, args[1]!, this.namesOfProxy(this.typeOf(c), this.checker.getContextualType(c), c.arguments?.[0] && this.typeOf(c.arguments[0]))); return d; }
             this.unfollowed(e, args, more);
           }
           if (f) { f(this.out(e), args, d, this.saidOf(c), more); return d; }
@@ -8273,14 +8291,14 @@ class Lowering {
         if (cond.t) { this.flow = this.cloneEnv(cond.t); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
         this.under(this.facts(c.condition, true), [c.condition], [c.whenTrue], () => {
           const r = this.condSplit(c.whenTrue);
-          this.emit(["copy", d, r.val], c.whenTrue);
+          this.emit(["copy", d, this.guarded(r.val, c.whenTrue)], c.whenTrue);
           tEnv = this.flowLive && this.flow ? this.flow : null;
           tSplit = { t: r.t, f: r.f };
         }, [c.whenTrue], this.boundsOf(c.condition, true, [c.condition], [c.whenTrue]));
         if (cond.f) { this.flow = this.addFlowSkip(cond.f, c.whenTrue); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
         this.under(this.facts(c.condition, false), [c.condition], [c.whenFalse], () => {
           const r = this.condSplit(c.whenFalse);
-          this.emit(["copy", d, r.val], c.whenFalse);
+          this.emit(["copy", d, this.guarded(r.val, c.whenFalse)], c.whenFalse);
           fEnv = this.flowLive && this.flow ? this.flow : null;
           fSplit = { t: r.t, f: r.f };
         }, [c.whenFalse], this.boundsOf(c.condition, false, [c.condition], [c.whenFalse]));
@@ -9757,7 +9775,7 @@ class Lowering {
       const bs = this.boundsOf(e.left, isAnd, [e.left], [e.right]);
       this.under(this.facts(e.left, isAnd), [e.left], [e.right], () => {
         R = this.condSplit(e.right);
-        this.emit(["copy", d, R.val], e.right);
+        this.emit(["copy", d, this.guarded(R.val, e.right)], e.right);
         afterRight = this.flowLive && this.flow ? this.flow : null;
       }, [e.right], bs);
       this.flowLive = savedLive;
@@ -9816,6 +9834,7 @@ class Lowering {
       if (k === undefined) this.take(e.left); else this.coerce(k, e.left);
       const o = this.lookedInto(e, this.expr(e.right));
       if (this.follows && k !== undefined) this.followed.ask(e, this.followed.those(e, o), "has", [this.followed.key(e, { at: k })]);
+      if (this.follows && this.choice(e.left) !== undefined) this.besideAll(() => this.askedIn.set(e, this.followed.named(e, o)));
       return this.prim("bool", e);
     }
     const l = this.expr(e.left), r = this.expr(e.right);
@@ -9927,6 +9946,8 @@ class Lowering {
       // (what is stored is asked where the cast is, and not past it, where a cast that is a test lets through what passes)
       return this.target(t.expression, goal === undefined ? value : () => { const v = value(); this.emit(["copy", this.claims.get(t) ?? this.claim(t, goal), v], t); return v; }, types, from);
     }
+    const given = value;
+    value = () => this.guarded(given(), t);
     if (isPattern(t)) { const v = value(); this.takeApart(t, v, types, this.partsOf(t), from); return v; }
     if (ts.isIdentifier(t)) {
       const all = this.meaning(t), space = all && this.spaceOf(t, all);
@@ -10863,6 +10884,11 @@ class Lowering {
         if (bs.length) this.bounds.push(...bs);
         c = ran;
       }
+      // (and behind a `switch` that has no `default` and leaves in every `case`, where it was none of them)
+      if (rest.length && ts.isSwitchStatement(s)) {
+        const { expression, caseBlock: { clauses } } = s, cases = clauses.filter(ts.isCaseClause), ways = clauses.map((c) => this.waysOfAll(c.statements));
+        if (cases.length && cases.length === clauses.length && !ways.some((w) => w.has("break")) && !ways.at(-1)!.has("")) this.refine(this.noneOf(s), [expression, ...cases.map((c) => c.expression)], rest);
+      }
       this.flow = savedFlow;
     });
     if (cur !== null) exits.set("", cur);
@@ -11297,6 +11323,10 @@ class Lowering {
     }));
   }
 
+  /** What is asked is none of the cases. */
+  private noneOf({ expression, caseBlock: { clauses } }: ts.SwitchStatement): Facts {
+    return clauses.filter(ts.isCaseClause).reduce<Facts>((l, x) => both(l, this.tag(expression, x.expression, false)), new Map());
+  }
   private switch(s: ts.SwitchStatement): FlowWays {
     this.take(s.caseBlock);
     this.expr(s.expression);
@@ -11330,7 +11360,7 @@ class Lowering {
     const exitLists = new Map<string, FlowEnv[]>();
     for (const [i, c] of clauses.entries()) {
       if (!before) begin = i;
-      const own: Facts = ts.isCaseClause(c) ? this.tag(s.expression, c.expression, true) : cases.reduce<Facts>((l, x) => both(l, this.tag(s.expression, x.expression, false)), new Map()), facts = before ? either(before, own) : own;
+      const own: Facts = ts.isCaseClause(c) ? this.tag(s.expression, c.expression, true) : this.noneOf(s), facts = before ? either(before, own) : own;
       const ownEnv = ts.isCaseClause(c) ? caseEnvs[i]! : defaultEnv;
       if (ownEnv) {
         let skipped = ownEnv;

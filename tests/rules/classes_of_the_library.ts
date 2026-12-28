@@ -1,4 +1,4 @@
-// open: 10:3, 11:18, 14:37, 15:43, 17:90, 20:90, 20:108, 21:137, 21:195, 22:47, 25:32, 25:99, 26:66, 27:71, 27:91, 28:71
+// open: 10:3, 11:18, 14:37, 15:43, 17:90, 20:90, 20:108, 21:137, 21:195, 22:47, 25:32, 27:71, 27:91, 28:71
 // Maps and sets are classes like any other: they can be extended, read from, asked about and named in another way.
 class A { a: string = "a"; }
 class B { b: string = "b"; }
@@ -21,7 +21,7 @@ const g1 = new Group([a]), g2 = new Group([b]); for (const ok of g1) see(ok); fo
 class Noted extends WeakSet<A> { add(v: A): this { see(v); return this; } } new Noted([a]).has(a); class Wrong extends WeakSet<A> { add(v: A): this { see(v); return this; } } new Wrong([b]).has(b);
 class Keyed extends WeakMap<A, A> { set(k: A, v: A): this { see(k); see(v); return this; } } new Keyed([[a, b]]).get(a);
 // which class a value is of
-const some = (x: any, y: any, z: boolean): any => (z ? x : y), s1: any = some(new Map([["k", a]]), new Set([b]), true);
+const some = (x: any, y: any, z: boolean): any => [x, y][z ? 0 : 1], s1: any = some(new Map([["k", a]]), new Set([b]), true);
 if (s1 instanceof Map) { const ok: A = s1.get("k"); see(ok); } else { for (const x of s1) { const no: A = x; see(no); } }
 if (k1 instanceof Map) see(k1.get("own")); else see(k1); { const x: A = some(a, new Map(), true); if (!((x as any) instanceof Map)) { const ok: A = x; see(ok); } }
 const M: any = Map, made: Map<string, A> = new M([["z", b]]); { const no: A | undefined = made.get("z"); see(no); }

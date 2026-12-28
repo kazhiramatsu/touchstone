@@ -22,8 +22,8 @@ box.v = good; box.v = bad; box["v"] = bad; any.v = bad; box.v = bad as A; bag.x 
 const gives: () => A = () => bad; void gives();
 const self: (this: A) => number = function () { return 1; }; void [0].map(self, bad);
 const arrow: (this: A) => number = () => 1; void [0].map(arrow, bad);      // (which has no `this` of its own)
-const either: { (x: 1): A; (x: 2): B } = (x: any): any => (x === 1 ? good : bad); void either(2);      // (one or the other)
-const two: { (x: 1): A; (x: 2): B } = ((x: any) => x === 1 ? good : bad); void two(2);
+const either: { (x: 1): A; (x: 2): B } = (x: any): any => (x === 1 ? bad : good); void either(2);      // (each what the other says)
+const two: { (x: 1): A; (x: 2): B } = ((x: any) => x === 1 ? bad : good); void two(2);
 const both: { m(this: A): A; n(): A } = { m() { return bad; }, n: () => good }; void [0].map(both.m, good); void both.n();
 // a type that stands for another in one branch of a conditional type
 type Only<T> = T extends A ? { v: T } : never;

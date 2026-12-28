@@ -615,6 +615,10 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
   `if ((flags & Mapped) !== 0) return new MappedType(flags)` the `new` and the `return` happen only where something has come
   through the test (`there`, the copy that the test made), and the calls of such a function are told apart. Code that is
   written once for all, the library's, is written without what holds where it is first needed (`writing`).
+- **So does a function whose types leave open what comes back** (2026-12-28), and a proxy's `get`: in `(k: string): any => (k === "a" ? 7 : "x")` a
+  call with "a" gets the 7 alone. What a branch gives or assigns is there only where something has come through its test (`guarded`). Where the types
+  say what comes back, a call gets what they say, and nothing is told apart. In `k in o ? o[k] : "none"` each of the names that a proxy may be asked for
+  is looked at by itself (`Proxies.named`). A function that chooses by what it is given being an instance, or having a property, gives each call all of it.
 - **What is equal to undefined or null is nothing at all**, and what is not equal to the one may be the other: the kernel has
   one value for both.
 - **What an object is born with it has, to `in` too** (`assumeHasDeleted`, `assumeHasShrunk`, 2026-12-28): where `"a" in x` says no, `{ a: 1 }`
@@ -1597,9 +1601,9 @@ be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a progr
 - **`console.log` asks a proxy nothing**, and shows what stands behind it; and so it is followed there. (It does read `target[0]`, to see whether the
   proxy has been revoked: `tests/proxied.ts` found that by a getter under `0`.)
 
-`tests/proxied.ts` makes random programs with proxies, and asks them of Node. What stays imprecise: a trap that gives one thing for one name and
-another for the rest (`k === "a" ? 7 : Reflect.get(t, k)`) gives both for each name, for what a branch gives is not told apart by its test; and a
-proxy whose trap gives `t[k]` for any `k` is lost where it becomes a text, for `k` may be `hasOwnProperty`.
+`tests/proxied.ts` makes random programs with proxies, and asks them of Node. What stays imprecise: `k in o` for a name that
+the types do not tell gives what both branches give; and a proxy whose trap gives `t[k]` for any `k` is lost where it becomes a text, for `k` may be
+`hasOwnProperty`.
 
 ## Whole types
 

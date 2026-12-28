@@ -26,8 +26,16 @@ export function withProxies(r: Random): string {
   const value = (depth = 0): string => (depth > 1 ? pick("1", '"s"', at) : pick("1", "2", '"s"', "undefined", "null", at, at, () => object(depth), () => object(depth), () => object(depth), () => `() => ${at()}`));
   const object = (depth = 0): string => pick("new A()", "new B()", () => `({ ${name()}: ${value(depth + 1)}, b: ${value(depth + 1)} })`, () => `({ ${name()}: ${value(depth + 1)}, a: ${value(depth + 1)} })`, () => `[${value(depth + 1)}, ${value(depth + 1)}]`,
     () => `({ get ${name()}() { s = this; return ${value(depth + 1)}; }, set ${name()}(v: any) { s = v; }, me() { return this; } })`, () => `Object.create(${pick("x", "y", "new A()")})`, () => (r.below(3) ? "new A()" : `(function (this: any, v: any): any { s = ${pick("this", "v", '"called"')}; return ${pick("v", "this", at)}; })`));
+  /** What a trap does for one name, and for another. */
+  const chosen = (): string => {
+    const asks = (): string => pick('k === "a"', '"b" === k', 'k !== "a"', "k in t", "!(k in t)", '(k === "a" || k === "b")', '(k in t && k !== "b")', 'typeof k === "string"', "k"), gives = (): string => pick("7", '"given"', "t[k]", "k", "new B()", "undefined");
+    return pick(() => `return ${asks()} ? ${gives()} : ${gives()};`, () => `if (${asks()}) return ${gives()}; return ${gives()};`, () => `let q: any = 1; if (${asks()}) q = ${gives()}; else { q = ${gives()}; } return q;`,
+      () => `switch (k) { case "a": ${pick("return 7;", "s = 1;", "break;", "")} case "b": ${pick("return t[k];", "break;", "")} ${pick("default: return k;", 'case "toString": return t[k];', "")} } return ${gives()};`,
+      () => `if (${asks()}) { ${at()}.${own()} = ${gives()}; } return (${asks()} && ${gives()}) || t[k];`);
+  };
   const note = (): string => pick("", "", () => `s = ${pick("k", "t", "r", "this", "1", '"told"')};`, () => `${at()}.${own()} = ${pick("1", '"in a trap"', "new B()")};`);
   const trap = (): string => pick(
+    () => `get(t: any, k: any, r: any): any { ${note()} ${chosen()} return undefined; }`,
     () => `get(t: any, k: any, r: any): any { ${note()} return ${pick("t[k]", "t[k]", "Reflect.get(t, k, r)", "Reflect.get(t, k)", "k", "r", "t", "undefined", '"given"', "new B()", "() => k", "typeof t[k] === \"function\" ? t[k].bind(t) : t[k]", '(k === "a" ? 7 : t[k])')}; }`,
     () => `set(t: any, k: any, v: any, r: any): any { ${note()} ${pick("t[k] = v;", "t[k] = v;", "t[k] = 1;", "Reflect.set(t, k, v, r);", "Reflect.set(t, k, v);", "t.a = v;", "s = v;", "")} return true; }`,
     () => `has(t: any, k: any, r: any): any { ${note()} return ${pick("k in t", "true", "0", "Reflect.has(t, k)")}; }`,
@@ -47,11 +55,11 @@ export function withProxies(r: Random): string {
     () => `if (typeof ${place()} === "number") { ${step(depth + 1)} }`, () => { const e = pick("s", () => `${at()}.a`); return `if (typeof ${e} === "number") { ${depth > 1 ? "" : step(depth + 1)} const n: number = ${e}; s = n; }`; },
     () => { const e = pick("x", "y", () => `${at()}.b`); return `if (${e} instanceof ${pick("A", "B")}) { ${depth > 1 ? "" : step(depth + 1)} const o: ${pick("A", "B")} = ${e}; s = o; }`; }, () => { const e = `${at()}.${pick("a", "b")}`; return `if (${e} !== undefined) { ${depth > 1 ? "" : step(depth + 1)} s = ${e}; }`; },
     () => `s = \`\${${at()}}\`;`, () => `s = ${at()} + 1;`, () => `s = [${at()}, ${at()}].map((q: any) => ${pick("q", "q.a", "typeof q")});`, () => `s = typeof ${at()} === "object" && Array.isArray(${at()});`, () => `s = ${at()} === ${at()};`, () => (r.below(3) ? "s = x.a;" : pick(() => `s = ${at()}(${value()});`, () => `s = [1].map(${at()});`, () => `s = \`\${{ toString: ${at()} } as any}\`;`, () => `s = { get [${key()}]() { return ${at()}; } };`, () => `s = new ${at()}();`)),
-    () => `s = Reflect.get(${at()}, ${key()}, ${at()});`, () => `Reflect.set(${at()}, ${key()}, ${value()}${pick("", () => `, ${at()}`)});`, () => `s = Object.getPrototypeOf(${at()});`, () => `s = Object.hasOwn(${at()}, ${key()});`, () => `s = { ...${pick("y", "y", at)} };`,
+    () => `s = by(${at()}, ${key()});`, () => `{ const n: number = by(${at()}, "a"); s = n; }`, () => `s = Reflect.get(${at()}, ${key()}, ${at()});`, () => `Reflect.set(${at()}, ${key()}, ${value()}${pick("", () => `, ${at()}`)});`, () => `s = Object.getPrototypeOf(${at()});`, () => `s = Object.hasOwn(${at()}, ${key()});`, () => `s = { ...${pick("y", "y", at)} };`,
     () => pick(() => `s = Object.keys(${at()});`, () => `s = JSON.stringify(${at()});`, () => `s = Object.assign(${at()}, ${at()});`, () => `Object.defineProperty(${at()}, ${key()}, { value: ${value()}, configurable: true, writable: true });`, () => `s = [...${at()}];`, () => `${at()}.push(${value()});`, () => `s = ${at()}.concat(${at()});`));
   const tried = (text: string): string => `try { ${text} } catch { }`;
   const made = [0, 1, 2].map((i) => `const p${i}: any = ${i === 2 && r.below(3) === 0 ? `new Proxy(${pick("p0", "p1")}, ${handler()})` : r.below(3) ? proxy() : object()};`);
-  return [HEAD, ...made.map((text, i) => text.replace(/\bp(\d)\b(?!: any = )/g, (all, k: string) => (Number(k) < i ? all : "x"))), "console.log(s, p0, x);", ...Array.from({ length: 4 + r.below(8) }, () => tried(step())),
+  return [HEAD, ...made.map((text, i) => text.replace(/\bp(\d)\b(?!: any = )/g, (all, k: string) => (Number(k) < i ? all : "x"))), `function by(t: any, k: any): any { ${chosen()} }`, "console.log(s, p0, x);", ...Array.from({ length: 4 + r.below(8) }, () => tried(step())),
     `const later = async (): Promise<void> => { ${tried(`s = await ${at()};`)} ${tried(step())} };`, r.below(3) ? "" : "void later();", "export {};"].join("\n");
 }
 
