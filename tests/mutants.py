@@ -3369,6 +3369,18 @@ MUTANTS = [
     ('a comparison with `true` says nothing', L, 'c = this.constantOf(v) ?? this.truthOf(v)', 'c = this.constantOf(v)'),
     ('`false` is written as a text where it is asked for', L, 'typeof c === "string" ? "str" : "bool", String(c), n)', '"str", String(c), n)'),
     ('what is left of a truth value comes from where it did not stand', P, 'else if (left === a) this.put(d, v, s); else this.put(d, this.val(left));', 'else this.put(d, this.val(left), s);'),
+    ('a part of a pattern says nothing of the others', L, 'if (ts.isBindingName(p) && parts.length > 1 && this.isOneOfSeveral(types)) this', 'if (p.pos < 0) this'),
+    ('what is assigned later is still what the pattern has given', L, 'e.initializer || e.dotDotDotToken || this.assigned.get(e)?.length ?', 'e.initializer || e.dotDotDotToken ?'),
+    ('a part by default is what the object has', L, '!ts.isIdentifier(e.name) || e.initializer || e.dotDotDotToken || this.assigned', '!ts.isIdentifier(e.name) || e.dotDotDotToken || this.assigned'),
+    ('the rest of a tuple is its element', L, 'e.initializer || e.dotDotDotToken || this.assigned.get(e)', 'e.initializer || this.assigned.get(e)'),
+    ('what is no array gives a pattern nothing', L, 'if (rest) { this.emit(["copy", of, rest.gave], e);', 'if (rest) {'),
+    ('what is no array gives a pattern all that is asked', L, ' this.emit(["assume", of, this.undef(e), ["there", rest.those], true], e); }', ' }'),
+    ('a text is a number that is none', L, 'this.emit(["assume", it, q, ["typeof", "number"], true], n);', 'this.emit(["copy", it, q], n);'),
+    ("memory of a caller's is another in each part", L, 'of = this.remade(this.alsoPut(this.got(o, it.k, e), it.k, e), this.typeOf(other.name), other.name)', 'of = this.alsoPut(this.got(o, it.k, e), it.k, e)'),
+    ('an element of a tuple tells nothing apart', L, 'k = ts.isNumericLiteral(at) ? this.nameBetween(at) : ts', 'k = ts'),
+    ("a function's own pattern is the one here", L, 'const s = !this.asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d', 'const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d'),
+    ('how much a part is says nothing of the others', L, '      this.besides(e, out, paths);\n', ''),
+    ('the type of a part says nothing of the others', L, '      if (ts.isStringLiteralLike(t)) this.besides(a.expression, said,', '      if (0 as any) this.besides(a.expression, said,'),
 ]
 
 

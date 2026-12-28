@@ -2313,6 +2313,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   `true`, one that has not is `false`, a text that has not is `""`, and one that is not `false` (`x !== false`) is `true`. For that `maySpell`, which says what a primitive
   that is made as the program runs may be, says of a truth value that it is one of the two. A number that is not truthy may be `0`, `-0` or `NaN`, and stays any.
   `x === true` narrows a variable as `x === "a"` does (`truthOf`). Random truth values and texts under such tests: `ofTruths` in `tests/narrowed.ts`.
+- **What a pattern has taken out of one of several objects (2026-12-29, `besides`).** `function f({ kind, payload }: Act)`, `const { data, error } = get()`, `const [k, x] = pair`:
+  a test of the one name says of the others what they are, says TypeScript, for all of them stood in one object as it was taken apart. The names were variables of their own here, and
+  each use of `payload` was open. Now what the test says is asked of the object that the pattern has taken apart (`takenOutOf`), the other part is read again of those that are
+  left, and what the variable has must be the same as one of these (`of` in a `Path`; and `NaN`, which is the same as nothing). Only where the type is a
+  union of objects or tuples, and of names that are never assigned and have no default. `t[0] === "n"` tells a tuple apart as `t.kind` does an object: the
+  number of an element was not taken for a name. Random things that are taken apart, whose parts keep to the first or do not, change
+  before and behind, and come out of loops, parameters and functions that run later: `ofTaken` in `tests/narrowed.ts`.
 
 ### Random programs held to Node
 

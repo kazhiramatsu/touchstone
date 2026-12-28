@@ -138,10 +138,12 @@ export interface Lowered {
 
 /** What a path of tests says of a variable: every test on it came out as said. `from`: of a test of a property, where it has
  *  been read for that. `given`: what has been tested is the value that the variable got there (`(x = v) !== null`). `through`: a property was not
- *  asked here, but there, and a constant keeps the answer. */
-type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node }[];
+ *  asked here, but there, and a constant keeps the answer. `of`: it is one of what stands at that place, which is what the test is asked of. */
+type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node; of?: number }[];
 /** For a variable's place, the paths that lead here. A variable that is not in it may be anything. */
 type Facts = Map<number, Path[]>;
+/** The test of a thing, where a part of something is asked for it. */
+const ofPart = (test: Test): PropTest | undefined => (test[0] === "truthy" || test[0] === "typeof" || test[0] === "arr" || test[0] === "inst" ? test : undefined);
 const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node } => (given ? { given } : {});
 /** What is known where one of the two holds: what both say something of. */
 const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [number, Path[]][] => { const b = r.get(q); return b ? [[q, [...a, ...b]]] : []; }));
@@ -4952,7 +4954,7 @@ class Lowering {
         return q !== undefined ? { q, k, maybe } : to && { ...to, k, maybe };
       };
       if (ts.isPropertyAccessExpression(e)) return ts.isIdentifier(e.name) ? of(e.expression, e.name.text, ts.isOptionalChain(e)) : undefined;
-      if (ts.isElementAccessExpression(e)) return ts.isStringLiteralLike(e.argumentExpression) ? of(e.expression, e.argumentExpression.text, ts.isOptionalChain(e)) : undefined;
+      if (ts.isElementAccessExpression(e)) { const at = e.argumentExpression, k = ts.isNumericLiteral(at) ? this.nameBetween(at) : ts.isStringLiteralLike(at) ? at.text : undefined; return k === undefined ? undefined : of(e.expression, k, ts.isOptionalChain(e)); }
       const s = ts.isIdentifier(e) && deep < 4 ? this.symbol(e) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
       if (!d || !(ts.isVariableDeclaration(d) || ts.isBindingElement(d)) || !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const)) return undefined;
       const part = ts.isBindingElement(d) ? d : undefined, whole = part ? part.parent.parent : d, by = ts.isVariableDeclaration(whole) ? whole.initializer : undefined;
@@ -5009,10 +5011,11 @@ class Lowering {
       if (to) out.set(to.q, [[{ test, truth: t, from, given: to.given }]]);
       const is = this.propertyOf(e);
       if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined) {
-        const pt: PropTest | undefined = test[0] === "truthy" || test[0] === "typeof" || test[0] === "arr" || test[0] === "inst" ? test : undefined;
+        const pt = ofPart(test);
         const undefPasses = pt ? (pt[0] === "truthy" ? !t : pt[0] === "typeof" ? (pt[1] === "undefined") === t : !t) : true;
         if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e), ...inTest(is) }]]);
       }
+      this.besides(e, out, (k) => { const pt = ofPart(test); return pt && [[{ test: ["prop", k, pt], truth: t }]]; });
       return missing ? out : this.linksOf(e, out);
     };
     if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(c.operand, !truth);
@@ -5221,7 +5224,43 @@ class Lowering {
     const to = this.justGot(e);
     if (to) says(to.q, [["same", nullQ], ["typeof", "undefined"]], e.end, to.given);
     if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at, is.given);
+    this.besides(e, out, (k) => { const all: Path = [{ test: ["tag", k, nullQ], truth }, { test: ["prop", k, ["typeof", "undefined"]], truth }]; return truth ? all.map((t) => [t]) : [all]; });
     return truth ? out : this.linksOf(e, out);
+  }
+  /** Where a pattern has been taken out of what is one of several objects or tuples: what stands there. `rest`: those that are no arrays, and what they have given. */
+  private readonly takenOutOf = new Map<ts.Node, { from: number; rest: { those: number; gave: number } | undefined }>();
+  /** `const { kind, value } = f(); if (kind === "a") …`: a test of the one says of the other what it is, for they stood in one object as it was taken
+   *  apart. `says`: what the test says of an object, by the name of the part. What such an object has there is asked anew (an accessor of it gives
+   *  any that it may give), and it has to be the same thing. (Of a `var` nothing is said, which has the one of the round before while another
+   *  is given its value: it is assigned where it is declared.) */
+  private besides(e: ts.Expression, out: Facts, says: (k: string) => readonly Path[] | undefined): void {
+    this.meant(e, (e) => {
+      const part = (e: ts.BindingElement): { q: number; k: string } | undefined => {
+        const name = e.propertyName ?? e.name, q = this.variables.get(e), at = (e.parent.elements as ts.NodeArray<ts.Node>).indexOf(e);
+        const k = ts.isArrayBindingPattern(e.parent) ? String(at) : ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+        return q === undefined || k === undefined || !ts.isIdentifier(e.name) || e.initializer || e.dotDotDotToken || this.assigned.get(e)?.length ? undefined : { q, k };
+      };
+      const s = !this.asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d && ts.isBindingElement(d) ? d.parent : undefined, taken = p && this.takenOutOf.get(p);
+      if (!taken) return;
+      const { from, rest } = taken, is = part(d as ts.BindingElement), paths = is && says(is.k);
+      if (!is || !paths) return;
+      for (const other of p!.elements) {
+        if (other === d || ts.isOmittedExpression(other)) continue;
+        const it = part(other);
+        if (!it || !this.isNamed((other.name as ts.Identifier).text, e.end, Infinity)) continue;
+        out.set(it.q, paths.map((path) => {
+          const at = `${this.fn} ${from} ${it.k} ${JSON.stringify(path)}`;
+          let of = this.asked.get(at);
+          if (of === undefined) {
+            let o = from;
+            for (const { test, truth } of path) { const x = this.temp(e); this.emit(["assume", x, o, test, truth], e); o = x; }
+            this.asked.set(at, of = this.remade(this.alsoPut(this.got(o, it.k, e), it.k, e), this.typeOf(other.name), other.name));
+            if (rest) { this.emit(["copy", of, rest.gave], e); this.emit(["assume", of, this.undef(e), ["there", rest.those], true], e); }
+          }
+          return [{ test: ["same", of], truth: true, from: e.end, of }];
+        }));
+      }
+    });
   }
   /** Where `a?.b.c` or `a?.b()` has given something else than undefined there is an `a`, and an `a.b`. */
   private linksOf(e: ts.Expression, out: Facts): Facts {
@@ -5237,12 +5276,15 @@ class Lowering {
     a = bare(a);
     if (ts.isTypeOfExpression(a)) {                                               // (what a `switch` asks for)
       const q = this.refinable(a.expression), t = bare(v);
-      return q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: ["typeof", t.text], truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
+      const said: Facts = q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: ["typeof", t.text], truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
+      if (ts.isStringLiteralLike(t)) this.besides(a.expression, said, (k) => [[{ test: ["prop", k, ["typeof", t.text]], truth }]]);
+      return said;
     }
     const is = this.propertyOf(a), c = this.constantOf(v) ?? this.truthOf(v), from = this.asking?.at ?? a.end, out: Facts = new Map();
     // (what it has been compared with is what stands there)
     const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a);
     if (own !== undefined) out.set(own, [[{ test: ["same", this.constantAt(c!, v)], truth, from }]]);
+    if (c !== undefined) this.besides(a, out, (k) => [[{ test: ["tag", k, this.constantAt(c, v)], truth }]]);
     const there = truth && c !== undefined;                                       // (`x?.k !== 1` where there is no x)
     if (!is || (is.maybe && !there)) return there ? this.linksOf(a, out) : out;
     const e = c !== undefined ? this.constantAt(c, v) : this.asking ? undefined : this.written(v);
@@ -5273,12 +5315,14 @@ class Lowering {
       if (t[0] === "bits" && !came && t[1] !== 0 && (t[1] & (t[1] - 1)) === 0 && (t[2] === 0 || t[2] === t[1])) { t = ["bits", t[1], t[1] - t[2]]; came = true; }
       const is = this.propertyOf(e), from = this.asking?.at ?? c.getStart(this.file), own = this.readAgain(e, this.asking?.at ?? c.end) ?? this.choice(e), out: Facts = new Map();
       if (own !== undefined) out.set(own, [[{ test: ["value", ...t], truth: came, from }], ...(missing ? [[{ test: ["typeof", "undefined"] as Test, truth: true, from }]] : []), ...(nan ? [[{ test: ["value", ...NAN] as Test, truth: false, from }]] : [])]);
-      if (!is) return own === undefined ? undefined : out;
+      const paths = (k: string, is: { given?: ts.Node | undefined } = {}): Path[] => [[{ test: ["number", k, ...t], truth: came, from, ...inTest(is) }], ...(nan ? [[{ test: ["number", k, ...NAN] as Test, truth: false, from, ...inTest(is) }]] : []),
+        ...(missing ? [[{ test: ["tag", k, this.undef(c)] as Test, truth: true, from, ...inTest(is) }]] : [])];
+      this.besides(e, out, paths);
+      if (!is) return out.size ? out : undefined;
       // (undefined is 0 to `&`, and what is compared with it is neither more nor less)
       const there = !missing && (t[0] === "bits" ? (t[2] === 0) !== came : came);
       if (is.maybe && !there) return out;
-      const paths: Path[] = [[{ test: ["number", is.k, ...t], truth: came, from, ...inTest(is) }], ...(nan ? [[{ test: ["number", is.k, ...NAN] as Test, truth: false, from, ...inTest(is) }]] : [])];
-      out.set(is.q, missing ? [...paths, [{ test: ["tag", is.k, this.undef(c)], truth: true, from, ...inTest(is) }]] : paths);
+      out.set(is.q, paths(is.k, is));
       return there ? this.linksOf(e, out) : out;
     };
     const masked = (e: ts.Expression): [ts.Expression, number] | undefined => {
@@ -5342,7 +5386,21 @@ class Lowering {
   private lets(copy: number, from: number, paths: readonly Path[], n: ts.Node): void {
     for (const path of paths) {
       let s = from;
-      for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
+      for (const { test, truth, of } of path) {
+        const d = this.temp(n);
+        this.emit(["assume", d, of ?? s, of === undefined ? test : ["same", s], truth], n);
+        // (`NaN` is the same as nothing, and may be what stands at both)
+        if (of !== undefined) {
+          const [here, there] = [s, of].map((q) => {
+            const it = this.temp(n), not = this.temp(n);
+            this.emit(["assume", it, q, ["typeof", "number"], true], n);
+            this.emit(["assume", not, it, ["value", ...NAN], false], n);
+            return not;
+          }) as [number, number];
+          this.emit(["assume", d, there, ["there", here], true], n);
+        }
+        s = d;
+      }
       this.emit(["copy", copy, s], n);
     }
     const says = this.saysOf(paths);
@@ -11206,6 +11264,10 @@ class Lowering {
 
   /** Takes the value at `v`, which has one of the types, apart as a pattern says: reads each part and hands it on. An array
    *  gives what it has at each index, anything else what its iterator gives. `from`: with the elements from there on. */
+  /** Do the types say of an object that it is one of several kinds? */
+  private isOneOfSeveral(types: readonly ts.Type[]): boolean {
+    return types.some((t) => { const of = this.checker.getBaseConstraintOfType(t) ?? t; return of.isUnion() && of.types.filter((u) => u.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)).length > 1; });
+  }
   private takeApart(p: ts.Node, v: number, types: readonly ts.Type[], parts: readonly Part[], from = 0): void {
     const array = ts.isArrayBindingPattern(p) || ts.isArrayLiteralExpression(p);
     // (a parameter has been asked for what it is, and the rest of an array has been made here)
@@ -11219,6 +11281,7 @@ class Lowering {
       this.emit(["assume", rest, o, ["arr"], false], p);
       other = this.iterated(rest, types, p, p);
     }
+    if (ts.isBindingName(p) && parts.length > 1 && this.isOneOfSeveral(types)) this.takenOutOf.set(p, { from: there, rest: other === undefined ? undefined : { those: rest!, gave: other } });
     for (const { node, key, initial, to } of parts) {
       const q = this.temp(node);
       if (typeof key === "object" && "from" in key) {
