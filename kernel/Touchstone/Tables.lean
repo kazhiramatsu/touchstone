@@ -843,6 +843,7 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
       | .lit q, .prim k => q.kind == k
       | .like _, .prim k => k == .num
       | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
+      | .made m1, .made m2 => m1 = m2
       | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _ _, .object => true
       | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)
       | .cls _ (some sh), .obj _ _ => sub sh b

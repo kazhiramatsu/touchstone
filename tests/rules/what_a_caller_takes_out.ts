@@ -1,7 +1,7 @@
-// open: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 16:1, 17:1, 17:1, 18:1, 19:1, 20:1, 21:1, 22:14, 22:14, 26:71, 32:1, 32:1, 33:63, 34:1, 34:1, 35:83, 35:146, 35:161
-// in part: 11:1, 14:1, 20:95, 27:1
+// open: 6:1, 7:1, 8:1, 9:1, 10:1, 11:1, 12:1, 13:1, 14:1, 15:1, 16:1, 16:1, 17:1, 17:1, 18:1, 19:1, 20:1, 21:26, 22:14, 22:14, 26:71, 32:1, 32:1, 33:63, 34:1, 34:1, 35:83, 35:146, 35:161
 // as a library
 // What stands in a map, a set, a promise, an iterator that the module gives a caller has to be what the type says is there: they take it out.
+// in part: 11:1, 14:1, 20:95, 27:1
 class A { a = 1n; } class C { c = 1n; }
 export function map(): Map<string, number> { return new Map([["a", "b" as any]]); }
 export function keys(): Map<string, bigint> { return new Map([[undefined as any, 1n]]); }

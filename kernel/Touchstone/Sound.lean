@@ -6412,7 +6412,14 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs; rfl
     | object =>
       simp only [hty] at hs ⊢; rw [← hnv.sort]; simpa using hs
-    | made m => simp only [hty] at hs ⊢; rw [← hnv.sort]; exact hs
+    | made m =>
+      simp only [hty, Bool.or_eq_true] at hs ⊢
+      rcases hs with hs | hs
+      · exact Or.inl (by rw [← hnv.sort]; exact hs)
+      · cases a <;> simp only [Bool.false_eq_true] at hs
+        have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
+        cases hvs
+        exact Or.inr ⟨_, _, rfl, hs⟩
     | ctor cs => simp only [hty] at hs ⊢; rw [← hnv.sort]; exact hs
     | prim k =>
       simp only [hty] at hs ⊢

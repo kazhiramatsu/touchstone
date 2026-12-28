@@ -457,6 +457,8 @@ MUTANTS = [
     ('nothing but private names is ever missing', 'def absent (k : Key) : List AVal := if isSharp k then [] else [.undef]', 'def absent (_ : Key) : List AVal := []'),
     ('what a class has from its beginning on is no name of its own', '      | .cls q => p.staticNames q ++ (p.chain q).flatMap p.staticNames\n      | _ => []) ++', '      | _ => []) ++'),
     ('what has another prototype still finds what it did', '    some (absent k ++ (a :: found p c a).flatMap fun b => (readSet p c b k).getD [])', '    some ((a :: found p c a).flatMap fun b => (readSet p c b k).getD [])'),
+    ('whatever a caller hands over is what the library makes', "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .made m => isMade p a.sort m || match a with | .typed tid' => true | _ => false\n"),
+    ('anything is what the library makes', "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => true\n"),
 ]
 
 

@@ -1817,6 +1817,28 @@ say what stood under a name the program was wrongly said to find nothing there: 
 itself had given as an `Animal`, and `d.#p` for every `d` of theirs. A read, store or call there looks at what they have got hold of too
 that has the name, and a private name at the instances of its class (`theirThings`, `theirOnes`; the test `unsaid` in the rules).
 
+**A thing of theirs is what its type says, and may have more** (2026-12-29). A function, a `Map`, a `Set` and a promise that a caller hands over by
+itself were made here before, as things of the program's that have nothing but what is written there: `(f as any).tag` and `"tag" in f` were
+wrongly said to be undefined and false. One inside of an object of theirs (`{ cache: Map<string, number> }`) was known by its type only, which
+said nothing but the class, so nearly every use of it was open. And what stood in it was asked of nobody when it was given back by another type:
+a `Map<string, A>` in an object of theirs wrongly "proved" as a `Map<string, B>`. Now a map and a set are known by their type wherever they
+come from, and that says what is in them and what each method takes and gives (`handedParts`); what is in one that is given back is asked for
+(`kept` in `goes`). A function is what its type says. Where it has several signatures they share their places, so that what the program hands
+it is with callers who do with it what each of them says, and no more with any code.
+
+What a type cannot say is how the parts of one thing go together: what `then` gives for the function it was handed, that `subarray` gives a view
+of the same memory. So promises, memory and arrays of numbers are made here still, and one that comes out of something else of theirs, or that a
+function of theirs gives, is taken for the one that is made for its type (`remade`), if it has come by that type (the test `isa`): a type guard
+that says something else is not believed. By two types there are two of them for one thing. That is of no consequence until the program puts something
+of its own on one, under a name: the certificate says so, and then the module is lowered once more without this (`Meant.marked`).
+
+**An object is no function where its type tells of none** (2026-12-29) is one more promise of whoever calls, for TypeScript takes a function for
+a `{ name: string }`. Without it `JSON.stringify(o)` may give undefined for every object that is handed over, and after `o.count = 1`, for an
+`o: { count: number }`, every function of the library's was in question, as `o` may be `String`: `xs.map(String)` was open then, and `xs.push(x)`
+did the same to a whole module. `object`, `{}`, `unknown` and `Function` may still be one (`mayBeFunction` in `src/check.ts`, `functionsOf` in
+`src/library.ts`). The report also names the types of the library's for which it takes for granted that what is handed over is one of the
+library's own, for TypeScript asks only that it has the same methods: another thing with those of a `ReadonlyMap` is one to it.
+
 **What `instanceof` says of theirs** (2026-12-28, `asOneOf` in `src/lower.ts`). `if (s instanceof Circle) return s.r` for an `s: Shape` of theirs
 was open: the thing stayed a Shape, for the rules know what it came as and nothing else. Now what is found to be an instance, and came as
 something else than the class says (the test `isa` in the rules), is one of theirs of the class's type from there on. It is one object by

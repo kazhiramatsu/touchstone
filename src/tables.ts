@@ -500,6 +500,7 @@ export class Tables {
       if (tx[0] === "lit" && ty[0] === "prim") return tx[1] === ty[1];
       if (tx[0] === "like" && ty[0] === "prim") return ty[1] === "num";
       if (tx[0] === "lit" && ty[0] === "lit") return tx[1] === ty[1] && tx[2] === ty[2] && tx[1] !== "sym";
+      if (tx[0] === "made" && ty[0] === "made") return tx[1] === ty[1];
       if (ty[0] === "object") return tx[0] === "object" || tx[0] === "cls" || tx[0] === "arr" || tx[0] === "tuple" || tx[0] === "obj" || tx[0] === "fn";
       if (tx[0] === "cls" && ty[0] === "cls") return tx[1].every((c) => ty[1].some((d) => this.isSub(c, d)));
       if (tx[0] === "cls" && tx[2] !== undefined && ty[0] === "obj") return sub(tx[2], y);

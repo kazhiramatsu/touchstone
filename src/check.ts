@@ -196,15 +196,33 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
   while (r.again) r = answer(r.again);
   return r;
 }
+/** May what a caller hands over by the type be a function? (It is none where its type tells of none: so it is promised.) */
+function mayBeFunction(p: Program, tid: number): boolean {
+  const t = p.types[tid]!, tells = (u: number): boolean => { const v = p.types[u]!; return v[0] === "fn" || (v[0] === "inter" && v[1].some(tells)); };
+  switch (t[0]) {
+    case "union": return t[1].some((u) => mayBeFunction(p, u));
+    case "inter": return tells(tid) || t[1].every((u) => mayBeFunction(p, u));
+    case "obj": return !t[1].length && t[2] === null;
+    case "cls": case "arr": case "tuple": return false;
+    case "made": return t[1] !== "numbers";
+    default: return true;
+  }
+}
+/** Is it the type of a promise, of memory or of an array of numbers? */
+function isRemade(p: Program, tid: number): boolean {
+  const t = p.types[tid]!;
+  return t[0] === "union" || t[0] === "inter" ? t[1].some((u) => isRemade(p, u)) : t[0] === "made" ? t[1] === "numbers" : t[0] === "cls" && t[1].some((c) => p.classes[c]!.library === true && /^(Promise|(Shared)?ArrayBuffer)$/.test(p.classes[c]!.name));
+}
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, follows, free }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
   const theirs = (v: AVal): boolean => (v[0] === "typed" ? out : isOutside(v)) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
-  const put = (i: Instr): boolean => holds(proof, putsOn(i), isOutside) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
+  // (what is put on an array or an instance of theirs is on no function of the library's)
+  const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside" || (v[0] === "typed" && mayBeFunction(p, v[1]))) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
   const now = { meets: out, puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
@@ -238,7 +256,11 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const made = (v: AVal): boolean => ["obj", "undef", "null", "prim", "const"].includes(v[0]) || (v[0] === "inst" && ownsAll(p, v[1]) && !unreadAbove.has(v[1])), stray = strays || copiedFrom.some((q) => holds(proof, q, (v) => !made(v)));
   // (a symbol that nobody here has made: who calls the module may have handed it over)
   const symbol = (v: AVal): boolean => v[0] === "prim" && v[1] === "sym", told = heard === "stored" || namedBy.stored.some((q) => holds(proof, q, symbol)) ? "stored" : heard ?? (namedBy.read.some((q) => holds(proof, q, symbol)) ? "read" : undefined);
-  return told === heard && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, unfollowed: !follows, bases: found, common: all };
+  // (what callers hand over by such a type and what is made here for it are one thing, though they are two here. What is internal has a name that no program has)
+  const made_ = new Set(handedOver.flatMap((q) => proof.at(q).map(({ value: v }) => JSON.stringify(v)))), ofTheLibrary = (v: AVal): boolean => made_.has(JSON.stringify(v)) || (v[0] === "typed" && isRemade(p, v[1]));
+  const marks = (i: Instr): boolean => !byCallers.has(i) && (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? !i[2].startsWith("\ue001") : i[0] !== "putElem") && holds(proof, i[0] === "relink" ? i[1] : putsOn(i), ofTheLibrary);
+  const named = marked || (made_.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some(marks)));
+  return told === heard && named === marked && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };

@@ -537,9 +537,22 @@ export function cloned(o: Out, vs: readonly number[]): void {
   o.emit(["assume", e, all, ["inst", o.classOf("Error")], true]);
   read(o, e, "stack");
 }
+/** Those that are functions. (A caller hands over none where its type tells of none: so it is promised.) */
+function functionsOf(o: Out, q: number): number {
+  const all = o.temp(), d = o.temp(), typed = o.temp(), call = o.temp(), calls = o.temp();
+  o.looksFor("call");
+  o.emit(["assume", all, q, ["typeof", "function"], true]);
+  o.emit(["assume", d, all, ["made", "typed"], false]);
+  o.emit(["assume", typed, all, ["made", "typed"], true]);
+  o.emit(["get", call, typed, "call"]);
+  o.emit(["assume", calls, call, ["typeof", "function"], true]);
+  o.emit(["assume", d, typed, ["there", calls], true]);
+  return d;
+}
 /** The text that `JSON.stringify` and `%j` make of a value: they ask it, and all that is in it, for its `toJSON`. `by`: what
  *  is called with each, or names those that count. */
 function serialized(o: Out, v: number, by?: number): void {
+  o.looksFor("toJSON");
   const all = reached(o, [v]), key = listed(o, all), json = o.temp();
   o.emit(["callm", json, all, "toJSON", [key]]);
   o.emit(["copy", all, json]);
@@ -1303,15 +1316,18 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     if (v !== undefined) serialized(o, v, by);
     o.emit(["prim", d, "str"]);
     // (there is no text for undefined, a function and a symbol, nor where a `toJSON` or the function that is asked gives one of these)
-    const none = o.temp(), asked = o.temp();
+    const none = o.temp(), nothing = o.temp(), textless = (q: number): void => { for (const t of ["undefined", "symbol"]) o.emit(["assume", none, q, ["typeof", t], true]); o.emit(["copy", none, functionsOf(o, q)]); };
     if (v === undefined || by !== undefined) o.emit(["undef", none]);
     else {
-      for (const t of ["undefined", "function", "symbol"]) o.emit(["assume", none, v, ["typeof", t], true]);
+      const asked = o.temp(), calls = o.temp(), json = o.temp();
+      textless(v);
       o.emit(["get", asked, v, "toJSON"]);
-      o.emit(["assume", none, asked, ["typeof", "function"], true]);
+      o.emit(["assume", calls, asked, ["typeof", "function"], true]);
+      o.emit(["callm", json, where(o, v, calls), "toJSON", [prim(o, "str")]]);
+      textless(json);
     }
-    o.emit(["undef", asked]);
-    o.emit(["assume", d, asked, ["there", none], true]);
+    o.emit(["undef", nothing]);
+    o.emit(["assume", d, nothing, ["there", none], true]);
     return true;
   },
   // (listing them asks no getter for its value)

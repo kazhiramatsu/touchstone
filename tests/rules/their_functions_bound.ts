@@ -7,3 +7,4 @@ export function bound(f: (this: void, x: A, n: number) => A): A { const g = f.bi
 export function method(o: { get(n: number): A }): () => A { return o.get.bind(o, 1); }
 export function wrong(f: (n: number) => number): string { const s: string = f.call(undefined, 1) as any; return s; }
 export function cb(f: (g: (n: number) => void) => void): void { f.call(undefined, (n) => { const m: number = n; void m; }); f.bind(undefined, (n) => { const m: string = n as any; void m; })(); }
+export const optional = (f: (...args: [string, number?]) => void): void => { f("a"); f("a", 1); };

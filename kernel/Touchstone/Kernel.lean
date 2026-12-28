@@ -1328,7 +1328,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .undef => a == .undef
   | .null => a == .null
   | .object => !a.sort.noThing
-  | .made m => isMade p a.sort m
+  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false
   | .ctor cs => a.sort.isOneOf cs
   | .prim k =>
       match a with

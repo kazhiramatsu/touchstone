@@ -1,4 +1,4 @@
-// open: 7:1, 7:1, 7:1, 8:1
+// open: 7:1, 7:1, 7:1
 // as a library
 // What one function has kept another gives back: the module makes no set itself, and the caller's is none of what is said there.
 class A { v = 1n; }
