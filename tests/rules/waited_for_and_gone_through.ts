@@ -1,5 +1,5 @@
 // open: 11:9, 16:9, 16:42, 19:9, 20:9, 23:87, 23:122, 27:9, 28:62, 28:98, 32:46, 32:88
-// in part: 16:23, 17:203, 28:76, 32:20, 32:30, 32:65, 32:95
+// in part: 16:23, 28:76, 32:20, 32:30, 32:65, 32:95
 // What an async function gives that returns on every way, what `yield*` comes out as, and what an iterator that ends gives last.
 class A { a = "a"; } class B { b = "b"; }
 async function always(c: boolean): Promise<A> { if (c) return new A(); else throw new Error("no"); }

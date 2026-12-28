@@ -359,4 +359,3 @@ safe(() => badSubHelper(new SubHelper()));
 safe(badOwnHelper);
 safe(badHopAttacks);
 safe(badSameFnFreshAndDelete);
-// in part: 150:3, 151:45, 350:33

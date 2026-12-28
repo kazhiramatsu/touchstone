@@ -834,7 +834,7 @@ theorem fits_at (q : PlaceId) : (a : Act) → Fits c a → Fits c (p.at q a)
     · exact fits_at q env h.2.2
 
 /-- Something that keeps properties under this name: an object under any, an array where that hides nothing, or an external typed object. -/
-def Keeps (s : VSort) (k : Key) : Prop := s.bag = true ∨ (s.isArr = true ∧ arrayTakes k = true) ∨ (s = .nums ∧ (k = "buffer" ∨ k = "parent" ∨ k = "\uE001slice")) ∨ s.isTyped = true
+def Keeps (s : VSort) (k : Key) : Prop := s.bag = true ∨ (s.isArr = true ∧ arrayTakes k = true) ∨ (s = .nums ∧ (k = "buffer" ∨ k = "parent" ∨ k = "\uE001slice" ∨ k = "\uE001of")) ∨ s.isTyped = true
 
 /-- What the certificate says of a fact. -/
 def Covered (p : Program) (c : Cert) : Fact → Prop
@@ -1395,6 +1395,7 @@ theorem invokeOk_parts {x : Ctx} {n : Option Nat} {a r : AVal} {k : Key} {args :
       sub (c.fieldOf a "buffer") (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "buffer") = true ∧
       sub (c.fieldOf a "parent") (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "parent") = true ∧
       sub (c.fieldOf a "\uE001slice") (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "\uE001slice") = true ∧
+      sub (c.fieldOf a "\uE001of") (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "\uE001of") = true ∧
       sub foreignVals (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "buffer") = true ∧
       sub foreignVals (c.fieldOf (.nums (c.siteAt x (n.getD 0))) "parent") = true) ∧
     (invokeOf p a.sort k = .out → handedOk p c x r args d = true) ∧
@@ -1410,12 +1411,12 @@ theorem invokeOk_parts {x : Ctx} {n : Option Nat} {a r : AVal} {k : Key} {args :
   · intro h
     rcases h with h | h | h <;> rw [h] at h3 <;> simp only [Bool.and_eq_true] at h3
     · exact h3.1
-    · exact h3.1.1.1.1.1.1
+    · exact h3.1.1.1.1.1.1.1
     · exact h3.1
   · intro h; rw [h] at h3; simp only [Bool.and_eq_true] at h3; exact h3.2
   · intro h; rw [h] at h3; exact h3
   · intro h; rw [h] at h3; simp only [Bool.and_eq_true] at h3; exact h3.2
-  · intro h; rw [h] at h3; simp only [Bool.and_eq_true] at h3; exact ⟨h3.1.1.1.1.1.2, h3.1.1.1.1.2, h3.1.1.1.2, h3.1.1.2, h3.1.2, h3.2⟩
+  · intro h; rw [h] at h3; simp only [Bool.and_eq_true] at h3; exact ⟨h3.1.1.1.1.1.1.2, h3.1.1.1.1.1.2, h3.1.1.1.1.2, h3.1.1.1.2, h3.1.1.2, h3.1.2, h3.2⟩
   · intro h; rw [h] at h3; exact h3
   · intro tid ha h; rw [h, ha] at h3; exact h3
 
@@ -1953,12 +1954,14 @@ theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hp : rea
         have hl : k ≠ "length" := by intro hc; subst hc; simp [arrayTakes] at hk
         simp only [Value.sort, readOf, hl, ite_false]
         (repeat' split) <;> simp
-      · rcases hk with rfl | rfl | rfl
+      · rcases hk with rfl | rfl | rfl | rfl
         · rw [hb]; have hns : isShort "buffer" = false := by decide
           simp [readOf, hns]
         · rw [hb]; have hns : isShort "parent" = false := by decide
           simp [readOf, hns]
         · rw [hb]; have hns : isShort "\uE001slice" = false := by decide
+          simp [readOf, hns]
+        · rw [hb]; have hns : isShort "\uE001of" = false := by decide
           simp [readOf, hns]
       · cases o <;> simp only [Value.sort, VSort.isTyped, readOf] at hb ⊢ <;> (first | contradiction | skip) <;>
           (repeat' split) <;> simp
@@ -6050,15 +6053,19 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inr (Or.inl rfl)⟩)), ?_⟩
       simp only [Cert.name]
       exact hf2.sub hp.2.2.1
-  | invokeNumsSlice _ hk _ ihi ihf =>
+  | invokeNumsSlice _ hk hkf _ ihi ihf =>
     obtain ⟨hfa, b, hnb, r, hnr, hok⟩ := ihi
     rw [← hnb.sort] at hk
     have hp := (invokeOk_parts (invokeAll_own hok)).2.2.2.2.2.2.2.1 hk
-    refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inr (Or.inr rfl)⟩)), ?_⟩
-    simp only [Cert.name]
     have hf2 := ihf.2
     rw [← hnb.name (keeps_ne_prim ihf.1)] at hf2
-    exact hf2.sub hp.2.2.2.1
+    rcases hkf with rfl | rfl
+    · refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl rfl))⟩)), ?_⟩
+      simp only [Cert.name]
+      exact hf2.sub hp.2.2.2.1
+    · refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr rfl))⟩)), ?_⟩
+      simp only [Cert.name]
+      exact hf2.sub hp.2.2.2.2.1
   | invokeNumsForeign _ hk hkf hf ihi =>
     obtain ⟨hfa, b, hnb, r, hnr, hok⟩ := ihi
     rw [← hnb.sort] at hk
@@ -6066,10 +6073,10 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rcases hkf with rfl | rfl
     · refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inl rfl⟩)), ?_⟩
       simp only [Cert.name]
-      exact (in_foreign hf).sub hp.2.2.2.2.1
+      exact (in_foreign hf).sub hp.2.2.2.2.2.1
     · refine ⟨Or.inr (Or.inr (Or.inl ⟨rfl, Or.inr (Or.inl rfl)⟩)), ?_⟩
       simp only [Cert.name]
-      exact (in_foreign hf).sub hp.2.2.2.2.2
+      exact (in_foreign hf).sub hp.2.2.2.2.2.2
   | invokePlain _ hk hw ihi =>
     obtain ⟨hfa, b, hnb, r, hnr, hok⟩ := ihi
     rw [← hnb.sort] at hk

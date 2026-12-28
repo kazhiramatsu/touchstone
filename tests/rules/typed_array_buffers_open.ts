@@ -107,4 +107,3 @@ class Box { v: A | B = new A(); }
 { const b = new Box(); if (b.v instanceof A) { new ArrayBuffer(1, { get maxByteLength() { b.v = new B(); return 4; } } as any); const x: A = b.v; console.log(x); } }
 { const b = new Box(); if (b.v instanceof A) { new DataView(ab, { valueOf() { b.v = new B(); return 0; } } as any); const x: A = b.v; console.log(x); } }
 { const b = new Box(); const u = new Uint8Array(1); Object.defineProperty(u, "buffer", { value: { toString() { b.v = new B(); return "k"; } }, enumerable: true }); if (b.v instanceof A) { new Blob(["a"], u as any); const x: A = b.v; console.log(x); } }
-// in part: 10:33, 11:27, 12:27, 13:33, 17:33, 18:33, 23:28, 28:30, 29:36, 36:30, 37:36, 45:7, 48:38, 77:7, 78:20, 81:7, 82:2, 83:24, 101:32

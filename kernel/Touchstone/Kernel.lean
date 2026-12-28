@@ -932,6 +932,7 @@ def invokeRest (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) 
       let r := AVal.nums (c.siteAt x (n.getD 0))
       argsOut p c x args && gives p c x [r] d && sub (c.fieldOf a "buffer") (c.fieldOf r "buffer") &&
       sub (c.fieldOf a "parent") (c.fieldOf r "parent") && sub (c.fieldOf a "\uE001slice") (c.fieldOf r "\uE001slice") &&
+      sub (c.fieldOf a "\uE001of") (c.fieldOf r "\uE001of") &&
       sub foreignVals (c.fieldOf r "buffer") && sub foreignVals (c.fieldOf r "parent")
   | .plain => argsOut p c x args && gives p c x (answer p c a) d
   | .out => handedOk p c x b args d

@@ -1,5 +1,4 @@
-// open: 9:13, 11:14, 25:15, 25:39
-// in part: 20:7, 23:14
+// open: 8:13, 10:14, 24:15, 24:39
 // Prototype mutation disables interprocedural method non-neg int inference.
 class Stepper {
   step(i: number): number { return i + 1; }

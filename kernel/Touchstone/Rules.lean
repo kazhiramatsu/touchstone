@@ -966,8 +966,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a d (.nums a (n.getD 0) j))
   | invokeNumsBuf {a n o s k args d j k' w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
       (k' = "buffer" ∨ k' = "parent") → May p (field o k' w) → May p (field (.nums a (n.getD 0) j) k' w)
-  | invokeNumsSlice {a n o s k args d j w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
-      May p (field o "\uE001slice" w) → May p (field (.nums a (n.getD 0) j) "\uE001slice" w)
+  | invokeNumsSlice {a n o s k args d j k' w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
+      (k' = "\uE001slice" ∨ k' = "\uE001of") → May p (field o k' w) → May p (field (.nums a (n.getD 0) j) k' w)
   | invokeNumsForeign {a n o s k args d j k' w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .nums →
       (k' = "buffer" ∨ k' = "parent") → w.foreign = true → May p (field (.nums a (n.getD 0) j) k' w)
   | invokePlain {a n o s k args d w} : May p (invoke a n o s k args (some d)) → invokeOf p o.sort k = .plain →

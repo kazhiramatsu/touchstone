@@ -48,4 +48,4 @@ console.log(
   dC instanceof Date, rC instanceof RegExp, dvC instanceof DataView, taC instanceof Uint8Array,
   pNum, pNull,
 );
-// in part: 27:17, 40:7
+// in part: 27:17

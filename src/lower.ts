@@ -10,7 +10,7 @@ import { ABOVE, ASYNC_ITERATOR, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURN
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { declared, joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
-import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -1204,10 +1204,16 @@ class Lowering {
       if (/^(Readonly)?Map$/.test(name) && args.length === 2) return { of: "Map", under: [[KEYS, args[0]!], [VALUES, args[1]!]] };
       if (/^(Readonly)?Set$/.test(name) && args.length === 1) return { of: "Set", under: [[VALUES, args[0]!]] };
       if (name === "Promise" && args.length === 1) return { of: PROMISE, under: [[VALUES, this.checker.getAwaitedType(args[0]!) ?? args[0]!]] };
+      if (name === "ArrayBuffer" || name === "SharedArrayBuffer") return { of: name, under: [] };
       return undefined;
     };
+    /** The kinds of array of numbers that the type stands for: one of Node's `Buffer` is a `Uint8Array` too. */
+    const numbers = (t: ts.Type): string[] => {
+      const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "";
+      return name === "Uint8Array" ? [name, "Buffer"] : name === "Buffer" || NUMBERS.includes(name) ? [name] : [];
+    };
     /** Is it, or one of its parts, a function or a thing of the library's that they make here? */
-    const isMade = (t: ts.Type): boolean => (t.isUnion() ? t.types.some(isMade) : functions(t).length > 0 || parts(t) !== undefined);
+    const isMade = (t: ts.Type): boolean => (t.isUnion() ? t.types.some(isMade) : functions(t).length > 0 || parts(t) !== undefined || numbers(t).length > 0);
     // What they hand over. A function of theirs keeps to its type too: it does with what it is given what the types let it, and gives what
     // its type says. (Of one that is in an object of theirs nothing is known.)
     const made = new Map<ts.Type, number>(), above = new Map<ts.Type, number>();
@@ -1233,6 +1239,15 @@ class Lowering {
           this.emit(["new", d, this.out(node).classOf(its.of), []], node);
           for (const [k, u] of its.under) this.emit(["set", d, k, theirs(u, node)], node);
           hand(d, t, node);
+          return;
+        }
+        const kinds = numbers(t), buffer = kinds.length ? this.checker.getPropertyOfType(t, "buffer") : undefined;
+        if (buffer) {
+          const o = this.out(node), its = theirs(this.checker.getTypeOfSymbolAtLocation(buffer, node), node);
+          for (const k of kinds) {
+            const nums = makeNums(o, d, k, its);
+            if (k === "Buffer") o.emit(["define", nums, SHARED_SLICE, this.constant("bool", "true", node)]);
+          }
           return;
         }
         // (what one gives that has type parameters of its own, or gives this or that, is told where it is called: `givenHere`)
@@ -3123,9 +3138,11 @@ class Lowering {
       if (n.endsWith("Array") || n === "Buffer") {
         const bp = this.checker.getPropertyOfType(t, "buffer");
         const bufTy = bp ? this.lowerType(this.checker.getTypeOfSymbolAtLocation(bp, this.file)) : 0;
-        const nums = this.madeTy("numbers");
-        const numsPart = bufTy !== 0 ? this.interTy([nums, this.internTy(["obj", [["buffer", false, bufTy]], null])]) : nums;
-        return this.looseTy(t, ["union", [numsPart, outside]]);
+        const nums = this.madeTy("numbers"), buffer: [string, boolean, number][] = bufTy !== 0 ? [["buffer", false, bufTy]] : [];
+        // (one of Node's `Buffer` is a `Uint8Array` too)
+        const kinds = [n, ...(n === "Uint8Array" ? ["Buffer"] : [])].map((k) => this.internTy(["lit", "str", k], JSON.stringify(k)));
+        const as = (of: number[]): Ty => ["inter", [nums, this.internTy(["obj", [...buffer, [OF, false, this.unionTy(of)]], null])]];
+        return this.looseTy(t, ["union", [this.internTy(as([...kinds, outside])), outside]], as(kinds));
       }
       return this.looseTy(t, ["union", [outside]]);
     }
@@ -4301,10 +4318,15 @@ class Lowering {
     // (one with a `[Symbol.hasInstance]` says of anything what it likes)
     if (op === K.InstanceOfKeyword) {
       if (this.symbols.has(HAS_INSTANCE)) return new Map();
-      const lib = this.libraryPath(bare(c.right)) ?? "", e = THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
+      const lib = this.libraryPath(bare(c.right)) ?? "", numbers = NUMBERS.includes(lib) || lib === "Buffer", e = numbers || THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
       const by = ts.isIdentifier(bare(c.right)) ? this.symbol(bare(c.right) as ts.Identifier) : undefined, d = by && this.inProgram(by) ? key(by) : undefined;
       if (e !== undefined && d && ts.isClassLike(d) && !this.assigned.get(d)?.length) this.classOfPlace.set(e, d);
-      return e === undefined ? new Map() : one(c.left, ["inst", e], truth);
+      if (e === undefined) return new Map();
+      const is = one(c.left, ["inst", e], truth);
+      if (!numbers) return is;
+      // (an array of numbers says which kind it is, and keeps its prototype: there is no rule for giving it another)
+      const [first, ...more] = [lib, ...(lib === "Uint8Array" ? ["Buffer"] : [])].map((k) => one(c.left, ["tag", OF, this.constantAt(k, c)], truth));
+      return both(truth ? either(is, one(c.left, ["made", "numbers"], true)) : is, either(one(c.left, ["made", "numbers"], false), more.reduce(truth ? either : both, first!)));
     }
     if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;

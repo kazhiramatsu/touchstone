@@ -133,4 +133,4 @@ const tcpu2: NodeJS.CpuUsage = process.threadCpuUsage(tcpu1);
 const mem: NodeJS.MemoryUsage = process.memoryUsage();
 const memNums: number[] = [mem.rss, mem.heapTotal, mem.heapUsed, mem.external, mem.arrayBuffers];
 console.log(cpu1.user >= 0, cpu2.system >= 0, tcpu1.user >= 0, tcpu2.system >= 0, memNums.every((n) => n >= 0));
-// in part: 40:7, 40:15, 41:25, 42:23, 43:23, 44:28, 45:7, 45:20, 46:54, 52:7, 52:26, 53:7, 53:29, 63:7, 63:40, 65:12, 65:21, 66:9, 66:24, 67:26, 85:9, 85:26, 86:9, 86:26, 107:29
+// in part: 40:7, 40:15, 41:25, 42:23, 43:23, 44:28, 45:7, 45:20, 46:54, 107:29

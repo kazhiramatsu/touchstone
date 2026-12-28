@@ -29,4 +29,3 @@ console.log(x, y, z, kept, day, byte, error, doubled, time, yn, map.get());
 try { Map.prototype.set.call(new A(), "k", b); } catch (e) { console.log(e instanceof TypeError); }
 const arbitrary = { valueOf() { return 1; }, toISOString() { return new B(); } };
 console.log(Date.prototype.toJSON.call(arbitrary), Date.prototype.toGMTString.call(date));
-// in part: 23:7, 24:20

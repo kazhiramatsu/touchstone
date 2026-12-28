@@ -1,5 +1,4 @@
-// open: 5:11, 12:140, 15:82, 15:101, 21:9, 21:101, 21:120
-// in part: 17:9
+// open: 4:11, 11:140, 14:82, 14:101, 20:9, 20:101, 20:120
 // What the library makes has its names from its beginning on: what `Promise.withResolvers`, `Promise.allSettled` and `encodeInto` give.
 class A { a = 1; }
 class B { b = 1; }

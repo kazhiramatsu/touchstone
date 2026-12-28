@@ -102,12 +102,14 @@ function value(t, depth = 0) {
         case "Iterable": return some(() => value(s[2][0], depth + 1));
         case "Iterator": case "IterableIterator": case "Generator": return some(() => value(s[2][0], depth + 1))[Symbol.iterator]();
         case "Promise": case "PromiseLike": { const v = value(s[2][0], depth + 1); return chance(0.8) ? Promise.resolve(v) : Promise.reject(pick([v, new Error("no")])); }
-        case "Date": return new Date(below(1e9)); case "RegExp": return /a/; case "ArrayBuffer": return new ArrayBuffer(4);
+        case "Date": return new Date(below(1e9)); case "RegExp": return /a/; case "ArrayBuffer": case "SharedArrayBuffer": return new globalThis[name](4);
         case "Error": case "TypeError": case "RangeError": return new globalThis[name]("no");
-        case "Uint8Array": case "Int32Array": case "Float64Array": return new globalThis[name](below(4));
+        // (one of Node's `Buffer` is a `Uint8Array` too)
+        case "Buffer": return Buffer.from("word".slice(below(5)));
+        case "Uint8Array": if (chance(0.5)) return Buffer.from("word".slice(below(5)));
         case "WeakMap": case "WeakSet": return new globalThis[name]();
         case "Function": return () => 1; case "Object": return {};
-        default: throw new None();
+        default: if (/^(Ui|I)nt\d|^Float\d/.test(name)) return new globalThis[name](below(4)); throw new None();
       }
     }
   }

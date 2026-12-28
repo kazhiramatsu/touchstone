@@ -790,7 +790,7 @@ const dir: LibraryCall = (o, [v, how], d) => {
 };
 
 /** The arrays that hold numbers and nothing else. (Those that hold bigints have no rule.) */
-const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array"];
+export const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array"];
 /** What such an array is filled with: what can be iterated gives, or what is there under the indices. It becomes a number. */
 export function numbers(o: Out, from: number): number { const x = elements(o, from); o.emit(["coerce", x]); return x; }
 /** What `Array.from` takes: what iterating gives, and of what cannot be iterated the elements under their indices, as many
@@ -1004,7 +1004,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["assume", nAb, nBuf, ["inst", o.classOf("ArrayBuffer")], true]);
     o.emit(["assume", nSab, nBuf, ["inst", o.classOf("SharedArrayBuffer")], true]);
     o.emit(["assume", nExt, nBuf, ["made", "outside"], true]);
-    makeNums(o, clonedNums, copied(o, freshArrayBuffer(o, nAb), freshSharedArrayBuffer(o, nSab), freshArrayBuffer(o, nExt), freshSharedArrayBuffer(o, nExt)));
+    makeNums(o, clonedNums, kindAnew(o, numsIn), copied(o, freshArrayBuffer(o, nAb), freshSharedArrayBuffer(o, nSab), freshArrayBuffer(o, nExt), freshSharedArrayBuffer(o, nExt)));
     o.emit(["copy", to, where(o, clonedNums, numsIn)]);
     const items = o.temp(), literal = o.temp(), thing = o.temp(), nonNull = o.temp(), other = o.temp();
     o.emit(["assume", items, v, ["arr"], true]);
@@ -1347,10 +1347,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
       if (from === undefined) return false;
       const x = numbers(o, from);
       if (f !== undefined) { const y = o.temp(); o.emit(["call", y, f, self ?? undef(o), [x, prim(o, "num")]]); o.emit(["coerce", y]); }
-      makeNums(o, d);
+      makeNums(o, d, k);
       return true;
     }],
-    [`${k}.of`, (o, args, d) => { coerce(o, args); makeNums(o, d); return true; }],
+    [`${k}.of`, (o, args, d) => { coerce(o, args); makeNums(o, d, k); return true; }],
   ])),
 } satisfies Record<string, LibraryCall>));
 
@@ -1395,10 +1395,12 @@ function freshBuffer(o: Out, name: "ArrayBuffer" | "SharedArrayBuffer", gate?: n
 }
 export const freshArrayBuffer = (o: Out, gate?: number): number => freshBuffer(o, "ArrayBuffer", gate);
 export const freshSharedArrayBuffer = (o: Out, gate?: number): number => freshBuffer(o, "SharedArrayBuffer", gate);
-/** A fresh TypedArray / Buffer backed by `buf` (defaults to a fresh `ArrayBuffer`). Returns the fresh temp holding it. */
-export function makeNums(o: Out, d: number, buf: number = freshArrayBuffer(o)): number {
+/** A fresh TypedArray / Buffer backed by `buf` (defaults to a fresh `ArrayBuffer`). `of` says which kind of array it is, by its name or by a place
+ *  that has the names. Returns the fresh temp holding it. */
+export function makeNums(o: Out, d: number, of: string | number, buf: number = freshArrayBuffer(o)): number {
   const r = o.temp();
   o.emit(["nums", r]);
+  o.emit(["define", r, OF, typeof of === "string" ? textual(o, of) : of]);
   o.emit(["define", r, "buffer", buf]);
   o.emit(["define", r, "parent", buf]);
   o.emit(["copy", d, r]);
@@ -1414,14 +1416,25 @@ function bufferOf(o: Out, from: number): number {
 }
 /** A fresh TypedArray / Buffer constructed from `from`: preserves a `SharedArrayBuffer` or `ArrayBuffer` backing,
  *  allows both when `from` comes from outside, and allocates a fresh `ArrayBuffer` for lengths, iterables, and TypedArrays. */
-export function numsFrom(o: Out, d: number, from: number | undefined, pooled?: number): number {
-  if (from === undefined) return makeNums(o, d, pooled !== undefined ? copied(o, pooled, freshArrayBuffer(o)) : freshArrayBuffer(o));
+export function numsFrom(o: Out, d: number, of: string, from: number | undefined, pooled?: number): number {
+  if (from === undefined) return makeNums(o, d, of, pooled !== undefined ? copied(o, pooled, freshArrayBuffer(o)) : freshArrayBuffer(o));
   const r1 = o.temp(), r2 = o.temp(), r3 = o.temp();
   o.emit(["assume", r1, from, ["inst", o.classOf("ArrayBuffer")], false]);
   o.emit(["assume", r2, r1, ["inst", o.classOf("SharedArrayBuffer")], false]);
   o.emit(["assume", r3, r2, ["made", "outside"], false]);
   const fresh = pooled !== undefined ? copied(o, where(o, pooled, r2), freshArrayBuffer(o, r3)) : freshArrayBuffer(o, r3);
-  return makeNums(o, d, copied(o, bufferOf(o, from), fresh));
+  return makeNums(o, d, of, copied(o, bufferOf(o, from), fresh));
+}
+const textual = (o: Out, k: string): number => { const d = o.temp(); o.emit(["const", d, "str", k]); return d; };
+/** Which kind of array it is, and so is what `slice` makes of it; and what is made anew without asking the array's class: a `Uint8Array` where that
+ *  is a `Buffer`. */
+const kindOf = (o: Out, a: number): number => { const d = o.temp(); o.emit(["own", d, a, OF]); return d; };
+function kindAnew(o: Out, a: number): number {
+  const k = kindOf(o, a), buffer = textual(o, "Buffer"), d = o.temp(), is = o.temp();
+  o.emit(["assume", d, k, ["same", buffer], false]);
+  o.emit(["assume", is, k, ["same", buffer], true]);
+  o.emit(["copy", d, where(o, textual(o, "Uint8Array"), is)]);
+  return d;
 }
 
 /** `new X(...)` of the library's, besides its classes. */
@@ -1439,7 +1452,7 @@ export const libraryNews = new Map<string, LibraryCall>(Object.entries({
       numbers(o, nonBuf);
     }
     coerce(o, args);
-    numsFrom(o, d, from);
+    numsFrom(o, d, k, from);
     return true;
   }])),
 } satisfies Record<string, LibraryCall>));
@@ -1955,32 +1968,32 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   },
   subarray: (o, a, args, d) => {
     coerce(o, args.slice(0, 2));
-    const r = makeNums(o, d, read(o, a, "buffer")), mark = o.temp();
+    const r = makeNums(o, d, kindOf(o, a), read(o, a, "buffer")), mark = o.temp();
     o.emit(["own", mark, a, SHARED_SLICE]);
     o.emit(["define", r, SHARED_SLICE, mark]);
   },
   // (`Buffer.prototype.slice` shares the same buffer like `subarray`, while `TypedArray.prototype.slice` allocates a new `ArrayBuffer`)
   slice: (o, a, args, d) => {
     coerce(o, args.slice(0, 2));
-    if (o.relinks) { makeNums(o, d, copied(o, read(o, a, "buffer"), freshArrayBuffer(o, a))); return; }
+    if (o.relinks) { makeNums(o, d, kindOf(o, a), copied(o, read(o, a, "buffer"), freshArrayBuffer(o, a))); return; }
     const mark = o.temp();
     o.emit(["own", mark, a, SHARED_SLICE]);
-    const r = makeNums(o, d, copied(o, where(o, read(o, a, "buffer"), mark), freshArrayBuffer(o, a)));
+    const r = makeNums(o, d, kindOf(o, a), copied(o, where(o, read(o, a, "buffer"), mark), freshArrayBuffer(o, a)));
     o.emit(["define", r, SHARED_SLICE, mark]);
   },
   fill: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
   reverse: (o, a, _args, d) => { o.emit(["copy", d, a]); },
   copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
-  toReversed: (o, a, _args, d) => { makeNums(o, d, freshArrayBuffer(o, a)); },
-  with: (o, a, args, d) => { coerce(o, args.slice(0, 2)); makeNums(o, d, freshArrayBuffer(o, a)); },
-  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); const r = makeNums(o, d, freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
-  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); const r = makeNums(o, d, freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
+  toReversed: (o, a, _args, d) => { makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
+  with: (o, a, args, d) => { coerce(o, args.slice(0, 2)); makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
+  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
+  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
   some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
   find: finds, findLast: finds,
   reduce: folds, reduceRight: folds,
   sort: (o, a, args, d) => { asks(o, a, args); o.emit(["copy", d, a]); },
-  toSorted: (o, a, args, d) => { asks(o, a, args); makeNums(o, d, freshArrayBuffer(o, a)); },
+  toSorted: (o, a, args, d) => { asks(o, a, args); makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
 } satisfies Record<string, ArrayCall>));
 
 /** What is known of a pattern that is written out. */
@@ -2346,7 +2359,7 @@ export const outsideCalls = new Map<string, ArrayCall>(Object.entries({
   concat: (o, _a, args, d) => o.emit(["lib", d, args.map((v) => flatten(o, v))]),
   on: listens, once: listens, addListener: listens,
   postMessage: (o, _p, [message, ...options], d) => { if (message !== undefined) cloned(o, [message]); data(o, options); o.emit(["undef", d]); },
-  map: visited((o, r, d, a) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); makeNums(o, d, freshArrayBuffer(o, a)); }),
+  map: visited((o, r, d, a) => { const it = o.temp(); through(o, r, it, HELPER); for (const x of [listOf(o, r), it]) o.emit(["copy", d, x]); o.emit(["coerce", r]); makeNums(o, d, foreign(o), freshArrayBuffer(o, a)); }),
   filter: chosen, forEach: found, some: found, every: found, find: found, findLast: found, findIndex: found, findLastIndex: found,
   reduce: folded, reduceRight: folded,
   // (that of URLSearchParams gives undefined)
@@ -2369,7 +2382,7 @@ export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?:
 export const MADE_ALONE: ReadonlyMap<string, string | undefined> = new Map<string, string | undefined>([...[...ERRORS, "Date", ...STACKS].map((k) => [k, undefined] as const), ["Map", "set"], ["WeakMap", "set"], ["Set", "add"], ["WeakSet", "add"]]);
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
-export const KEYS = "\ue001keys", VALUES = "\ue001values", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice";
+export const KEYS = "\ue001keys", VALUES = "\ue001values", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice", OF = "\ue001of";
 /** Behind such a name: that undefined has been stored there. */
 export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
@@ -2576,7 +2589,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
       [["grow"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["undef", d]); }]],
     ] }],
   ["TextEncoder", { tagged: true, getters: [["encoding", gives("str")]], methods: [
-    [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); makeNums(o, d); }]],
+    [["encode"], [1, (o, _self, [text], d) => { o.emit(["coerce", text!]); makeNums(o, d, "Uint8Array"); }]],
     [["encodeInto"], [2, (o, _self, [text, into], d) => { o.emit(["lib", o.temp(), [text!, into!]]); o.emit(["obj", d, o.shape(["read", "written"])]); o.emit(["set", d, "read", prim(o, "num")]); o.emit(["set", d, "written", prim(o, "num")]); }]],
   ] }],
   ["TextDecoder", { tagged: true, ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [

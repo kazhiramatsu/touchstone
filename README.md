@@ -83,7 +83,7 @@ may still stand.
 ### What is proved in part
 
 Of some types no look at a value can tell all: the type of a text with a pattern (`` `a${string}` ``), what the library gives
-(an iterator, a `PropertyDescriptor`, a specific `TypedArray` subclass such as `Uint8Array` beyond its element numbers and `.buffer`), a
+(an iterator, a `PropertyDescriptor`), a
 function that is the library's own, a text or a number with a brand
 (`string & { __brand: "path" }` says that it has a property, and none has it), a `RegExpExecArray` or `RegExpMatchArray`
 from a pattern with capturing groups (a group without a match is `undefined`, and TypeScript types the array as `string[]`), and a pure

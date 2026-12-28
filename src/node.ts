@@ -96,7 +96,7 @@ const returnsSelf: LibraryFunction = [2, (o, self, args, d) => { data(o, args); 
 
 /** A Node `Buffer`: may share the global `Buffer` slab pool or have a fresh `ArrayBuffer`, and `.slice()` preserves its buffer. */
 function nodeBuffer(o: Out, d: number): number {
-  const r = makeNums(o, d, copied(o, o.poolBuffer(), freshArrayBuffer(o))), yes = o.temp();
+  const r = makeNums(o, d, "Buffer", copied(o, o.poolBuffer(), freshArrayBuffer(o))), yes = o.temp();
   o.emit(["const", yes, "bool", "true"]);
   o.emit(["define", r, SHARED_SLICE, yes]);
   return r;
@@ -555,7 +555,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
         o.emit(["lib", o.temp(), o.owns ? [nonNum, its] : [nonNum]]);
       }
       data(o, args);
-      const r = numsFrom(o, d, from, o.poolBuffer()), yes = o.temp();
+      const r = numsFrom(o, d, "Buffer", from, o.poolBuffer()), yes = o.temp();
       o.emit(["const", yes, "bool", "true"]);
       o.emit(["define", r, SHARED_SLICE, yes]);
       return true;

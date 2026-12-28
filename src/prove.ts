@@ -1744,7 +1744,7 @@ class Prover {
         const r = this.val(["nums", this.site(undefined, true)]);
         this.flow(this.fieldOf(v, "buffer"), this.fieldOf(r, "buffer"));
         this.flow(this.fieldOf(v, "parent"), this.fieldOf(r, "parent"));
-        this.flow(this.fieldOf(v, "\ue001slice"), this.fieldOf(r, "\ue001slice"));
+        for (const k of ["\ue001slice", "\ue001of"]) this.flow(this.fieldOf(v, k), this.fieldOf(r, k));
         for (const w of this.outside) { this.put(this.fieldOf(r, "buffer"), w); this.put(this.fieldOf(r, "parent"), w); }
         gives([r]);
         return;

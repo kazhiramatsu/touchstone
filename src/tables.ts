@@ -32,7 +32,7 @@ export const primToPrim = new Set(["toString", "toLocaleString", "at", "charAt",
   "toPrecision"]);
 
 /** What an array of numbers of the library's has that gives another, and what gives a primitive. */
-export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]);
+export const numsToNums = new Set(["subarray", "slice", "fill", "reverse", "copyWithin", "sort"]);
 export const numsToPrim = new Set(["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]);
 /** May code from outside have put something under the name on an array of numbers? Not under one that the library has there. (Of
  *  those only some are known here: where one is missing, more is said than is true.) */
@@ -145,7 +145,7 @@ export class Tables {
       case "obj": return k === "__proto__" ? "unknown" : objectMembers.has(k) ? "library" : this.shapes[a[2] ?? 0]?.has(k) ? "born" : "own";
       case "arr": return k === "length" ? "num" : k === "__proto__" ? "unknown" : arrayMembers.has(k) || objectMembers.has(k) ? "static" : isIndexBelow(k, a[2] ?? 0) || this.shapes[a[3] ?? 0]?.has(k) ? "born" : "own";
       case "cls": return k === "prototype" ? "proto" : leadsToPrototype(k) ? "unknown" : functionMembers.has(k) || objectMembers.has(k) ? "static" : "own";
-      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
+      case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" || k === "\ue001of" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
       case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", unknown: "unknown" } as const)[this.makes(a[1])]
         : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
@@ -204,7 +204,7 @@ export class Tables {
     return parent !== null ? ["proto", parent] : k === null || objectMembers.has(k) ? "unknown" : ["null"];
   }
   /** May the object get a property of its own under the name, or an accessor? */
-  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayTakes(k) : a[0] === "nums" ? k === "buffer" || k === "parent" || k === "\ue001slice" : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
+  defines(a: AVal, k: string): boolean { return a[0] === "arr" ? arrayTakes(k) : a[0] === "nums" ? k === "buffer" || k === "parent" || k === "\ue001slice" || k === "\ue001of" : a[0] === "fn" ? this.store(a, k) === "field" : this.accessors(a, k); }
   accessors(a: AVal, k: string): boolean {
     switch (a[0]) {
       case "obj": case "inst": return k !== "__proto__";
@@ -255,7 +255,7 @@ export class Tables {
       case "obj": return object;
       case "fn": case "cls": return k === "toString" ? "prim" : k === "valueOf" ? "self" : functionMembers.has(k) || objectMembers.has(k) || (a[0] === "fn" && this.statics(a[1]).has(k)) ? "out" : "throws";
       case "arr": return arrayMembers.has(k) || objectMembers.has(k) || namesElement(k) ? "out" : "throws";
-      case "nums": return k === "valueOf" ? "self" : numsToNums.has(k) ? "nums" : numsToPrim.has(k) ? "prim" : k === "keys" || k === "values" || k === "entries" || k === ITERATOR || k === "toJSON" ? "plain" : "out";
+      case "nums": return k === "valueOf" ? "self" : numsToNums.has(k) ? "nums" : numsToPrim.has(k) ? "prim" : k === "keys" || k === "values" || k === "entries" || k === ITERATOR || k === "toJSON" || k === "toReversed" || k === "toSorted" || k === "with" ? "plain" : "out";
       case "outside": return "out";
       case "typed": return "typedCall";
       case "shared": return object === "prim" ? "prim" : k === "toJSON" || k === ITERATOR || k === "next" || k === "return" || k === "throw" ? "plain" : "unknown";

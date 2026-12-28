@@ -16,4 +16,3 @@ xs.flat(new class { valueOf() { return 1; } }() as any);
 console.log(bytes[0], bytes[1], [[new class { toString() { return "x"; } }()]].toString());
 console.log(xs.hasOwnProperty(new class { toString() { return "0"; } }() as any));
 console.log(xs.propertyIsEnumerable(new class { toString() { return "0"; } }() as any));
-// in part: 5:7, 6:1, 7:1, 16:13, 16:23

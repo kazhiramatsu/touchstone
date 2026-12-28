@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, OTHER, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, NUMBERS, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName, BIGINT_STATS, nodeClasses } from "./node.ts";
-import { position } from "./check.ts";
+import { numbersOf, position } from "./check.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
 import { answers, arrayKeeps, namesElement, says } from "./tables.ts";
@@ -33,7 +33,7 @@ const where = (n: ts.Node): Where => `${n.pos}:${n.end}`;
  *  classes that is their name, and where an instance is made (`Map 12:20`). An array that nothing written in the text has
  *  made is `["arr", "?"]`, and what an iterator's `next()` gives is `["step"]`. An object that nobody here has made and
  *  that has what a class of the program's has is `["below", class]`: an instance of a class outside, or one with its prototype. */
-type Sight = ["undef"] | ["null"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums"] | ["outside"] | ["theirs"];
+type Sight = ["undef"] | ["null"] | ["const", PKind, string] | Extract<AVal, ["prim", ...unknown[]]> | ["fn" | "cls" | "inst" | "proto" | "obj" | "arr" | "below", Where] | ["step"] | ["nums", string] | ["outside"] | ["theirs"];
 
 export interface Recording extends Outcome {
   /** Where the first of the tests has thrown that stand for casts, in a program that is run with those; and where there had to be
@@ -83,6 +83,8 @@ const getOf = bound(WeakMap.prototype.get), setOf = bound(WeakMap.prototype.set)
 const fns = new WeakMap(), classes = new WeakMap(), protos = new WeakMap(), made = new WeakMap(), library = new WeakMap();
 const proto = Object.getPrototypeOf, own = Object.getOwnPropertyDescriptor, define = Object.defineProperty;
 const isView = ArrayBuffer.isView, isArray = Array.isArray, isProxy = types.isProxy, isGenerator = types.isGeneratorObject, json = JSON.stringify, text = String, keys = Object.keys, ownKeys = Reflect.ownKeys;
+// (which kind of array of numbers: Node's own is a Uint8Array too)
+const tagOf = bound(own(proto(Uint8Array.prototype), Symbol.toStringTag).get), isIn = bound(Object.prototype.isPrototypeOf), ofNode = Buffer.prototype;
 const eachOf = [Map, Set].map((c) => bound(c.prototype.forEach));
 // (the library's symbols, by their names in the IR, and the names of members that the program has worked out, by where they stand)
 const symbols = [${[...SYMBOLS].map(([s, k]) => `[${JSON.stringify(k)}, Symbol.${s}]`).join(", ")}], worked = Object.create(null);
@@ -153,7 +155,7 @@ function name(v) {
   // (and that it stays, whatever the program makes its prototype later)
   if (p !== null && hasOf(protos, p)) { const d = ["inst", getOf(protos, p)]; setOf(made, v, d); return d; }
   // (a DataView, or one of a class below it, is a view too: ask for its class first)
-  if (isView(v)) return ["nums"];
+  if (isView(v)) return ["nums", isIn(ofNode, v) ? "Buffer" : tagOf(v) ?? "DataView"];
   if (p !== null && knownTo(generators, p)) return ["inst", getOf(protos, proto(p))];
   for (let q = p; q !== null; q = proto(q)) if (hasOf(protos, q)) return ["below", getOf(protos, q)];
   const ks = keys(v);
@@ -589,9 +591,11 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
 /** The functions of the library's by the names that a run has for them. */
 const ALL_CLASSES = [...libraryClasses, ...nodeClasses];
 const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...ALL_CLASSES.flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name === BIGINT_STATS ? "node:fs.Stats" : name}.${k}`))]);
+/** The arrays of numbers that there are, and what looks at one. */
+const VIEWS: Sight[] = [...NUMBERS, "Buffer", "BigInt64Array", "BigUint64Array", "DataView"].map((k) => ["nums", k]);
 /** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function of the
  *  library's, whoever has it there. */
-const OUTSIDE: Sight[] = [["outside"], ["nums"], ["arr", "?"], ["step"], ...ALL_CLASSES.map(([name]): Sight => ["inst", name]), ...[...THEIR_FUNCTIONS].map((name): Sight => ["fn", name])];
+const OUTSIDE: Sight[] = [["outside"], ...VIEWS, ["arr", "?"], ["step"], ...ALL_CLASSES.map(([name]): Sight => ["inst", name]), ...[...THEIR_FUNCTIONS].map((name): Sight => ["fn", name])];
 /** And one of the library's own things. Code from outside hands them to nobody, so whatever may be one the certificate has to say it
  *  of: what the program puts there changes what others find. */
 const SHARED: Sight[] = [...OUTSIDE, ["theirs"], ...ALL_CLASSES.flatMap(([name]): Sight[] => [["cls", name], ["proto", name]])];
@@ -632,7 +636,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];
         return own !== undefined ? [["inst", own]] : name === EACH || name === HELPER || name === GENERATOR || name === ASYNC_GENERATOR ? [["inst", name]] : [["inst", `${name} ${at}`]];
       }
-      case "nums": return [["nums"]];
+      case "nums": return numbersOf(v, proof)?.map((k) => ["nums", k]) ?? VIEWS;
       // (an array, or an iterator, of the library's own)
       case "outside": case "typed": return OUTSIDE;
       case "shared": return SHARED;
@@ -686,7 +690,7 @@ export function compare(r: Result, seen: Recording): Miss[] {
       case "obj": case "arr": return `the ${v[0] === "obj" ? "object" : "array"} made at ${n ? position(n) : "?"}`;
       case "below": return `something from outside that has the prototype of ${name ?? "(class)"}`;
       case "step": return "what an iterator gave";
-      case "nums": return "an array of numbers of the library's";
+      case "nums": return `${v[1].startsWith("I") ? "an" : "a"} ${v[1]}`;
       case "outside": return "something from outside the program";
       case "theirs": return "one of the library's own things";
     }

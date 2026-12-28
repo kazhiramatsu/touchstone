@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { declared, joinOf } from "../src/bundle.ts";
 import { checkSource, load, position } from "../src/check.ts";
 import { nameOf, premises, type Premise } from "../src/premises.ts";
+import { NUMBERS } from "../src/library.ts";
 
 /** A type as the run knows it, by its number in the table. (`own`: it has members that only its class can give it. `any`: the function is one
  *  for any T, and nobody who does not know what it does can write another.) */
@@ -20,7 +21,7 @@ type Sig = { params: number[]; rest?: number; least: number; ret: number; any: b
 type Said = ["any"] | ["never"] | ["prim", string] | ["lit", string | number | boolean] | ["big", string] | ["union", number[]] | ["inter", number[]] | ["arr", number] | ["tuple", number[], number | null, number] | ["lib", string, number[]]
   | { props: [name: string, optional: boolean, of: number, method: boolean, writable: boolean][]; index: number | null; sigs: Sig[]; makes: Sig[]; cls: string | null; own: boolean };
 
-const LIB = new Set(["Map", "Set", "ReadonlyMap", "ReadonlySet", "Promise", "PromiseLike", "Date", "RegExp", "Error", "TypeError", "RangeError", "WeakMap", "WeakSet", "ArrayBuffer", "Uint8Array", "Int32Array", "Float64Array", "Iterable", "Iterator", "IterableIterator", "Generator", "Number", "String", "Boolean", "Symbol", "BigInt", "Function", "Object"]);
+const LIB = new Set(["Map", "Set", "ReadonlyMap", "ReadonlySet", "Promise", "PromiseLike", "Date", "RegExp", "Error", "TypeError", "RangeError", "WeakMap", "WeakSet", "ArrayBuffer", "SharedArrayBuffer", "Buffer", ...NUMBERS, "Iterable", "Iterator", "IterableIterator", "Generator", "Number", "String", "Boolean", "Symbol", "BigInt", "Function", "Object"]);
 const F = ts.TypeFlags;
 class Table {
   readonly all: Said[] = [["any"]];

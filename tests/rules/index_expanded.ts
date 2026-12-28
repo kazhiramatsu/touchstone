@@ -256,4 +256,4 @@ safe(() => badVarMinAndLen(["a", "b"]));
 safe(() => badVarMinAndLen([]));
 safe(() => badCalls(["a", "b"]));
 safe(badExitsLoop);
-// in part: 87:32, 89:14, 90:22, 91:16, 91:51, 92:7, 94:25, 97:18, 107:14, 108:35, 109:16, 109:71, 112:17
+// in part: 107:14, 108:35, 109:16, 109:71, 112:17

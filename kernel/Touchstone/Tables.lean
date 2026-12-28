@@ -150,10 +150,10 @@ def primToPrim : List Key :=
    "slice", "substr", "substring", "startsWith", "toWellFormed", "trim", "trimStart", "trimEnd", "toLowerCase",
    "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "toExponential", "toFixed", "toPrecision"]
 
-/-- The methods of an array of numbers that give another one or itself, and those that give a number, a text or nothing.
-(Those that take a function are not here, nor those of Node's `Buffer` but the few that are used.) -/
+/-- The methods of an array of numbers that give another one of its kind or itself, and those that give a number, a text or nothing.
+(Those that take a function are not here, nor those that make a `Uint8Array` of Node's `Buffer`, nor what that has but the few that are used.) -/
 def numsToNums : List Key :=
-  ["subarray", "slice", "fill", "reverse", "copyWithin", "toReversed", "with", "sort", "toSorted"]
+  ["subarray", "slice", "fill", "reverse", "copyWithin", "sort"]
 def numsToPrim : List Key :=
   ["at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString", "set", "hasOwnProperty", "write"]
 /-- May code from outside have put something under the name on an array of numbers? Not under one that the library has there.
@@ -318,7 +318,8 @@ def readOf (p : Program) (s : VSort) (k : Key) : Read :=
     else if k = "prototype" then .absent
     else if ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].contains k then .num
     else if isShort k then .size
-    else if k = "buffer" then .born
+    -- (which kind of array it is every one has: `Uint8Array`, `Buffer`)
+    else if k = "buffer" || k = "\uE001of" then .born
     else if k = "parent" || k = "\uE001slice" then .own
     else .plain
   | .fn f =>
@@ -388,7 +389,7 @@ def definesOn (p : Program) (s : VSort) (k : Key) : Bool :=
   match s with
   | .inst _ | .obj _ => k ≠ "__proto__"
   | .arr _ _ => arrayTakes k
-  | .nums => k = "buffer" || k = "parent" || k = "\uE001slice"
+  | .nums => k = "buffer" || k = "parent" || k = "\uE001slice" || k = "\uE001of"
   -- (what a class of the library's has the library reads as its own: `Error.prepareStackTrace`, `Promise.resolve`)
   | .cls c => !leadsToPrototype k && !p.isLibrary c
   | .proto c => k ≠ "__proto__" && !p.isLibrary c
@@ -574,7 +575,7 @@ def invokeOf (p : Program) (s : VSort) (k : Key) : Invoke :=
     if k = "valueOf" then .self
     else if numsToNums.contains k then .nums
     else if numsToPrim.contains k then .prim
-    else if ["keys", "values", "entries", "\uE001iterator", "toJSON"].contains k then .plain
+    else if ["keys", "values", "entries", "\uE001iterator", "toJSON", "toReversed", "toSorted", "with"].contains k then .plain
     else .out
   | .outside => .out
   | .typed _ => .typedCall

@@ -9,7 +9,7 @@ import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { asksArrays, isOutside, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -480,6 +480,16 @@ export function route(l: Lowered, proof: Proof, v: number, origin: Origin, node:
   return steps.reverse();
 }
 
+const kinds = new WeakMap<Proof["cert"], Map<string, string[] | undefined>>();
+/** Which kinds of array of numbers it can be, or undefined where nobody knows. */
+export function numbersOf(v: AVal, { cert }: Proof): string[] | undefined {
+  let all = kinds.get(cert);
+  if (!all) {
+    kinds.set(cert, all = new Map());
+    for (const [h, k, s] of cert.field) if (k === OF) { const those = cert.sets[s]!.map((i) => cert.vals[i]!); all.set(String(cert.vals[h]!), those.every((w) => w[0] === "const") ? those.map((w) => String(w[2])) : undefined); }
+  }
+  return all.get(String(v));
+}
 export function describe(v: AVal, l: Lowered, proof: Proof): string {
   switch (v[0]) {
     case "undef": return "undefined";
@@ -491,7 +501,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "proto": return `the prototype of ${l.program.classes[v[1]]!.name}`;
     case "inst": { const { name } = l.program.classes[v[1]]!; return name === EACH || name === HELPER ? "an iterator of the library's" : name === GENERATOR ? "what a generator function gives" : name === ASYNC_GENERATOR ? "what an async generator function gives" : name; }
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]), i = l.program.fns[f]!.code[n]!; return i[0] === "fn" ? `the prototype of the function ${l.program.fns[i[2]]!.name}` : l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
-    case "nums": return "an array of numbers of the library's";
+    case "nums": { const of = numbersOf(v, proof); return of?.length ? of.map((k) => `${k.startsWith("I") ? "an" : "a"} ${k}`).join(" or ") : "an array of numbers of the library's"; }
     case "outside": return "something from outside the program";
     case "typed": return `an external ${formatTy(l.program, v[1], l.typeNames, l.copies)}`;
     case "shared": return "one of the library's own things";
