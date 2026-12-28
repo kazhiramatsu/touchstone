@@ -1638,9 +1638,19 @@ its message and its stack, as Node does.
 `Router` of theirs the handler could be called with anything, and hono's router over others had no answer at all. A type of a function has
 places now, one for `this`, one for each parameter and one for all behind them (`Ty.fn … to` in the rules), to which goes what a function of
 that type is handed, in place of `out`; and there `emitLibraryEntry` does what the type of the parameter lets them. The places belong to
-the type, so that all functions of one type share them, and an overloaded one has those of all its signatures. A type of which nobody says
-where it goes keeps `out`. So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
+the type, so that all functions of one type share them. A type of which nobody says where it goes keeps `out`, and so does one with several
+signatures: which of them a call means the rules do not ask. So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
 allows is the lowering's to do, as everything is that strangers do, and `tests/theirs.ts` asks it.
+
+**What one gives for this call** (2026-12-28, `givenHere` in `src/lower.ts`). `<T>(x: T) => T` said of its result that it is anything, and so
+did `then` of a `PromiseLike` of theirs, after which nothing could be told of a module that waits for one. TypeScript knows what the type
+parameters stand for at each call, and which of several signatures is meant. So the lowering makes the call itself: it hands each argument to
+somebody who does with it what the parameter's type says for this call, and takes what the result's says. That is right only where what
+is handed over says what a type parameter stands for: in `get<T>(k: string): T` and `on<T>(k: string, f: (x: T) => void)` whoever calls chooses
+it, and no function can keep to that. Those are casts with another name, and what comes of them is anything as before (`gives` looks for a
+value of the type parameter in what is handed over, through aliases and interfaces).
+A method that a type of theirs has from one of the library's may be the library's own. It keeps to its type too, but where the type says
+`any` (`thisArg`) what is handed over is with somebody of whom nothing is known.
 
 **What the program puts into a thing of theirs** (2026-12-28) goes to `given` in the rules, and is asked for where they get at it:
 `thingsOfTheirs` goes through all types that something of theirs may have, however deep it is in there or whatever gives it, and lets them

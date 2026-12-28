@@ -1,4 +1,4 @@
-// open: 15:71, 15:72, 16:77, 18:79, 19:86, 20:92, 21:91, 21:103, 22:80, 23:76
+// open: 15:71, 15:72, 16:77, 18:79, 19:86, 20:92, 21:103, 22:80, 23:76
 // as a library
 // What whoever calls the module hands over does not change by being read: what a test has found of a property is still so, until
 // somebody stores there, or something of theirs is called.
