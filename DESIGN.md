@@ -2208,6 +2208,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   that always throws gives no value by which it could be seen.
   Where the type is a type parameter's the names are those of what the program hands over for it (`namesIn`), as they are for a copy: `keys<T extends object>(o: T): (keyof T)[]`
   gives `"a"[]` for `{ a: 1 }`.
+- **What stands under the names of a type parameter** (2026-12-29, `underNames` in `src/lower.ts`). TypeScript tells of no name in `Record<K, V>` or `{ [P in keyof T]: V }` until it knows `K` and `T`,
+  so such a type was read as `{}`: `{ [k]: "x" as any }` was wrongly said to be a `Record<K, number>`, and callers were wrongly said never to call what stands there. Now the type parameter is read as
+  any text, as it is elsewhere. What stands for the type parameters of an alias (`Record`, `Partial`, `Pick`, those of the program) is found by the declaration of the alias; where that cannot be told
+  (`V[]` in an alias to which a `V` is given that says more) the goal is proved in part. The same is said now of a type that speaks of what stands under symbols, or under some texts alone
+  (`` [k: `on${string}`]: number ``), which nothing asks for. No goal says that the names of a type parameter are there.
 - **What stands under a name that was listed.** After `for (const k of Object.keys(o))` the object has k itself, so `o[k]` is one of the values that it keeps, and not what all
   objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of the names that `Object.getOwnPropertyNames`, `getOwnPropertySymbols` and `Reflect.ownKeys` list of an object of a literal's or of
   whoever calls a library (anything else has there what it does not count, a function its `name`), of a function that a method of that list is given, and of `for (const k in o)` where `o` is an

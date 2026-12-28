@@ -1607,7 +1607,11 @@ class Lowering {
         });
         return;
       }
-      for (const { keyType, type: u, isReadonly } of this.checker.getIndexInfosOfType(t)) {
+      // (what stands under the names of a type parameter's they reach by those: `underNames`)
+      const each = this.underNames(t), index = this.checker.getIndexInfosOfType(t).map((i) => ({ ...i, optional: false }));
+      if (each === "unsaid" || each && !each.texts) this.emit(["copy", this.gone, q], node);
+      else if (each && !t.getStringIndexType()) index.push({ ...each, keyType: this.checker.getStringType() });
+      for (const { keyType, type: u, isReadonly, optional } of index) {
         const k = d();
         this.emit(["prim", k, keyType.flags & ts.TypeFlags.Number ? "num" : keyType.flags & ts.TypeFlags.ESSymbol ? "sym" : "str"], node);
         // (what every object has under some text is not what the type speaks of. What else comes from outside is in there. If a getter gives
@@ -1623,6 +1627,7 @@ class Lowering {
           this.emit(["values", v, o], node);
         });
         if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);
+        if (!isReadonly && optional) this.emit(["setIndex", stores, k, this.undef(node)], node);
       }
       // (a field of a class is asked for where an instance is made. Of one that they have made it is asked here what the program puts there)
       if (abstract && ts.isClassLike(abstract)) for (const p of this.checker.getPropertiesOfType(t)) {
@@ -3666,12 +3671,75 @@ class Lowering {
       const opt = (p.flags & ts.SymbolFlags.Optional) !== 0 || this.isMetadata(p);
       props.push([k, opt, this.lowerType(pt)]);
     }
-    const strIdx = t.getStringIndexType(), numIdx = t.getNumberIndexType();
+    const strIdx = t.getStringIndexType(), each = this.underNames(t);
     let idx: number | null = null;
     if (strIdx) idx = this.lowerType(strIdx);
-    // (what stands under numbers alone nothing asks for)
-    else if (numIdx && !skipCallOnly && !(numIdx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) this.unsaid.add(t);
+    if (each === "unsaid" || each && !each.texts) this.unsaid.add(t);
+    else if (each && !strIdx) { const id = this.lowerType(each.type); idx = each.optional && id ? this.unionTy([id, this.internTy(["undef"], "undefined")]) : id; }
+    // (what stands under numbers alone, under symbols, or under some texts nothing asks for. Of a literal nobody has written that it has something under symbols)
+    const bySymbols = !t.getSymbol()?.declarations?.some(ts.isObjectLiteralExpression);
+    if (!skipCallOnly && this.checker.getIndexInfosOfType(t).some((i) => (i.keyType.flags & ts.TypeFlags.ESSymbol ? bySymbols : this.lowerType(i.type) !== idx) && this.lowerType(i.type) !== 0)) this.unsaid.add(t);
     return ["obj", props, idx];
+  }
+  /** The array that `{ [P in keyof T]: V }` is where `T` is a type parameter that extends one. */
+  private listOf(t: ts.Type): ts.Type | undefined {
+    if (!(t.flags & ts.TypeFlags.Object) || !((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped)) return undefined;
+    const u = this.checker.getApparentType(t);
+    return u !== t && (this.checker.isArrayType(u) || this.checker.isTupleType(u)) ? u : undefined;
+  }
+  /** What stands under the names of a mapped type that are a type parameter's, as in `Record<K, V>` and `{ [P in keyof T]: V }`: TypeScript tells of no
+   *  such name until it knows the type parameter, and so not of what stands there. It is read as if that were any text. `"unsaid"`: it is not known here. */
+  private underNames(t: ts.Type): { type: ts.Type; optional: boolean; isReadonly: boolean; texts: boolean } | "unsaid" | undefined {
+    if (!(t.flags & ts.TypeFlags.Object) || !((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped)) return undefined;
+    const node = t.getSymbol()?.declarations?.[0];
+    if (!node || !ts.isMappedTypeNode(node) || !node.type) return undefined;
+    // (by what stands for them: the type names those of an alias, which may stand for another, and as it is written there it speaks of its own)
+    const by = this.standFor(node, t);
+    let texts = false;
+    const names = (u: ts.Type): boolean => {
+      const v = by?.of(u)?.type ?? u;
+      if (v.isUnionOrIntersection()) return v.types.filter(names).length > 0;
+      if (!(v.flags & ts.TypeFlags.Instantiable)) return false;
+      const inner = v.flags & ts.TypeFlags.Index ? (v as ts.IndexType).type : undefined, of = inner && (by?.of(inner)?.type ?? inner), under = of && this.underNames(of);
+      if (of && !under && !(of.flags & ts.TypeFlags.Instantiable)) return false;
+      const all = of ? undefined : this.checker.getBaseConstraintOfType(v);
+      texts ||= under && under !== "unsaid" ? under.texts : !all || (all.isUnion() ? all.types : [all]).some((w) => w.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TemplateLiteral | ts.TypeFlags.StringMapping));
+      return true;
+    };
+    if (!names(this.checker.getTypeFromTypeNode(node.typeParameter.constraint!))) return undefined;
+    if (!by) return "unsaid";
+    const optional = node.questionToken !== undefined && node.questionToken.kind !== K.MinusToken, isReadonly = node.readonlyToken !== undefined && node.readonlyToken.kind !== K.MinusToken;
+    const type = this.checker.getTypeFromTypeNode(node.type), one = by.of(type);
+    // (`T[P]` is what `T` has there)
+    if (type.flags & ts.TypeFlags.IndexedAccess && (type as ts.IndexedAccessType).indexType.getSymbol()?.declarations?.includes(node.typeParameter)) {
+      const inner = (type as ts.IndexedAccessType).objectType, arg = by.of(inner), of = arg?.said === false ? "unsaid" : this.underNames(arg?.type ?? inner);
+      return of === undefined || of === "unsaid" ? of : { type: of.type, optional: optional || of.optional, isReadonly: isReadonly || of.isReadonly, texts: of.texts };
+    }
+    return one?.said === false || !one && by.speaks(node.type) ? "unsaid" : { type: one?.type ?? type, optional, isReadonly, texts };
+  }
+  /** What stands for the type parameters of the alias as which the mapped type is written, where `t` is that type. (`said`: the type that is given
+   *  speaks of nothing that stands for something else.) */
+  private standFor(node: ts.MappedTypeNode, t: ts.Type): { of(u: ts.Type): { type: ts.Type; said: boolean } | undefined; speaks(n: ts.Node): boolean } | undefined {
+    if (this.checker.getTypeFromTypeNode(node) === t) return { of: () => undefined, speaks: () => false };
+    const declared = (s: ts.Symbol | undefined): ts.TypeAliasDeclaration | undefined => (s && s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s)?.declarations?.find(ts.isTypeAliasDeclaration);
+    let alias = declared(t.aliasSymbol), given: readonly { type: ts.Type; said: boolean }[] = (t.aliasTypeArguments ?? []).map((type) => ({ type, said: true }));
+    for (let i = 0; alias && i < 8; i++) {
+      const params = (alias.typeParameters ?? []).map((p) => this.checker.getTypeAtLocation(p)), args = given, last: ts.TypeNode = alias.type;
+      const of = (u: ts.Type): { type: ts.Type; said: boolean } | undefined => args[params.indexOf(u)];
+      // (where what stands for one says no more than it says itself, it is all the same)
+      const speaks = (n: ts.Node): boolean => {
+        const arg = ts.isIdentifier(n) ? of(this.checker.getTypeAtLocation(n)) : undefined;
+        if (arg) return !arg.said || this.lowerType(arg.type) !== this.lowerType(this.checker.getTypeAtLocation(n));
+        const whose = ts.isIndexedAccessTypeNode(n) ? of(this.checker.getTypeFromTypeNode(n.objectType)) : undefined;
+        if (whose?.said && whose.type.flags & ts.TypeFlags.TypeParameter && !this.checker.getIndexInfosOfType(this.checker.getApparentType(whose.type)).length) return false;
+        return !!ts.forEachChild(n, speaks);
+      };
+      if (last === node) return { of, speaks };
+      if (!ts.isTypeReferenceNode(last)) return undefined;
+      given = (last.typeArguments ?? []).map((n) => of(this.checker.getTypeFromTypeNode(n)) ?? { type: this.checker.getTypeFromTypeNode(n), said: !speaks(n) });
+      alias = declared(this.checker.getSymbolAtLocation(last.typeName));
+    }
+    return undefined;
   }
   /** Is this an intersection of types of objects without more (`{ a: A } & { a: B }`), several of which have something under the same name?
    *  (Or anything under any name: that of the others is then more than this one says.) */
@@ -3943,6 +4011,9 @@ class Lowering {
       }
       return slot;
     }
+    // (and a mapped type of a type parameter that is an array is one itself)
+    const list = this.listOf(t);
+    if (list) { const id = this.lowerType(list); this.tsTypeIds.set(t, id); return id; }
     // Array and ReadonlyArray
     const sym = t.getSymbol();
     if (this.checker.isArrayType(t) || (this.isDefaultLibOnly(sym) && (sym?.name === "ReadonlyArray" || sym?.name === "TemplateStringsArray"))) {

@@ -1,6 +1,7 @@
-// open: 12:1, 12:1, 14:1, 14:1, 15:1, 15:1
+// open: 13:1, 13:1, 15:1, 15:1, 16:1, 16:1
 // as a library
 // What an object has under the names that the library lists of it itself, those that it does not count among them.
+// in part: 7:21, 7:100
 interface Bag { [key: string | symbol]: bigint }
 interface Named { [key: string]: bigint }
 export function all(of: Bag): bigint { let sum = 0n; for (const key of Reflect.ownKeys(of)) sum += of[key]!; return sum; }

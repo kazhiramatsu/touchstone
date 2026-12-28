@@ -3243,6 +3243,17 @@ MUTANTS = [
     ('what a function of several signatures is handed goes to any code', L, '(t[0] === "inter" && fns.length < 2)', 't[0] === "inter"'),
     ('what a rest of a tuple takes is any of its parts', L, 'every((f) => f & (ts.ElementFlags.Required | ts.ElementFlags.Optional))', 'every((f) => f & ts.ElementFlags.Optional)'),
     ('the names behind a type parameter are any text', L, 'return [...new Set([...this.propsTold(this.typeOf(a)), ...this.namesIn(a)])]; }', 'return this.propsTold(this.typeOf(a)); }'),
+    ('a type tells of nothing under the names of a type parameter', L, 'const strIdx = t.getStringIndexType(), each = this.underNames(t);', 'const strIdx = t.getStringIndexType(), each = undefined as ReturnType<Lowering["underNames"]>;'),
+    ('what may be missing under the names of a type parameter is never undefined', L, 'idx = each.optional && id ? this.unionTy([id, this.internTy(["undef"], "undefined")]) : id; }', 'idx = id; }'),
+    ('callers do nothing under the names of a type parameter', L, 'const each = this.underNames(t), index =', 'const each = undefined as ReturnType<Lowering["underNames"]>, index ='),
+    ('callers put no undefined under the names of a type parameter', L, 'if (!isReadonly && optional) this.emit(', 'if (false) this.emit('),
+    ('callers store under names that are read-only', L, 'isReadonly = node.readonlyToken !== undefined && node.readonlyToken.kind !== K.MinusToken;', 'isReadonly = false;'),
+    ('a mapped type of a list is no list', L, 'if (list) { const id = this.lowerType(list); this.tsTypeIds.set(t, id); return id; }', ''),
+    ('an alias is read by its own type parameters', L, 'if (arg) return !arg.said || this.lowerType(arg.type) !== this.lowerType(this.checker.getTypeAtLocation(n));', 'if (arg) return false;'),
+    ('an alias that stands for another is not followed', L, '      if (!ts.isTypeReferenceNode(last)) return undefined;', '      return undefined;'),
+    ('nobody says that a symbol is asked for nothing', L, '(i.keyType.flags & ts.TypeFlags.ESSymbol ? bySymbols :', '(i.keyType.flags & ts.TypeFlags.ESSymbol ? false :'),
+    ('what is under a type parameter of symbols is said to be asked for', L, 'if (each === "unsaid" || each && !each.texts) this.unsaid.add(t);', 'if (each === "unsaid") this.unsaid.add(t);'),
+    ('what a literal has under a symbol has been written of it', L, 'const bySymbols = !t.getSymbol()?.declarations?.some(ts.isObjectLiteralExpression);', 'const bySymbols = true;'),
 ]
 
 
