@@ -28,6 +28,8 @@ export interface Out {
   told(idx: number): readonly string[];
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
+  /** What the list hands over to the function that is the argument there. */
+  applied(idx: number, from: number): Args;
   /** Shared module-level `ArrayBuffer` standing for Node's `Buffer` slab pool. */
   poolBuffer(): number;
   emit(i: Instr): void;
@@ -1284,7 +1286,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Reflect.construct": (o, args, d) => {
     const [f, list, by] = args;
     if (f === undefined || list === undefined) return false;
-    o.emit(["new", d, f, [], applied(o, list)]);
+    o.emit(["new", d, f, ...o.applied(0, list)]);
     o.instead(d, f);
     if (by === undefined) return true;
     const theirs = o.temp(), mine = o.temp(), made = o.temp(), proto = read(o, by, "prototype"), other = o.temp(), none = o.temp(), from = o.temp();
@@ -1296,7 +1298,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["assume", none, proto, ["same", nullVal(o)], true]);
     o.emit(["copy", from, where(o, nullVal(o), none)]);
     o.emit(["assume", mine, f, ["made", "outside"], false]);
-    o.emit(["new", made, mine, [], applied(o, list)]);
+    o.emit(["new", made, mine, ...o.applied(0, list)]);
     below(o, made, from);
     o.emit(["copy", d, made]);
     return true;

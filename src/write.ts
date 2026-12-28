@@ -12,7 +12,8 @@
 import ts from "typescript";
 import { isTest, type Result } from "./check.ts";
 import { classGoals, tyAcceptsNullish } from "./ir.ts";
-import { canTestNonNull, inPattern, isAround, type Lowered, type Place } from "./lower.ts";
+import { isAround } from "./around.ts";
+import { canTestNonNull, inPattern, type Lowered, type Place } from "./lower.ts";
 import { refers, runsAsMade } from "./bundle.ts";
 
 /** The text with its tests, how many they are, and the casts where none can be put: so long as there are any, the text is no

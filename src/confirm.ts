@@ -10,7 +10,8 @@
 // What a test costs is a look at the value: `x instanceof A`, or `x ?? ...`.
 import ts from "typescript";
 import type { GoalResult, Result } from "./check.ts";
-import { gives, isAround, writtenTarget } from "./lower.ts";
+import { isAround } from "./around.ts";
+import { gives, writtenTarget } from "./lower.ts";
 
 const K = ts.SyntaxKind;
 /** What has to be known of an answer to compare another with it, by the places of the goals: the answer itself takes much memory. */

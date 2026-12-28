@@ -18,7 +18,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X, H = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts", "src/jsx.ts", "src/proxies.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X, H, A = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts", "src/jsx.ts", "src/proxies.ts", "src/around.ts"
 # (These places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
@@ -135,7 +135,6 @@ MUTANTS = [
     ("a cast that is called asks for nothing", L, 'if ("type" in c && this.classGoalsOf(', 'if (false && "type" in c && this.classGoalsOf('),
     ("a function does not run again in the middle of itself", L, "if (!ts.isSourceFile(here) && owner", "if (false && owner"),
     ('what nobody looked at counts where it stands', L, '      this.fn = 0;\n      this.emit(["norule", ts.isDecorator(n)', '      for (let f: ts.Node | undefined = n.parent; f; f = f.parent) if (this.fnOf.has(f)) { this.fn = this.fnOf.get(f)!; break; }\n      this.emit(["norule", ts.isDecorator(n)'),
-    ('a decorator of a parameter is told as what nobody thought of', L, 'ts.isDecorator(n) && ts.isParameter(n.parent) ? "a decorator of a parameter" : `', 'false ? "a decorator of a parameter" : `'),
     ("`E?.K` is the constant", L, 'if (ts.isOptionalChain(e)) this.emit(["undef", d], e);      // (before', "// (before"),
     ("an enum that is not read runs nothing", L, "if (this.enumValues(of) && !this.enumsAsObjects.has(key(of))) this.takeAll(s); else this.enumObject(e, of);", "this.takeAll(s);"),
     ("a variable that a namespace exports is another one inside", L, "return of.length && (s.flags & ts.SymbolFlags.Variable || !of.some((n) => inside(id, n.body!))) ? of[0] : undefined;", "return of.length && !of.some((n) => inside(id, n.body!)) ? of[0] : undefined;"),
@@ -886,7 +885,7 @@ MUTANTS = [
     ("`x[\"__proto__\"]` is read as a property", L, "    if (k === \"__proto__\") this.inherited(d, o, e);\n    else if (itsOwn)", "    if (itsOwn)"),
     ("what was tested under `__proto__` stands there when it has another", L, "name === undefined || name === \"__proto__\" || this.looseAccessors", "name === undefined || this.looseAccessors"),
     ("`new.target` is undefined in a constructor", L, "        if (this.making === undefined && !made) return this.undef(e);\n", "        if (!made) return this.undef(e);\n"),
-    ("`Reflect.construct` hands no arguments on", B, 'o.emit(["new", d, f, [], applied(o, list)]);', 'o.emit(["new", d, f, []]);'),
+    ("`Reflect.construct` hands no arguments on", B, 'o.emit(["new", d, f, ...o.applied(0, list)]);', 'o.emit(["new", d, f, []]);'),
     ("`Reflect.construct` leaves out whose instance it makes", B, '    if (by === undefined) return true;\n    const theirs', '    if (o !== undefined) return true;\n    const theirs'),
     ("the methods of an object have no `super`", L, "this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);", "this.itsOwn(p, d, key, this.functionOf(p), e.properties);"),
     ("`super` in an object finds nothing that all objects have", L, "this.emit(objectMembers.has(k) ? [\"get\", d, theirs, k] : [\"undef\", d], e);", "this.emit([\"undef\", d], e);"),
@@ -1838,8 +1837,8 @@ MUTANTS = [
     ('canTestNonNull allows non-null before optional chain', L, '  if (ts.isOptionalChain(p) && p.expression === up) return false;\n', ''),
     ('canTestNonNull allows assignment target', L, '  if (ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;\n', ''),
     ('canTestNonNull allows increment/decrement target', L, '  if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;\n', ''),
-    ('canTestNonNull allows typeof operand', L, '  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;', '  if (ts.isExpressionWithTypeArguments(p)) return false;'),
-    ('canTestNonNull allows extends heritage', L, '  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;', '  if (ts.isTypeOfExpression(p)) return false;'),
+    ('canTestNonNull allows typeof operand', L, '  if (ts.isTypeOfExpression(p) || ts.isHeritageClause(p.parent)) return false;', '  if (ts.isHeritageClause(p.parent)) return false;'),
+    ('canTestNonNull allows extends heritage', L, '  if (ts.isTypeOfExpression(p) || ts.isHeritageClause(p.parent)) return false;', '  if (ts.isTypeOfExpression(p)) return false;'),
     ('canTestNonNull allows new callee', L, '  if (ts.isNewExpression(p) && p.expression === up) return false;\n', ''),
     ('neverReturns allows async/generator/assigned function', L, 'return modified(d, K.AsyncKeyword) || d.asteriskToken || this.assigned.get(d)?.length || this.namedOtherwise(callee, s) ? undefined : d;', 'return d;'),
     ('write skips ASI semicolon before non-null wrapper', W, '    if (x.kind === 2 && x.semi && x.text.startsWith("(") && (i === 0 || put[i - 1]!.at !== x.at || put[i - 1]!.kind !== 2)) x.text = `;${x.text}`;\n', ''),
@@ -2456,7 +2455,7 @@ MUTANTS = [
     ("what is no list hands over nothing by a spread", L, "for (const o of [list, rest]) this.emit([\"get\", q, o, String(i)], at);", "for (const o of [list]) this.emit([\"get\", q, o, String(i)], at);"),
     ("what a spread has handed over by its index comes once more behind that", L, "this.emit([\"spread\", others, more, n, 0], at);", "this.emit([\"spread\", others, more, 0, 0], at);"),
     ("what a spread has behind the parameters is not handed over", L, "this.emit([\"spread\", others, more, n, 0], at);", ""),
-    ("`apply` hands over its list in no order", L, "...(takes ? this.oneAfterOther(", "...(false ? this.oneAfterOther("),
+    ("`apply` hands over its list in no order", L, "    return takes ? this.oneAfterOther(Array.from(", "    return false ? this.oneAfterOther(Array.from("),
     ("a bound function hands on what it gets in no order", L, "more === undefined ? Math.max(0, takes - args.length) : 0, true", "0, true"),
     ("a bound function hands on nothing in its place", L, "[\"call\", fn.ret, f, receiver, [...args, ...fn.params], fn.rest!]", "[\"call\", fn.ret, f, receiver, args, fn.rest!]"),
     ("a function whose rest is told apart by its type has it in no order", L, "        if (front) {\n          const all", "        if (false) {\n          const all"),
@@ -2984,6 +2983,14 @@ MUTANTS = [
     ('a member that is only said has decorators', L, '(ts.isPropertyDeclaration(n) ? isOnlySaid(n) : (ts.isMethodDeclaration(n)', '(ts.isPropertyDeclaration(n) ? false : (ts.isMethodDeclaration(n)'),
     ('a method that is only said has decorators', L, '(ts.isMethodDeclaration(n) || ts.isAccessor(n)) && !n.body) ? [] : ts.getDecorators(n)', 'ts.isAccessor(n) && !n.body) ? [] : ts.getDecorators(n)'),
     ('an accessor that is only said has decorators', L, '(ts.isMethodDeclaration(n) || ts.isAccessor(n)) && !n.body) ? [] : ts.getDecorators(n)', 'ts.isMethodDeclaration(n) && !n.body) ? [] : ts.getDecorators(n)'),
+    ('type arguments alone are no expression', A, ' || isInstantiated(e);', ';'),
+    ('what a class extends is a function with type arguments', A, 'ts.isExpressionWithTypeArguments(e) && !ts.isHeritageClause(e.parent)', 'ts.isExpressionWithTypeArguments(e)'),
+    ('the type of `f<string>` is one with arguments', L, 'return (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? this.checker.getTypeArguments(t as ts.TypeReference) : [];', 'return this.checker.getTypeArguments(t as ts.TypeReference);'),
+    ('a function of a namespace with type arguments looks at no `this`', U, '    while (isAround(c.parent)) c = c.parent;\n    if (!((ts.isCallExpression(c.parent)', '    if (!((ts.isCallExpression(c.parent)'),
+    ('a decorator of a parameter is told as what nobody thought of', L, 'ts.isDecorator(n) && ts.isParameter(n.parent) ? "a decorator of a parameter" : `', 'false ? "a decorator of a parameter" : `'),
+    ('`Reflect.construct` as another class hands no arguments on', B, '["new", made, mine, ...o.applied(0, list)]', '["new", made, mine, []]'),
+    ('a list is handed to a constructor in no order', L, '[...t.getCallSignatures(), ...t.getConstructSignatures()].map(', 't.getCallSignatures().map('),
+    ('a list is handed to whatever comes first', L, 'ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0', '0'),
 ]
 
 

@@ -15,6 +15,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isAround } from "./around.ts";
 import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, OTHER, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
@@ -321,8 +322,7 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     /** What stands for the name of a member that has worked it out. (No name of the program's is this one.) */
     const workedAt = (m: ts.Node): string => `\ue001${where(m)}`;
     const run = (name: "$S" | "$F" | "$G" | "$B" | "$C" | "$D" | "$K" | "$M" | "$N" | "$O" | "$Q" | "$T" | "$X" | "$Z", ...args: ts.Expression[]): ts.Expression => f.createCallExpression(f.createIdentifier($ + name.slice(1)), undefined, args);
-    const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
-      ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
+    const through = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion | ts.ExpressionWithTypeArguments => isAround(p);
     // (what is only said to be there: `declare var x`, `declare global { function f(): void }`)
     const said = new Set<string>(), says = (n: ts.Node, inner: boolean): void => {
       const declared = inner || ts.canHaveModifiers(n) && ts.getModifiers(n)?.some((m) => m.kind === K.DeclareKeyword) === true, name = (n as ts.NamedDeclaration).name;

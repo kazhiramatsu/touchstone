@@ -1097,6 +1097,7 @@ on it. (Until then `new` of a function had no rule, nor had anything that is sto
   as with its classes. `f.call(o)` is written out as the call that it makes, and what a program puts on the function under
   `call`, `apply` or `bind` is called as well; an accessor there has no rule. `bind` itself asks the function for its `length` and
   its `name`, which may be accessors, and printing one shows the object that its `name` is.
+- **Type arguments behind a function that is not called with them** (`const f = pair<number, string>`) leave nothing, as a cast does (`src/around.ts`).
 - **What a function is called is a text, and how many parameters it has a number** (`ofFunctions`): `C.name`, `f.length`,
   `x.constructor.name`. No store changes them, so that nothing else is read there, unless the program anywhere has a static member of
   that name, defines one or deletes one, or does so under a name that is not known; then it is left at what is said of any object. So it is

@@ -10,6 +10,7 @@
 // lowering has no rule for it.
 import ts from "typescript";
 import { dirname, relative } from "node:path";
+import { isAround } from "./around.ts";
 import { callOf, isElement, jsxOptions, pathsOf, replaced, typeText, unsaid, write as writeCall, type Path } from "./jsx.ts";
 
 const K = ts.SyntaxKind;
@@ -103,8 +104,6 @@ const fromOf = (s: ts.Node): ts.Expression | undefined => (ts.isImportDeclaratio
 export const isNameless = (f: ts.SourceFile): boolean => f.statements.some((s) => ts.isExportAssignment(s) || ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && !s.name));
 /** Has the module a statement that the lowering has no rule for, as joining leaves none of them? */
 export const isJoined = (f: ts.SourceFile): boolean => isNameless(f) || f.statements.some((s) => fromOf(s) !== undefined);
-const isAround = (p: ts.Node): p is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression | ts.TypeAssertion =>
-  ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p);
 /** May the name be read there? */
 type Read = (n: ts.Identifier) => boolean;
 /** Does nothing run where the expression is evaluated, that anyone could see? */
@@ -416,7 +415,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
   /** Is the function of the program called in this way: with a namespace for `this`, which it looks at? (Any other value may.) */
   const asksThis = (n: ts.Node, y: ts.Symbol | undefined): boolean => {
     let c = n;
-    while (ts.isParenthesizedExpression(c.parent) || ts.isAsExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isSatisfiesExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
+    while (isAround(c.parent)) c = c.parent;
     if (!((ts.isCallExpression(c.parent) && c.parent.expression === c) || (ts.isTaggedTemplateExpression(c.parent) && c.parent.tag === c))) return false;
     return looksAtThis(y, c.parent as ts.CallLikeExpression);
   };
@@ -665,7 +664,7 @@ const isOfType = (n: ts.Node): boolean => {
 /** Is the name on the left of an assignment, or in a pattern there? */
 function isWritten(n: ts.Expression): boolean {
   const p = n.parent;
-  if (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p) || ts.isSpreadElement(p) || ts.isArrayLiteralExpression(p)) return isWritten(p);
+  if (isAround(p) || ts.isSpreadElement(p) || ts.isArrayLiteralExpression(p)) return isWritten(p);
   if (ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && p.initializer === n) || ts.isSpreadAssignment(p)) return isWritten(p.parent as ts.Expression);
   if (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) return p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken;
   if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === n;

@@ -9,6 +9,7 @@ import ts from "typescript";
 import { ABOVE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { declared, joinOf } from "./bundle.ts";
+import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
@@ -551,9 +552,6 @@ const NAN: Numeric = ["least", -(2 ** 53)];
 /** Does what is written there, as `defineProperty` is told it, say that a spread finds the property? */
 const isListed = (e: ts.Expression): boolean => ts.isObjectLiteralExpression(e) && e.properties.every((p) => !ts.isSpreadAssignment(p) && !ts.isComputedPropertyName(p.name)) && e.properties.some((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "enumerable" && bare(p.initializer).kind === K.TrueKeyword);
 const claimsAround = (e: ts.Expression): boolean => { for (let x: ts.Node = e; isAround(x); x = x.expression) if ("type" in x) return true; return false; };
-/** What leaves nothing at run time around the expression in it: parentheses and casts. */
-export const isAround = (e: ts.Node): e is ts.ParenthesizedExpression | ts.AsExpression | ts.TypeAssertion | ts.NonNullExpression | ts.SatisfiesExpression =>
-  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e);
 /** Is it the left of `=`, or a target in a pattern there or in `for..of` / `for..in`? */
 export function writtenTarget(n: ts.Node): boolean {
   const p = n.parent;
@@ -585,7 +583,7 @@ export function canTestNonNull(e: ts.NonNullExpression): boolean {
   if (ts.isOptionalChain(p) && p.expression === up) return false;
   if (ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) return false;
   if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken)) return false;
-  if (ts.isTypeOfExpression(p) || ts.isExpressionWithTypeArguments(p)) return false;
+  if (ts.isTypeOfExpression(p) || ts.isHeritageClause(p.parent)) return false;
   if (ts.isNewExpression(p) && p.expression === up) return false;
   return true;
 }
@@ -1322,7 +1320,7 @@ class Lowering {
     const severally = (sigs: readonly ts.Signature[]): boolean => sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType());
     /** The library's own thing that a type stands for whose parts the program gets at by calling it: what is under which of its names. */
     const parts = (t: ts.Type): { of: string; under: readonly (readonly [string, ts.Type])[] } | undefined => {
-      const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "", args = name ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
+      const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "", args = name ? this.typeArgumentsOf(t) : [];
       if (/^(Readonly)?Map$/.test(name) && args.length === 2) return { of: "Map", under: [[KEYS, args[0]!], [VALUES, args[1]!]] };
       if (/^(Readonly)?Set$/.test(name) && args.length === 1) return { of: "Set", under: [[VALUES, args[0]!]] };
       if (name === "Promise" && args.length === 1) return { of: PROMISE, under: [[VALUES, this.checker.getAwaitedType(args[0]!) ?? args[0]!]] };
@@ -1469,7 +1467,7 @@ class Lowering {
         }
         hand(below, its, node);
       }
-      const args = this.checker.isTupleType(t) || this.checker.isArrayType(t) || this.isDefaultLibOnly(t.getSymbol()) ? this.checker.getTypeArguments(t as ts.TypeReference) : [], name = t.getSymbol()?.name ?? "";
+      const args = this.checker.isTupleType(t) || this.checker.isArrayType(t) || this.isDefaultLibOnly(t.getSymbol()) ? this.typeArgumentsOf(t) : [], name = t.getSymbol()?.name ?? "";
       // (a store leaves no hole in front of it where there is something already)
       const put = (k: string, v: number): void => {
         const none: Test = ["prop", k, ["typeof", "undefined"]], i = this.constant("num", k, node);
@@ -2351,7 +2349,7 @@ class Lowering {
     const by = d && ts.isVariableDeclaration(d) && d.initializer ? bare(d.initializer) : e;
     const c = this.classIds.get(d) ?? this.classOf.get(by as ts.ClassExpression);
     // (what extends one that extends one of several does that too)
-    return c !== undefined && this.copies.has(c) && ts.isExpressionWithTypeArguments(e.parent) ? undefined : c;
+    return c !== undefined && this.copies.has(c) && ts.isHeritageClause(e.parent.parent) ? undefined : c;
   }
   /** What the program does with an enum where it names it: it reads a member by its name, looks into the enum in a way that gives
    *  nobody the enum itself (`E[k]`, `Object.keys(E)`), or anything else, after which its members may be others. */
@@ -2925,7 +2923,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, settable: this.settable, symbols: this.symbols, binds: this.binds, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
@@ -3825,7 +3823,7 @@ class Lowering {
           // (what its fields hold is asked where they are, by the types that the class itself writes: with other ones it is asked here)
           const methods = new Set(this.checker.getPropertiesOfType(t).flatMap((p) => (p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) ? [this.lowerPropName(p)] : [])));
           const fields = (shape as Extract<Ty, ["obj", ...unknown[]]>)[1].filter(([k, , ty]) => ty !== 0 && !methods.has(k));
-          if (fields.length && this.checker.getTypeArguments(t as ts.TypeReference).some((a) => !(a.flags & ts.TypeFlags.TypeParameter))) this.types[slot] = ["inter", [this.internTy(["cls", cs, shId], this.checker.typeToString(t)), this.internTy(["obj", fields, null])]];
+          if (fields.length && this.typeArgumentsOf(t).some((a) => !(a.flags & ts.TypeFlags.TypeParameter))) this.types[slot] = ["inter", [this.internTy(["cls", cs, shId], this.checker.typeToString(t)), this.internTy(["obj", fields, null])]];
           else this.types[slot] = ["cls", cs, shId];
         }
       }
@@ -8110,10 +8108,16 @@ class Lowering {
     this.emit(["assume", rest, more, ["there", other], true], at);
     return (i) => { const q = this.temp(at); for (const o of [list, rest]) this.emit(["get", q, o, String(i)], at); return q; };
   }
+  /** What a list hands over to a function that takes so many. */
+  private appliedTo(takes: number, from: number, e: ts.Node): Args {
+    const all = applied(this.out(e, true), from), read = this.oneOf(from, all, e);
+    return takes ? this.oneAfterOther(Array.from({ length: takes }, (_, i) => read(i)), all, takes, e) : [[], all];
+  }
   /** How many parameters the function says that it has: of one that takes all the rest as many as its type tells apart. */
   private takes(e: ts.Expression): number {
     const each = (p: ts.Symbol): number => { const d = p.valueDeclaration; return d && ts.isParameter(d) && d.dotDotDotToken ? this.inFront(this.checker.getTypeOfSymbolAtLocation(p, e)) : 1; };
-    return Math.max(0, ...this.checker.getTypeAtLocation(e).getCallSignatures().map((s) => s.parameters.reduce((n, p) => n + each(p), 0)));
+    const t = this.checker.getTypeAtLocation(e);
+    return Math.max(0, ...[...t.getCallSignatures(), ...t.getConstructSignatures()].map((s) => s.parameters.reduce((n, p) => n + each(p), 0)));
   }
   /** The arguments one by one, for a function of the library's: of those that a spread hands over the first, and then what any
    *  of the others may be. (Where all of them are treated `alike` there is no first: it would be undefined where there is none.) */
@@ -8225,6 +8229,8 @@ class Lowering {
     const goal = t && open(t) ? this.goalOf(this.typeOf(e)) : undefined;
     return goal !== undefined && this.classGoalsOf(goal)?.length ? goal : undefined;
   }
+  /** (The type of `f<string>` is no reference to another, and has none that anyone may ask for.) */
+  private typeArgumentsOf(t: ts.Type): readonly ts.Type[] { return (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? this.checker.getTypeArguments(t as ts.TypeReference) : []; }
   /** What the call gives is asked for what its signature says, unless the function that runs asks that itself: behind a type any
    *  function may stand, and what a type says of a function is asked in this way alone. */
   private answer(e: ts.CallExpression, d: number): number {
@@ -8232,7 +8238,7 @@ class Lowering {
     const s = this.checker.getResolvedSignature(e), by = s?.declaration, t = s?.getReturnType();
     if (!t || (by && !ts.isJSDocSignature(by) && this.runs(by, e) && !by.typeParameters)) return d;
     // (the library's own functions give what they say. What is in one of its things the program has put there)
-    if (by && this.program.isSourceFileDefaultLibrary(by.getSourceFile()) && !(this.checker.getTypeArguments(this.typeOf(ts.isPropertyAccessExpression(e.expression) ? e.expression.expression : e.expression) as ts.TypeReference).length > 0)) return d;
+    if (by && this.program.isSourceFileDefaultLibrary(by.getSourceFile()) && !this.typeArgumentsOf(this.typeOf(ts.isPropertyAccessExpression(e.expression) ? e.expression.expression : e.expression)).length) return d;
     const goal = this.goalOf(t);
     if (goal === undefined || goal === this.places[d]!.goal) return d;
     const q = this.place(this.textOf(e), "answer", e, ts.isOptionalChain(e) ? this.unionTy([goal, this.internTy(["undef"], "undefined")]) : goal);
@@ -8262,8 +8268,8 @@ class Lowering {
 
   private value(e: ts.Expression): number {
     switch (e.kind) {
-      case K.ParenthesizedExpression: {
-        const inner = (e as ts.ParenthesizedExpression).expression, v = this.expr(inner);
+      case K.ParenthesizedExpression: case K.ExpressionWithTypeArguments: {
+        const inner = (e as ts.ParenthesizedExpression | ts.ExpressionWithTypeArguments).expression, v = this.expr(inner);
         if (this.lastCond && this.lastCond.node === inner) this.lastCond.node = e;
         return v;
       }
@@ -9329,8 +9335,7 @@ class Lowering {
       const from = args[0] ?? (more === undefined ? undefined : this.oneByOne([[], more], e)[0][0]);
       if (from === undefined) this.emit(["call", d, f, receiver, []], e);
       else {
-        const all = applied(this.out(e, true), from), read = this.oneOf(from, all, e);
-        this.emit(["call", d, f, receiver, ...(takes ? this.oneAfterOther(Array.from({ length: takes }, (_, i) => read(i)), all, takes, e) : [[], all] as Args)], e);
+        this.emit(["call", d, f, receiver, ...this.appliedTo(takes, from, e)], e);
       }
     } else if (k === "call") this.emit(more === undefined ? ["call", d, f, receiver, args] : ["call", d, f, receiver, args, more], e);
     else {
