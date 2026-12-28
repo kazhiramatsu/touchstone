@@ -227,8 +227,8 @@ function* without(c: Cert): Generator<[string, Cert]> {
   for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
 }
 const kernel = { programs: 0, accepted: 0, coarse: 0, taken: 0 };
-function ofTheIr(seed: number): void {
-  const r = new Random(seed * 13 + 5), { program, places } = ir(r), proof = prove(program), text = (): string => JSON.stringify(program);
+function ofTheIr(seed: number, r = new Random(seed * 13 + 5), { program, places } = ir(r)): void {
+  const proof = prove(program), text = (): string => JSON.stringify(program);
   kernel.programs++;
   const sorted = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   if (sorted(echo(program)) !== sorted(program)) fail(`seed ${seed}: the kernel reads another program`, text());
@@ -267,6 +267,9 @@ function ofTheIr(seed: number): void {
 const count = Number(process.argv[2] ?? 100), begin = Number(process.argv[3] ?? 1), small = Number(process.argv[4] ?? 2 * count);
 try {
   for (let seed = begin; seed < begin + count; seed++) ofPrograms(seed);
+  // (a constant that is put where a number like it is already is still there by itself: hardly any random program does so)
+  const code: Instr[] = [["const", 0, "num", "3"], ["prim", 1, "num"], ["bitwise", 2, 0, 1, "and"], ["const", 2, "num", "1"]];
+  ofTheIr(0, undefined, { program: { fns: [{ name: "f0", self: 0, params: [], rest: null, ret: 0, makes: "nothing", code }], classes: [], home: [0, 0, 0, 0], hint: [3], out: 3, kept: 3, given: 3, shapes: [[]], types: [["prim", "num"], ["prim", "str"]] }, places: 3 });
   for (let seed = begin; seed < begin + small; seed++) ofTheIr(seed);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 console.log(`${tally.programs} programs, ${tally.answered} answered for, ${tally.expressions} expressions: without their types, with less after them, written in another way`);

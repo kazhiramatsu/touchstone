@@ -1835,7 +1835,12 @@ class Prover {
     const { x, n } = this;
     switch (i[0]) {
       case "prim": this.put(this.to(i[1]), this.val(["prim", i[2]])); return;
-      case "const": this.put(this.to(i[1]), this.val(["const", i[2], i[3]])); return;
+      case "const": {
+        const d = this.to(i[1]), v = this.val(["const", i[2], i[3]]);
+        this.put(d, v);
+        // (one that is there already among those like it is still asked for by itself, where the program writes it)
+        if (!this.values.has(d, v) && !this.values.has(d, this.whole[v]!)) this.add(d, v, 0);
+      } return;
       case "undef": this.put(this.to(i[1]), this.flat[0]!); return;
       case "null": this.put(this.to(i[1]), this.flat[1]!); return;
       case "op": {
