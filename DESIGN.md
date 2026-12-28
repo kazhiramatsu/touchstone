@@ -2189,6 +2189,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   whoever calls a library (anything else has there what it does not count, a function its `name`), of a function that a method of that list is given, and of `for (const k in o)` where `o` is an
   object of a literal's. Who is told the list as well may change it, and gets no such answer. What the program deletes something of is read as before: its places are
   collected (`lessened`), and `===` tells one object that a literal has made from another (`maySame`: each has one name).
+  Since 2026-12-29 the same holds of a property (`for (const k of Object.keys(this.all)) this.all[k]`, in a loop or in the function that a method of the list is given),
+  as long as nothing in between may have put another thing there (`keptSinceListed`; `settle` asks, as it does of what a test has said of a property). And under
+  `--library` it holds of what a caller hands over, which has there what `Object.values` would give, as long as no code from outside runs in between: that may delete it.
 - **`Object.create(p, Object.getOwnPropertyDescriptors(x))`** copies what x has itself: the values under any name, and an accessor only under the names under which the program gives
   accessors (`copied`). That nothing but objects of the program's comes there is taken for granted at first, and asked of the certificate (`Meant.strays`).
 - **`JSON.parse` with a function** stores what that gives where the value stood, and deletes the property where it is undefined. That may be a thing of the program's, which the function
