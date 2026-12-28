@@ -2132,6 +2132,7 @@
  "of a method that is written twice the farther one runs": "rules/whole_only_when_nobody_has_seen_it.ts",
  "of a parameter only that is asked of which there is a rule": "touchstone premises commands/premises/more.ts",
  "of an intersection the first type that has the name says what stands there": "rules/as_a_library_and_types_put_together.ts",
+ "of an object without names it is said that it has none": "rules/an_enum_without_members.ts",
  "of one file the places have its name": "touchstone premises commands/elements/entry.tsx",
  "of one of many numbers it is not said which flags have its bits": "rules/many_flags_that_are_asked.ts",
  "of the classes asked for only the first on the way is tried": "touchstone check --classes commands/one_of_two_classes.ts",

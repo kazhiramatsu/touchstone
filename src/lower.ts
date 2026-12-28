@@ -439,6 +439,8 @@ function spelled(i: Instr): Instr {
     case "get": case "own": return [i[0], i[1], i[2], spell(i[3])];
     case "accessor": return [i[0], i[1], i[2], i[3] === null ? null : spell(i[3]), i[4]];
     case "delete": return ["delete", i[1], i[2] === null ? null : spell(i[2])];
+    // (that it has no names from the beginning on is not said)
+    case "obj": return i[2] ? i : ["obj", i[1]];
     case "set": return ["set", i[1], spell(i[2]), i[3]];
     case "update": return ["update", i[1], i[2], spell(i[3]), i[4], i[5]];
     case "define": case "preset": case "getter": return [i[0], i[1], spell(i[2]), i[3]];
@@ -9250,7 +9252,7 @@ class Lowering {
     for (const [k, from] of last) { born.add(k); push(sources, from, k); }
     if (into) this.assigning.set(call as ts.CallExpression, [...sources].filter(([from]) => from.parent === call).map(([from, ks]) => ({ to: d, from, ks })));
     const sh = this.shapeOf(born);
-    this.emit(sh === 0 ? ["obj", d] : ["obj", d, sh], e);
+    this.emit(["obj", d, sh], e);
     for (const p of e.properties) {
       this.take(p);
       if (ts.isSpreadAssignment(p)) {
@@ -10867,7 +10869,7 @@ class Lowering {
         if (other === undefined) {
           const taken = parts.flatMap((x) => (typeof x.key === "string" ? [x.key] : [])), told = types.map((t) => this.namesOf(t)).reduce((a, b) => a.filter((k) => b.includes(k))), source = ts.isVariableDeclaration(p.parent) ? p.parent.initializer : ts.isParameter(p.parent) ? p.parent : undefined, names = parts.some((x) => typeof x.key === "object" && !("from" in x.key)) ? [] : [...new Set([...told, ...(source && types.length === 1 ? this.namesIn(source) : [])])].filter((k) => !taken.some((x) => spell(x) === k)), sh = this.shapeOf(names);
           copying(this.out(node, true), o);
-          this.emit(sh === 0 ? ["obj", q] : ["obj", q, sh], node);
+          this.emit(["obj", q, sh], node);
           this.emit(["assign", q, o, taken], node);
           this.keepsNames(q, o, names, node);
         } else {

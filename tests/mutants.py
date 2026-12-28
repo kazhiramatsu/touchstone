@@ -3216,6 +3216,7 @@ MUTANTS = [
     ("a copy of an instance of a caller's has the accessors of its class", L, 'p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) || uncounted.has(k))', 'p.flags & ts.SymbolFlags.Method || uncounted.has(k))'),
     ("a copy of an error of a caller's has its message", L, '(ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) || uncounted.has(k))', '(ts.SymbolFlags.Method | ts.SymbolFlags.Accessor))'),
     ('what has been taken away from an instance a copy has', L, 'else { test(other, ["has", k], false, lacks); ', 'else { '),
+    ('of an object without names it is said that it has none', L, '    case "obj": return i[2] ? i : ["obj", i[1]];\n', ''),
 ]
 
 
