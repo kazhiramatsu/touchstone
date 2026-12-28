@@ -3268,6 +3268,10 @@ MUTANTS = [
     ('no array is sparse', P, 'case "sparse": return !truth || (a[0] === "arr" && this.isSparse(v));', 'case "sparse": return !truth;'),
     ('every array is sparse', P, 'case "sparse": return !truth || (a[0] === "arr" && this.isSparse(v));', 'case "sparse": return !truth || a[0] === "arr";'),
     ('what `concat` spreads has something under every number', B, '      o.emit(["delete", where(o, r, missing), null]);\n', ''),
+    ('an array that is filled at once has holes before', B, '  if (o.filled()) { o.emit(["arr", d]); return true; }\n', ''),
+    ('whatever is asked of an array fills it', A, 'p.name.text === "fill" && ts.isCallExpression(call)', 'ts.isCallExpression(call)'),
+    ('`fill` fills all of an array whatever it is given', A, ' && call.arguments.length === 1 && !ts.isSpreadElement(call.arguments[0]!)', ''),
+    ('`fill` that is only read fills the array', A, 'p.name.text === "fill" && ts.isCallExpression(call) && call.expression === p && call.arguments.length === 1 && !ts.isSpreadElement(call.arguments[0]!)', 'p.name.text === "fill"'),
 ]
 
 

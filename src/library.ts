@@ -30,6 +30,8 @@ export interface Out {
   readonly loose: readonly string[] | undefined;
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
+  /** Is it called for an array which is asked for nothing but to `fill` all of it? */
+  filled(): boolean;
   /** What the list hands over to the function that is the argument there. */
   applied(idx: number, from: number): Args;
   /** Does the descriptor that is written there leave what stands under the name as it is? */
@@ -1066,6 +1068,8 @@ const arrayOf: LibraryCall = (o, args, d, _said, more) => {
   return true;
 };
 const array: LibraryCall = (o, args, d, said, more) => {
+  // (nobody sees the holes that the next call fills)
+  if (o.filled()) { o.emit(["arr", d]); return true; }
   if (args.length !== 1) return arrayOf(o, args, d, said, more);
   const one = o.temp(), num = o.temp(), hole = o.temp();
   o.emit(["assume", one, args[0]!, ["typeof", "number"], false]);

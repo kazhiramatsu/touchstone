@@ -1893,6 +1893,8 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
      - The test `sparse` lets an array through for which there is a `deleted` entry (2026-12-29). `map`, `slice`, `concat`, `splice` and `structuredClone` ask it (`holey` in `src/library.ts`) and
        `delete` from what they make where something passes, because a hole stays a hole there and `map` calls no function for it. Before that each undefined element was taken for a hole:
        `[1, undefined].map((x) => x ?? 0)` was open, and so was every `map` of an `unknown[]` that a caller hands over.
+     - `Array(n).fill(x)` is taken as one step where the text says so and `fill` has that one argument (`isFilled` in `src/around.ts`): the array has no holes before, because nobody but `fill` gets it.
+       An array that has a name first, or `fill` with a start, keeps its holes.
 
 2. **Bounds-checked indexing (`0 <= i < xs.length`).**
    - `Instr.index (d o i : PlaceId) (inBounds : Bool := false)` gains an `inBounds` flag. In `Rules.lean` and `Kernel.lean`,
