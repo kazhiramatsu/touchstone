@@ -2157,7 +2157,6 @@ MUTANTS = [
     ('under Node what comes is not asked', O, '  if (!fits(v, after[q])) stop(q);\n', ''),
     ('a text finds nothing in a function of the library\'s', L, 'test(test(o, ["made", "function"], true), ["made", "library"], true), test(kept', 'test(kept'),
     ('`toLocaleString` calls the program\'s `toString` for anything', L, 'o.emit(["call", d, own, literal, []]);\n      o.emit(["assume", other, self', 'o.emit(["call", d, own, self, []]);\n      o.emit(["assume", other, self'),
-    ('a spread keeps the names that something has from its class', L, '      this.emit(["copy", v, none], n);\n', ''),
     ('a spread finds what `defineProperty` has made', L, 'this.hidden.add(k);\n', 'void k;\n'),
     ('a spread finds nothing that `defineProperty` has made', L, '!(n.arguments[2] && isListed(bare(n.arguments[2])))', 'true'),
     ('a spread finds what `defineProperties` has made', L, 'if (lib === "Object.defineProperties" || lib === "Object.create" && n.arguments.length > 1) this.hidden.add(undefined);', ''),
@@ -2404,8 +2403,7 @@ MUTANTS = [
     ("that there is an x says less than what `x?.k` is", L, 'if (!out.has(q)) out.set(q, says);', 'out.set(q, says);'),
     ('what stops a run is told of whoever reads the variable', O, 'for (const n of nearest(ns, by)) at("value", n, false)', 'for (const n of ns) at("value", n, false)'),
     # (copies: of what comes with a type, and of what is spread before a name)
-    ("a copy of what a caller hands over may lack what its type says", L, 'if (rest !== undefined) this.emit(["assume", other, rest, ["made", "typed"], false], n);', 'if (rest !== undefined) this.emit(["copy", other, rest], n);'),
-    ("what is not a caller's has itself what its type says", L, '      this.emit(["copy", v, none], n);\n      this.emit(["define", d, k, v], n);\n', '      if (rest === undefined) this.emit(["copy", v, none], n);\n      this.emit(["define", d, k, v], n);\n'),
+    ('a copy of what a caller hands over may lack what its type says', L, 'const lacks = test(literal, ["has", k], false);', 'const lacks = test(literal, ["has", k], false); if (typed !== undefined) this.emit(["copy", lacks, typed], n);'),
     ("what is spread before a name is not read there", L, '        for (const k of but) this.emit(["get", this.temp(p), of, k], p);\n', ''),
     ("what is spread before a name is there all the same", L, 'this.emit(["assign", d, of, but], p);', 'this.emit(["assign", d, of, []], p);'),
     ("what is spread behind a name is gone too", L, 'for (const q of e.properties.slice(0, i)) if (ts.isSpreadAssignment(q)) push(hidden, q, k);', 'for (const q of e.properties) if (ts.isSpreadAssignment(q)) push(hidden, q, k);'),
@@ -3208,6 +3206,16 @@ MUTANTS = [
     ('`delete o[k]` deletes any name', L, '    for (const n of names.length > MANY_NAMES ? [] : names) {\n      const text', '    for (const n of [] as string[]) {\n      const text'),
     ('one of the names that `delete o[k]` may delete is left', L, '      this.emit(["delete", on, n], e);\n', ''),
     ('what may be missing in a copy hides what was there before', L, ' && (told.has(k) || !kept.has(k))) given.push([k, from]);', ') given.push([k, from]);'),
+    ('a copy has every name that the type of its source has', L, '      this.emit(["delete", where(this.out(n, true), d, lacks), k], n);\n', ''),
+    ('a copy has what has been taken away from its source', L, 'const lacks = test(literal, ["has", k], false);', 'const lacks = this.temp(n);'),
+    ('a copy has what an instance finds in its class', L, 'test(other, ["born", k], false, lacks); }', '}'),
+    ('a copy of an error has its message', L, 'if (uncounted.has(k)) this.emit(["copy", lacks, other], n);\n      else {', '{'),
+    ('a copy of what a caller hands over has names that its type does not tell of', L, '        test(typed, ["isa", this.internTy(["obj", [[k, false, this.internTy(["any"], "any")]], null])], false, lacks);\n', ''),
+    ("a copy of an instance of a caller's has the methods of its class", L, '        test(typed, ["isa", slot], true, lacks);\n', ''),
+    ("a copy of what a caller has of the library's has its methods", L, '!!p.declarations?.some((d) => this.ofLibrary(d)\n      || ', '!!p.declarations?.some((d) => '),
+    ("a copy of an instance of a caller's has the accessors of its class", L, 'p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) || uncounted.has(k))', 'p.flags & ts.SymbolFlags.Method || uncounted.has(k))'),
+    ("a copy of an error of a caller's has its message", L, '(ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) || uncounted.has(k))', '(ts.SymbolFlags.Method | ts.SymbolFlags.Accessor))'),
+    ('what has been taken away from an instance a copy has', L, 'else { test(other, ["has", k], false, lacks); ', 'else { '),
 ]
 
 

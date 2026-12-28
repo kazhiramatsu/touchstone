@@ -142,6 +142,8 @@ const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [
 const PATHS = 400;
 /** So many names at most are asked for one by one, where the type does not say which there are. */
 const MANY_NAMES = 24;
+/** What an error has itself, and no copy of it: these are not counted. */
+const uncounted: ReadonlySet<string> = new Set(["message", "stack", "cause", "errors"]);
 const both = (l: Facts, r: Facts): Facts => {
   const out: Facts = new Map();
   for (const q of new Set([...l.keys(), ...r.keys()])) {
@@ -1725,6 +1727,10 @@ class Lowering {
           this.types[id] = [t[0], t[1], t[2], t[3], t[4], [self, ...each, more]];
         }
       }
+      const by = new Map<number, ts.Type[]>();
+      for (const [t, id] of this.tsTypeIds) push(by, id, t);
+      const whole = [...this.typesOfTheirs()];
+      for (const [k, slot] of this.byClass) this.types[slot] = ["union", whole.filter((id) => by.get(this.madeFirst(id))?.some((t) => this.hasByClass(t, k)))];
       for (const [kind, to] of under) for (const { fn, node, o, k, v } of this.putIn) if (typeof k === "number" || kind === "number") this.writing(fn, () => {
         const its = this.temp(node);
         this.emit(["assume", its, o, ["made", "typed"], true], node);
@@ -3441,10 +3447,12 @@ class Lowering {
   private isDefaultLibOnly(s: ts.Symbol | undefined): boolean {
     if (!s || (s.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.Class)) === 0) return false;
     const ds = s.declarations;
-    return !!ds && ds.length > 0 && ds.every((d) => {
-      const f = d.getSourceFile();
-      return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && f.fileName.includes("/@types/node/"));
-    });
+    return !!ds && ds.length > 0 && ds.every((d) => this.ofLibrary(d));
+  }
+  /** Is that the library's or Node's? */
+  private ofLibrary(d: ts.Declaration): boolean {
+    const f = d.getSourceFile();
+    return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && f.fileName.includes("/@types/node/"));
   }
   private lowerCallSig(sig: ts.Signature): number {
     const th = sig.thisParameter;
@@ -9147,21 +9155,35 @@ class Lowering {
       return k === undefined || !k.startsWith("\ue000") && k !== p.name || k === "__proto__" || objectMembers.has(k) || namesElement(k) || this.hidden.has(k) ? [] : [k];
     });
   }
-  /** An object has these names from its beginning on, for what is spread into it has them, as its type says. That is read there: an object
-   *  that lacks one gives undefined, and anything but an object of the program's may lack them all, or have them from its class. (What
-   *  a caller hands over has itself what its type says: the answer says that it takes that for granted.) */
+  /** The types of what a caller hands over that has the name by its class, or uncounted: a copy of it has it not. (What they are is known in the end.) */
+  private readonly byClass = new Map<string, number>();
+  /** Does something of the type have the name so? What the library declares may be so, whatever it is. */
+  private hasByClass(t: ts.Type, k: string): boolean {
+    return this.checker.getPropertiesOfType(t).some((p) => this.lowerPropName(p) === k && !!p.declarations?.some((d) => this.ofLibrary(d)
+      || (ts.isClassLike(d.parent) || ts.isParameter(d)) && (p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) || uncounted.has(k))));
+  }
+  /** An object has these names from its beginning on, for what is spread into it has them, as its type says. That is read there, and where what is
+   *  spread may not have one itself it is taken away again: `k in d` asks for that. An instance has its fields, but nothing that it finds in its
+   *  class. (What a caller hands over has itself what its type says, but for that: the answer says that it takes that for granted.) */
   private keepsNames(d: number, of: number, names: readonly string[], n: ts.Node): void {
     if (!names.length) return;
-    const literal = this.temp(n), rest = this.libraryMode ? this.temp(n) : undefined, other = this.temp(n);
-    this.emit(["assume", literal, of, ["made", "literal"], true], n);
-    this.emit(["assume", rest ?? other, of, ["made", "literal"], false], n);
-    if (rest !== undefined) this.emit(["assume", other, rest, ["made", "typed"], false], n);
-    const none = where(this.out(n, true), this.undef(n), other);
+    const test = (q: number, t: Test, truth: boolean, to = this.temp(n)): number => { this.emit(["assume", to, q, t, truth], n); return to; };
+    const literal = test(of, ["made", "literal"], true), rest = test(of, ["made", "literal"], false);
+    const typed = this.libraryMode ? test(rest, ["made", "typed"], true) : undefined, other = typed === undefined ? rest : test(rest, ["made", "typed"], false);
     for (const k of names) {
       const v = this.temp(n);
       this.emit(["get", v, literal, k], n);
-      this.emit(["copy", v, none], n);
       this.emit(["define", d, k, v], n);
+      const lacks = test(literal, ["has", k], false);
+      if (uncounted.has(k)) this.emit(["copy", lacks, other], n);
+      else { test(other, ["has", k], false, lacks); test(other, ["born", k], false, lacks); }
+      if (typed !== undefined) {
+        let slot = this.byClass.get(k);
+        if (slot === undefined) this.byClass.set(k, slot = this.types.push(["never"]) - 1);
+        test(typed, ["isa", this.internTy(["obj", [[k, false, this.internTy(["any"], "any")]], null])], false, lacks);
+        test(typed, ["isa", slot], true, lacks);
+      }
+      this.emit(["delete", where(this.out(n, true), d, lacks), k], n);
     }
   }
   /** The names of what stands there: those that its type tells of, and where that is a type parameter's or none those that it may well have, for so has

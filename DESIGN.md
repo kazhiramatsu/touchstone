@@ -529,9 +529,15 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
 - **A copy has the names that the type of what is copied says** (2026-12-28, `keepsNames` in `src/lower.ts`): `{ ...o, n: 1 }`,
   `Object.assign({}, o)`, `const { n, ...rest } = o`. The kernel knows of an object which names it has from its beginning on, and of a copy
   it knew none, so every type of a copy stayed open: tsc-ts has hardly any, ordinary programs have them everywhere. The type is no proof
-  that the name is there, so the lowering reads the name of `o` and stores what comes: undefined where an object of a literal lacks it, and
-  undefined for all that no literal has made, whose names may be its class's, an array's or somebody else's. A name is left out where
-  `defineProperty` may have hidden it from a spread, and with `Object.assign` where a setter above the object may take the value.
+  that the name is there, so the lowering reads the name of `o` and stores what comes, and takes the name away again (`delete`) where `o` may
+  not have it itself: an object that lacks it, an instance that finds it in its class, an error's `message`, which is not counted, and what is
+  from outside. A name is left out where `defineProperty` may have hidden it from a spread, and with `Object.assign` where a setter above the
+  object may take the value. At first undefined was stored in those cases and the name stayed. That was right for as long as nobody asked
+  for the name; but since `"k" in x` tells objects apart by the names they were born with, `"m" in { ...new C() }` was wrongly said to hold
+  for a method `m` of `C`, and the code for the other case never to run (2026-12-29: a random program found it). Of what a caller hands over a copy has
+  what the type tells of, but not what such a thing has by its class: that `{ ...c }.m` is a function was wrongly "proved" for a `c: C` of theirs, and
+  the same for a `Map`'s `get`. Which types those are is known in the end (`byClass`), and a value is one of them by its own type (`isa`), not by that of
+  the variable it is copied from.
 - **`Object.assign(this, options)` gives each its own** (2026-12-28, `toldBy` in `src/lower.ts`): into an instance, a function or an object with a
   setter it put every value under every name, for the kernel has no rule for a copy into those. Now the source is copied into an object of
   its own first, and what that has under each name that the type of any argument tells of is stored under that name. What it has besides

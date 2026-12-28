@@ -1,4 +1,4 @@
-// open: 7:58, 9:33, 9:56, 9:79, 9:101, 9:123, 12:49, 12:73, 12:99, 14:33, 15:7, 15:29, 15:55, 15:63, 15:77, 15:96, 16:7, 16:35, 16:65, 19:24, 21:11, 21:36, 21:59, 21:142, 22:7, 22:19, 22:91, 22:99, 24:89, 25:13, 25:33, 26:7, 26:30, 26:53
+// open: 7:58, 9:33, 9:56, 9:79, 9:101, 9:123, 12:49, 12:73, 12:99, 14:33, 15:29, 15:96, 16:7, 16:35, 16:65, 19:24, 21:11, 21:36, 21:59, 21:142, 22:7, 22:19, 22:91, 22:99, 24:89, 25:13, 25:33, 26:7, 26:30, 26:53
 // What `Object.assign` finds besides the names that the types tell of goes under any name but these, and is found under each other one.
 class A { a = 1; } class B { b = 2; } class C { c = 3; }
 const hidden = { x: new A(), y: new B(), 3: new C() }, less: { x: A } = hidden, more: { x: A; z?: A } = { x: new A(), w: new C() } as any;
