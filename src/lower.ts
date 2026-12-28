@@ -1306,7 +1306,7 @@ class Lowering {
         const v = d();
         read(v, ours);
         if (k !== undefined) this.emit(["own", v, has, k], node);
-        else { const its = d(); read(its, has); this.emit(["assume", v, its, ["made", "typed"], false], node); }
+        else { const its = d(); read(its, has); this.emit(["assume", v, only(its, ["made", "typed"], false), ["made", "shared"], false], node); }
         hand(v, u, node);
       };
       // (what every program has they do not change, though an object may give a method of it under a name that has no type)
@@ -1398,12 +1398,13 @@ class Lowering {
       for (const { keyType, type: u, isReadonly } of this.checker.getIndexInfosOfType(t)) {
         const k = d();
         this.emit(["prim", k, keyType.flags & ts.TypeFlags.Number ? "num" : keyType.flags & ts.TypeFlags.ESSymbol ? "sym" : "str"], node);
-        // (what every object has under some text is not what the type speaks of. Without a getter all else that comes from outside is in there)
+        // (what every object has under some text is not what the type speaks of. What else comes from outside is in there. If a getter gives
+        //  it, its result was asked for, and they have all such things anyway)
         const kind = keyType.flags & ts.TypeFlags.Number ? "number" : keyType.flags & ts.TypeFlags.ESSymbol ? "symbol" : undefined;
         taken(u, (v, o) => {
           // (of a thing of theirs only what there is under a text is told by its type)
           if (o === has && kind) { this.emit(["copy", v, putBy(kind, node)], node); return; }
-          if (o !== ours || !(keyType.flags & ts.TypeFlags.String) || this.accessors.size) { this.emit(["index", v, o, k], node); return; }
+          if (o !== ours || !(keyType.flags & ts.TypeFlags.String)) { const own = d(); this.emit(["index", own, o, k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }
           const own = d();
           this.emit(["index", own, o, k], node);
           this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);
@@ -2290,7 +2291,12 @@ class Lowering {
       this.emit(["assume", of, own, ["there", unsaid], true], node);
       i = (i as Instr[number][]).with(asked, of) as unknown as Instr;
     }
-    if (i[0] === "set" && /^\ue001\d/.test(i[2])) { const of = this.temp(node); this.emit(["assume", of, i[1], ["made", "numbers"], false], node); i = i.with(1, of) as unknown as Instr; }
+    if (i[0] === "set" && /^\ue001\d/.test(i[2])) {
+      const of = this.temp(node), own = this.temp(node);
+      this.emit(["assume", of, i[1], ["made", "numbers"], false], node);
+      this.emit(["assume", own, of, ["made", "library"], false], node);
+      i = i.with(1, own) as unknown as Instr;
+    }
     // (what the library throws, a promise that it rejects among them, may be nobody's to catch as well)
     if (i[0] === "throw") this.throws = true;
     // (what a function of theirs throws may be whatever they have got hold of)
@@ -8014,7 +8020,7 @@ class Lowering {
     }
     const lib = this.libraryName(e);
     if (isKnownClass(lib)) return this.libraryClass(lib!);
-    if (lib !== undefined) { const v = lib === "Symbol" ? undefined : this.libraryValue(lib, e); return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e); }
+    if (lib !== undefined) { const v = lib === "Symbol" ? undefined : this.libraryValue(lib, e); return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e, true); }
     const why = this.noVariable(e, s);
     if (s && s.flags & ts.SymbolFlags.Enum && !this.enumsAsObjects.has(key(s)) && this.enumValues(s)) throw new Error("an enum is read where nobody was seen to ask for it");
     if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
@@ -8029,13 +8035,13 @@ class Lowering {
   }
   /** A function of the library's is one for all that have it, and from outside may come another name for it (`xs.push` is
    *  `Array.prototype.push`): what the program puts on what comes from there has gone out, and may be on this. */
-  private alsoPut(d: number, k: string | undefined, e: ts.Node): number {
+  private alsoPut(d: number, k: string | undefined, e: ts.Node, byPath = false): number {
     if (!this.puts || (k !== undefined && !isTheirName(k) && !NODE_THEIR_NAMES.has(k))) return d;
     const all = this.temp(e), f = this.temp(e);
     this.emit(["copy", all, d], e);
     // (by its path it is known to be the library's, whatever it does: some are like functions of the program's. `Math.PI` is none)
     // (nor is a thing of which only a type is known, though it may be a function)
-    if (k === undefined) { const its = this.temp(e); this.emit(["assume", its, d, ["made", "typed"], false], e); this.emit(["assume", f, its, ["typeof", "function"], true], e); }
+    if (byPath) { const its = this.temp(e); this.emit(["assume", its, d, ["made", "typed"], false], e); this.emit(["assume", f, its, ["typeof", "function"], true], e); }
     else this.emit(["assume", f, d, ["made", "library"], true], e);
     this.emit(["assume", all, this.nobodys, ["there", f], true], e);
     return all;
@@ -8505,7 +8511,7 @@ class Lowering {
     if (method && borrowed.has(method)) {
       this.receiver(e.expression, `.${e.name.text}`);
       this.take(e.name, e.questionDotToken);
-      return this.alsoPut(this.libraryValue(method, e)!, undefined, e);
+      return this.alsoPut(this.libraryValue(method, e)!, undefined, e, true);
     }
     if (method) {
       this.takeAll(e);
@@ -8515,7 +8521,7 @@ class Lowering {
     if (lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib)) {
       const v = this.libraryValue(lib!, e);
       this.takeAll(e);
-      return v === undefined ? this.asItIs(lib!, e) : this.alsoPut(v, undefined, e);
+      return v === undefined ? this.asItIs(lib!, e) : this.alsoPut(v, undefined, e, true);
     }
     // (where the module is)
     if (ts.isMetaProperty(e.expression) && e.expression.keywordToken === K.ImportKeyword && !this.metaGoes && isWhere(e)) { this.takeAll(e); return this.prim("str", e); }
@@ -8631,7 +8637,7 @@ class Lowering {
     if (c !== undefined) return c;
     this.take(e.questionDotToken);
     const path = this.methodPath(e);
-    if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.alsoPut(this.libraryValue(path, e)!, undefined, e); }
+    if (path !== undefined && borrowed.has(path)) { this.takeAll(e); return this.alsoPut(this.libraryValue(path, e)!, undefined, e, true); }
     const k = this.named(e.argumentExpression);
     if (e.expression.kind === K.SuperKeyword) { if (k !== undefined) this.takeAll(e.argumentExpression); return this.superMember(e, k); }
     const o = this.receiver(e.expression, "[...]");
@@ -8994,7 +9000,7 @@ class Lowering {
     if (before?.path !== undefined && !before.path.startsWith("Function.")) this.saidByName.add(e);
     if (before?.path !== undefined && !this.isValue(before.path)) {
       const f = this.libraryValue(before.path, c);
-      if (f !== undefined) { this.takeAll(c); return this.withReceiver(before.k, this.alsoPut(f, undefined, (c as ts.PropertyAccessExpression).expression), this.given(e), e); }
+      if (f !== undefined) { this.takeAll(c); return this.withReceiver(before.k, this.alsoPut(f, undefined, (c as ts.PropertyAccessExpression).expression, true), this.given(e), e); }
     }
     // (a method of a value that the library has is asked of that, and one of a class's prototype)
     const owner = ts.isPropertyAccessExpression(c) ? this.libraryPath(c.expression) : undefined;
@@ -9154,8 +9160,10 @@ class Lowering {
       }
       if (more === undefined && (k === "hasOwnProperty" || k === "propertyIsEnumerable")) o = keyQuestion(this.out(e), o, k, fixed, d);
       // (what a getter gives is read before it is called)
-      if (k !== undefined && this.accessors.has(k)) { f = this.temp(of); this.emit(["get", f, o, k], of); }
-      if (f === undefined) o = this.givenHere(e, d, o, k!, args);
+      // (so is one of a caller's that the program has put into a thing of its own, where its type says something for each call)
+      const signed = this.signedHere(e, args)?.declaration;
+      if (k !== undefined && (this.accessors.has(k) || (signed && !ts.isMethodSignature(signed) && !ts.isMethodDeclaration(signed)))) { f = this.temp(of); this.emit(["get", f, o, k], of); }
+      if (f === undefined) o = this.givenHere(e, d, o, k!, args); else f = this.givenHere(e, d, f, undefined, args);
       this.emit(f !== undefined ? ["call", d, f, o, ...args] : ["callm", d, o, k!, ...args], e);
       if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
       return d;
@@ -9176,15 +9184,8 @@ class Lowering {
    *  method `k` is called on) is given back. It is so only where what is handed over says what a type parameter stands for:
    *  `get<T>(k: string): T` and `on<T>(f: (x: T) => void)` are casts, for no function can keep to that. */
   private givenHere(e: Call, d: number, o: number, k: string | undefined, args: Args): number {
-    const s = this.libraryMode && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, by = s?.declaration;
-    if (!s || !by || ts.isJSDocSignature(by) || !by.type || args[1] !== undefined) return o;
-    if (!by.typeParameters?.length && this.checker.getNonNullableType(this.typeOf((e as ts.CallExpression).expression)).getCallSignatures().length < 2) return o;
-    const front = by.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")), handed = front.slice(0, args[0].length);
-    const known = (p: ts.TypeParameterDeclaration): boolean => {
-      const of = this.checker.getSymbolAtLocation(p.name)!;
-      return p.default?.kind === K.NeverKeyword || handed.some((q) => q.type && this.gives(q.type, of, true)) || !(this.gives(by.type!, of, true) || front.some((q) => q.type && this.gives(q.type, of, false)));
-    };
-    if (!(by.typeParameters ?? []).every(known)) return o;
+    const s = this.signedHere(e, args);
+    if (!s) return o;
     const typed = this.temp(e), its = k === undefined ? typed : this.temp(e), rest = this.temp(e), all = this.place("", "value", e, undefined, 0), ps = s.getParameters();
     this.emit(["assume", typed, o, ["made", "typed"], true], e);
     this.emit(["assume", rest, o, ["made", "typed"], false], e);
@@ -9199,6 +9200,18 @@ class Lowering {
     this.emit(["assume", d, all, ["there", its], true], e);
     this.givenBy.push({ all, type: s.getReturnType(), node: e, takes, by: s });
     return rest;
+  }
+  /** The signature of the call, where that says more than the type of what is called. */
+  private signedHere(e: Call, args: Args): ts.Signature | undefined {
+    const s = this.libraryMode && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, by = s?.declaration;
+    if (!s || !by || ts.isJSDocSignature(by) || !by.type || args[1] !== undefined) return undefined;
+    if (!by.typeParameters?.length && this.checker.getNonNullableType(this.typeOf((e as ts.CallExpression).expression)).getCallSignatures().length < 2) return undefined;
+    const front = by.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")), handed = front.slice(0, args[0].length);
+    const known = (p: ts.TypeParameterDeclaration): boolean => {
+      const of = this.checker.getSymbolAtLocation(p.name)!;
+      return p.default?.kind === K.NeverKeyword || handed.some((q) => q.type && this.gives(q.type, of, true)) || !(this.gives(by.type!, of, true) || front.some((q) => q.type && this.gives(q.type, of, false)));
+    };
+    return (by.typeParameters ?? []).every(known) ? s : undefined;
   }
   private readonly givenBy: { all: number; type: ts.Type; node: ts.Node; takes: { q: number; type: ts.Type }[]; by: ts.Signature }[] = [];
   /** Does something of the type written there give a value of the type parameter (or, with `co` false, take one)? */

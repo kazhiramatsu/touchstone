@@ -7,7 +7,7 @@ import { checkSource, load } from "../src/check.ts";
 import { Random } from "./programs.ts";
 
 type Fn = ["fn", Ty[], Ty | undefined, Ty];
-type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | ["obj", [string, Ty][]] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["inst", number] | Fn;
+type Ty = ["A"] | ["number"] | ["string"] | ["opt", Ty] | ["obj", [string, Ty][]] | ["arr", Ty] | ["pair", Ty, Ty] | ["some", Ty, Ty] | ["any", Ty] | ["map", Ty] | ["set", Ty] | ["one", Fn, Fn] | ["both", Ty, Ty] | ["inst", number] | ["unknown"] | ["same"] | Fn;
 type Access = "" | "readonly " | "protected " | "private ";
 interface Class { name: string; given: Ty[]; fields: [string, Ty, Access][]; methods: [string, Fn, Access][]; accessors: [string, Ty, "get" | "set" | "both"][]; statics: [string, Fn][] }
 type Exported = [string, "a value" | "a class", Ty];
@@ -27,6 +27,7 @@ function show(t: Ty): string {
     case "one": return `(${show(t[1])} | ${show(t[2])})`;
     case "both": return `(${show(t[1])} & ${show(t[2])})`;
     case "inst": return `C${t[1]}`;
+    case "same": return "(<T>(x: T, f: (y: T) => number) => T)";
     case "fn": return `((${showParams(t[1], t[2])}) => ${show(t[3])})`;
     default: return t[0];
   }
@@ -35,7 +36,7 @@ function show(t: Ty): string {
 // ----- the modules -----
 
 /** The types of what can stand where the type is asked for. (Enough of them: those that say less than they could.) */
-const fits = (s: Ty, t: Ty): boolean => show(s) === show(t) || (t[0] === "opt" && fits(s[0] === "opt" ? s[1] : s, t[1])) || (s[0] === "arr" && t[0] === "arr" && fits(s[1], t[1])) ||
+const fits = (s: Ty, t: Ty): boolean => show(s) === show(t) || t[0] === "unknown" || (t[0] === "opt" && fits(s[0] === "opt" ? s[1] : s, t[1])) || (s[0] === "arr" && t[0] === "arr" && fits(s[1], t[1])) ||
   (s[0] === "obj" && t[0] === "obj" && t[1].every(([k, u]) => s[1].some(([l, w]) => k === l && fits(w, u)))) || (s[0] === "fn" && t[0] === "one" && (fits(s, t[1]) || fits(s, t[2])));
 
 class Module {
@@ -45,6 +46,9 @@ class Module {
   sites = 0;
   private scope: [string, Ty][] = [];
   private names = 0;
+  /** The class whose text is being written: it gets at all that its instances have. */
+  private inside = -1;
+  private readonly fixed = new Set<string>();
   private readonly r: Random;
   constructor(r: Random) { this.r = r; }
 
@@ -52,7 +56,7 @@ class Module {
     const r = this.r, of = (): Ty => this.type(depth + 1);
     if (depth > 2 || r.below(3) === 0) return r.pick<Ty>([["A"], ["A"], ["A"], ["number"], ["string"], ["opt", ["A"]]]);
     return r.pick<() => Ty>([() => ["opt", of()], () => ["obj", [["k", of()], ["l", of()]]], () => ["obj", [["k", of()]]], () => ["arr", of()], () => ["pair", of(), of()], () => ["some", of(), of()], () => ["any", of()], () => ["map", of()], () => ["set", of()], () => this.fn(depth), () => this.fn(depth), () => this.fn(depth),
-      () => { const f = this.fn(depth); return ["one", ["fn", f[1], undefined, f[3]], ["fn", [...f[1], of()], undefined, f[3]]]; }, () => ["both", ["obj", [["k", of()]]], ["obj", [["l", of()]]]], () => (this.classes.length ? ["inst", r.below(this.classes.length)] : ["A"])])();
+      () => { const f = this.fn(depth); return ["one", ["fn", f[1], undefined, f[3]], ["fn", [...f[1], of()], undefined, f[3]]]; }, () => ["both", ["obj", [["k", of()]]], ["obj", [["l", of()]]]], () => (this.classes.length ? ["inst", r.below(this.classes.length)] : ["A"]), () => ["unknown"], () => ["same"]])();
   }
   private fn(depth = 0): Fn { const r = this.r, of = (): Ty => this.type(depth + 1); return ["fn", Array.from({ length: r.below(3) }, of), r.below(4) ? undefined : of(), of()]; }
 
@@ -70,7 +74,7 @@ class Module {
       case "map": return here.concat(more(`${e}.get("s")!`, t[1]));
       case "set": return here.concat(more(`[...${e}][0]!`, t[1]));
       case "opt": return here.concat(more(`${e}!`, t[1]));
-      case "inst": { const c = this.classes[t[1]]!; return here.concat(c.fields.flatMap(([k, u, a]) => (a === "" || a === "readonly " || e === "this" ? more(`${e}.${k}`, u) : [])), c.accessors.flatMap(([k, u, a]) => (a === "set" ? [] : more(`${e}.${k}`, u))), c.methods.flatMap(([k, u, a]) => (a === "" || e === "this" ? more(`${e}.${k}`, u) : []))); }
+      case "inst": { const c = this.classes[t[1]]!; return here.concat(c.fields.flatMap(([k, u, a]) => (a === "" || a === "readonly " || e === "this" || this.inside === t[1] ? more(`${e}.${k}`, u) : [])), c.accessors.flatMap(([k, u, a]) => (a === "set" ? [] : more(`${e}.${k}`, u))), c.methods.flatMap(([k, u, a]) => (a === "" || e === "this" ? more(`${e}.${k}`, u) : []))); }
       default: return here;
     }
   }
@@ -79,7 +83,7 @@ class Module {
   private give(t: Ty, depth = 0): string {
     const r = this.r;
     if (r.below(4) && depth < 4) {
-      const all = this.all(), found = [...all.filter(([, s]) => fits(s, t)).map(([e]) => e), ...all.flatMap(([e, s]) => (s[0] === "fn" && fits(s[3], t) ? [`${e}(${this.args(s, depth)})`] : []))];
+      const all = this.all(), found = [...all.filter(([, s]) => fits(s, t)).map(([e]) => e), ...all.flatMap(([e, s]) => (s[0] === "fn" && fits(s[3], t) ? [`${e}(${this.args(s, depth)})`] : s[0] === "same" && !r.below(4) ? [this.same(e, t, depth)] : []))];
       if (found.length) return r.pick(found);
     }
     const of = (u: Ty): string => this.give(u, depth + 1);
@@ -97,10 +101,14 @@ class Module {
       case "map": return `new Map([["s", ${of(t[1])}]])`;
       case "set": return `new Set([${of(t[1])}])`;
       case "one": return of(r.pick([t[1], t[2]]));
+      case "unknown": return of(this.type(2));
+      case "same": return "(<T>(x: T, f: (y: T) => number): T => { c(); f(x); return x; })";
       case "inst": return depth > 4 ? "null!" : `new C${t[1]}(${this.classes[t[1]]!.given.map(of).join(", ")})`;
       case "fn": return `((${this.params(t)}): ${show(t[3])} => { ${this.body(t, depth + 1)} })`;
     }
   }
+  /** Calls what gives back what it is handed, whatever the type. */
+  private same(e: string, t: Ty, depth: number): string { const z = `z${this.names++}`; return `${e}<${show(t)}>(${this.give(t, depth + 1)}, (${z}) => { ${this.site(z, t)} return 1; })`; }
   private args(f: Fn, depth: number): string { return [...f[1].map((p) => this.give(p, depth + 1)), ...(f[2] && this.r.below(2) ? [this.give(f[2], depth + 1)] : [])].join(", "); }
   private paramsAt = 0;
   private params(f: Fn): string { return showParams(f[1], f[2], `x${this.paramsAt = this.names++}_`); }
@@ -121,11 +129,14 @@ class Module {
     const r = this.r, one = (): string => {
       const all = this.all(), [e, t] = r.pick<[string, Ty]>(all.length ? all : [["1", ["number"]]]);
       if (r.below(2)) return this.site(...r.pick(all.filter(([, u]) => u[0] === "A" || u[0] === "number" || u[0] === "string" || u[0] === "opt").concat([["1", ["number"]]])));
+      if (t[0] === "same" && depth < 4) return `${this.same(e, this.type(2), depth)};`;
+      // (it may be what the library has given them as something else)
+      if ((t[0] === "A" || t[0] === "unknown") && r.below(2)) return `{ const y: unknown = ${e}; if (y instanceof A1) { const q${this.sites}: 1 = y.two as any; /*${this.sites++}*/ } }`;
       if (t[0] === "fn" && depth < 4) return `${e}(${this.args(t, depth)});`;
       if (t[0] === "arr" && depth < 4) return r.pick([`${e}.push(${this.give(t[1], depth + 1)});`, `for (const z of ${e}) { ${this.site("z", t[1])} }`]);
       if (t[0] === "map" && depth < 4) return `${e}.set("s", ${this.give(t[1], depth + 1)});`;
       // (what can be stored to: a variable, or a property of what is no instance)
-      const to = all.filter(([f]) => /^v\d+$|\.[kl]$|\[0\]$|\["s"\]$/.test(f) && !/^x\d+_\d+$/.test(f));
+      const to = all.filter(([f]) => /^v\d+$|\.[kl]$|\[0\]$|\["s"\]$|\.#?f\d+_\d+$/.test(f) && !this.fixed.has(f.replace(/^.*\./, "")) && !/^x\d+_\d+$/.test(f));
       if (to.length && depth < 4) { const [f, u] = r.pick(to); return `${f} = ${this.give(u, depth + 1)};`; }
       return this.site(e, t);
     };
@@ -134,16 +145,17 @@ class Module {
   private class(): void {
     const r = this.r, n = this.classes.length, some = <T>(most: number, f: (i: number) => T): T[] => Array.from({ length: r.below(most + 1) }, (_, i) => f(i)), name = `C${n}`;
     const access = (): Access => r.pick<Access>(["", "", "readonly ", "protected ", "private "]), method = (): Access => r.pick<Access>(["", "", "protected ", "private "]);
-    const c: Class = { name, given: some(2, () => this.type(1)), fields: some(2, (i) => [`f${n}_${i}`, this.type(1), access()]), methods: some(2, (i) => [`m${n}_${i}`, this.fn(1), method()]), accessors: some(1, (i) => [`g${n}_${i}`, this.type(1), r.pick(["get", "set", "both"])]), statics: some(1, (i) => [`s${n}_${i}`, this.fn(1)]) };
+    const c: Class = { name, given: some(2, () => this.type(1)), fields: some(2, (i): [string, Ty, Access] => { const a = access(), k = `${a === "private " && r.below(2) ? "#" : ""}f${n}_${i}`; if (a === "readonly ") this.fixed.add(k); return [k, this.type(1), a]; }), methods: some(2, (i) => [`m${n}_${i}`, this.fn(1), method()]), accessors: some(1, (i) => [`g${n}_${i}`, this.type(1), r.pick(["get", "set", "both"])]), statics: some(1, (i) => [`s${n}_${i}`, this.fn(1)]) };
     // (a field is known in the class before its methods are, and those from the beginning)
     const { fields, methods, accessors } = c, own: [string, Ty] = ["this", ["inst", n]], members: string[] = [];
     this.classes.push({ ...c, fields: [], methods: [], accessors: [] });
     const given = this.params(["fn", c.given, undefined, ["A"]]), at = this.paramsAt, outer = this.scope;
     this.scope = [...outer, ...c.given.map((p, i): [string, Ty] => [`x${at}_${i}`, p])];
+    this.inside = n;
     const stores = fields.map(([k, t]) => `this.${k} = ${this.give(t, 1)};`).join(" ");
     this.classes[n] = c;
     this.scope.push(own);
-    members.push(...fields.map(([k, t, a]) => `${a}${k}: ${show(t)};`), `constructor(${given}) { ${stores} ${this.statements(1)} }`);
+    members.push(...fields.map(([k, t, a]) => `${k.startsWith("#") ? "" : a}${k}: ${show(t)};`), `constructor(${given}) { ${stores} ${this.statements(1)} }`);
     this.scope = outer;
     for (const [k, f, a] of methods) members.push(`${a}${k}(${this.params(f)}): ${show(f[3])} { ${this.body(f, 1, [own])} }`);
     for (const [k, f] of c.statics) members.push(`static ${k}(${this.params(f)}): ${show(f[3])} { ${this.body(f, 1)} }`);
@@ -151,6 +163,7 @@ class Module {
       if (a !== "set") { this.params(["fn", [], undefined, t]); members.push(`get ${k}(): ${show(t)} { ${this.body(["fn", [], undefined, t], 1, [own])} }`); }
       if (a !== "get") { const f: Fn = ["fn", [t], undefined, ["A"]], ps = this.params(f); members.push(`set ${k}(${ps}) { ${this.body(f, 1, [own]).replace(/ return [^;]*;$/, "")} }`); }
     }
+    this.inside = -1;
     this.lines.push(`export class ${name} { ${members.join(" ")} }`);
     this.exported.push([name, "a class", ["inst", n]]);
   }
@@ -196,6 +209,8 @@ class Importer {
       case "set": return new Set(depth > 5 ? [] : [of(t[1])]);
       case "one": return of(r.pick([t[1], t[2]]));
       case "inst": return new this.has[`C${t[1]}`]!(...this.classes[t[1]]!.given.map(of));
+      case "unknown": { const all = [...this.pool.values()].flat(); return all.length ? r.pick(all) : 1; }
+      case "same": return (x: unknown, f: (y: unknown) => number): unknown => { if (r.below(2)) f(x); return x; };
       case "fn": return (...given: unknown[]): unknown => { t[1].forEach((p, i) => this.use(p, given[i], depth + 1)); for (const x of t[2] ? given.slice(t[1].length) : []) this.use(t[2]!, x, depth + 1); if (r.below(8) === 0) throw 1; return of(t[3]); };
     }
   }
@@ -226,6 +241,7 @@ class Importer {
       case "arr": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); if (r.below(2)) (x as unknown[]).push(this.value(t[1])); if (r.below(3) === 0) (x as unknown[])[0] = this.value(t[1]); return;
       case "map": for (const y of [...(x as Map<string, unknown>).values()]) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Map<string, unknown>).set("s", this.value(t[1])); return;
       case "set": for (const y of [...x as Set<unknown>]) this.use(t[1], y, depth + 1); if (r.below(2)) { (x as Set<unknown>).clear(); (x as Set<unknown>).add(this.value(t[1])); } return;
+      case "same": { const u = r.pick<Ty>([["A"], ["number"], ["arr", ["A"]]]), y = this.value(u); this.use(u, (x as (x: unknown, f: (y: unknown) => number) => unknown)(y, (z) => { this.use(u, z, depth + 1); return 1; }), depth + 1); return; }
       case "fn": this.call(t, x as () => unknown, depth); return;
       case "one": this.call(t[2], x as () => unknown, depth); return;
       case "inst": {
@@ -250,7 +266,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [145, 154];
+const PROVED = [116, 136];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */

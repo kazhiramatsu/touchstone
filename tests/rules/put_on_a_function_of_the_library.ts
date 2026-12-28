@@ -30,5 +30,10 @@ const soon: any = Promise.resolve(1), promises: any = Promise;
 used(soon.then.held);
 used(promises.all.held);
 used(new A());
+// (one that the program has made itself is not one of those)
+const mine: ((x: A) => A)[] = [(x) => x], { 0: first } = mine;
+const its = mine[0]!;
+used(its(new A()));
+used(first!(new A()));
 console.log((Map.prototype.get as any).held === there);
 // in part: 26:6, 26:38
