@@ -2002,7 +2002,8 @@ class Prover {
         // (what equals a number, a text or a truth value is that)
         else if (t[0] === "same") this.cross(s, this.to(t[1]), (v, e) => {
           const a = this.vals[v]!, b = this.vals[e]!;
-          if (maySame(a, b, truth)) this.put(d, truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "sym" ? e : v, s);
+          if (!maySame(a, b, truth)) return;
+          if (truth && a[0] === "prim" && b[0] === "const" && a[1] === b[1] && a[1] !== "sym") this.put(d, e, this.to(t[1])); else this.put(d, v, s);
         });
         // (whatever it is, if there is something at the other place)
         else if (t[0] === "there") {

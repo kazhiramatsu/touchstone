@@ -30,6 +30,8 @@ export interface Out {
   readonly loose: readonly string[] | undefined;
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
+  /** Of the element `x` what the function says yes to that the array's method is handed. */
+  lets(x: number): number;
   /** Is it called for an array which is asked for nothing but to `fill` all of it? */
   filled(): boolean;
   /** What the list hands over to the function that is the argument there. */
@@ -1953,7 +1955,7 @@ const finds: ArrayCall = (o, a, args, d) => {
   // (or nothing is found: an array of numbers has no undefined among its elements)
   o.emit(["undef", d]);
   callback(o, a, args, x);
-  o.emit(["copy", d, x]);
+  o.emit(["copy", d, o.lets(x)]);
 };
 const puts: ArrayCall = (o, a, args, d) => { for (const v of args) o.emit(["putElem", a, v]); o.emit(["prim", d, "num"]); };
 const takes: ArrayCall = (o, a, args, d) => { coerce(o, args); o.emit(["undef", d]); o.emit(["elem", d, a]); };
@@ -2081,7 +2083,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
     o.emit(["putElem", r, where(o, undef(o), holey(o, r, a))]);
     o.emit(["copy", d, r]);
   },
-  filter: (o, a, args, d) => { const r = made(o), x = element(o, a); callback(o, a, args, x); o.emit(["putElem", r, x]); o.emit(["copy", d, r]); },
+  filter: (o, a, args, d) => { const r = made(o), x = element(o, a); callback(o, a, args, x); o.emit(["putElem", r, o.lets(x)]); o.emit(["copy", d, r]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
   some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
   find: finds, findLast: finds,

@@ -1383,7 +1383,7 @@ MUTANTS = [
     ("no descriptor has a value for that symbol", L, 'for (const k of ["value", "get"]) this.emit(["get", x, test(', 'for (const k of ["get"]) this.emit(["get", x, test('),
     ("no descriptor has an accessor for that symbol", L, 'for (const k of ["value", "get"]) this.emit(["get", x, test(', 'for (const k of ["value"]) this.emit(["get", x, test('),
     ("whatever stands under that symbol says what is an instance", L, '      this.emit(["assume", saying, x, ["typeof", "function"], true], n);\n', '      this.emit(["copy", saying, x], n);\n'),
-    ("a value is an instance though something else may say so", L, '      if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);\n', ''),
+    ('a value is an instance though something else may say so', L, '    if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);\n  }\n', '  }\n'),
     ("the library's classes are asked whose instance it is with the others", B, 'for (const theirs of o.madeThere !== undefined ? [false, true] : [undefined]) {', 'for (const theirs of [undefined] as (boolean | undefined)[]) {'),
     ("who asks whose instance something is goes up through what the library has", B, '    o.emit(["assume", all, up, ["made", "shared"], false]);\n    o.emit(["own", f, all, HAS_INSTANCE]);', '    o.emit(["copy", all, up]);\n    o.emit(["own", f, all, HAS_INSTANCE]);'),
     ("a text becomes one by what the program has", L, 'test(which === "stored" ? test(by, some, true) : by, [', 'test(by, ['),
@@ -1649,7 +1649,7 @@ MUTANTS = [
     ("nobody gets to `Object.prototype` from what has it for its prototype", L, 'if (this.tops && i[0] === "protoOf") {', 'if (false as boolean) {'),
     ("any of the library's own things is `Object.prototype` as a prototype", L, 'this.libraryPath(bare(by)) === "Object.prototype";', 'this.libraryPath(bare(by)) !== undefined;'),
     # what types say
-    ('a property is what another branch has let through', 'src/lower.ts', 'const from = this.standsNow(q, n);\n        for (const path', 'const from = this.read(q, n);\n        for (const path'),
+    ('a property is what another branch has let through', L, 'this.lets(copy, this.standsNow(q, n), paths, n);', 'this.lets(copy, this.read(q, n), paths, n);'),
     ('with --classes everything is asked', 'src/lower.ts', '    if (this.onlyClasses) for (const [id, q]', '    if (false) for (const [id, q]'),
     ('what comes of a call is asked for nothing', 'src/lower.ts', 'if (goal === undefined) return this.answer(c, d);', 'if (goal === undefined) return d;'),
     ('a chain that ends early gives what the call says', 'src/lower.ts', 'ts.isOptionalChain(e) ? this.unionTy([goal, this.internTy(["undef"], "undefined")]) : goal);', 'goal);'),
@@ -3352,6 +3352,17 @@ MUTANTS = [
     ('what a constant has kept is said to have been asked just now', L, 'since = { from: g.through.from, tests: [g.through.init] };', 'since = { from: n.end, tests: [n] };'),
     ('of what two constants have kept the last is known', L, 'for (const init of kept) {', 'for (const init of kept.slice(-1)) {'),
     ('what is asked of a part of a part does not know what constants have kept', L, 'this.stoodThere(q, out, at)', 'this.stoodThere(q, env, at)'),
+    ('what a `filter` gives is all that it has gone through', B, 'o.emit(["putElem", r, o.lets(x)])', 'o.emit(["putElem", r, x])'),
+    ('what a `find` gives is any that it has gone through', B, 'o.emit(["copy", d, o.lets(x)])', 'o.emit(["copy", d, x])'),
+    ("a method's function lets through what it says no to", L, 'this.answersOf(f, [x], true, c)', 'this.answersOf(f, [x], false, c)'),
+    ('the second that a function is given is the element too', L, 'this.answersOf(f, [x], true, c)', 'this.answersOf(f, [x, x], true, c)'),
+    ("a method's function is not looked for by its name", L, 'const f = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.functionOfName(e);', 'const f = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : undefined;'),
+    ('`Boolean` says nothing of what it lets through', L, 'this.libraryPath(e) === "Boolean" ?', 'this.libraryPath(e) === "Boolean!" ?'),
+    ('what a function changes is what it was given', L, '!p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);', '!p.initializer && !p.dotDotDotToken) given.set(p, a);'),
+    ('a default is what a function was given', L, '!p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);', '!p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);'),
+    ('all that a function was given is the first', L, '!p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);', '!p.initializer && !this.assigned.get(p)?.length) given.set(p, a);'),
+    ('a function that never says yes lets everything through', L, 'this.lets(d, x, says.get(x) ?? [[]], c); else this.emit(["assume", d, this.undef(c), ["typeof", "undefined"], false], c);', 'this.lets(d, x, says.get(x) ?? [[]], c); else return x;'),
+    ('what equals a number is said to come from where it did not stand', P, 'this.put(d, e, this.to(t[1])); else this.put(d, v, s);', 'this.put(d, e, s); else this.put(d, v, s);'),
 ]
 
 

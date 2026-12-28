@@ -2304,6 +2304,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     answer rules out, unless something may have been stored since then (`settle`); if so, what is known there stays as it is. What has been stored since then is known
     better than what was asked before it.
   - Random functions that keep answers and ask them behind stores, in later rounds and in functions that run when all is over: `ofAnswers` in `tests/narrowed.ts`.
+- **What a `filter`, a `find` or a `findLast` lets through (2026-12-29, `letThrough`, `answersOf`).** `xs.filter((x) => x !== undefined)` gives a `string[]`, says TypeScript
+  since 5.5, and `xs.filter(isText)` ever since there are type guards. Here all that had been gone through was in what they give, and `xs.filter(…).map((x) => x.v)` was
+  open. What a function says of its argument where it is called (`told`) is now also asked of the element that the method hands it: its text is what is believed, not its type.
+  Not of a function that a caller has handed over, nor where the method is called by another (`filter.call(xs, f)`), nor of an iterator's `filter`, which is one for all calls.
 
 ### Random programs held to Node
 

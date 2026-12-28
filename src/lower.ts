@@ -163,9 +163,11 @@ const both = (l: Facts, r: Facts): Facts => {
 
 /** A property of a variable that a test has asked for something, as a variable of its own: `x.k`, `this.a.b`. */
 interface PathOf { base: number; names: readonly string[] }
-/** A function whose test is asked where it is called: what its parameters have been given, and where that is written; how deep
+/** What a parameter has been given: what is written where the function is called, and there, or what is in a place. */
+type Given = { e: ts.Expression; where: Asking | undefined } | number;
+/** A function whose test is asked where it is called: what its parameters have been given; how deep
  *  in others, and how many statements may still be looked at. */
-interface Asking { at: number; given: ReadonlyMap<ts.Declaration, { e: ts.Expression; where: Asking | undefined }>; depth: number; left: { steps: number } }
+interface Asking { at: number; given: ReadonlyMap<ts.Declaration, Given>; depth: number; left: { steps: number } }
 
 /** Per-path invalidation window for a flow-tracked property (allows each branch of a union to keep its own `from` and skipped sibling subtrees). */
 interface FlowSlice {
@@ -185,7 +187,6 @@ interface FlowGuard {
   readonly total: number;
   readonly paths: readonly Path[];
   readonly tests: readonly ts.Node[];
-  readonly says: number | undefined;
   readonly from: number;
   readonly propNode?: ts.Node;
   /** What stood there as it was asked, of a property of a property. */
@@ -3085,7 +3086,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
@@ -4239,9 +4240,9 @@ class Lowering {
   private refinable(e: ts.Expression): number | undefined {
     return this.meant(e, (e) => {
       const of = this.partOf(e) ?? (ts.isCallExpression(e) ? this.entryOf(e, HELD) : undefined), b = of && this.refinable(of.object);
-      if (of && b !== undefined) return this.partAt(b, of.name, e);
-      // (inside of a test that a function makes, its own variables are none of those here)
-      if (this.asking) return undefined;
+      if (of && b !== undefined) return this.asking && [...this.asking.given.values()].includes(b) ? undefined : this.partAt(b, of.name, e);
+      // (inside of a test that a function makes, its own variables are none of those here, but for what it was given)
+      if (this.asking) { const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), as = d && this.asking.given.get(d); return typeof as === "number" ? as : undefined; }
       if (e.kind === K.ThisKeyword) return this.self;
       const s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
       return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
@@ -4937,7 +4938,7 @@ class Lowering {
   private meant<T>(e: ts.Expression, f: (e: ts.Expression) => T): T {
     e = this.nonNullUnwrap(e);
     const { asking } = this, s = asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), as = d && asking!.given.get(d);
-    if (!as) return f(e);
+    if (as === undefined || typeof as === "number") return f(e);
     this.asking = as.where;
     try { return this.meant(as.e, f); } finally { this.asking = asking; }
   }
@@ -5306,16 +5307,45 @@ class Lowering {
   /** What a function of the program has asked of the variables that it was given, when its answer came out as `truth`:
    *  `isCall(node)`. Undefined where that cannot come out. (Its text is what is believed, not its type.) */
   private told(c: ts.CallExpression, truth: boolean): Facts | undefined {
-    const f = this.functionOfName(c.expression);
-    if (!f?.body || modified(f, K.AsyncKeyword) || f.asteriskToken || (this.asking?.depth ?? 0) >= 4 || c.arguments.some(ts.isSpreadElement)) return new Map();
-    const given = new Map<ts.Declaration, { e: ts.Expression; where: Asking | undefined }>();
+    return c.arguments.some(ts.isSpreadElement) ? new Map() : this.answersOf(this.functionOfName(c.expression), c.arguments.map((e) => ({ e, where: this.asking })), truth, c);
+  }
+  /** The same of a function that is given these. */
+  private answersOf(f: ts.FunctionLikeDeclaration | undefined, args: readonly Given[], truth: boolean, c: ts.Node): Facts | undefined {
+    if (!f?.body || modified(f, K.AsyncKeyword) || f.asteriskToken || (this.asking?.depth ?? 0) >= 4) return new Map();
+    const given = new Map<ts.Declaration, Given>();
     for (const [i, p] of f.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).entries()) {
-      const a = c.arguments[i];
-      if (a && ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, { e: a, where: this.asking });
+      const a = args[i];
+      if (a !== undefined && ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);
     }
     const was = this.asking;
     this.asking = { at: was?.at ?? c.getStart(this.file), given, depth: (was?.depth ?? 0) + 1, left: was?.left ?? { steps: 500 } };
-    try { return ts.isBlock(f.body) ? this.answers(f.body.statements, truth) : this.facts(f.body, truth); } finally { this.asking = was; }
+    try { return ts.isBlock(f.body) ? this.answers(f.body.statements, truth) : this.givenAs(f.body, truth); } finally { this.asking = was; }
+  }
+  /** What is known where a function gives the value of the expression, or nothing. */
+  private givenAs(e: ts.Expression | undefined, truth: boolean): Facts | undefined {
+    const v = e && bare(e);
+    return !v || v.kind === K.FalseKeyword ? (truth ? undefined : new Map()) : v.kind === K.TrueKeyword ? (truth ? new Map() : undefined) : ts.isCallExpression(v) ? this.told(v, truth) : this.facts(v, truth);
+  }
+  /** What the function lets through of the element `x` that an array's method is handed: `xs.filter((x) => x !== undefined)`. (Not where the method is
+   *  called by another: `filter.call(xs, f)`.) */
+  private letThrough(c: ts.Node, x: number): number {
+    const by = ts.isCallExpression(c) ? bare(c.expression) : undefined, e = by && ts.isPropertyAccessExpression(by) && /^(filter|find|findLast)$/.test(by.name.text) ? (c as ts.CallExpression).arguments[0] && bare((c as ts.CallExpression).arguments[0]!) : undefined;
+    if (!e) return x;
+    const f = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.functionOfName(e);
+    const says = this.libraryPath(e) === "Boolean" ? new Map([[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);
+    // (one that never says yes lets nothing through)
+    if (says) this.lets(d, x, says.get(x) ?? [[]], c); else this.emit(["assume", d, this.undef(c), ["typeof", "undefined"], false], c);
+    return d;
+  }
+  /** Puts into `copy` what the tests let through. */
+  private lets(copy: number, from: number, paths: readonly Path[], n: ts.Node): void {
+    for (const path of paths) {
+      let s = from;
+      for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
+      this.emit(["copy", copy, s], n);
+    }
+    const says = this.saysOf(paths);
+    if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);
   }
   /** What is known where the statements of a function come to a `return` whose value is `truth`, as a condition takes it.
    *  Undefined: they never do. */
@@ -5324,10 +5354,7 @@ class Lowering {
     for (const [i, s] of ss.entries()) {
       const rest = ss.slice(i + 1);
       if (this.asking!.left.steps-- < 0) return new Map();
-      if (ts.isReturnStatement(s)) {
-        const v = s.expression && bare(s.expression);
-        return !v || v.kind === K.FalseKeyword ? (truth ? undefined : new Map()) : v.kind === K.TrueKeyword ? (truth ? new Map() : undefined) : ts.isCallExpression(v) ? this.told(v, truth) : this.facts(v, truth);
-      }
+      if (ts.isReturnStatement(s)) return this.givenAs(s.expression, truth);
       if (ts.isBlock(s)) return this.answers([...s.statements, ...rest], truth);
       if (ts.isIfStatement(s)) return or(and(this.facts(s.expression, true), this.answers([s.thenStatement, ...rest], truth)), and(this.facts(s.expression, false), this.answers([...(s.elseStatement ? [s.elseStatement] : []), ...rest], truth)));
       if (ts.isSwitchStatement(s)) {
@@ -5416,14 +5443,7 @@ class Lowering {
         copy = this.materializeFlow(q, flowHit, n);
       } else {
         copy = this.temp(n);
-        const from = this.standsNow(q, n);
-        for (const path of paths) {
-          let s = from;
-          for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
-          this.emit(["copy", copy, s], n);
-        }
-        const says = this.saysOf(paths);
-        if (says !== undefined) this.emit(["assume", copy, from, ["there", says], true], n);
+        this.lets(copy, this.standsNow(q, n), paths, n);
       }
       this.refined.push({ place: q, copy, until, from: since, tests, region, chosen, tells });
     }
@@ -5693,12 +5713,7 @@ class Lowering {
       cur = fe.base;
     }
     const copy = this.temp(n);
-    for (const path of g.paths) {
-      let s = cur;
-      for (const { test, truth } of path) { const d = this.temp(n); this.emit(["assume", d, s, test, truth], n); s = d; }
-      this.emit(["copy", copy, s], n);
-    }
-    if (g.says !== undefined) this.emit(["assume", copy, cur, ["there", g.says], true], n);
+    this.lets(copy, cur, g.paths, n);
     if (g.through) {
       const d = this.temp(n), since = { from: g.through.from, tests: [g.through.init] };
       this.emit(["copy", d, copy], n);
@@ -5957,16 +5972,15 @@ class Lowering {
       const kept = [...new Set(said.flatMap((t) => t.through ?? []))];
       for (const init of kept) {
         const those = paths.map((path) => path.filter((t) => t.through === init));
-        if (those.every((path) => path.length)) out.set(q, this.addFlowGuard(q, out.get(q), env, { split: 0, part, total, paths: those, tests: [...tests], says: this.saysOf(those), from: n.end, through: { from: Math.min(...those.flat().map((t) => t.from ?? 0)), init }, ...stood(n) }, isProp));
+        if (those.every((path) => path.length)) out.set(q, this.addFlowGuard(q, out.get(q), env, { split: 0, part, total, paths: those, tests: [...tests], from: n.end, through: { from: Math.min(...those.flat().map((t) => t.from ?? 0)), init }, ...stood(n) }, isProp));
       }
       if (kept.length) continue;
-      const says = this.saysOf(paths);
       const since = isProp || isKept ? Math.min(...paths.flat().map((t) => t.from ?? 0)) : 0;
       const isTotal = split !== 0 && paths.every((p) => p.every(({ test: t }) => t[0] !== "has" && t[0] !== "tag" && t[0] !== "number" && t[0] !== "prop" && t[0] !== "there"));
       const rawProp = isProp ? this.lastPathNode.get(q) : undefined;
       // (a function that is asked for the test has it elsewhere in the text)
       const propNode = rawProp && rawProp.end <= since && tests.some((t) => inside(rawProp, t)) ? rawProp : undefined;
-      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], says, from: since, ...(propNode ? { propNode } : {}), ...stood(propNode ?? n) };
+      const g: FlowGuard = { split: isTotal ? split : 0, part, total, paths, tests: [...tests], from: since, ...(propNode ? { propNode } : {}), ...stood(propNode ?? n) };
       out.set(q, this.addFlowGuard(q, env.get(q), env, g, isProp));
     }
     return out;

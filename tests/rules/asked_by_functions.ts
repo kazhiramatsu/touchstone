@@ -24,7 +24,7 @@ function g3(n: One | Two): One | undefined { let k = n.kind; k = 1; return k ===
 function g4(n: One | Two | Six): Two | undefined { return isSmall(n) ? n as any : undefined; }
 let change = (n: N): boolean => isOne(n);
 function g5(n: One | Two): One | undefined { return change(n) ? n as any : undefined; }
-function g7(m: (One | Two)[]): Two[] { return m.filter(isTwo).map((n) => n as any); }
+function g7(m: (One | Two)[]): Two[] { return m.filter((n) => change(n)).map((n) => n as any); }
 function g6(n: One | Two): One | undefined { const k = n.kind; n = new Two(); return k === 1 ? n as any : undefined; }
 change = () => true;
 // what has been read of a variable says what that is as long as it is the same
