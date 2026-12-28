@@ -611,7 +611,7 @@ def inhabitFrom (p : Program) : Nat → TypeId → Bool × List Inhabit
     | .lit q => (false, if q.kind = .sym then [.prim .sym] else [.const q])
     | .union ts =>
         ts.foldl (fun (a, vs) t => let (a', vs') := inhabitFrom p fuel t; (a || a', vs ++ vs')) (false, [])
-    | .object | .cls _ _ | .arr _ | .tuple _ _ | .obj _ _ | .fn _ _ _ _ | .made _ | .ctor _ | .inter _ =>
+    | .object | .cls _ _ | .arr _ | .tuple _ _ | .obj _ _ | .fn _ _ _ _ _ | .made _ | .ctor _ | .inter _ =>
         (false, [.typed tid])
 
 def inhabitOf (p : Program) (tid : TypeId) : Bool × List Inhabit := inhabitFrom p (p.types.size + 1) tid
@@ -681,7 +681,7 @@ def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
   | 0, _ => none
   | fuel + 1, tid =>
     match p.tyOf tid with
-    | .fn _ _ _ ret => some ret
+    | .fn _ _ _ ret _ => some ret
     | .inter ts => ts.findSome? (callRetFrom p fuel)
     -- (where it is undefined or null there is nothing to call, and nothing comes of it)
     | .union ts => match ts.filter fun t => p.tyOf t ≠ .undef && p.tyOf t ≠ .null with
@@ -691,10 +691,41 @@ def callRetFrom (p : Program) : Nat → TypeId → Option TypeId
 
 def callRet (p : Program) (tid : TypeId) : Option TypeId := callRetFrom p (p.types.size + 1) tid
 
+/-- The places to which what a function of this type is handed goes. (One that has two such types may do with it what either says: that
+is any code from outside.) -/
+def callToFrom (p : Program) : Nat → TypeId → Option (List PlaceId)
+  | 0, _ => none
+  | fuel + 1, tid =>
+    match p.tyOf tid with
+    | .fn _ _ _ _ to => some to
+    | .inter ts => match ts.filterMap (callToFrom p fuel) with
+      | [] => none
+      | [to] => some to
+      | _ => some []
+    | .union ts => match ts.filter fun t => p.tyOf t ≠ .undef && p.tyOf t ≠ .null with
+      | [t] => callToFrom p fuel t
+      | _ => none
+    | _ => none
+
+def callTo (p : Program) : VSort → List PlaceId
+  | .typed tid => (callToFrom p (p.types.size + 1) tid).getD []
+  | _ => []
+
+/-- The one of these that comes at `i`, or the last: `this` comes first, and then the arguments. -/
+def takesAt (p : Program) (to : List PlaceId) (i : Nat) : PlaceId := to[i]?.getD (to.getLast?.getD p.out)
+
+/-- Where it goes what is stored in such a thing from outside. -/
+def takenBy (p : Program) (s : VSort) : PlaceId := if s.isTyped then p.given else p.out
+
 def methodRet (p : Program) (tid : TypeId) (k : Key) : Option TypeId :=
   match propRead p tid k with
   | .known _ mt => callRet p mt
   | _ => none
+
+def methodTo (p : Program) (tid : TypeId) (k : Key) : List PlaceId :=
+  match propRead p tid k with
+  | .known _ mt => if (callRet p mt).isSome then callTo p (.typed mt) else []
+  | _ => []
 
 /-- What its own iterator gives one by one, by what the type says of `[Symbol.iterator]().next()`. (The last answer, the one that is
 `done: true` by its type, gives nothing more.) -/
@@ -787,7 +818,7 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
       | .lit q, .prim k => q.kind == k
       | .like _, .prim k => k == .num
       | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
-      | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _, .object => true
+      | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _ _, .object => true
       | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)
       | .cls _ (some sh), .obj _ _ => sub sh b
       | .arr e1, .arr e2 => sub e1 e2
@@ -808,7 +839,7 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
           | some i2 => match idx1 with
               | some i1 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
               | none => false
-      | .fn th1 ps1 r1 ret1, .fn th2 ps2 r2 ret2 =>
+      | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
           sub th2 th1 && sub ret1 ret2 &&
           (ps1.zipIdx.all fun (t1, i) =>
             match ps2[i]? with
@@ -838,7 +869,7 @@ def typedDisjointFrom (p : Program) : Nat → TypeId → ClassId → Bool
   | fuel + 1, tid, c =>
     match p.tyOf tid with
     | .cls cs _ => !cs.isEmpty && cs.all fun d => !p.isSub d c && !p.isSub c d
-    | .arr _ | .tuple _ _ | .fn _ _ _ _ => true
+    | .arr _ | .tuple _ _ | .fn _ _ _ _ _ => true
     | .inter ts => ts.any (typedDisjointFrom p fuel · c)
     | .union ts => !ts.isEmpty && ts.all (typedDisjointFrom p fuel · c)
     | _ => false
@@ -858,7 +889,7 @@ def isNotArrTyFrom (p : Program) : Nat → TypeId → Bool
   | 0, _ => false
   | fuel + 1, tid =>
     match p.tyOf tid with
-    | .fn _ _ _ _ | .cls _ _ => true
+    | .fn _ _ _ _ _ | .cls _ _ => true
     | .inter ts => ts.any (isNotArrTyFrom p fuel)
     | .union ts => !ts.isEmpty && ts.all (isNotArrTyFrom p fuel)
     | _ => false
@@ -867,7 +898,7 @@ def isFnTyFrom (p : Program) : Nat → TypeId → Bool
   | 0, _ => false
   | fuel + 1, tid =>
     match p.tyOf tid with
-    | .fn _ _ _ _ => true
+    | .fn _ _ _ _ _ => true
     | .inter ts => ts.any (isFnTyFrom p fuel)
     | .union ts => !ts.isEmpty && ts.all (isFnTyFrom p fuel)
     | _ => false
@@ -917,6 +948,9 @@ def isMade (p : Program) (v : VSort) : Made → Bool
   | .theirs => match v with | .proto c => p.isLibrary c | _ => false
   | .library => match v with | .fn f => p.makes f = .library | .cls c => p.isLibrary c | _ => false
   | .maker => match v with | .fn f => p.makes f = .objects | .cls c => !p.isLibrary c | _ => false
+  | .unsaid k => match v with
+    | .typed tid => match propRead p tid k with | .any => true | _ => false
+    | _ => false
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? -/
 def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=

@@ -27,7 +27,7 @@ const PROGRAM: Program = {
   fns: FNS.map(([, makes], f): Fn => ({ name: `f${f}`, self: 0, params: [], rest: null, ret: 0, makes, code: [] })),
   home: [],
   hint: [],
-  out: 0, kept: 0,
+  out: 0, kept: 0, given: 0,
   shapes: [[], ["q"]],
   types: [["any"]],
   classes: [

@@ -152,6 +152,8 @@ function lint(l: Lowered, runs: (f: number) => boolean): string | undefined {
       if (i[0] === "cls") { const c = classes[i[2]]!; for (const g of [c.init, c.ctor, ...c.members.flatMap((m) => (m[1] === "method" ? [m[2]] : [m[2], m[3]]))]) if (g !== null) around.set(g, f); }
     }
   }
+  // (whoever calls the module writes here what its functions are handed)
+  for (const t of l.program.types) if (t[0] === "fn") for (const q of t[5] ?? []) written.add(q);
   const inside = (f: number | undefined, of: number): boolean => { while (f !== undefined && f !== of) f = around.get(f); return f !== undefined; };
   for (const [f, fn] of fns.entries()) if (runs(f)) for (const [n, i] of fn.code.entries()) {
     const at = (): string => `(${i[0]} at ${position(l.at[f]![n]!)})`, d = target(i), used = sources(i);
@@ -428,7 +430,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     const through = passed(lowered, proof, all[0]!, wrong);
     if (through !== undefined && all.every((s, i) => i === 0 || passed(lowered, proof, s, wrong) === through)) r.after = through;
   }
-  return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results, gaps: [], fault: undefined };
+  return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results.filter((r) => r.verdict !== "unreached" || !r.place.quiet), gaps: [], fault: undefined };
 }
 
 /** Is it the place of a cast, a non-null assertion, or what a call gives for a T, where a program may test it? */

@@ -252,7 +252,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     const gaps = (makes: Makes, first: Instr[], library = false): number => {
       const c = { name: "C", parent: null, members: [], init: null, ctor: null, once: true, outside: false, born: [], ...(library && { library }) } as Class;
       const code: Instr[] = [["fn", 1, 1], ...first, ["getter", 2, "k", 1]], fn = (name: string, self: number, ret: number, code: Instr[], makes: Makes): Fn => ({ name, self, params: [], rest: null, ret, code, makes });
-      return prove({ fns: [fn("module", 0, 7, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [c], home: [0, 0, 0, 0, 0, 1, 1, 0, 0], hint: [], out: 3, kept: 4, shapes: [[]], types: [["any"]] }).gaps.length;
+      return prove({ fns: [fn("module", 0, 7, code, "nothing"), fn("f", 5, 6, [], makes)], classes: [c], home: [0, 0, 0, 0, 0, 1, 1, 0, 0], hint: [], out: 3, kept: 4, given: 3, shapes: [[]], types: [["any"]] }).gaps.length;
     };
     const itself: Instr[] = [["copy", 2, 1]], ofClass: Instr[] = [["cls", 8, 0, null], ["get", 2, 8, "prototype"]];
     return [...same("the program's function", gaps("nothing", itself), 0), ...same("the library's", gaps("library", itself), 1), ...same("the prototype of the program's class", gaps("nothing", ofClass), 0), ...same("of the library's", gaps("nothing", ofClass, true), 1)];

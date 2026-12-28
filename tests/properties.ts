@@ -159,11 +159,11 @@ function ir(r: Random): { program: Program; places: number } {
     ["prim", "num"], ["prim", "str"], ["prim", "bool"], ["lit", "num", "1"], ["lit", "str", "k"],
     ["arr", 5], ["tuple", [5, 6], null], ["tuple", [5], 6],
     ["obj", [["k", false, 5], ["m", true, 6]], null], ["obj", [], 5],
-    ["union", [5, 1]], ["fn", 0, [5], null, 6], ["inter", [13, 14]],
+    ["union", [5, 1]], r.chance(0.3) ? ["fn", 0, [5], null, 6] : ["fn", 0, [5], null, 6, Array.from({ length: 1 + r.below(3) }, () => r.pick(modules))], ["inter", [13, 14]],
     ...(classes ? Array.from({ length: classes }, (_, c): Ty => ["cls", [c]]) : []),
     ["like", [[true, "bits", 6, 0], [true, "whole"]]], ["like", [[r.chance(0.5), "least", 1]]],
   ];
-  const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), home, shapes: [[], [r.pick(KEYS)], [r.pick(KEYS), r.pick(KEYS)]], types };
+  const program: Program = { fns: [], classes: [], hint: r.chance(0.7) ? [r.pick(modules)] : [], out: r.pick(modules), kept: r.pick(modules), given: r.pick(modules), home, shapes: [[], [r.pick(KEYS)], [r.pick(KEYS), r.pick(KEYS)]], types };
   for (let c = 0; c < classes; c++) {
     const own = inside(of[c]!), maybe = (): number | null => (own.length && r.chance(0.6) ? r.pick(own) : null);
     program.classes.push({ name: `C${c}`, parent: c > 0 && r.chance(0.6) ? r.below(c) : null, once: r.chance(0.6), outside: r.chance(0.3), born: r.chance(0.3) ? [r.pick(KEYS)] : [], ...(r.chance(0.2) ? { library: true as const } : {}),
@@ -176,7 +176,7 @@ function ir(r: Random): { program: Program; places: number } {
     // (what a call hands over as an array, and where the rest of it goes, has to be one that the program makes)
     const list = f * per + r.below(per), given = (): Args => (r.chance(0.2) ? [qs(), list] : [qs()]), bag = f * per + r.below(per), small = (): number => r.below(3);
     const numeric = (): Numeric => { const mask = 1 + r.below(7); return r.chance(0.2) ? ["whole"] : r.chance(0.5) ? ["least", r.below(4) - 1] : ["bits", mask, mask & r.below(8)]; };
-    const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["truthy"], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], () => ["prop", k(), r.pick([["truthy"], ["arr"], ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], ["inst", q()]])]])();
+    const test = (): Test => r.pick<() => Test>([() => ["value", ...numeric()], () => ["number", k(), ...numeric()], () => ["inst", q()], () => ["has", k()], () => ["tag", k(), q()], () => ["same", q()], () => ["there", q()], () => ["arr"], () => ["truthy"], () => ["unsaid", k()], () => ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], () => ["prop", k(), r.pick([["truthy"], ["arr"], ["typeof", r.pick(["undefined", "object", "number", "string", "boolean", "bigint", "symbol", "function"])], ["inst", q()]])]])();
     const text = (kind: PKind): string => (kind === "num" ? r.pick(["0", "1", "5", "2.5", "NaN"]) : kind === "bool" ? r.pick(["true", "false"]) : kind === "str" ? k() : kind === "big" ? r.pick(["0", "1", "-1"]) : "s");
     const make = (): Instr => r.pick<() => Instr>([
       () => ["prim", q(), r.pick(KINDS)], () => { const kind = r.pick(KINDS); return ["const", q(), kind, text(kind)]; }, () => ["undef", q()], () => ["null", q()], () => ["op", q(), qs(), r.chance(0.5)],

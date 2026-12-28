@@ -1634,8 +1634,32 @@ report says so: what they have as `unknown` or `any` they only look into and han
 (`Map.prototype.get`, be it given to them as an `{ name: string }`); they catch what is thrown to them; and of an error they ask its name,
 its message and its stack, as Node does.
 
-What is still told too coarsely: what the program hands to a *method* of an object of theirs (`router.add(handler)`) is `gone`, as if no
-type were kept to there. For their functions it is not so (`(theirs)`); for the methods it needs a rule of its own in the kernel.
+**What a method of theirs is handed** (2026-12-28) was `gone`, as if no type were kept to there: after `router.add(path, handler)` for a
+`Router` of theirs the handler could be called with anything, and hono's router over others had no answer at all. A type of a function has
+places now, one for `this`, one for each parameter and one for all behind them (`Ty.fn … to` in the rules), to which goes what a function of
+that type is handed, in place of `out`; and there `emitLibraryEntry` does what the type of the parameter lets them. The places belong to
+the type, so that all functions of one type share them, and an overloaded one has those of all its signatures. A type of which nobody says
+where it goes keeps `out`. So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
+allows is the lowering's to do, as everything is that strangers do, and `tests/theirs.ts` asks it.
+
+**What the program puts into a thing of theirs** (2026-12-28) goes to `given` in the rules, and is asked for where they get at it:
+`thingsOfTheirs` goes through all types that something of theirs may have, however deep it is in there or whatever gives it, and lets them
+read, call and go on with what the program has put there, under each name by its type. A name that a type of the library's says of
+(`date.getTime = f`) is with somebody of whom nothing is known, and so is one under a symbol of the program's own. The fields of an
+instance that they have made were asked of nobody: a class's fields are asked for where the program makes one. So `c.n = "a" as any` for
+a `c: C` of theirs was wrongly said to be of no consequence. Those are goals of their own now, and are shown only where something is put there.
+
+**What they hand over may be the program's own** (2026-12-28). A thing of theirs is known by its type alone, and where the type did not
+say what stood under a name the program was wrongly said to find nothing there: `(x as Dog).bark` behind an `x: Animal` that the module
+itself had given as an `Animal`, and `d.#p` for every `d` of theirs. A read, store or call there looks at what they have got hold of too
+that has the name, and a private name at the instances of its class (`theirThings`, `theirOnes`; the test `unsaid` in the rules).
+
+**How far a verdict goes with strangers.** All that crosses to them has to be asked for, or they hand on a thing that is not of its type and
+nobody has said so. Where one of these goals is open that may happen, and the report says so: what is proved holds until something
+open has given them what its type does not allow. (And under an index signature they do not
+look for what every object has: `m["toString"]` is no `Box`, whatever `{ [k: string]: Box }` says.) For the arrays and objects a check looks into what is there and most of this shows by
+itself; of an instance a goal asks only for the class. The other way would be a rule by which a thing that comes as an instance of an own class
+may be any that they were given: it would show all consequences at their places, and make most of a class's fields open for one wrong store.
 
 **A default that has no name** is one of what a module gives (2026-12-28): `export default class { … }`, `export default (x: A) => …`. The
 module is read as one of several then, where such a default has a name (`isNameless` in `src/bundle.ts`).

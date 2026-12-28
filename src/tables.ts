@@ -360,6 +360,31 @@ export class Tables {
     return go(this.p.types.length + 1, tid);
   }
 
+  /** Is it something from outside whose type says nothing of what stands there under the name? */
+  unsaid(a: AVal, k: string): boolean {
+    return a[0] === "typed" && this.propRead(a[1], k).kind === "any";
+  }
+  /** The places to which goes what a function of this type is handed. (One that has two such types may do with it what either says: that is
+   *  any code from outside.) */
+  callTo(a: AVal): number[] {
+    const go = (fuel: number, id: number): number[] | undefined => {
+      if (fuel === 0) return undefined;
+      const t = this.tyOf(id);
+      if (t[0] === "fn") return t[5] ?? [];
+      if (t[0] === "inter") { const all = t[1].map((u) => go(fuel - 1, u)).filter((u) => u !== undefined); return all.length === 1 ? all[0] : all.length ? [] : undefined; }
+      if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : undefined; }
+      return undefined;
+    };
+    return a[0] === "typed" ? go(this.p.types.length + 1, a[1]) ?? [] : [];
+  }
+  /** The one of these that comes at `i`, or the last. */
+  takesAt(to: readonly number[], i: number): number { return to[i] ?? to.at(-1) ?? this.p.out; }
+
+  methodTo(tid: number, k: string): number[] {
+    const r = this.propRead(tid, k);
+    return r.kind === "known" && this.callRet(r.ty) !== undefined ? this.callTo(["typed", r.ty]) : [];
+  }
+
   methodRet(tid: number, k: string): number | undefined {
     const r = this.propRead(tid, k);
     return r.kind === "known" ? this.callRet(r.ty) : undefined;

@@ -54,6 +54,8 @@ inductive Made where
   | shared
   /-- what code from outside hands over that keeps to its types -/
   | typed
+  /-- such a thing whose type says nothing of what stands there under the name -/
+  | unsaid (k : Key)
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, `x >= n`, and `(x | 0) === x`: is it a
@@ -83,8 +85,10 @@ inductive Ty where
   | tuple (elems : List TypeId) (rest : Option TypeId)
   /-- Structural object/interface type: `(name, optional, propType)` and optional index signature value type. -/
   | obj (props : List (Key × Bool × TypeId)) (index : Option TypeId)
-  /-- Function type `(this: thisTy, ...params, ...rest) => ret`. -/
-  | fn (thisTy : TypeId) (params : List TypeId) (rest : Option TypeId) (ret : TypeId)
+  /-- Function type `(this: thisTy, ...params, ...rest) => ret`. What such a function from outside is handed comes to the places
+  `to` of the module's own: `this`, then the arguments, each to its own, and to the last one all behind them. (Where there are none,
+  it is with code from outside: see `Program.out`.) -/
+  | fn (thisTy : TypeId) (params : List TypeId) (rest : Option TypeId) (ret : TypeId) (to : List PlaceId := [])
   /-- What has been made so (`isMade`): what stands for a type of the library's where nothing says more of the value. -/
   | made (m : Made)
   /-- One of these classes itself, not an instance: `typeof C`. -/
@@ -333,6 +337,9 @@ structure Program where
   /-- the place of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from
   outside too, but nobody has got hold of it there who would do anything with it -/
   kept : PlaceId := 0
+  /-- the place of what the program stores in something from outside of which a type is known. Whoever has that does with it what
+  the type says, and the lowering writes that out (it is `out` where nobody says so of them) -/
+  given : PlaceId := 0
   /-- shapes of object literals: the own properties each literal has from the start (index 0 is empty) -/
   shapes : Array (List Key) := #[]
   /-- declared types referenced by goals and `typed` instructions -/

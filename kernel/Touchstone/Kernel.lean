@@ -495,8 +495,11 @@ def settersAll (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
 /-- What has gone out to code from outside. -/
 def Cert.gone (p : Program) (c : Cert) : List AVal := c.stands 0 p.out
 
-/-- What may go there: that, and what it has in any case. -/
-def Cert.outs (p : Program) (c : Cert) : List AVal := foreignVals ++ c.gone p
+/-- What may go to those that have the place: what stands there, and what they have in any case. -/
+def Cert.outsAt (c : Cert) (q : PlaceId) : List AVal := foreignVals ++ c.stands 0 q
+
+/-- What may go to code from outside. -/
+def Cert.outs (p : Program) (c : Cert) : List AVal := c.outsAt p.out
 
 /-- What code from outside may give: its own, that, or what the library keeps. -/
 def Cert.comes (p : Program) (c : Cert) : List AVal := foreignVals ++ (c.gone p ++ c.stands 0 p.kept)
@@ -740,20 +743,24 @@ def argsOut (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
   | none => true
   | some m => (c.seen p x m).all fun u => everyValue c u (goneOut p c)
 
-/-- Code from outside is called with `a` for `this`: that and what the call hands over have gone out to it, and it gives `R`. -/
-def handedWith (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (R : List AVal) (d : Option PlaceId) : Bool :=
-  sub [a] (c.outs p) && args.fixed.all (fun s => sub (c.seen p x s) (c.outs p)) &&
+/-- Code from outside is called with `a` for `this`: that and what the call hands over have gone out to it, each to its place of
+`to`, and it gives `R`. -/
+def handedWith (p : Program) (c : Cert) (x : Ctx) (to : List PlaceId) (a : AVal) (args : Args) (R : List AVal)
+    (d : Option PlaceId) : Bool :=
+  sub [a] (c.outsAt (takesAt p to 0)) &&
+  args.fixed.zipIdx.all (fun s => sub (c.seen p x s.1) (c.outsAt (takesAt p to (s.2 + 1)))) &&
   (match args.more with
     | none => true
-    | some m => (c.seen p x m).all fun u => everyValue c u (sub · (c.outs p))) &&
+    | some m => (c.seen p x m).all fun u => (List.range (to.length + 1)).all fun i =>
+        everyValue c u (sub · (c.outsAt (takesAt p to (args.fixed.length + i + 1))))) &&
   gives p c x R d
 
 def handedOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
-  handedWith p c x a args (c.comes p) d
+  handedWith p c x [] a args (c.comes p) d
 
 def handedFor (p : Program) (c : Cert) (x : Ctx) (g a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
   match g with
-  | .typed tid => handedWith p c x a args (typedCallVals p c tid) d
+  | .typed tid => handedWith p c x (callTo p (.typed tid)) a args (typedCallVals p c tid) d
   | _ => handedOk p c x a args d
 
 /-- So it is where one of these is no function of the program's. -/
@@ -764,7 +771,8 @@ def outsideOk (p : Program) (c : Cert) (x : Ctx) (S : List AVal) (a : AVal) (arg
 def outsideAll (p : Program) (c : Cert) (x : Ctx) (S T : List AVal) (args : Args) (d : Option PlaceId) : Bool :=
   match T with
   | [] => true
-  | a :: _ => outsideOk p c x S a args d && (!S.any (fun g => callsLibrary p g.sort) || sub T (c.outs p))
+  | a :: _ => outsideOk p c x S a args d &&
+      ((S.filter fun g => callsLibrary p g.sort).map fun g => takesAt p (callTo p g.sort) 0).eraseDups.all fun q => sub T (c.outsAt q)
 
 /-- All functions among these may be called so. -/
 def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (a : AVal) (args : Args)
@@ -818,7 +826,7 @@ def keepsOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId
   | .length => coercible c (c.seen p x s) && (!a.sort.isArr || (c.seen p x s).all fun w =>
       if w == .const ⟨.num, "0"⟩ then c.isShrunk a || (c.deletedOf a).contains none else (c.deletedOf a).contains none)
   | .out => sub (c.seen p x s) (c.outs p)
-  | .typedStore => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.fieldOf a k)
+  | .typedStore => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.fieldOf a k)
   | .flat => sub (c.seen p x s) flatVals
   | .throws => true
   | .unknown => false
@@ -886,7 +894,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .undef | .null | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals && (!maySpell w "parent" || sub (c.seen p x s) (c.fieldOf a "parent"))
     | .outside => sub (c.seen p x s) (c.outs p)
-    | .typed _ => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
+    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.elemsOf a)
     | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
@@ -925,7 +933,7 @@ def invokeRest (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (a b : AVal) 
   | .out => handedOk p c x b args d
   | .typedCall =>
       match a with
-      | .typed tid => handedWith p c x b args (typedMethodVals p c tid k) d
+      | .typed tid => handedWith p c x (methodTo p tid k) b args (typedMethodVals p c tid k) d
       | _ => false
   | .unknown => false
 
@@ -1213,7 +1221,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .elems => sub (c.seen p x s) (c.elemsOf a)
       | .chars | .throws => true
       | .plain => sub (c.seen p x s) (c.outs p)
-      | .typedIter => sub (c.seen p x s) (c.outs p) && sub (c.seen p x s) (c.elemsOf a)
+      | .typedIter => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.elemsOf a)
       | .numbers | .library => false
   | .putNamed o s => (c.seen p x o).all fun a => !a.sort.isArr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>
@@ -1363,7 +1371,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       match idx with
       | none => true
       | some it => !a.sort.noThing && (a.sort.told || p.tyOf it = .any) && everyValue c a (·.all (ok · it))
-  | .fn _ _ _ _ =>
+  | .fn _ _ _ _ _ =>
       match a with
       | .fn _ _ => true
       | .typed tid' => subTy p tid' tid
@@ -1511,11 +1519,13 @@ def ctxOwners (c : Cert) (x : Ctx) : List FnId :=
 termination_by x
 
 /-- Well-formedness of a program on its reachable contexts: every place read by an instruction is written somewhere in the
-program, and every place read or written in context `x` belongs to a function enclosing `x`. -/
+program, or takes what a function of a known type is handed, and every place read or written in context `x` belongs to a function
+enclosing `x`. -/
 def wellFormed (p : Program) (c : Cert) : Bool :=
+  let handed : Std.HashSet PlaceId := p.types.foldl (fun s t => match t with | .fn _ _ _ _ to => to.foldl (·.insert ·) s | _ => s) ∅
   let written : Std.HashSet PlaceId := p.fns.foldl (fun s fn =>
     let s := (fn.self :: fn.params).foldl (·.insert ·) s
-    fn.code.foldl (fun s i => match i.write? with | some d => s.insert d | none => s) s) ∅
+    fn.code.foldl (fun s i => match i.write? with | some d => s.insert d | none => s) s) handed
   (List.range c.ctxs.size).all fun x =>
     match c.ctxs[x]? with
     | none => true

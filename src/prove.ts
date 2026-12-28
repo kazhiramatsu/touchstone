@@ -297,6 +297,8 @@ class Prover {
   private gone: Holder = 0;
   /** What the library keeps where the program can find it again. */
   private keeps: Holder = 0;
+  /** What the program has stored in something from outside of which a type is known. */
+  private stored: Holder = 0;
   private readonly theirs: ReadonlySet<number>;
   /** Is it said what that does with something of the program's? */
   private readonly meets: boolean;
@@ -374,6 +376,7 @@ class Prover {
     this.begin(0, 0, 0, "", undefined);
     this.gone = this.in(0, this.p.out);
     this.keeps = this.in(0, this.p.kept);
+    this.stored = this.in(0, this.p.given);
     while (this.waiting.length > 0 && this.size < this.limit && !this.lost) {
       const steps = this.waiting;
       this.waiting = [];
@@ -1326,7 +1329,7 @@ class Prover {
   // ----- code from outside -----
 
   /** It gets hold of what stands there; it has what is foreign in any case. */
-  private goes(h: Holder): void { this.flow(h, this.gone, 1, this.turn((v) => (foreign(this.vals[v]!) ? -1 : v), "what it has not")); }
+  private goes(h: Holder, to = this.gone): void { this.flow(h, to, 1, this.turn((v) => (foreign(this.vals[v]!) ? -1 : v), "what it has not")); }
   /** The library does with what it is given what code from outside may do. It has primitives and the like as well. */
   private lent([fixed, more]: Args): void {
     const lendBuf = this.turn((w) => (plain(this.vals[w]!) ? -1 : w), "what the program made (plain)");
@@ -1357,11 +1360,13 @@ class Prover {
   }
   /** It is called with this for `this`, and gets hold of that and of what the call hands over. (One of the library's own
    *  functions may be `Object.defineProperty`.) */
-  private handed(g: AVal, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, retTid?: number): void {
+  private handed(g: AVal, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, retTid?: number, to = this.t.callTo(g)): void {
     if (g[0] === "shared") { this.gap("calling one of the library's own things"); return; }
-    if (!foreign(this.vals[self]!)) this.put(this.gone, self, from);
-    for (const a of fixed) this.goes(this.to(a));
-    if (more !== undefined) for (const u of this.look(this.to(more))) this.goes(this.every(u));
+    const at = (i: number): Holder => this.in(0, this.t.takesAt(to, i));
+    if (!foreign(this.vals[self]!)) this.put(at(0), self, from);
+    fixed.forEach((a, i) => this.goes(this.to(a), at(i + 1)));
+    // (which of those behind them it is nobody asks)
+    if (more !== undefined) for (const u of this.look(this.to(more))) for (const h of new Set(Array.from({ length: to.length + 1 }, (_, i) => at(fixed.length + i + 1)))) this.goes(this.every(u), h);
     if (d !== undefined) {
       const rt = retTid ?? (g[0] === "typed" ? this.t.callRet(g[1]) : undefined);
       if (rt !== undefined) this.inhabitInto(rt, this.to(d)); else this.comes(this.to(d));
@@ -1532,7 +1537,7 @@ class Prover {
         return;
       case "flat": this.needsFlat(this.to(s), v); return;
       case "out": this.goes(this.to(s)); return;
-      case "typedStore": this.goes(this.to(s)); this.flow(this.to(s), this.fieldOf(v, k)); return;
+      case "typedStore": this.goes(this.to(s), this.stored); this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "throws": return;
       case "unknown": this.gap(`storing .${k} on ${this.name(v)}`);
     }
@@ -1592,7 +1597,7 @@ class Prover {
     const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); if (w === "str" || w === "bool") this.flow(this.to(s), this.fieldOf(v, "parent")); return; }
     if (a[0] === "outside") { this.goes(this.to(s)); return; }
-    if (a[0] === "typed") { this.goes(this.to(s)); this.flow(this.to(s), this.anyOf(v)); return; }
+    if (a[0] === "typed") { this.goes(this.to(s), this.stored); this.flow(this.to(s), this.anyOf(v)); return; }
     if (a[0] === "arr") { this.markDeleted(v, null); this.takesAny(v, this.to(s)); return; }
     if (!bag(a)) { if (!noThing(a)) gap(); return; }
     if (!this.t.definesAny(a) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
@@ -1739,7 +1744,7 @@ class Prover {
       case "out": this.handed(["outside"], self, from, args, d); return;
       case "typedCall": {
         if (a[0] !== "typed") { this.gap(`calling .${k}() of ${this.name(v)}`); return; }
-        this.handed(["outside"], self, from, args, d, this.t.methodRet(a[1], k));
+        this.handed(["outside"], self, from, args, d, this.t.methodRet(a[1], k), this.t.methodTo(a[1], k));
         return;
       }
       case "unknown": this.gap(`calling .${k}() of ${this.name(v)}`);
@@ -1765,6 +1770,7 @@ class Prover {
       case "typeof": return this.t.mayTypeof(a, t[1], truth);
       case "truthy": return mayTruthy(a, truth);
       case "made": return this.isMade(a, t[1]) === truth;
+      case "unsaid": return this.t.unsaid(a, t[1]) === truth;
       case "tag": case "number": case "prop": {
         const is = (w: number): boolean => {
           const b = this.vals[w]!;
@@ -2098,7 +2104,7 @@ class Prover {
         case "elems": this.flow(this.to(i[2]), this.elemsOf(v)); break;
         case "chars": case "throws": break;
         case "plain": this.goes(this.to(i[2])); break;
-        case "typedIter": this.goes(this.to(i[2])); this.flow(this.to(i[2]), this.anyOf(v)); break;
+        case "typedIter": this.goes(this.to(i[2]), this.stored); this.flow(this.to(i[2]), this.anyOf(v)); break;
         case "numbers": case "library": this.gap(`adding an element to ${this.name(v)}`);
       } return;
       case "putNamed": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "arr") this.flow(this.to(i[2]), this.fieldOf(v, ANY_NAME)); return;

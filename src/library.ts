@@ -2430,13 +2430,20 @@ const sized: LibraryClass["getters"] = [["size", gives("num")]];
 const keeps = (by: string, parts: (o: Out, x: number) => number[]): LibraryFunction => [1, (o, self, [from]) => o.emit(["callm", o.temp(), self, by, parts(o, iterate(o, from!))])];
 const entry = (o: Out, x: number): number[] => [read(o, x, "0"), read(o, x, "1")];
 
+/** A method that keeps something in what it is called on. An array, a function and what every program has are not what it is for, whatever
+ *  `call` was given: it throws. */
+const keeping = (params: number, then: (o: Out, self: number, args: number[], d: number) => void): LibraryFunction => [params, (o, self, args, d) => {
+  let its = self;
+  for (const t of [["arr"], ["typeof", "function"], ["made", "numbers"], ["made", "shared"]] as [["arr"], ["typeof", string], ["made", "numbers"], ["made", "shared"]]) { const x = o.temp(); o.emit(["assume", x, its, t, false]); its = x; }
+  then(o, its, args, d);
+}];
 const mapped: LibraryClass["methods"] = [
   [["get"], [0, (o, self, _args, d) => o.emit(["get", d, self, VALUES])]],
-  [["set"], [2, (o, self, [k, v], d) => { o.emit(["set", self, KEYS, k!]); o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); }]],
+  [["set"], keeping(2, (o, self, [k, v], d) => { o.emit(["set", self, KEYS, k!]); o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); })],
   [["has"], gives("bool")], [["delete"], gives("bool")],
 ];
 const held: LibraryClass["methods"] = [
-  [["add"], [1, (o, self, [v], d) => { o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); }]],
+  [["add"], keeping(1, (o, self, [v], d) => { o.emit(["set", self, VALUES, v!]); o.emit(["copy", d, self]); })],
   [["has"], gives("bool")], [["delete"], gives("bool")],
 ];
 /** `a.union(b)` and the like. What stands at b may be anything with a size, a `has` and a `keys`: it is asked for each value that

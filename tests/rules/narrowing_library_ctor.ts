@@ -1,5 +1,4 @@
-// open: 15:11, 21:11, 27:13, 27:27, 33:11, 33:25
-// in part: 20:48
+// open: 14:11, 20:11, 26:13, 26:27, 32:11, 32:25
 // A constructor of the library's runs what the program gives it: that of Set calls the `add` of the class below, that of Map asks
 // what it is given for an iterator, and those of Error and Date ask it for a text and a number. A class below that writes no
 // constructor of its own does the same, however far below.

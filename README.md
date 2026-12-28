@@ -112,7 +112,8 @@ are read and stored, classes are extended, and the functions that are handed in 
 
 The proof then rests on four things more, and the report says so: that whoever calls it keeps to its types, that nobody hands
 over, or gives back, one object under two types that do not agree, that what they hand over neither changes nor calls back by
-being read, and that it has itself what its type says, and does not inherit it (`{ ...o }` would leave that out).
+being read, and that it has itself what its type says, and does not inherit it (`{ ...o }` would leave that out). Where something
+stays open, the module may give them a thing that is not of its type, and they may hand that on: what is proved holds until then.
 (An array that is a `string[]` here and a `(string | number)[]` there may hold a number after any call, and TypeScript finds
 nothing wrong with it. Nor does it with a getter that gives undefined every other time.)
 

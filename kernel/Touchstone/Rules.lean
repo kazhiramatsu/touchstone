@@ -255,6 +255,8 @@ inductive Fact where
   | handed (g : Value) (a : Act) (self : Value) (args : Args) (d : Option PlaceId)
   /-- the value goes out to code from outside -/
   | gone (v : Value)
+  /-- the value goes to somebody of whom a type says what they do with it: to the place `q` of the module's own -/
+  | given (q : PlaceId) (v : Value)
   /-- code from outside may give the value: from a call, or as what something of its own has -/
   | comes (v : Value)
   /-- the object may have lost property `k` (or any property where `k = none`) by deletion, setter replacement or escape -/
@@ -329,17 +331,20 @@ inductive May (p : Program) : Fact → Prop where
   -- Code from outside. What has gone out to it stands at the place `p.out` from then on, but for what it has in any case;
   -- what it may do with all that is written out by the lowering, for that place
   | goneHas {v} : May p (gone v) → v.foreign = false → May p (.stands .main p.out v)
+  /-- what has gone to somebody whose type is known stands at that place. (It comes back from there where the lowering says so.) -/
+  | givenHas {q v} : May p (given q v) → v.foreign = false → May p (.stands .main q v)
   /-- what it gives is its own -/
   | comesNew {v} : v.foreign = true → May p (comes v)
   /-- or has gone out to it before -/
   | comesBack {v} : May p (.stands .main p.out v) → May p (comes v)
   /-- or is what the library keeps -/
   | comesKept {v} : May p (.stands .main p.kept v) → May p (comes v)
-  | handedSelf {g a self args d} : May p (handed g a self args d) → May p (gone self)
-  | handedArg {g a self args d x w} : May p (handed g a self args d) → x ∈ args.fixed → May p (p.holds a x w) →
-      May p (gone w)
-  | handedMore {g a self args d m u k w} : May p (handed g a self args d) → args.more = some m → May p (p.holds a m u) →
-      May p (field u k w) → May p (gone w)
+  | handedSelf {g a self args d} : May p (handed g a self args d) → May p (given (takesAt p (callTo p g.sort) 0) self)
+  | handedArg {g a self args d i x w} : May p (handed g a self args d) → args.fixed[i]? = some x → May p (p.holds a x w) →
+      May p (given (takesAt p (callTo p g.sort) (i + 1)) w)
+  /-- (which of those behind them it is nobody asks) -/
+  | handedMore {g a self args d m u k w i} : May p (handed g a self args d) → args.more = some m → May p (p.holds a m u) →
+      May p (field u k w) → args.fixed.length ≤ i → May p (given (takesAt p (callTo p g.sort) (i + 1)) w)
   | handedGives {g a self args d v} : May p (handed g a self args (some d)) →
       (∀ tid i, g = .typed tid i → callRet p tid = none) → May p (comes v) → May p (p.holds a d v)
   | handedTypedVal {tid i a self args d retTid h v} : May p (handed (.typed tid i) a self args (some d)) →
@@ -580,7 +585,7 @@ inductive May (p : Program) : Fact → Prop where
   | setFlat {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → storeOf p v.sort k = .flat → w.flat = false → May p unknown
   | setOut {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (gone w)
+      May p (p.holds a s w) → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (given (takenBy p v.sort) w)
   | setTypedField {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       May p (p.holds a s w) → storeOf p v.sort k = .typedStore → May p (field v k w)
   | setUnknown {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
@@ -737,7 +742,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (setter v k g e) → May p (call a (some n) g e v ⟨[s], none⟩ none)
   | setIndexOut {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
-      x.spells k = true → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (gone w)
+      x.spells k = true → storeOf p v.sort k = .out ∨ storeOf p v.sort k = .typedStore → May p (given (takenBy p v.sort) w)
   | setIndexTypedField {a n o i s ib v x k w} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib) →
       May p (p.holds a o v) → May p (p.holds a i x) → May p (p.holds a s w) → indexOf v.sort x.sort = .key →
       x.spells k = true → storeOf p v.sort k = .typedStore → May p (field v k w)
@@ -820,7 +825,7 @@ inductive May (p : Program) : Fact → Prop where
   | putElem {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → iterOf v.sort = .elems → isIndex k = true → May p (field v k w)
   | putElemPlain {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
-      May p (p.holds a s w) → iterOf v.sort = .plain ∨ iterOf v.sort = .typedIter → May p (gone w)
+      May p (p.holds a s w) → iterOf v.sort = .plain ∨ iterOf v.sort = .typedIter → May p (given (takenBy p v.sort) w)
   | putElemTypedField {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putElem o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → iterOf v.sort = .typedIter → isIndex k = true → May p (field v k w)
   | putNamed {a n o s v k w} : May p (runs a) → p.instr a.fn n = some (.putNamed o s) → May p (p.holds a o v) →
@@ -1117,7 +1122,7 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
         (match idx with
           | none => True
           | some it => v.sort.noThing = false ∧ (v.sort.told = true ∨ p.tyOf it = .any) ∧ ∀ k w, May p (Fact.field v k w) → p.HasTyN d it w)
-    | .fn _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)
+    | .fn _ _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)
     | .union ts => ∃ t ∈ ts, p.HasTyN d t v
     | .inter ts => ∀ t ∈ ts, p.HasTyN d t v
 

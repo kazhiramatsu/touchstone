@@ -1,4 +1,4 @@
-// open: class.ts:2:8, entry.ts:5:1, entry.ts:5:1, entry.ts:5:1, entry.ts:5:43, entry.ts:6:17
+// open: class.ts:2:8, entry.ts:5:1, entry.ts:5:1, entry.ts:5:1, entry.ts:5:25, entry.ts:5:43, entry.ts:6:17
 // as a library
 // Whoever requires the entry gets what it assigns, and all that is in there.
 import { A, same } from "./class.ts";

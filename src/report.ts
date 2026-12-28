@@ -13,7 +13,7 @@ function title(r: Result, g: GoalResult): string {
 }
 /** What is taken for granted of whoever calls a library. */
 const KEPT = "  as long as whoever calls it keeps to its types, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, or that inherits what its type says it has (a copy would not have that)";
-const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has";
+const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has.\n  Something open may give them what its type does not allow, and they may hand that on: the rest holds until then";
 const kept = (l: Result["lowered"]): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + LEFT;
 /** What a goal asks for. */
 export const asked = (r: Result, goal: number): string => formatTy(r.lowered.program, goal, r.lowered.typeNames, r.lowered.copies);

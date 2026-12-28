@@ -21,7 +21,7 @@ export interface Verdict {
 }
 
 /** The parts of a program and those of a certificate, as the kernel asks for them. */
-const PROGRAM = ["fns", "classes", "home", "hint", "out", "kept", "shapes", "types"] as const;
+const PROGRAM = ["fns", "classes", "home", "hint", "out", "kept", "given", "shapes", "types"] as const;
 const CERT = ["vals", "sets", "ctxs", "enter", "outer", "site", "place", "field", "elems", "anys", "getters", "setters", "links", "finds", "thrown", "coerced", "evals", "deleted", "shrunk", "apart"] as const;
 type Part = [name: string, part: unknown];
 const parts = <K extends string>(of: { [k in K]: unknown }, names: readonly K[]): Part[] => names.map((k) => [k, of[k]]);

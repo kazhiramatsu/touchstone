@@ -9,7 +9,7 @@ export type Answer = [truth: boolean, ...Numeric];
 /** An operator that goes bit by bit. (`~x` is `x ^ -1`.) */
 export type Bitwise = "or" | "and" | "xor";
 export type PropTest = ["truthy"] | ["typeof", string] | ["arr"] | ["inst", number];
-export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made];
+export type Test = ["inst", number] | ["has", string] | ["tag", string, number] | ["same", number] | ["there", number] | ["value", ...Numeric] | ["number", string, ...Numeric] | ["prop", string, PropTest] | ["arr"] | ["typeof", string] | ["truthy"] | ["made", Made] | ["unsaid", string];
 export type Made = "outside" | "literal" | "function" | "numbers" | "prototype" | "theirs" | "library" | "maker" | "shared" | "typed";
 
 /** What a call hands over: the places of the arguments, and behind them that of the array whose elements follow. */
@@ -31,7 +31,9 @@ export type Ty =
   | ["arr", number]
   | ["tuple", number[], number | null]
   | ["obj", [string, boolean, number][], number | null]
-  | ["fn", number, number[], number | null, number]
+  // (`this`, the arguments, those behind them and what it gives; and where there are any, the places of the module's own to which goes
+  //  what such a function from outside is handed: `this`, each argument, and the last all behind them)
+  | ["fn", number, number[], number | null, number, number[]?]
   // (what has been made so: what stands for a type of the library's where nothing says more of the value)
   | ["made", Made]
   // (one of these classes itself: `typeof C`)
@@ -157,6 +159,9 @@ export interface Program {
   /** And one of what the library keeps where the program can find it again (`setTimeout(f)._onTimeout`): it comes from outside
    *  too, but nobody has got hold of it there who would do anything with it. */
   kept: number;
+  /** And one of what the program stores in something from outside of which a type is known: whoever has that does with it what the type
+   *  says. (It is `out` where nobody says so of them.) */
+  given: number;
   /** Shapes of object literals: property names each object literal is born with (shape 0 is empty). */
   shapes: string[][];
   /** Declared types table, referenced by TypeId in goals and `typed` instructions. */

@@ -107,6 +107,7 @@ def test (j : Json) : M Test := do
   | [.str "made", .str "library"] => pure (.made .library)
   | [.str "made", .str "maker"] => pure (.made .maker)
   | [.str "made", .str "typed"] => pure (.made .typed)
+  | [.str "unsaid", .str k] => pure (.made (.unsaid k))
   | _ => throw s!"not a test: {j.compress}"
 
 /-- The places of the arguments, and behind them that of the array whose elements follow, where there is one. -/
@@ -238,6 +239,7 @@ def ty (j : Json) : M Ty := do
   | [.str "tuple", elems, rest] => pure (.tuple (← list nat elems) (← opt rest))
   | [.str "obj", props, idx] => pure (.obj (← list propEntry props) (← opt idx))
   | [.str "fn", thisTy, params, rest, ret] => pure (.fn (← nat thisTy) (← list nat params) (← opt rest) (← nat ret))
+  | [.str "fn", thisTy, params, rest, ret, to] => pure (.fn (← nat thisTy) (← list nat params) (← opt rest) (← nat ret) (← list nat to))
   | [.str "made", m] => pure (.made (← made m))
   | [.str "ctor", cs] => pure (.ctor (← list nat cs))
   | [.str "union", ts] => pure (.union (← list nat ts))
@@ -246,7 +248,7 @@ def ty (j : Json) : M Ty := do
 
 def program (h : IO.FS.Handle) : IO Program := do
   pure { fns := ← all h "fns" fn, classes := ← all h "classes" cls, home := ← all h "home" nat, hint := (← all h "hint" nat)[0]?,
-         out := ← one h "out" nat, kept := ← one h "kept" nat, shapes := ← all h "shapes" (list (·.getStr?)),
+         out := ← one h "out" nat, kept := ← one h "kept" nat, given := ← one h "given" nat, shapes := ← all h "shapes" (list (·.getStr?)),
          types := ← all h "types" ty }
 
 /-- A goal: the place, and the declared type ID it must satisfy. -/
@@ -373,10 +375,11 @@ def ofTest : Test → Json
   | .arr => row "arr" []
   | .typeof t => row "typeof" [.str t]
   | .truthy => row "truthy" []
+  | .made (.unsaid k) => row "unsaid" [.str k]
   | .made m => row "made" [.str (match m with
       | .outside => "outside" | .literal => "literal" | .function => "function" | .numbers => "numbers"
       | .prototype => "prototype" | .theirs => "theirs" | .library => "library" | .maker => "maker" | .typed => "typed"
-      | .shared => "shared")]
+      | .shared => "shared" | .unsaid _ => "unsaid")]
 
 def ofArgs (as : Args) : List Json := ofNats as.fixed :: as.more.toList.map ofNat
 
@@ -451,7 +454,7 @@ def ofTy : Ty → Json
   | .arr elem => row "arr" [ofNat elem]
   | .tuple elems rest => row "tuple" [ofNats elems, ofOpt rest]
   | .obj props idx => row "obj" [.arr (props.map fun (k, opt, pt) => .arr #[.str k, .bool opt, ofNat pt]).toArray, ofOpt idx]
-  | .fn thisTy params rest ret => row "fn" [ofNat thisTy, ofNats params, ofOpt rest, ofNat ret]
+  | .fn thisTy params rest ret to => row "fn" ([ofNat thisTy, ofNats params, ofOpt rest, ofNat ret] ++ if to.isEmpty then [] else [ofNats to])
   | .made m => row "made" [ofMade m]
   | .ctor cs => row "ctor" [ofNats cs]
   | .union ts => row "union" [ofNats ts]
@@ -467,7 +470,7 @@ def ofProgram (p : Program) : Json :=
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),
       ("born", .arr (c.born.map (.str ·)).toArray)] ++ (if c.library then [("library", Json.bool true)] else []) ++
       (if c.hidden then [("hidden", Json.bool true)] else [])))),
-    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept),
+    ("home", .arr (p.home.map ofNat)), ("hint", ofNats p.hint.toList), ("out", ofNat p.out), ("kept", ofNat p.kept), ("given", ofNat p.given),
     ("shapes", .arr (p.shapes.map fun ks => .arr (ks.map .str).toArray)),
     ("types", .arr (p.types.map ofTy))]
 
