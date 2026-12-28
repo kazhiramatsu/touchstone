@@ -14,6 +14,8 @@ import { Random } from "./programs.ts";
 
 const HEAD = `class A { a: any = 1; me(): any { return this; } get up(): any { return this.a; } set up(v: any) { this.a = v; } }
 class B { b: any = "b"; }
+class N { a = 1; get up(): number { return this.a * 2; } me(): N { return this; } }
+class M extends N { b = "b"; #own = 1; get own(): number { return this.#own; } }
 let s: any = 0, x: any = new A(), y: any = { a: 1 }, z: any = [new B()];
 const m = new Map<any, any>(), id = (v: any): any => v;`;
 
@@ -55,11 +57,13 @@ export function withProxies(r: Random): string {
     () => `if (typeof ${place()} === "number") { ${step(depth + 1)} }`, () => { const e = pick("s", () => `${at()}.a`); return `if (typeof ${e} === "number") { ${depth > 1 ? "" : step(depth + 1)} const n: number = ${e}; s = n; }`; },
     () => { const e = pick("x", "y", () => `${at()}.b`); return `if (${e} instanceof ${pick("A", "B")}) { ${depth > 1 ? "" : step(depth + 1)} const o: ${pick("A", "B")} = ${e}; s = o; }`; }, () => { const e = `${at()}.${pick("a", "b")}`; return `if (${e} !== undefined) { ${depth > 1 ? "" : step(depth + 1)} s = ${e}; }`; },
     () => `s = \`\${${at()}}\`;`, () => `s = ${at()} + 1;`, () => `s = [${at()}, ${at()}].map((q: any) => ${pick("q", "q.a", "typeof q")});`, () => `s = typeof ${at()} === "object" && Array.isArray(${at()});`, () => `s = ${at()} === ${at()};`, () => (r.below(3) ? "s = x.a;" : pick(() => `s = ${at()}(${value()});`, () => `s = [1].map(${at()});`, () => `s = \`\${{ toString: ${at()} } as any}\`;`, () => `s = { get [${key()}]() { return ${at()}; } };`, () => `s = new ${at()}();`)),
+    () => `{ const o: ${pick("N", "N", "M")} = ${pick("p3", "p3", at)}; s = ${pick("o.a", "o.up", "o.me().a", "(o as any).own")}; }`, () => pick("s = p3.up + p3.a;", "p3.a = 5;", "p3.a++;", "delete (p3 as any).a;", "(p3 as any).a = s;", "for (const o of [p3, new N()]) s = o.me().up;", "s = p3 instanceof M ? p3.b : p3.me;"),
     () => `s = by(${at()}, ${key()});`, () => `{ const n: number = by(${at()}, "a"); s = n; }`, () => `s = Reflect.get(${at()}, ${key()}, ${at()});`, () => `Reflect.set(${at()}, ${key()}, ${value()}${pick("", () => `, ${at()}`)});`, () => `s = Object.getPrototypeOf(${at()});`, () => `s = Object.hasOwn(${at()}, ${key()});`, () => `s = { ...${pick("y", "y", at)} };`,
     () => pick(() => `s = Object.keys(${at()});`, () => `s = JSON.stringify(${at()});`, () => `s = Object.assign(${at()}, ${at()});`, () => `Object.defineProperty(${at()}, ${key()}, { value: ${value()}, configurable: true, writable: true });`, () => `s = [...${at()}];`, () => `${at()}.push(${value()});`, () => `s = ${at()}.concat(${at()});`));
   const tried = (text: string): string => `try { ${text} } catch { }`;
   const made = [0, 1, 2].map((i) => `const p${i}: any = ${i === 2 && r.below(3) === 0 ? `new Proxy(${pick("p0", "p1")}, ${handler()})` : r.below(3) ? proxy() : object()};`);
-  return [HEAD, ...made.map((text, i) => text.replace(/\bp(\d)\b(?!: any = )/g, (all, k: string) => (Number(k) < i ? all : "x"))), `function by(t: any, k: any): any { ${chosen()} }`, "console.log(s, p0, x);", ...Array.from({ length: 4 + r.below(8) }, () => tried(step())),
+  const typed = `const p3: N = new Proxy(new ${pick("N", "M")}(), ${pick("{}", handler, handler)});`;
+  return [HEAD, typed, ...made.map((text, i) => text.replace(/\bp(\d)\b(?!: any = )/g, (all, k: string) => (Number(k) < i ? all : "x"))), `function by(t: any, k: any): any { ${chosen()} }`, "console.log(s, p0, x);", ...Array.from({ length: 4 + r.below(8) }, () => tried(step())),
     `const later = async (): Promise<void> => { ${tried(`s = await ${at()};`)} ${tried(step())} };`, r.below(3) ? "" : "void later();", "export {};"].join("\n");
 }
 

@@ -8,7 +8,7 @@
 // truth.
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
-import { ANY_NAME, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
+import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
 import { Tables, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
@@ -107,6 +107,8 @@ interface Asked { ask: number; done: number; refused: Refusal[] }
 const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 48, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
+/** (Of what gives something by what it is given each call counts, also in a small program, and also where it is long.) */
+const OPEN = 8000;
 /** A program of so many instructions is large. (Of 180,000 lines it has 770,000, and puts eighteen million values somewhere.) */
 const LARGE = 500_000;
 /** The search with calls told apart is given up as well where it only looks again and again at what there is: so many times, and
@@ -353,7 +355,7 @@ class Prover {
     this.onlyTested = new Set([...tests].filter((q) => written.get(q) === 1));
     // (without what is only there because a type asks for it, or how far calls are told apart would depend on the types)
     const size = (f: Fn): number => f.code.reduce((n, i) => (i[0] === "copy" || i[0] === "own" || i[0] === "undef" || i[0] === "null" ? n : n + 1), 1);
-    this.calls = p.fns.map((f, i) => (way.calls > 0 && (!way.typed || apart.fns.has(i)) ? Math.max(CALLS, Math.floor(way.calls / size(f))) : 0));
+    this.calls = p.fns.map((f, i) => (way.calls > 0 && (!way.typed || apart.fns.has(i)) ? Math.max(CALLS, Math.floor((apart.fns.get(i) === "calls" ? Math.max(way.calls, OPEN) : way.calls) / size(f))) : 0));
     this.way = way;
     this.endsAt = endsAt;
     this.limit = limit;
@@ -466,7 +468,9 @@ class Prover {
     const seems = (v: AVal, classes: readonly number[]): boolean =>
       [v, ...(v[0] === "inst" || v[0] === "proto" ? this.t.chain(v[1]).map((c): AVal => ["proto", c]) : [])].some((a) => linked.has(a.join(" "))) || classes.some((c) => this.t.mayInst(v, ["cls", c], true)
         // (a proxy of the program's own instance, or what code from outside has made with a class that it got hold of)
-        || (isOutside(v) && handed.has(c)));
+        || (isOutside(v) && handed.has(c)))
+      // (nor does `instanceof` ask what a proxy's trap gives)
+      || this.t.read(v, ASKS) === "born";
     for (const c of this.ctxs) { const same = called.get(c.f); if (same) same.push(c); else called.set(c.f, [c]); }
     // (a place whose function is not around the code that uses it is the module's, to the kernel)
     const at = (q: number): Held[] => [...new Set([...called.get(this.p.home[q]!) ?? [], main])].flatMap((c) => { const h = this.slotIn(c, q), how = this.arrived(h); return this.values.all(h).map((id, i) => ({ value: this.vals[id]!, id, origin: this.cameBy(how[i]!) })); });
@@ -679,7 +683,8 @@ class Prover {
                 const fn = this.p.fns[g[1]];
                 if (!fn) return false;
                 const rets = ix.everywhere.get(fn.ret) ?? [];
-                return rets.length > 0 && rets.every((R) => R.every((w) => { const wv = cert.vals[w]!; return (opt && wv[0] === "undef") || ok(wv, pt); }));
+                // (one that has not run gives nothing yet; one that has run for this and gives nothing always throws)
+                return (rets.length > 0 || ix.everywhere.get(fn.self)?.some((R) => R.includes(v)) === true) && rets.every((R) => R.every((w) => { const wv = cert.vals[w]!; return (opt && wv[0] === "undef") || ok(wv, pt); }));
               });
             });
             if (!propsOk) return false;
@@ -1270,11 +1275,11 @@ class Prover {
     const theirs = this.outer(at, found) || (n === null ? this.meets && this.values.has(this.gone, self) : x === 0 && this.f === 0 && this.theirs.has(n)), there = this.outers.get(f * APIECE + e);
     if (theirs && there !== undefined && !this.builds.has(f)) return there;
     const made = a[0] === "inst" ? a[2] : a[0] === "obj" ? a[1] : undefined, object = made === undefined || this.aloof.has(f) || this.outer(from, self) ? undefined : whole;
-    const call = n === null ? "a conversion" : `${this.f} ${n}`, open = this.way.typed && this.apart.fns.get(f) === "calls";
+    const call = n === null ? "a conversion" : `${this.f} ${n}`, chooses = this.apart.fns.get(f) === "calls", open = this.way.typed && chooses;
     let y: number | undefined;
     // (a call from inside of the function's own call stays there. Where the types say what comes together, one with a type
     //  parameter may be called from inside for something else: `list(() => list(...))`)
-    for (let z = x; z !== 0 && y === undefined; z = this.ctxs[z]!.by) { const c = this.ctxs[z]!; if (c.f === f && c.around === e && c.self === object && (!open || c.call === call)) y = z; }
+    for (let z = x; z !== 0 && y === undefined; z = this.ctxs[z]!.by) { const c = this.ctxs[z]!; if (c.f === f && c.around === e && c.self === object && (!chooses || c.call === call)) y = z; }
     if (y === undefined) {
       const rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
       const key = (told: string): string => `${f} ${e} ${told}`, room = (told: string, many: number[]): boolean => this.ctxOf.has(key(told)) || many[f]! < this.calls[f]!;

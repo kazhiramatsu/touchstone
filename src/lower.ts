@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, ASKS, ASYNC_ITERATOR, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
 import { declared, joinOf } from "./bundle.ts";
 import { freeIn } from "./common.ts";
@@ -1194,7 +1194,7 @@ class Lowering {
       this.places[id] = { ...q, goal: cs?.length ? this.unionTy([this.internTy(["cls", cs], cs.map((c) => this.classes[c]!.name).join(" | ")), this.internTy(["undef"], "undefined"), this.internTy(["null"], "null")]) : undefined };
     }
     const whole = this.onlyClasses ? new Map<number, number>() : this.whole();
-    if (this.follows) this.loseProxies();
+    if (this.follows) { this.loseProxies(); this.behindToo(); }
     const out = this.gone, kept = this.libraryMode ? this.back : this.keeps;
     this.writing(0, () => {
       this.emit(["undef", out], this.file);
@@ -1206,6 +1206,43 @@ class Lowering {
       fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
+  /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
+   *  says. (Not where a caller hands over instances of the class: what those may be is said by the same type.) */
+  private behindToo(): void {
+    const given = new Set<number>(), look = (t: number | null | undefined): void => {
+      if (t === null || t === undefined || given.has(t)) return;
+      given.add(t);
+      const is = this.types[t]!;
+      switch (is[0]) {
+        case "cls": look(is[2]); return;
+        case "arr": look(is[1]); return;
+        case "tuple": is[1].forEach(look); look(is[2]); return;
+        case "obj": for (const [, , of] of is[1]) look(of); look(is[2]); return;
+        case "fn": look(is[1]); is[2].forEach(look); look(is[3]); look(is[4]); return;
+        case "union": case "inter": is[1].forEach(look); return;
+      }
+    };
+    for (const { code } of this.fns) for (const i of code) if (i[0] === "typed") look(i[2]);
+    // (nor one that says itself what it inherits from: `instanceof` asks for that)
+    const silent = this.internTy(["obj", [["getPrototypeOf", true, this.internTy(["undef"], "undefined")]], null]);
+    for (const [slot, c] of this.classTypes) {
+      if (given.has(slot) || ![...this.stoodFor].some((of) => this.isBelow(of, c))) continue;
+      const itself = this.types.push(this.types[slot]!) - 1, name = this.typeNames.get(slot);
+      if (name !== undefined) this.typeNames.set(itself, name);
+      const d = this.decls[c], s = d && this.typeOf(d).getSymbol(), t = s && this.checker.getDeclaredTypeOfSymbol(s);
+      // (of `this` its goal says no more than the class. A private name is the instance's alone: of a proxy it throws)
+      const hidden = new Set((t ? this.checker.getPropertiesOfType(t) : []).flatMap((p) => (String(p.escapedName).startsWith("__#") ? [this.lowerPropName(p)] : [])));
+      const shape = this.shapeOfClass(this.types[slot]!.length === 2 && t ? this.types[this.lowerType(t)]! : this.types[slot]!).filter(([k]) => !hidden.has(k)), read = this.types.push(["obj", [[BEHIND, false, slot], [ASKS, false, silent], ...shape], null]) - 1;
+      this.types[slot] = ["union", [itself, read]];
+    }
+  }
+  private shapeOfClass(t: Ty): [string, boolean, number][] {
+    const cls = t[0] === "inter" ? t[1].map((u) => this.types[u]!) : [t];
+    return cls.flatMap((u) => { const all = u[0] === "cls" ? u[2] === undefined ? undefined : this.types[u[2]] : u; return all?.[0] === "obj" ? all[1] : []; });
+  }
+  /** The types that are classes of the program's, and those of whose instances it makes proxies. */
+  private readonly classTypes: [number, number][] = [];
+  private readonly stoodFor = new Set<number>();
   private loseProxies(): void {
     this.followed.close(new Set(this.types.flatMap((t) => (t[0] === "obj" ? t[1].map(([k]) => k) : []))), (f, write) => this.writing(f, write));
     for (const f of [...this.library]) if (!this.asksProxies.has(f)) this.writing(f, () => { const { self, params, rest } = this.fns[f]!; this.followed.loseAll(this.file, [self, ...params], rest ?? undefined); });
@@ -2485,7 +2522,7 @@ class Lowering {
   /** The names that these types tell of: a proxy's own, and that of the place where it is put. (Not those that every object has. And no proxy is an instance, so a
    *  class asks it for none.) */
   private namesOfProxy(...types: (ts.Type | undefined)[]): string[] {
-    const names = types.flatMap((t) => (t && t.flags & ts.TypeFlags.Object && !t.isClass() ? t.getProperties() : [])).map((p) => p.name);
+    const names = types.flatMap((t) => (t && t.flags & ts.TypeFlags.Object ? t.getProperties() : [])).map((p) => p.name);
     return [...new Set(names)].filter((k) => !k.startsWith("__") && !objectMembers.has(k) && !isIndexed(k));
   }
   /** Whatever the library does with these has no rule for a proxy. */
@@ -3120,7 +3157,9 @@ class Lowering {
   }
   private classGoal(c: number): number {
     const cs = [...this.copiesOf(c)].sort((a, b) => a - b);
-    return this.internTy(["cls", cs], this.classes[c]!.name);
+    const slot = this.internTy(["cls", cs], this.classes[c]!.name);
+    if (this.follows && !this.classTypes.some(([t]) => t === slot)) this.classTypes.push([slot, c]);
+    return slot;
   }
   private unionTy(ids: readonly number[], name?: string): number {
     if (ids.includes(0)) return 0;
@@ -3705,6 +3744,8 @@ class Lowering {
       const cs = [...new Set(own)].sort((a, b) => a - b);
       const slot = this.types.length;
       this.types.push(["cls", cs]);
+      const c = this.classIds.get(key(sym!));
+      if (c !== undefined) this.classTypes.push([slot, c]);
       this.tsTypeIds.set(t, slot);
       this.typeNames.set(slot, this.checker.typeToString(t));
       if (cs.length > 0) {
@@ -8217,7 +8258,7 @@ class Lowering {
           const d = this.temp(e);
           const [args, more] = this.oneByOne(this.given(c), e);
           if (this.follows) {
-            if (lib === "Proxy") { this.followed.make(e, d, args[0]!, args[1]!, this.namesOfProxy(this.typeOf(c), this.checker.getContextualType(c), c.arguments?.[0] && this.typeOf(c.arguments[0]))); return d; }
+            if (lib === "Proxy") { const of = c.arguments?.[0] && this.typeOf(c.arguments[0]).getSymbol(), stands = of && this.classIds.get(key(of)); if (stands !== undefined) this.stoodFor.add(stands); this.followed.make(e, d, args[0]!, args[1]!, this.namesOfProxy(this.typeOf(c), this.checker.getContextualType(c), c.arguments?.[0] && this.typeOf(c.arguments[0]))); return d; }
             this.unfollowed(e, args, more);
           }
           if (f) { f(this.out(e), args, d, this.saidOf(c), more); return d; }

@@ -1,4 +1,4 @@
-// open: 6:7, 6:69, 6:81, 7:7, 7:66, 7:90, 8:7, 8:41, 8:53, 10:69, 10:97, 10:121, 11:7, 11:82, 11:94, 12:18, 12:39, 13:7, 13:53, 14:7, 15:5, 15:29, 15:41
+// open: 6:7, 6:69, 6:81, 7:7, 7:66, 7:90, 8:7, 8:41, 8:53, 10:69, 10:97, 10:121, 11:7, 11:82, 11:94, 14:7, 15:5, 15:29, 15:41
 // A proxy keeps to a type where its getters give what that says, read as whoever has the type may read them.
 interface T { a: number; b?: string }
 const kept: T = new Proxy({ a: 1 }, { get(t: any, k: any, r: any): any { return Reflect.get(t, k, r); } }), k: number = kept.a;

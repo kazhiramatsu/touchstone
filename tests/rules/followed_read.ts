@@ -1,4 +1,4 @@
-// open: 15:23, 18:12, 18:43, 22:101
+// open: 15:23, 22:101
 // A proxy that nobody else gets hold of gives what its trap gives, which is told of the target, the name and the proxy itself; without a trap it
 // gives what the target has. A getter runs for whoever is read.
 class A { a = 1; }

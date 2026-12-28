@@ -1,4 +1,4 @@
-// open: 8:1, 8:1, 8:45, 8:102, 10:24, 10:48, 12:30, 13:35
+// open: 8:1, 8:1, 8:45, 8:102
 // as a library
 // A proxy of what a caller hands over is followed too, where it goes no further than the function: what the caller keeps to, the target gives.
 interface T { a: number; b?: string }

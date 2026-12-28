@@ -1364,7 +1364,8 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
         | some S => S.all (fun w => (opt && w == .undef) || ok w pt) &&
             (gettersAll p c a k).all fun
               | .fn g _ => match p.fns[g]? with
-                  | some fn => !(all.getD fn.ret []).isEmpty &&
+                  -- (one that has not run gives nothing yet; one that has run for this and gives nothing always throws)
+                  | some fn => (!(all.getD fn.ret []).isEmpty || (all.getD fn.self []).any (·.contains a)) &&
                       (all.getD fn.ret []).all (·.all fun w => (opt && w == .undef) || ok w pt)
                   | none => false
               | _ => false

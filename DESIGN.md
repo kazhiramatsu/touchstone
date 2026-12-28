@@ -1591,8 +1591,12 @@ be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a progr
 - **What a proxy keeps to is asked of its getters.** Where the kernel asks an object whether it keeps to a type, or how it becomes a text, it runs
   the object's getters. So a proxy is given one under each name that its type tells of, that of its target, and that of the place where it is put,
   and each asks the trap. Under a name that only other types in the program tell of it is given one that is not known: it is no answer to those.
-  A proxy is no instance of a class, though `instanceof` may say so: a method that is called for one has something else for its `this`, and that is
-  reported.
+- **A proxy of an instance is an instance** to whoever asks for one of the class (`behindToo` in `src/lower.ts`), and to a method that is called for it:
+  what stands behind it is one, the handler has no `getPrototypeOf`, so that `instanceof` finds the class, and under each name that the class tells of
+  the proxy gives what the class says. A private name it need not have: `this.#x` throws there. (That a getter which always throws gives nothing
+  the kernel believes where it has run for the thing.) Where callers of a module hand over instances of the class a proxy is none: the type would
+  let them hand over proxies too. What one place in the text makes, a factory, has its getters in common: when one handler gives a name
+  something else, all of its proxies are open.
 - **Where one goes any further the program is lowered once more**, with every proxy taken for something from outside, as before. That is so where one
   gets to code from outside or to whoever calls the module, to a function of the library's that is not said here to do with a proxy what the language
   does, is spread, listed or walked through, is a prototype or is extended, stands for another proxy, an array of numbers or a function that is called,

@@ -315,6 +315,8 @@ export function target(i: Instr): number | undefined {
   }
 }
 
+/** Is it the type of a proxy of an instance? (Beside that of the instance it is what a class asks for in a program that follows its proxies.) */
+const standsForOne = (t: Ty): boolean => t[0] === "obj" && t[1].some(([k]) => k === BEHIND);
 /** Extract the class IDs when `tid` is a pure class or nullable class union (used by `--tested-casts`). */
 export function classGoals(p: Pick<Program, "types">, tid: number): number[] | undefined {
   const t = p.types[tid];
@@ -327,7 +329,7 @@ export function classGoals(p: Pick<Program, "types">, tid: number): number[] | u
     for (const u of t[1]) {
       const ut = p.types[u];
       if (!ut) return undefined;
-      if (ut[0] === "undef" || ut[0] === "null") continue;
+      if (ut[0] === "undef" || ut[0] === "null" || standsForOne(ut)) continue;
       const its = ut[0] === "cls" || ut[0] === "inter" ? classGoals(p, u) : undefined;
       if (its === undefined) return undefined;
       cs.push(...its);

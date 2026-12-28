@@ -1,4 +1,4 @@
-// open: 15:7, 17:25, 17:42, 39:7, 42:66
+// open: 15:7, 39:7, 42:66
 // What is stored in a proxy that nobody else gets hold of its trap is told, with the target, the name and the proxy. Without a trap the target gets
 // it: a setter of the target's runs for the proxy, and else the proxy is told what it has under the name and is asked to define that.
 class A { a = 1; }

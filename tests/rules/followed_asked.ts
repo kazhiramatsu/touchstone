@@ -1,4 +1,3 @@
-// open: 15:30
 // What else a proxy is asked for that nobody else gets hold of: whether it has something, what it inherits from, whether it is an array.
 class A { a = 1; }
 class B { b = "b"; }

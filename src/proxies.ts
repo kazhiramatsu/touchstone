@@ -134,17 +134,22 @@ export class Proxies {
   }
   /** What t has under the name or inherits, where a getter runs for something else. */
   private found(n: ts.Node, d: number, t: number, k: Key, self: number): void {
-    this.host.emit("name" in k ? ["get", d, t, k.name] : ["index", d, t, this.spelled(n, d, t, k.at)], n);
-    this.host.emit(["call", d, this.accessors(n, t, k, true), self, []], n);
+    const { emit } = this.host, runs = (t: number, k: Key): void => emit(["call", d, this.accessors(n, t, k, true), self, []], n);
+    if ("name" in k) { emit(["get", d, t, k.name], n); runs(t, k); return; }
+    const rest = this.spelled(n, d, t, k.at, runs);
+    emit(["index", d, t, rest], n);
+    runs(this.test(n, t, ["there", rest], true), { at: rest });
   }
   /** `o[i]`: where i is one of the names that a trap is most often told, it is read as it is by that name, for what is made with it has it. (By a
-   *  name that is worked out there may be nothing.) Gives what else i may be. */
-  private spelled(n: ts.Node, d: number, o: number, i: number): number {
+   *  name that is worked out there may be nothing.) Gives what else i may be. (`also`: what is done besides with those of o that are asked for the name.) */
+  private spelled(n: ts.Node, d: number, o: number, i: number, also?: (o: number, k: Key) => void): number {
     const { emit, temp, names } = this.host;
     if (names.size <= NAMES) for (const k of names) {
       const text = temp(n);
       emit(["const", text, "str", k], n);
-      emit(["get", d, this.test(n, o, ["there", this.test(n, i, ["same", text], true)], true), k], n);
+      const asked = this.test(n, o, ["there", this.test(n, i, ["same", text], true)], true);
+      emit(["get", d, asked, k], n);
+      also?.(asked, { name: k });
       i = this.test(n, i, ["same", text], false);
     }
     return i;
