@@ -1556,8 +1556,10 @@ export const FILLING = /^Array\.(from|of)/;
  *  symbols of the library's as their own (`Symbol.species`). Who has got hold of one can put something of his own where the
  *  library looks, and read what nobody here knows: there is no rule for that. Those of the program it writes out. */
 const librarySymbols = (o: Out, v: number): void => {
-  const f = o.temp();
-  for (const m of ["library", "outside", "theirs"] as const) o.emit(["assume", f, v, ["made", m], true]);
+  const f = o.temp(), own = o.temp();
+  // (what whoever calls the module hands over may have any of them: see `Told`)
+  o.emit(["assume", own, v, ["made", "typed"], false]);
+  for (const m of ["library", "outside", "theirs"] as const) o.emit(["assume", f, own, ["made", m], true]);
   for (const k of COUNTED) if (o.names(k)) builtBy(o, f, v, k);
   refusedWhere(o, f, "the symbols of something of the library's or from outside, the library's among them");
 };

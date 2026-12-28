@@ -1625,6 +1625,12 @@ end, and `xs.length = 0` leave no hole. The strangers promise the same in turn: 
 For the reads this means that a stranger's list has what its type says up to its end: `xs[i]` is an element where the bound is known to
 hold, as it is for the module's own arrays (what whoever calls the module may do in between is looked for in the same way), and `t[0]` is
 the first of a tuple. Which of the values that stand there are such lists the test `isa` tells, by their types.
+**Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
+takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
+"proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names
+something, the module is lowered once more (`Told`, `mistaken`): what is read by it may be what the module has under one that it names
+itself, and what is stored by it is stored under each of the eight. A symbol of the module's own, whose type is that symbol alone
+(`const own = Symbol()`), is none of them. So `Reflect.ownKeys` of what they hand over has a rule now, as its symbols are no more than that.
 What is exported is asked of the module and not of the words before a declaration (2026-12-28): `export *`, `export * as ns`, `export { ns }`,
 a namespace, a pattern, what is exported under another name or taken from another module, `export =`. Until then these were not
 looked at, and a function that only such a one hands out was wrongly said never to run. A name that is exported and that nobody can follow
@@ -1994,7 +2000,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
 - **What stands under a name that was listed.** After `for (const k of Object.keys(o))` the object has k itself, so `o[k]` is one of the values that it keeps, and not what all
-  objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of a function that a method of that list is given, and of `for (const k in o)` where `o` is an
+  objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of the names that `Object.getOwnPropertyNames`, `getOwnPropertySymbols` and `Reflect.ownKeys` list of an object of a literal's or of
+  whoever calls a library (anything else has there what it does not count, a function its `name`), of a function that a method of that list is given, and of `for (const k in o)` where `o` is an
   object of a literal's. Who is told the list as well may change it, and gets no such answer. What the program deletes something of is read as before: its places are
   collected (`lessened`), and `===` tells one object that a literal has made from another (`maySame`: each has one name).
 - **`Object.create(p, Object.getOwnPropertyDescriptors(x))`** copies what x has itself: the values under any name, and an accessor only under the names under which the program gives

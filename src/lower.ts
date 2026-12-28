@@ -107,6 +107,9 @@ export interface Lowered {
   /** The classes below something that is no class of the program's. */
   unreadAbove: ReadonlySet<number>;
   strays: boolean;
+  /** Which symbols of the language's are taken to be handed over (`Told`), and the places of what may be one and names something. */
+  heard: Told | undefined;
+  namedBy: Readonly<Record<Told, readonly number[]>>;
   /** Is it a name for which the library itself never looks? */
   free: (k: string) => boolean;
 }
@@ -629,7 +632,13 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  kernel has no rule. */
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
-export interface Meant { first?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; strays?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+export interface Meant { first?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; strays?: boolean; heard?: Told | undefined; bases?: Bases; common?: ReadonlySet<string> }
+/** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
+ *  itself, where something is read by it, and any at all, where something is stored. */
+export type Told = "read" | "stored";
+const STORING_BY_NAME: ReadonlySet<string> = new Set(["setIndex", "defineIndex", "accessorIndex"]);
+/** How the names of an object were listed (`keyOfItself`). */
+type Listed = "own" | "listed" | "all";
 export type Bases = ReadonlyMap<number, readonly string[]>;
 export const FUNCTION = "(function)";
 /** How `Bases` calls a class of the program's: by where it begins, and by which of its parents, if it has several. */
@@ -921,6 +930,9 @@ class Lowering {
   private computedProtoMembers = false;
   private readonly protoIndexed: boolean;
   private readonly strays: boolean;
+  /** (See `Told`. And the places of the names for which nobody knows that, where they may be symbols) */
+  private readonly heard: Told | undefined;
+  private readonly namedBy: Record<Told, number[]> = { read: [], stored: [] };
   private readonly copiedFrom: number[] = [];
   /** What the calls of `Object.getOwnPropertyDescriptors` were given. */
   private readonly describedAt = new Map<ts.Node, number>();
@@ -1039,7 +1051,7 @@ class Lowering {
   private madeAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, strays = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, strays = false, heard, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -1051,6 +1063,7 @@ class Lowering {
     this.replaces = owns;
     this.protoIndexed = protoIndexed;
     this.strays = strays;
+    this.heard = heard;
     this.meets = this.constructs = meets;
     this.checker = program.getTypeChecker();
     this.file = file;
@@ -1169,7 +1182,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, namedBy: this.namedBy, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, free: freeIn(this.program, this.file) };
   }
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
@@ -2113,6 +2126,8 @@ class Lowering {
     if (this.proxies) for (const k of this.symbols) this.aliased.add(k);
     // (a proxy's trap is told by which of its symbols the library asks. What stands under these may be asked for so)
     if (this.proxies) for (const k of [TO_PRIMITIVE, TO_STRING_TAG, SPREADABLE]) this.symbols.add(k);
+    if (this.heard === "stored") for (const k of SYMBOLS.values()) this.symbols.add(k);
+    if (this.heard) for (const k of this.symbols) this.aliased.add(k);
   }
   /** May the constructor above that of the class return something else than the instance? */
   private returnsAbove(c: number | undefined): boolean { return c !== undefined && this.copiesOf(c).some((d) => { if (this.belowFunctions.has(d)) return true; const up = this.extended.get(d); return up !== undefined && this.returning.has(up); }); }
@@ -2441,6 +2456,12 @@ class Lowering {
     if (i[0] === "relink" && !this.relinks) throw new Error("an object gets a prototype where the program was not seen to give it one");
     // (a symbol under another name is an "other", which by itself can name only numbered fields. It can also
     //  be the very key that one of the library's has here, even through a function or Object.fromEntries)
+    const by = !this.libraryMode || this.heard === "stored" ? undefined : STORING_BY_NAME.has(i[0]) ? "stored" : i[0] === "index" && !this.heard && this.symbols.size ? "read" : undefined;
+    if (by) {
+      const key = i[by === "read" ? 3 : 2] as number, n = this.places[key]!.node;
+      // (a type that is one symbol's lets no other through)
+      if (ts.isSourceFile(n) || !(this.typeOf(n).flags & ts.TypeFlags.UniqueESSymbol)) this.namedBy[by].push(key);
+    }
     if (this.aliased.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex")) {
       const at = i[0] === "index" ? 3 : 2, key = i[at], as = this.temp(node), symbol = this.temp(node);
       this.emit(["copy", as, key], node);
@@ -8823,7 +8844,7 @@ class Lowering {
     const bound = !ts.isOptionalChain(e) && k === undefined && !known && !taken ? this.matchBound(e) : undefined;
     const itsOwn = k === undefined && !known && !taken && !bound ? this.keyOfItself(e) : undefined;
     if (k === "__proto__") this.inherited(d, o, e);
-    else if (itsOwn) { this.ofItself(asked, o, itsOwn, (to, of) => raw(to, of), e); if (ts.isOptionalChain(e)) this.emit(["undef", asked], e); return this.alsoPut(asked, k, e); }
+    else if (itsOwn) { this.ofItself(asked, o, i, itsOwn, (to, of) => raw(to, of), e); if (ts.isOptionalChain(e)) this.emit(["undef", asked], e); return this.alsoPut(asked, k, e); }
     else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw);
     else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e);
     else if (bound) {
@@ -8856,15 +8877,18 @@ class Lowering {
     return this.alsoPut(asked, k, e);
   }
   /** Is it `o[k]` where k is one of the names that the library has just listed of `o` itself: `for (const k of Object.keys(o))`, or a function that is
-   *  given to a method of that list? Then `o` has it itself. (`for (const k in o)` also lists what is inherited: "listed".) Not where code from outside
-   *  may have deleted it meanwhile. */
-  private keyOfItself(e: ts.ElementAccessExpression): "own" | "listed" | undefined {
+   *  given to a method of that list? Then `o` has it itself. (`for (const k in o)` also lists what is inherited: "listed". And `Reflect.ownKeys` what the
+   *  library keeps under a name that is not counted: "all".) Not where code from outside may have deleted it meanwhile. */
+  private keyOfItself(e: ts.ElementAccessExpression): Listed | undefined {
     const of = this.sameThere(e.expression), i = bare(e.argumentExpression), s = ts.isIdentifier(i) ? this.symbol(i) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
     if (of === undefined || d === undefined || this.assigned.get(d)?.length) return undefined;
+    let own: Listed = "own";
     const lists = (x: ts.Expression): boolean => {
       x = bare(x);
       if (!ts.isCallExpression(x) || ts.isOptionalChain(x)) return false;
-      if (this.libraryPath(bare(x.expression)) === "Object.keys") return x.arguments.length === 1 && this.sameThere(x.arguments[0]!) === of;
+      const by = this.libraryPath(bare(x.expression));
+      if (by === "Reflect.ownKeys" || by === "Object.getOwnPropertyNames" || by === "Object.getOwnPropertySymbols") own = "all";
+      if (own === "all" || by === "Object.keys") return x.arguments.length === 1 && this.sameThere(x.arguments[0]!) === of;
       return ts.isPropertyAccessExpression(x.expression) && OF_THE_SAME.has(x.expression.name.text) && (x.expression.name.text !== "filter" || seesNoList(x.arguments[0])) && lists(x.expression.expression);
     };
     // (who is told the list itself, as the third argument, may put another name there)
@@ -8872,12 +8896,12 @@ class Lowering {
     if (ts.isParameter(d)) {
       const f = d.parent, call = f.parent;
       return ts.isIdentifier(d.name) && !d.initializer && ts.isArrowFunction(f) && seesNoList(f) && f.parameters[0] === d && ts.isCallExpression(call) && call.arguments[0] === f && !ts.isOptionalChain(call)
-        && ts.isPropertyAccessExpression(call.expression) && ONE_BY_ONE.has(call.expression.name.text) && lists(call.expression.expression) ? "own" : undefined;
+        && ts.isPropertyAccessExpression(call.expression) && ONE_BY_ONE.has(call.expression.name.text) && lists(call.expression.expression) ? own : undefined;
     }
     if (!ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped)) return undefined;
     const loop = d.parent.parent;
     if (ts.isForInStatement(loop)) return !this.relinks && !this.everywhere.size && this.sameThere(loop.expression) === of ? "listed" : undefined;
-    return ts.isForOfStatement(loop) && loop.awaitModifier === undefined && lists(loop.expression) ? "own" : undefined;
+    return ts.isForOfStatement(loop) && loop.awaitModifier === undefined && lists(loop.expression) ? own : undefined;
   }
   /** What a name stands for that is always the same while it is there. (A `var` that is given something counts as written again: it is one for all rounds of a loop.) */
   private sameThere(e: ts.Expression): ts.Symbol | undefined {
@@ -8886,10 +8910,16 @@ class Lowering {
   }
   /** What stands in the object under a name of its own. An object of the program's gives what it keeps, whatever the name is. All else is asked as ever
    *  (`raw`), and so is what the program deletes something of: then what it inherits is found, or nothing. */
-  private ofItself(d: number, o: number, which: "own" | "listed", raw: (to: number, of: number) => Instr, e: ts.Node): void {
-    const test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(e); this.emit(["assume", to, q, t, truth], e); return to; }, rest = this.temp(e), things: Test[] = which === "listed" ? [["made", "literal"]] : [["typeof", "object"], ["typeof", "function"]];
+  private ofItself(d: number, o: number, i: number, which: Listed, raw: (to: number, of: number) => Instr, e: ts.Node): void {
+    const test = (q: number, t: Test, truth: boolean): number => { const to = this.temp(e); this.emit(["assume", to, q, t, truth], e); return to; }, rest = this.temp(e), things: Test[] = which === "own" ? [["typeof", "object"], ["typeof", "function"]] : [["made", "literal"]];
     let mine = this.temp(e), none = o;
     for (const t of things) { this.emit(["assume", mine, o, t, true], e); none = test(none, t, false); }
+    // (what whoever calls the module hands over has nothing itself that its class has for it, whose `constructor` its type does not say)
+    if (which === "all" && this.libraryMode) {
+      const theirs = test(none, ["made", "typed"], true), keys = ["constructor", "prototype"].reduce((q, k) => test(q, ["same", this.constant("str", k, e)], false), i);
+      none = test(none, ["made", "typed"], false);
+      this.emit(["index", d, theirs, keys], e);
+    }
     this.emit(["copy", rest, none], e);
     // (of what is the library's nobody knows what it has itself, and an array has a rule of its own for its elements)
     for (const t of [["arr"], ["made", "numbers"], ["made", "library"], ["made", "theirs"], ["made", "shared"]] as Test[]) { this.emit(["assume", rest, mine, t, true], e); mine = test(mine, t, false); }

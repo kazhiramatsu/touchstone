@@ -196,7 +196,7 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, copiedFrom, strays, unreadAbove, free }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, copiedFrom, strays, unreadAbove, heard, namedBy, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -230,7 +230,9 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const indexedCls = protoIndexed || (bornProtoCheck && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => i[0] === "index" && holds(proof, i[2], (v) => v[0] === "cls"))));
   // (an object of the program's has no accessor of its own but those that the program gives it. One of the library's may have others, and an error has)
   const made = (v: AVal): boolean => ["obj", "undef", "null", "prim", "const"].includes(v[0]) || (v[0] === "inst" && ownsAll(p, v[1]) && !unreadAbove.has(v[1])), stray = strays || copiedFrom.some((q) => holds(proof, q, (v) => !made(v)));
-  return now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, strays: stray, bases: found, common: all };
+  // (a symbol that nobody here has made: who calls the module may have handed it over)
+  const symbol = (v: AVal): boolean => v[0] === "prim" && v[1] === "sym", told = heard === "stored" || namedBy.stored.some((q) => holds(proof, q, symbol)) ? "stored" : heard ?? (namedBy.read.some((q) => holds(proof, q, symbol)) ? "read" : undefined);
+  return told === heard && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, strays: stray, heard: told, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };
