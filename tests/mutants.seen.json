@@ -69,7 +69,7 @@
  "`Object.assign` makes a name for which there is a setter above": "rules/names_given_to_a_setter_above.ts",
  "`Object.assign` makes properties where there is a setter": "rules/assigned_under_their_names.ts",
  "`Object.assign` may copy a decoder": "refused/copied_from_the_library.ts",
- "`Object.assign` minds getters": "rules/as_a_library_and_copies_of_theirs.ts",
+ "`Object.assign` minds getters": "rules/assigned_beside_a_getter.ts",
  "`Object.assign` stores nothing but in literals": "rules/a_prototype_given_in_a_literal.ts",
  "`Object.defineProperties` defines nothing under a name that no program makes": "rules/names_that_are_listed.ts",
  "`Object.entries` gives no name that no program makes": "rules/names_that_are_listed.ts",
