@@ -9174,7 +9174,9 @@ class Lowering {
       return [...new Set(this.callsWritten(e.parent).flatMap((c) => { const a = c.arguments[at]; return a && !c.arguments.slice(0, at + 1).some(ts.isSpreadElement) ? this.namesIn(a, seen) : []; }))];
     }
     const t = this.typeOf(e), told = this.namesOf(t), x = ts.isExpression(e) ? bare(e) : e;
-    if (!(t.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection))) return told;
+    if (!(t.flags & (ts.TypeFlags.Instantiable | ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | ts.TypeFlags.Intersection)))
+      // (the methods and accessors of a class itself are nothing that a copy of it has)
+      return seen.size && t.getConstructSignatures().length ? told.filter((k) => { const p = t.getProperty(k); return p !== undefined && !(p.flags & (ts.SymbolFlags.Accessor | ts.SymbolFlags.Method | ts.SymbolFlags.Prototype)); }) : told;
     if (ts.isObjectLiteralExpression(x)) return [...new Set([...told, ...x.properties.flatMap((p) => (ts.isSpreadAssignment(p) ? this.namesIn(p.expression, seen) : []))])];
     const d = ts.isIdentifier(x) ? this.checker.getSymbolAtLocation(x)?.valueDeclaration : undefined;
     const more = x !== e && !ts.isIdentifier(x) ? this.namesIn(x, seen) : d && ts.isParameter(d) ? this.namesIn(d, seen) : d && ts.isVariableDeclaration(d) && d.initializer && !seen.has(d) ? this.namesIn(d.initializer, seen.add(d)) : [];

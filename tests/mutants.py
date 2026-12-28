@@ -2305,6 +2305,7 @@ MUTANTS = [
     ("who defines something by a descriptor lists nothing", L, '        this.redefines = true;\n        if (k !== undefined && SIZES', '        if (k !== undefined && SIZES'),
     ("who defines all of a thing by descriptors lists nothing", L, '      if (lib === "Object.defineProperties") this.redefines = true;\n', ''),
     ("`defineProperty` as a value lists nothing", L, 'this.staticName = this.staticLength = this.redefines = true;', 'this.staticName = this.staticLength = true;'),
+    ('the methods and accessors of a class itself are names of a copy', L, '      return seen.size && t.getConstructSignatures().length ? told.filter(', '      return seen.size < 0 ? told.filter('),
     ('the names of one object are those of any other', L, 'return x.arguments.length === 1 && this.sameThere(x.arguments[0]!) === of;', 'return x.arguments.length === 1;'),
     ('a variable that is written again holds the object whose names were listed', L, 'return d !== undefined && !this.assigned.get(d)?.length && (ts.isParameter(d) ||', 'return d !== undefined && (ts.isParameter(d) ||'),
     ('a name that is written again is the one that was listed', L, 'if (of === undefined || d === undefined || this.assigned.get(d)?.length) return undefined;\n    let own', 'if (of === undefined || d === undefined) return undefined;\n    let own'),

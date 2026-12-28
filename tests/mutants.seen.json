@@ -2375,6 +2375,7 @@
  "the name that is worked out is taken to be `call`, whatever it can be": "rules/call_asked_for_its_type.ts",
  "the names of an object are any text though its type tells of them": "rules/names_listed_one_by_one.ts",
  "the names of an object that are not counted are not its own": "rules/all_names_that_it_has_itself.ts",
+ "the methods and accessors of a class itself are names of a copy": "rules/getters_with_setters.ts",
  "the names of one object are those of any other": "rules/read_by_names_that_are_not_its_own.ts",
  "the names of what a module assigns are its exports": "joined/required_otherwise_than_joined/entry.ts",
  "the names that a store leaves out are not spelled as the kernel does": "rules/assigned_but_for_these_names.ts",
