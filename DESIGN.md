@@ -122,7 +122,11 @@ takes nothing away. It puts
 nothing on the program's things under one of the library's symbols (nor has a class of its own below one of the program's
 anything there), and gives an array no accessor, and nothing under a name that every array has (`xs.map = f`). It hands the
 program none of the seven texts and none of the library's own things, and neither does a proxy that it has made. A text that it
-runs has none of the program's names in it, and it imports nothing of the program's. The functions of the library's that do
+runs has none of the program's names in it, and it imports nothing of the program's, but where it is JavaScript beside the program. Of
+that somebody reads only the types: it has got hold of all that the program's modules export (`besides` in `src/bundle.ts`), for an
+`import { take } from "./entry.ts"` in there is as good as one in the program, and until 2026-12-29 such a program was wrongly proved.
+The same goes for what is loaded by a `require` that is not the program's own (`requires`).
+A package may not do so, which is taken for granted. The functions of the library's that do
 more have no rule, or only where the program calls them by their names (`UNLIKE` in `src/library.ts`: `eval`,
 `Object.setPrototypeOf`, `util.inherits`, all of `node:vm` and `node:module`, and a few more). Proxies that record what is done
 to them, given to 1,758 of Node's functions, showed which others belong there. Where the program lets one that has a rule get

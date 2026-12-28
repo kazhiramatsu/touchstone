@@ -8,7 +8,7 @@
 import ts from "typescript";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, unmadeNames } from "./tables.ts";
-import { declared, joinOf } from "./bundle.ts";
+import { declared, isOpen, joinOf } from "./bundle.ts";
 import { isAround } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { LESS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
@@ -1250,6 +1250,7 @@ class Lowering {
       this.emit(["assume", own, from, ["made", "shared"], true], node);
       this.emit(["lib", this.temp(node), [where(this.out(node), made, own)]], node);
     });
+    this.letImport();
     this.emitLibraryEntry();
     this.leave();
     this.foundAbove();
@@ -1325,6 +1326,26 @@ class Lowering {
       this.followed.loseAll(this.file, [this.gone, this.keeps, this.handedBackAt, ...(this.libraryMode ? [this.back] : [])]);
       if (this.lostAt !== undefined) refusedWhere(this.out(this.file), this.lostAt, HANDED_ON);
     });
+  }
+  /** A module beside the program that is not read may import what the program's modules export: code from outside has that. */
+  private letImport(): void {
+    const all = this.openTo();
+    if (!all.length) return;
+    this.strange = true;
+    this.writing(0, () => { for (const s of all) { const { place } = this.exportOf(s); if (place !== undefined) this.emit(["copy", this.gone, place], this.file); } });
+  }
+  private openTo(): ts.Symbol[] {
+    const open = joinOf(this.file)?.open, mod = this.checker.getSymbolAtLocation(this.file);
+    if (open) return this.file.statements.flatMap((s) => declared(s)).filter((n) => open.has(n.text)).map((n) => this.checker.getSymbolAtLocation(n)!);
+    return mod && isOpen(this.file) ? this.checker.getExportsOfModule(mod).map((s) => (s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s)) : [];
+  }
+  /** Where that stands which the module exports so, and by what in the text. (Neither where it is a type.) */
+  private exportOf(s: ts.Symbol): { place?: number; by?: ts.Declaration } {
+    const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
+    if (!d || !all.length) return {};
+    const place = this.variables.get(d);
+    if (place === undefined) this.refuse(all[0]!, "an export that nobody could follow");
+    return { ...(place !== undefined && { place }), by: all[0]! };
   }
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
@@ -1632,17 +1653,15 @@ class Lowering {
     // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
     //  enum gives are numbers and texts, but where a namespace adds to it)
     const runDecl = (s: ts.Symbol): void => {
-      const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
-      if (!d || !all.length || all.every(ts.isEnumDeclaration)) return;
-      const q = this.variables.get(d);
-      if (q === undefined) { this.refuse(all[0]!, "an export that nobody could follow"); return; }
-      hand(q, this.checker.getTypeOfSymbolAtLocation(s, all[0]!), all[0]!);
+      const { place: q, by } = this.exportOf(s);
+      if (q === undefined || !by || ts.isEnumDeclaration(by)) return;
+      hand(q, this.checker.getTypeOfSymbolAtLocation(s, by), by);
       if (!(s.flags & ts.SymbolFlags.Class)) return;
       // (whatever type it came by: `instanceof` tells them what it is)
-      const mine = this.temp(all[0]!), its = this.temp(all[0]!);
-      this.emit(["assume", mine, this.handedBack, ["made", "outside"], false], all[0]!);
-      this.emit(["assume", its, mine, ["inst", q], true], all[0]!);
-      goes(its, this.checker.getDeclaredTypeOfSymbol(s), all[0]!);
+      const mine = this.temp(by), its = this.temp(by);
+      this.emit(["assume", mine, this.handedBack, ["made", "outside"], false], by);
+      this.emit(["assume", its, mine, ["inst", q], true], by);
+      goes(its, this.checker.getDeclaredTypeOfSymbol(s), by);
     };
     this.writing(0, () => {
       const join = joinOf(this.file);
@@ -2214,6 +2233,8 @@ class Lowering {
     // (as before anything of it is stored: whoever has the object by another way would not find what is)
     const looks = (n: ts.Node): boolean => ts.isIdentifier(n) && !ts.isPartOfTypeNode(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && this.isGlobalObject(n) && !this.seenThere(n) || (ts.forEachChild(n, (c) => looks(c) || undefined) ?? false);
     walk(this.file);
+    // (whoever may import an enum may write to it)
+    for (const s of this.openTo()) if (s.flags & ts.SymbolFlags.Enum) for (const as of [this.enumsAsObjects, this.enumsAsValues]) as.add(key(s));
     const meta = (n: ts.Node): boolean => ts.isMetaProperty(n) && n.keywordToken === K.ImportKeyword && !(isWhere(n.parent) && !this.overwritten.has(n.parent)) || (ts.forEachChild(n, (c) => meta(c) || undefined) ?? false);
     this.metaGoes = meta(this.file);
     for (const d of decls) {

@@ -9,7 +9,7 @@
 // What this cannot say as one module it leaves as it is (a namespace that is used as a value, an `import()`), and the
 // lowering has no rule for it.
 import ts from "typescript";
-import { dirname, relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { isAround } from "./around.ts";
 import { callOf, isElement, jsxOptions, pathsOf, replaced, typeText, unsaid, write as writeCall, type Path } from "./jsx.ts";
 
@@ -40,6 +40,10 @@ export interface Joined {
   then: number | undefined;
   /** What the entry exports, by the names that the text has for it. */
   exported: ReadonlySet<string>;
+  /** What a module that is not read may import from the program's (`besides`), by those names. */
+  open: ReadonlySet<string>;
+  /** Is there an import that has no rule, which the text says in its place? */
+  unsaid: boolean;
   /** Where the imports begin that are left in the text though the module is one of the program's: of a namespace that is used
    *  as a value. */
   spaces: ReadonlySet<number>;
@@ -168,6 +172,12 @@ export function readIn(f: ts.SourceFile): Map<string, ts.Identifier[]> {
   walk(f);
   return read;
 }
+/** Does the module name what Node gives a CommonJS module to load others with? What it loads so is not read, and may import the program's modules. */
+export function requires(f: ts.SourceFile, checker: ts.TypeChecker): boolean {
+  if (!/\b(?:require|module)\b/.test(f.text)) return false;
+  const read = readIn(f), theirs = (n: ts.Identifier): boolean => (n.parent as ts.NamedDeclaration).name !== n && !checker.getSymbolAtLocation(n)?.declarations?.some((d) => !(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) && !d.getSourceFile().isDeclarationFile);
+  return ["require", "module"].some((k) => read.get(k)?.some(theirs));
+}
 /** Does the name stand where only a value is read, in code that runs? */
 function plainlyRead(n: ts.Identifier): boolean {
   const p = n.parent;
@@ -177,6 +187,11 @@ function plainlyRead(n: ts.Identifier): boolean {
     !ts.findAncestor(p, (a) => (ts.canHaveModifiers(a) && (ts.getModifiers(a) ?? []).some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)));
 }
 
+/** Is there a file by that name, whether it is read or not? (Asked of a relative one: where others are looked for depends on who runs the program.) */
+function isThere(program: ts.Program, e: ts.Expression): boolean {
+  const name = (e as ts.StringLiteral).text, from = e.getSourceFile().fileName;
+  return !/^\.{0,2}\//.test(name) || program.getTypeChecker().getSymbolAtLocation(e) !== undefined || ts.sys.fileExists(resolve(dirname(from), name)) || ts.resolveModuleName(name, from, program.getCompilerOptions(), ts.sys).resolvedModule !== undefined;
+}
 /** Is `o`, of the translation, what is left of `s`: of its module, and with what it binds among what `s` binds as values?
  *  (Without a clause, `import "./x"`, it is kept as it is, as is `export *`.) */
 function same(s: ts.ImportDeclaration | ts.ExportDeclaration, o: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
@@ -222,6 +237,19 @@ const THROUGH = "a namespace's";
 const joins = new WeakMap<ts.SourceFile, Joined>();
 export const joinOf = (f: ts.SourceFile): Joined | undefined => joins.get(f);
 export const tell = (f: ts.SourceFile, j: Joined): void => { joins.set(f, j); };
+/** Those files that are the whole program, and of which a module that is not read may import what they export. */
+const opened = new WeakSet<ts.SourceFile>();
+export const isOpen = (f: ts.SourceFile): boolean => opened.has(f);
+export const tellOpen = (f: ts.SourceFile): void => { opened.add(f); };
+
+/** Does the text between the quotes name a module beside the program that is not read: JavaScript, of which there are only the types, or
+ *  something that is not there? Such a one may import the program's modules in its turn. (That a package does not is taken for granted.) */
+function besides(program: ts.Program, e: ts.Expression | undefined): boolean {
+  if (!e || !ts.isStringLiteralLike(e) || e.text.endsWith(".json")) return false;
+  const d = program.getTypeChecker().getSymbolAtLocation(e)?.valueDeclaration, types = d && ts.isSourceFile(d) && d.isDeclarationFile && !program.isSourceFileFromExternalLibrary(d) ? /^(.*)\.d\.([cm]?)ts$/.exec(d.fileName) : undefined;
+  if (d && ts.isSourceFile(d) && !types) return false;
+  return /^(\.{0,2}\/|\.{1,2}$|file:|#)/.test(e.text) || (types !== undefined && types !== null && !types[1]!.includes("/node_modules/") && ts.sys.fileExists(`${types[1]}.${types[2]}js`));
+}
 
 /** A part of the joined text, and where it is from. (`end`: of a part that stands for something else in its module, where that
  *  ends.) */
@@ -283,15 +311,18 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
   // (where Node runs a module that TypeScript's translation does not run there, either may be what runs the program: that has
   //  no rule, but where nothing runs in it that anyone could see)
   const files: ts.SourceFile[] = [], met = new Set<ts.SourceFile>(), otherwise = new Map<ts.Statement, string>(), running = new Set<ts.SourceFile>(), back = new Set<ts.Statement>(), ran = new Set<ts.Statement>();
+  let unread = false;
   const enter = (f: ts.SourceFile): void => {
     if (met.has(f)) return;
     met.add(f);
     running.add(f);
+    if (requires(f, checker)) unread = true;
     let left: Set<ts.Statement> | undefined, read: Map<string, ts.Identifier[]> | undefined;
     for (const s of f.statements) {
       const m = isNaming(s) && local(fromOf(s));
-      if (!m) continue;
+      if (!isNaming(s) || !(m || besides(program, fromOf(s)))) continue;
       const runs = clearly(s, checker, () => (read ??= readIn(f))) ?? (ts.isImportEqualsDeclaration(s) || (left ??= kept(f, options)).has(s));
+      if (!m) { if (runs) unread = true; if (runs && !isThere(program, fromOf(s)!)) otherwise.set(s, "a_module_that_is_not_there"); continue; }
       if (runs && running.has(m)) back.add(s);
       if (runs) { ran.add(s); enter(m); } else if (nodeRuns(s) && !quietly(m, new Set(met))) otherwise.set(s, "what_node_runs_here_and_typescript_does_not");
     }
@@ -299,6 +330,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     files.push(f);
   };
   enter(entry);
+  const opens = unread;
   /** What the module is for whoever says `require` to it, where it has an `export =`. */
   const assignedBy = (f: ts.SourceFile): ts.Symbol | undefined => checker.getSymbolAtLocation(f)?.exports?.get(ts.InternalSymbolName.ExportEquals);
   // (and one that is required while it runs itself gives what it has so far)
@@ -618,21 +650,22 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
   write("export { };\n", entry, entry.text.length, entry.text.length);
   const where = places(pieces, length), s = member(entry, "then"), d = s && ended(s)?.declarations?.[0], n = d && ((d as ts.NamedDeclaration).name ?? d);
   // (what another module exports under the entry's names, all of it or as a thing of its own, whoever imports the entry gets as well)
-  const exported = new Set<string>(), handed = new Set<ts.SourceFile>();
-  const hands = (f: ts.SourceFile): void => {
+  const exported = new Set<string>(), open = new Set<string>();
+  const hands = (f: ts.SourceFile, to: Set<string>, handed: Set<ts.SourceFile>): void => {
     if (handed.has(f)) return;
     handed.add(f);
     const all = assignedBy(f);
     for (const sym of all ? [all] : checker.getExportsOfModule(checker.getSymbolAtLocation(f)!)) {
       const space = sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym).valueDeclaration : undefined;
-      if (space && ts.isSourceFile(space)) { if (plain.has(space)) hands(space); continue; }
+      if (space && ts.isSourceFile(space)) { if (plain.has(space)) hands(space, to, handed); continue; }
       const e = ended(sym), name = e && named.get(e);
-      if (name !== undefined) exported.add(name);
+      if (name !== undefined) to.add(name);
     }
   };
-  hands(entry);
+  hands(entry, exported, new Set());
+  if (opens) for (const f of files) hands(f, open, new Set());
   return { text: out.join(""), files: [...plain.values()], still: new Set([...still].map((f) => plain.get(f)!)), ...where, names, then: s && ((n && where.position(plain.get(n.getSourceFile())!, n.getStart())) ?? 0),
-    exported, elements, given: given.map(({ file, pos, ...g }) => ({ at: where.position(plain.get(file)!, pos) ?? -1, ...g })), options: jsxOptions(options), spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
+    exported, open, unsaid: otherwise.size > 0, elements, given: given.map(({ file, pos, ...g }) => ({ at: where.position(plain.get(file)!, pos) ?? -1, ...g })), options: jsxOptions(options), spaces: new Set(spaces.map((s) => where.position(plain.get(s.getSourceFile())!, s.getStart())!)) };
 
   /** Is the statement kept, as a namespace of the program's is used there as more than `ns.x`? */
   function spacesAsValues(s: ts.ImportDeclaration): boolean {

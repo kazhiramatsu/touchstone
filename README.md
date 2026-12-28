@@ -288,7 +288,8 @@ the library's gets, or a function under a name that is worked out.
 
 What comes from outside is not followed: the answer of a server, what a module without a source here has, and all of Node but
 what programs for its command line use most (`src/node.ts`). It may call what it has got hold of with anything else that it has,
-and it is no instance of a class: where one is asked for, the goal is open.
+and it is no instance of a class: where one is asked for, the goal is open. JavaScript beside the program, of which there are only
+the types, or which a `require` loads, has got hold of all that the program's modules export, as it may import them. (That a package does not is taken for granted.)
 
 Large programs are possible where their casts are taken for tests. A TypeScript compiler of 180,000 lines
 ([tsc-ts](https://github.com/vercel-labs/tsc-ts), with some sixty lines changed) has its answer in 39 seconds:
