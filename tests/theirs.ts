@@ -209,6 +209,11 @@ class Module {
     this.inside = -1;
     this.lines.push(`export class ${name} { ${members.join(" ")} }`);
     this.exported.push([name, "a class", ["inst", n]]);
+    // (a copy of an instance has none of the methods, whoever has made that)
+    const ks = [...methods.filter(([, , a]) => a === "").map(([k]) => k), ...accessors.map(([k]) => k)];
+    if (!ks.length) return;
+    this.lines.push(`export function copied${n}(x: ${name}): number { const y: any = { ...x }; ${ks.map((k, i) => `if (${i % 2 ? `!("${k}" in y)` : `y.${k} === undefined`}) { const q${this.sites}: "s" = y; /*${this.sites++}*/ }`).join(" ")} return 1; }`);
+    this.exported.push([`copied${n}`, "a value", ["fn", [["inst", n]], undefined, ["number"]]]);
   }
   /** One more thing that the module has, or exports. */
   more(): void {
@@ -333,7 +338,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [135, 177];
+const PROVED = [161, 190];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */
