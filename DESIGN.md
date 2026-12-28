@@ -2206,6 +2206,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   a type that says less than there is stays open, as does what no literal has made (an instance, an array, what comes from outside), and
   what everything has got from the program (`Object.prototype.x = 1`) is any text to `for..in`. An accessor is asked for by itself, because one
   that always throws gives no value by which it could be seen.
+  Where the type is a type parameter's the names are those of what the program hands over for it (`namesIn`), as they are for a copy: `keys<T extends object>(o: T): (keyof T)[]`
+  gives `"a"[]` for `{ a: 1 }`.
 - **What stands under a name that was listed.** After `for (const k of Object.keys(o))` the object has k itself, so `o[k]` is one of the values that it keeps, and not what all
   objects inherit under some name (`keyOfItself`, `ofItself`). The same holds of the names that `Object.getOwnPropertyNames`, `getOwnPropertySymbols` and `Reflect.ownKeys` list of an object of a literal's or of
   whoever calls a library (anything else has there what it does not count, a function its `name`), of a function that a method of that list is given, and of `for (const k in o)` where `o` is an

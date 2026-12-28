@@ -3187,7 +3187,7 @@ MUTANTS = [
     ('what stands under a symbol is listed', B, '[...those, ...o.symbols]]', '[...those]]'),
     ("`for..in` lists what is above the library's own things", B, '  o.emit(["assume", all, up, ["made", "shared"], false]);\n  return shownNames', '  o.emit(["copy", all, up]);\n  return shownNames'),
     ('a type parameter tells of no names', L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    const all = t.isUnion()', '    const all = t.isUnion()'),
-    ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size ? [] : this.propsTold(', 'this.propsTold('),
+    ('what everything has got is not listed by `for..in`', L, 'this.everywhere.size ? [] : this.namesToldOf(', 'this.namesToldOf('),
     ("a rest parameter of a type parameter's type has nothing in front", L, '    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;\n    if (t.isUnion()) return Math.max(', '    if (t.isUnion()) return Math.max('),
     ('no variable that is assigned has its last value before a function is made', L, 'if (this.settles(q, scope)) settled.push(q); else continue;', 'continue;'),
     ('what a function is made before is said to be settled', L, '      if (a.pos >= f.pos) return false;\n', ''),
@@ -3242,6 +3242,7 @@ MUTANTS = [
     ('two arrays of numbers are of two kinds', T, '      if (tx[0] === "made" && ty[0] === "made") return tx[1] === ty[1];\n', ''),
     ('what a function of several signatures is handed goes to any code', L, '(t[0] === "inter" && fns.length < 2)', 't[0] === "inter"'),
     ('what a rest of a tuple takes is any of its parts', L, 'every((f) => f & (ts.ElementFlags.Required | ts.ElementFlags.Optional))', 'every((f) => f & ts.ElementFlags.Optional)'),
+    ('the names behind a type parameter are any text', L, 'return [...new Set([...this.propsTold(this.typeOf(a)), ...this.namesIn(a)])]; }', 'return this.propsTold(this.typeOf(a)); }'),
 ]
 
 

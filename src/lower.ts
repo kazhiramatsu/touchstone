@@ -3404,12 +3404,13 @@ class Lowering {
     if (s.name === "ChildProcess" && [...files].every((f) => f.endsWith("/@types/node/child_process.d.ts"))) return "node:child_process.ChildProcess";
     return undefined;
   }
-  /** The names that the type of an argument tells of, those that need not be there too, but for what the library's things have.
-   *  (Whoever asks has a way for all others.) */
+  /** The names that the type of an argument tells of, those that need not be there too, but for what the library's things have, and those that
+   *  what the program hands over for a parameter tells of. (Whoever asks has a way for all others.) */
   private toldBy(n: ts.Node, idx: number): string[] {
     const a = ts.isCallExpression(n) && !n.arguments.some(ts.isSpreadElement) ? n.arguments[idx] : undefined;
-    return a ? this.propsTold(this.typeOf(a)) : [];
+    return a ? this.namesToldOf(a) : [];
   }
+  private namesToldOf(a: ts.Expression): string[] { return [...new Set([...this.propsTold(this.typeOf(a)), ...this.namesIn(a)])]; }
   private propsTold(t: ts.Type): string[] {
     if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;
     const all = t.isUnion() ? t.types : [t];
@@ -12276,7 +12277,7 @@ class Lowering {
         const againKeys = ["", "continue", ...labels.map((l) => `continue ${l}`)];
         const of = names ? this.lookedInto(s, this.expr(f.expression)) : undefined;
         this.unfollowed(s, [of]);
-        const x = of !== undefined ? everyName(this.out(s), of, this.everywhere.size ? [] : this.propsTold(this.typeOf(f.expression))) : waits ? this.eachAwaited(f.expression, s).each : this.each(f.expression, s), l = f.initializer;
+        const x = of !== undefined ? everyName(this.out(s), of, this.everywhere.size ? [] : this.namesToldOf(f.expression)) : waits ? this.eachAwaited(f.expression, s).each : this.each(f.expression, s), l = f.initializer;
         if (waits) this.recordFlowThrow();
         if (this.flowLoopStart < 0) this.flowLoopStart = f.pos;
         const entry = this.flow && this.flowLive ? this.flow : null;

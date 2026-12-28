@@ -2393,6 +2393,7 @@
  "the name of an accessor is worked out without asking anything": "rules/accessors_named_by_an_object.ts",
  "the name of what stands under a name that no program makes is not listed": "rules/names_that_are_listed.ts",
  "the name that is worked out is taken to be `call`, whatever it can be": "rules/call_asked_for_its_type.ts",
+ "the names behind a type parameter are any text": "rules/names_out_of_a_type_parameter.ts",
  "the names of an object are any text though its type tells of them": "rules/names_listed_one_by_one.ts",
  "the names of an object that are not counted are not its own": "rules/all_names_that_it_has_itself.ts",
  "the names of one object are those of any other": "rules/read_by_names_that_are_not_its_own.ts",
