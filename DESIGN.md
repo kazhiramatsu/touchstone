@@ -1614,6 +1614,17 @@ Strangers store in the elements of a tuple as well, behind its named ones too, a
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
 elements that its type names. (`pair.reverse()`, which TypeScript lets through, breaks that promise.)
+**Lists get shorter, and holes** (2026-12-28). A stranger who has got hold of an array takes things out of it as well: that was forgotten
+until then, and `if (kept.length > 0) { g(); return kept[0]!; }` wrongly "proved" where `kept` had been handed out. The random modules of
+`tests/theirs.ts` never took anything out, and never asked whether something was there; they do now. The other way round the module may
+do something to a list of the stranger's after which nothing stands where the type says that something does: `delete xs[0]`,
+`xs.length = 5`, `xs[i] = v` behind the end, `t.pop()` of a `[A, ...A[]]`. TypeScript lets all of it through, and what was read there
+later wrongly counted as an `A`. Now that place is asked for it (`leave`: "what is left behind by `xs.length`"), and nothing is there for
+whoever reads the list next. Taking something out of a list whose type names no element, a store that is known to be within it, or at its
+end, and `xs.length = 0` leave no hole. The strangers promise the same in turn: they leave no hole in an array and make no tuple shorter.
+For the reads this means that a stranger's list has what its type says up to its end: `xs[i]` is an element where the bound is known to
+hold, as it is for the module's own arrays (what whoever calls the module may do in between is looked for in the same way), and `t[0]` is
+the first of a tuple. Which of the values that stand there are such lists the test `isa` tells, by their types.
 What is exported is asked of the module and not of the words before a declaration (2026-12-28): `export *`, `export * as ns`, `export { ns }`,
 a namespace, a pattern, what is exported under another name or taken from another module, `export =`. Until then these were not
 looked at, and a function that only such a one hands out was wrongly said never to run. A name that is exported and that nobody can follow

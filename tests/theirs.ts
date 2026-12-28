@@ -157,6 +157,8 @@ class Module {
     const asks = t[0] === "A" ? "A1" : t[0] === "number" ? "1" : t[0] === "string" ? "\"s\"" : t[0] === "opt" && t[1][0] === "A" ? "A1 | undefined" : undefined;
     return asks === undefined ? "" : `{ const q${this.sites}: ${asks} = ${e} as any; /*${this.sites++}*/ }`;
   }
+  /** Asks whether the list has a first one. (That may be nothing where something open gave them that, and they have handed it on.) */
+  private there(list: string): string { return `{ const q${this.sites}: {} = ${list}[0] as any; /*${this.sites++} ${list}*/ }`; }
   private statements(depth: number): string {
     const r = this.r, one = (): string => {
       const all = this.all(), [e, t] = r.pick<[string, Ty]>(all.length ? all : [["1", ["number"]]]);
@@ -172,7 +174,9 @@ class Module {
       if (t[0] === "either" && depth < 4) { const k = r.pick(["k", "l"] as const), u = t[k === "k" ? 1 : 2], v = `y${this.names++}`; return `{ const ${v}: ${show(t)} = ${e}; if (${v}.t === "${k}") { ${r.below(3) ? this.site(`${v}.${k}`, u) : `${v}.${k} = ${this.give(u, depth + 1)};`} } }`; }
       if (t[0] === "class" && depth < 4) return `new (${e})(${this.classes[t[1]]!.given.map((p) => this.give(p, depth + 1)).join(", ")});`;
       if (t[0] === "over" && depth < 4) return `${e}(${this.args(r.pick([t[1], t[2]]), depth)});`;
-      if (t[0] === "arr" && depth < 4) return r.pick([`${e}.push(${this.give(t[1], depth + 1)});`, `for (const z of ${e}) { ${this.site("z", t[1])} }`]);
+      if (t[0] === "arr" && depth < 4) return r.pick([() => `${e}.push(${this.give(t[1], depth + 1)});`, () => `for (const z of ${e}) { ${this.site("z", t[1])} }`,
+        // (they may have made it shorter meanwhile, or do so in what is called in between)
+        () => `if (${e}.length > 0) { ${r.below(2) ? "c();" : one()} ${this.there(e)} }`, () => this.there(e)])();
       if (t[0] === "map" && depth < 4) return `${e}.set("s", ${this.give(t[1], depth + 1)});`;
       // (what can be stored to: a variable, or a property of what is no instance)
       const to = all.filter(([f]) => /^v\d+$|^last$|\.one$|\.[kl]$|\[0\]$|\["s"\]$|\.#?f\d+_\d+$/.test(f) && !this.fixed.has(f.replace(/^.*\./, "")) && !/^x\d+_\d+$/.test(f));
@@ -208,7 +212,17 @@ class Module {
   }
   /** One more thing that the module has, or exports. */
   more(): void {
-    const r = this.r, what = r.below(6), name = `v${this.names++}`;
+    const r = this.r, what = r.below(7), name = `v${this.names++}`;
+    // (a list that both of them have: they may have made it shorter when the library reads it)
+    if (what === 6) {
+      const t = this.type(1), f = this.fn(1), list = `e${name}`;
+      this.lines.push(`export const ${list}: ${show(["arr", t])} = [${this.give(t)}];`);
+      this.scope.push([list, ["arr", t]]);
+      const given = this.params(f), body = this.body(f, 0);
+      this.lines.push(`export function ${list}f(${given}): ${show(f[3])} { if (${list}.length > 0) { ${r.below(2) ? "c();" : this.statements(1)} ${this.there(list)} } ${body} }`);
+      this.exported.push([list, "a value", ["arr", t]], [`${list}f`, "a value", f]);
+      return;
+    }
     if (what === 0 && this.classes.length < 3) { this.class(); return; }
     if (what < 3) { const t = this.type(); this.lines.push(`let ${name}: ${show(t)} = ${this.give(t)};`); this.scope.push([name, t]); return; }
     const f = this.fn(), t = what === 3 ? this.type() : f;
@@ -290,7 +304,7 @@ class Importer {
       case "pair": this.member(x as Record<string, unknown>, "0", t[1], "", depth); this.member(x as Record<string, unknown>, "1", t[2], "", depth); return;
       case "some": { const [, ...others] = x as unknown[]; this.member(x as Record<string, unknown>, "0", t[1], "", depth); for (const y of others) this.use(t[2], y, depth + 1); if (r.below(2)) (x as unknown[]).push(this.value(t[2])); if (r.below(2)) (x as unknown[])[1] = this.value(t[2]); return; }
       case "any": for (const y of Object.values(x as object)) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Record<string, unknown>)["s"] = this.value(t[1]); return;
-      case "arr": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); if (r.below(2)) (x as unknown[]).push(this.value(t[1])); if (r.below(3) === 0) (x as unknown[])[0] = this.value(t[1]); return;
+      case "arr": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); if (r.below(4) === 0) (x as unknown[]).pop(); if (r.below(2)) (x as unknown[]).push(this.value(t[1])); if (r.below(3) === 0) (x as unknown[])[0] = this.value(t[1]); return;
       case "map": for (const y of [...(x as Map<string, unknown>).values()]) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Map<string, unknown>).set("s", this.value(t[1])); return;
       case "set": for (const y of [...x as Set<unknown>]) this.use(t[1], y, depth + 1); if (r.below(2)) { (x as Set<unknown>).clear(); (x as Set<unknown>).add(this.value(t[1])); } return;
       case "same": { const u = r.pick<Ty>([["A"], ["number"], ["arr", ["A"]]]), y = this.value(u); this.use(u, (x as (x: unknown, f: (y: unknown) => number) => unknown)(y, (z) => { this.use(u, z, depth + 1); return 1; }), depth + 1); return; }
@@ -319,7 +333,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [125, 149];
+const PROVED = [126, 177];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */
@@ -333,15 +347,15 @@ export function wrongTheirs(from = 1, many = 40, things = 6, untold: string[] = 
     if (result.status === "cannot tell") { (result.fault || from === 1 ? wrong : untold).push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${body}`); continue; }
     const says = new Map<number, string>(), got = new Map<number, unknown>(), reached = new Set<number>();
     for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
-    const js = ts.transpile(`${HEAD}${body}`.replace(/\/\*(\d+)\*\//g, "is($1, q$1);"), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, removeComments: true });
+    const js = ts.transpile(`${HEAD}${body}`.replace(/\/\*(\d+)( [^*]*)?\*\//g, "is($1, q$1,$2);"), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, removeComments: true });
     const asks = new Map([...`${HEAD}${body}`.matchAll(/const q(\d+): (.*?) = /g)].map(([, k, t]) => [Number(k), t!]));
     for (let k = 0; k < 60; k++) {
       const has: Record<string, never> = {};
       let they: Importer | undefined, steps = 0;
-      const is = (q: number, x: unknown): void => {
+      const is = (q: number, x: unknown, list?: unknown[]): void => {
         reached.add(q);
         const t = asks.get(q)!;
-        if (!(t === "1" ? x === 1 : t === "\"s\"" ? x === "s" : (x === undefined && t !== "A1") || (x as object | undefined)?.constructor?.name === "A1")) got.set(q, x);
+        if (!(t === "{}" ? list!.length > 0 : t === "1" ? x === 1 : t === "\"s\"" ? x === "s" : (x === undefined && t !== "A1") || (x as object | undefined)?.constructor?.name === "A1")) got.set(q, x);
       };
       try {
         new Function("exports", "c", "is", js)(has, () => { if (++steps > 2000) throw new Error("enough"); return r.below(2) === 0; }, is);

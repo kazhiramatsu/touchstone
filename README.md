@@ -71,7 +71,8 @@ Some goals are reported though nothing is wrong, and that cannot be mended for g
 question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and
 pairs from `Map` and `Object.entries`), bounds-checked reads under `0 <= i < xs.length` (including cached lengths, length equalities,
 interprocedural non-negative integer helpers, and loop-exiting mutations when nothing shrinks the array in between), and in-bounds writes under `0 <= i <= xs.length` (including `xs[0] = v`,
-`xs[xs.length] = v`, and `xs[xs.length - k] = v`, which leave a dense array hole-free when nothing shrinks it before the store), while unchecked `xs[i]` stays open unless a test stands before it. The calls of a function are told apart (what one is given does not mix
+`xs[xs.length] = v`, and `xs[xs.length - k] = v`, which leave a dense array hole-free when nothing shrinks it before the store), while unchecked `xs[i]` stays open unless a test stands before it. (With `--library` the same holds of the arrays that callers hand over, and
+a place where the module leaves a hole in one, as `xs.length = 5` may, is open.) The calls of a function are told apart (what one is given does not mix
 with what another is), but not without end, and not for a class that is declared in a function. Local variables and one-level
 properties (including pure class getters and round-trip setters) follow control-flow-sensitive reaching values across branches,
 loops, switches, and `try`/`catch`/`finally` until an intervening write or effect may invalidate them. An array has the first of its elements under their

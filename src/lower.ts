@@ -20,7 +20,7 @@ const K = ts.SyntaxKind;
 
 /** `argument`: what a call is given, `stored`: what a class's field is given, where the type asks for a class there and the
  *  function or the class itself may ask for something else. `outside`: what code from outside has got hold of. */
-export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "given" | "nonnull" | "receiver" | "argument" | "stored" | "answer" | "outside" | "value";
+export type PlaceKind = "this" | "parameter" | "variable" | "field" | "result" | "claim" | "given" | "nonnull" | "receiver" | "argument" | "stored" | "left" | "answer" | "outside" | "value";
 
 export interface Place {
   name: string;
@@ -215,6 +215,9 @@ type BoundKind =
 interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.Node; to: number; of: number; idx: number; bound: Bound }
+/** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
+ *  something: it stores behind the end, or deletes (where the index, or the new length, stands `by`), or makes the list `shorter`. */
+interface Left { fn: number; node: ts.Node; o: number; by?: number; shorter?: true }
 /** A bounds-checked `arr[idx] = val` write to verify for intervening length/property mutations in `settle()`. */
 interface BoundedWrite { fn: number; at: ts.Node; target: ts.ElementAccessExpression; of: number; idx: number; val: number; bound: Bound }
 /** A bounds-checked `arr.length = val` truncation to verify for intervening length/property mutations in `settle()`. */
@@ -1148,6 +1151,7 @@ class Lowering {
       this.emit(["lib", this.temp(node), [where(this.out(node), made, own)]], node);
     });
     this.emitLibraryEntry();
+    this.leave();
     this.foundAbove();
     this.writing(0, () => this.refuseUnfound());
     for (const [c, cs] of this.ctorsOf) for (let d = 0; d < this.classes.length; d++) if (this.isBelow(d, c)) cs.push(...[...this.copiesOf(d)].filter((e) => !cs.includes(e)));
@@ -1378,7 +1382,8 @@ class Lowering {
       }
       if (this.checker.isArrayType(t)) {
         taken(args[0]!, (v, o) => this.emit(["elem", v, o], node));
-        if (name === "Array") this.emit(["putElem", ours, theirs(args[0]!, node)], node);
+        // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they leave no hole is taken for granted: `KEPT`)
+        if (name === "Array") { this.emit(["putElem", ours, theirs(args[0]!, node)], node); this.emit(["shrink", ours], node); }
         return;
       }
       if (this.isDefaultLibOnly(t.getSymbol())) {
@@ -1557,6 +1562,67 @@ class Lowering {
       // (The library's own things they have in any case, as code from outside has.)
       this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);
     });
+  }
+  /** Notes what may leave a hole in a list of theirs, or make it shorter. The length of such a list stays a number whatever number is stored
+   *  there: that it is another is told by what is `Left`. */
+  private leaving(i: Instr, node: ts.Node): Instr {
+    const left = (o: number, by?: number, shorter?: true): void => { this.lefts.push({ fn: this.fn, node, o, ...(by !== undefined ? { by } : {}), ...(shorter ? { shorter } : {}) }); };
+    switch (i[0]) {
+      case "setIndex": if (!i[4]) left(i[1], i[2]); return i;
+      case "defineIndex": left(i[1], i[2]); return i;
+      case "define": if (namesElement(i[2]) && i[2] !== "0") left(i[1]); return i;
+      case "delete": if (i[2] === null || namesElement(i[2])) left(i[1]); return i;
+      case "shrink": this.lefts.push({ fn: this.fn, node, o: i[1], shorter: true }); return i;
+      case "set": {
+        if (namesElement(i[2]) && i[2] !== "0") left(i[1]);
+        if (i[2] !== "length") return i;
+        const { theirs, rest } = this.byWhose(i[1], node), no = this.temp(node);
+        this.emit(["assume", no, i[3], ["typeof", "number"], false], node);
+        this.write(["set", theirs, "length", no], node);
+        left(theirs, i[3], true);
+        return ["set", rest, "length", i[3]];
+      }
+      default: return i;
+    }
+  }
+  /** The type of any list, or of any that has a first one by its type. */
+  private anyList(tuple: boolean): number { return this.internTy(tuple ? ["tuple", [0], 0] : ["arr", 0], tuple ? "[any, ...any[]]" : "any[]"); }
+  /** Those of what stands there that are lists of whoever calls the module, as their type says, and all the others. (Of something that only has
+   *  numbered things by its type nobody knows whether it is a list: it is with the others.) */
+  private byWhose(q: number, node: ts.Node): { theirs: number; rest: number } {
+    const theirs = this.temp(node), rest = this.temp(node);
+    this.emit(["assume", theirs, q, ["isa", this.anyList(false)], true], node);
+    this.emit(["assume", rest, q, ["isa", this.anyList(false)], false], node);
+    return { theirs, rest };
+  }
+  /** Asks where nothing may have been left (`Left`) whether that is what the type says of what is in the list, and leaves it there. */
+  private leave(): void {
+    for (const { fn, node, o, by, shorter } of this.lefts.splice(0)) this.writing(fn, () => {
+      const hit = this.temp(node), left = this.place(this.textOf(node), "left", node, this.goalOf(this.inThere(node)));
+      this.places[left]!.quiet = true;
+      // (a list may become shorter. A tuple has as many as its type says)
+      if (shorter) this.emit(["assume", hit, o, ["isa", this.anyList(true)], true], node);
+      // (behind the first there may be none: what is stored there leaves no hole, nor does it to have no length)
+      if (!shorter || by !== undefined) {
+        const lists = this.temp(node);
+        this.emit(["assume", lists, o, ["isa", this.anyList(false)], true], node);
+        if (by === undefined) this.emit(["copy", hit, lists], node);
+        else {
+          const some = this.temp(node);
+          this.emit(["assume", some, by, ["same", this.constant("num", "0", node)], false], node);
+          this.emit(["assume", hit, lists, ["there", some], true], node);
+        }
+      }
+      this.emit(["assume", left, this.undef(node), ["there", hit], true], node);
+      this.emit(["putElem", hit, left], node);
+    });
+  }
+  /** What the type says is in the list that something is done to there. */
+  private inThere(node: ts.Node): ts.Type {
+    let e: ts.Node = ts.isDeleteExpression(node) ? bare(node.expression) : node;
+    if (ts.isCallExpression(e)) e = bare(e.expression);
+    const list = ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? this.checker.getNonNullableType(this.typeOf(e.expression)) : undefined;
+    return (list && this.checker.getIndexTypeOfType(list, ts.IndexKind.Number)) ?? this.checker.getNonNullableType(this.checker.getUnknownType());
   }
   /** What the program has put into things of theirs of this type is with somebody of whom nothing is known. */
   private letOut(q: number, id: number): void {
@@ -2289,6 +2355,7 @@ class Lowering {
   }
   private readonly onesOf = new Map<number, number>();
   /** What the program puts somewhere under a number, or under what it has worked out. */
+  private readonly lefts: Left[] = [];
   private readonly putIn: { fn: number; node: ts.Node; o: number; k: number | string; v: number }[] = [];
   /** All that the program has made of what they have got hold of. */
   private get theirThings(): number {
@@ -2383,6 +2450,7 @@ class Lowering {
     }
     if (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") this.worked.push({ fn: this.fn, node, i });
     if (this.libraryMode && !this.entering && (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || ((i[0] === "set" || i[0] === "define") && namesElement(i[2])))) this.putIn.push({ fn: this.fn, node, o: i[1], k: i[2], v: i[3] });
+    if (this.libraryMode && !this.entering) i = this.leaving(i, node);
     // (an instance, or what its class has for them, inherits from that of all objects: see `atTop`)
     if (this.tops && i[0] === "protoOf") {
       const classes = this.temp(node), top = this.temp(node), num = this.temp(node);
@@ -8750,6 +8818,8 @@ class Lowering {
     const known = this.narrowed(e), taken = this.takenFrom(e.expression, k);
     this.parts.set(e, { object: o, index: i });
     const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, this.methodsOf(of, k, to, e), k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
+    // (a list of theirs has what its type says up to its end, and a tuple has it by its number)
+    const at = bare(e.argumentExpression), nth = this.libraryMode && k === undefined && ts.isNumericLiteral(at) && namesElement(at.text) ? at.text : undefined;
     const bound = !ts.isOptionalChain(e) && k === undefined && !known && !taken ? this.matchBound(e) : undefined;
     const itsOwn = k === undefined && !known && !taken && !bound ? this.keyOfItself(e) : undefined;
     if (k === "__proto__") this.inherited(d, o, e);
@@ -8757,8 +8827,13 @@ class Lowering {
     else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw);
     else if (taken) this.emit(["copy", d, this.libraryValue(taken, e)!], e);
     else if (bound) {
-      const idx = this.byName(e.expression, i, d, e);
-      this.emit(["index", d, o, idx, true], e);
+      const idx = this.byName(e.expression, i, d, e), { theirs, rest } = this.libraryMode ? this.byWhose(o, e) : { theirs: undefined, rest: o };
+      this.emit(["index", d, rest, idx, true], e);
+      if (theirs !== undefined) {
+        const list = this.checker.getNonNullableType(this.typeOf(e.expression)), tuple = nth !== undefined && (list.isUnion() ? list.types : [list]).every((t) => this.checker.isTupleType(t));
+        this.emit(tuple ? ["get", d, theirs, nth] : ["elem", d, theirs], e);
+        if (!tuple) this.bounded.push({ fn: this.fn, at: e, to: d, of: theirs, idx, bound });
+      }
       if (bound.arr.prop !== undefined) {
         const baseExpr = (this.nonNullUnwrap(e.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
         const basePlace = this.valueOf.get(baseExpr) ?? this.read(bound.arr.base, e);
@@ -8768,7 +8843,13 @@ class Lowering {
           this.emit(["index", d, uProp, idx], e);
         }
       }
-      this.bounded.push({ fn: this.fn, at: e, to: d, of: o, idx, bound });
+      this.bounded.push({ fn: this.fn, at: e, to: d, of: rest, idx, bound });
+    } else if (nth !== undefined) {
+      const theirs = this.temp(e), rest = this.temp(e);
+      this.emit(["assume", theirs, o, ["made", "typed"], true], e);
+      this.emit(["assume", rest, o, ["made", "typed"], false], e);
+      this.emit(raw(d, rest), e);
+      this.emit(["get", d, theirs, nth], e);
     } else this.emit(raw(d, o), e);
     if (byText) this.ofDictionary(asked, d, o, i, e);
     if (ts.isOptionalChain(e)) this.emit(["undef", asked], e);
@@ -9638,9 +9719,10 @@ class Lowering {
       const lb = this.matchLengthBound(t);
       if (lb) {
         const isArr = this.temp(t), arr = this.temp(t), other = this.temp(t), nonNum = this.temp(t), num = this.temp(t), shrunkArr = this.temp(t);
-        this.emit(["assume", isArr, o, ["arr"], true], t);
+        const { theirs, rest } = this.libraryMode ? this.byWhose(o, t) : { theirs: undefined, rest: o };
+        this.emit(["assume", isArr, rest, ["arr"], true], t);
         this.emit(["assume", arr, isArr, ["made", "outside"], false], t);
-        this.emit(["assume", other, o, ["arr"], false], t);
+        this.emit(["assume", other, rest, ["arr"], false], t);
         this.emit(["assume", other, isArr, ["made", "outside"], true], t);
         this.emit(["set", other, "length", v], t);
         this.emit(["assume", nonNum, v, ["typeof", "number"], false], t);
@@ -9657,7 +9739,13 @@ class Lowering {
             this.emit(["set", uProp, "length", num], t);
           }
         }
-        this.boundedLengths.push({ fn: this.fn, at: lb.storeAt, target: t, of: arr, val: num, bound: lb.bound });
+        if (theirs !== undefined) {
+          const shorter = this.temp(t);
+          this.emit(["set", theirs, "length", nonNum], t);
+          this.emit(["assume", shorter, theirs, ["there", num], true], t);
+          this.emit(["shrink", shorter], t);
+        }
+        for (const of of theirs === undefined ? [arr] : [arr, theirs]) this.boundedLengths.push({ fn: this.fn, at: lb.storeAt, target: t, of, val: num, bound: lb.bound });
         return;
       }
     }

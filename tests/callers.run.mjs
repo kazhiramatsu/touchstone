@@ -134,7 +134,7 @@ function use(v, t, depth = 0) {
   switch (s[0]) {
     case "union": for (const u of s[1]) if (!amiss(v, u)) { use(v, u, depth + 1); return; } return;
     case "inter": for (const u of s[1]) use(v, u, depth + 1); return;
-    case "arr": if (Array.isArray(v)) { v.slice(0, 3).forEach((x) => use(x, s[1], depth + 1)); if (chance(0.2)) attempt(() => v.push(value(s[1]))); } return;
+    case "arr": if (Array.isArray(v)) { v.slice(0, 3).forEach((x) => use(x, s[1], depth + 1)); if (chance(0.2)) attempt(() => v.push(value(s[1]))); if (chance(0.2)) attempt(() => v.pop()); } return;
     case "tuple": if (Array.isArray(v)) v.slice(0, s[1].length).forEach((x, i) => use(x, s[1][i], depth + 1)); return;
     case "lib":
       if (s[1] === "Promise" && v instanceof Promise) v.then((x) => use(x, s[2][0], depth + 1), () => { });
