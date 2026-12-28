@@ -2368,7 +2368,6 @@
  "the lines between two tags stay as they are written": "joined/elements_as_calls/entry.tsx",
  "the members of an enum do not come through its test": "rules/casts_to_enums_tested.ts",
  "the memory is enough": "the memory that it takes",
- "the methods and accessors of a class itself are names of a copy": "rules/getters_with_setters.ts",
  "the methods of a collection are the library's whatever it has been given": "rules/methods_put_on_a_collection.ts",
  "the methods of an object have no `super`": "rules/super_in_an_object.ts",
  "the modules do what their one text does": "touchstone check --observe commands/where_it_is/entry.ts",
