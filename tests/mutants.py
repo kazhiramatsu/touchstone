@@ -2110,7 +2110,7 @@ MUTANTS = [
     ('the greatest of several is a length as the least is', L, 'this.libraryPath(bare(init.expression)) === "Math.min" && !init.arguments', '!init.arguments'),
     ('what one branch keeps the other keeps not', L, 'st.holding = new Set([...a.holding, ...b.holding]);', 'st.holding = new Set();'),
     ('what `&&=` gives is there', L, 'ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind === K.EqualsToken && !this.isMethod(it.of, k));', 'ts.isBinaryExpression(g) && g.left === of && !this.isMethod(it.of, k));'),
-    ('what `&&=` stores is there', L, 'ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;\n      if (e && ts.isPropertyAccessExpression(e.left)', 'ts.isBinaryExpression(s.expression) ? s.expression : undefined;\n      if (e && ts.isPropertyAccessExpression(e.left)'),
+    ('what `&&=` stores is there', L, 'e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e && bare(e.left);', 'e = by && ts.isBinaryExpression(by) ? by : undefined, to = e && bare(e.left);'),
     ('of a method that is written twice the farther one runs', L, 'mine.flatMap((c) => this.upFrom(c)).reverse().map((c) => this.decls[c])', 'mine.flatMap((c) => this.upFrom(c)).map((c) => this.decls[c])'),
     ('what takes a parameter apart is not looked at', L, 'for (const e of [p.initializer, ts.isIdentifier(p.name) ? undefined : p.name]) if (e && !this.harmless(e, stands(null))) whole = false;', 'for (const e of [p.initializer]) if (e && !this.harmless(e, stands(null))) whole = false;'),
     ('what is done with a thing on its way to the class above is not looked at', L, '(base.whole && handed !== undefined)', 'base.whole'),
@@ -2977,6 +2977,9 @@ MUTANTS = [
     ('a member that may be missing makes a type one of no function', L, '(p.flags & ts.SymbolFlags.Optional) !== 0 || functionMembers.has(p.name)', 'functionMembers.has(p.name)'),
     ('a type parameter is asked for its name without what it extends', L, 'return may(this.checker.getBaseConstraintOfType(t) ?? t);', 'return may(t);'),
     ("decorators as they were are taken for today's", L, 'if (isDecorated(n) && this.program.getCompilerOptions().experimentalDecorators) this.emit(', 'if (false) this.emit('),
+    ('what stands around the target of an assignment hides what a class is given', L, 'e.operatorToken.kind === K.EqualsToken ? bare(e.left) : undefined;\n', 'e.operatorToken.kind === K.EqualsToken ? e.left : undefined;\n'),
+    ('what stands around the target of an assignment hides what an instance is given', L, 'e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e && bare(e.left);', 'e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e?.left;'),
+    ('an assignment in parentheses gives an instance nothing', L, 'const by = ts.isExpressionStatement(s) ? bare(s.expression) : undefined, e = by', 'const by = ts.isExpressionStatement(s) ? s.expression : undefined, e = by'),
 ]
 
 

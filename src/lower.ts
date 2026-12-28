@@ -10615,8 +10615,9 @@ class Lowering {
     const run = (s: ts.Statement): boolean => {
       if (ts.isBlock(s)) return s.statements.every(run);
       const e = ts.isExpressionStatement(s) ? bare(s.expression) : undefined;
-      if (e && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && asked(e.left) && itself(bare(e.left.expression), true) && e.left.expression.kind !== K.SuperKeyword) {
-        const k = nameIn(e.left);
+      const to = e && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken ? bare(e.left) : undefined;
+      if (e && ts.isBinaryExpression(e) && to && asked(to) && itself(bare(to.expression), true) && to.expression.kind !== K.SuperKeyword) {
+        const k = nameIn(to);
         // (an accessor that it inherits would take the value, unless the class has a field there)
         return k !== undefined && (there.has(k) || !this.looseAccessors.has(k)) && store(k, e.right);
       }
@@ -10713,8 +10714,8 @@ class Lowering {
         st.whole = a.whole && b.whole;
         return;
       }
-      const e = ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression) && s.expression.operatorToken.kind === K.EqualsToken ? s.expression : undefined;
-      if (e && ts.isPropertyAccessExpression(e.left) && e.left.expression.kind === K.ThisKeyword) store(st, this.nameOf(e.left.name), e.right, false);
+      const by = ts.isExpressionStatement(s) ? bare(s.expression) : undefined, e = by && ts.isBinaryExpression(by) && by.operatorToken.kind === K.EqualsToken ? by : undefined, to = e && bare(e.left);
+      if (e && to && ts.isPropertyAccessExpression(to) && to.expression.kind === K.ThisKeyword) store(st, this.nameOf(to.name), e.right, false);
       else st.whole = this.harmless(s, stands(st)) && !leavesInside(s);
     };
     for (const s of ss.slice(first + 1)) walk(s, it);
