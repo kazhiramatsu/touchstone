@@ -383,14 +383,21 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     return undefined;
   }
   /** The module of the program that the name stands for (`import * as ns`). */
-  const spaceOf = (n: ts.Node): ts.SourceFile | undefined => {
-    const s = ts.isIdentifier(n) ? meant(n) : checker.getSymbolAtLocation(n), d = s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s).valueDeclaration : undefined;
+  const spaceOf = (n: ts.Node): ts.SourceFile | undefined => moduleAt(ts.isIdentifier(n) ? meant(n) : checker.getSymbolAtLocation(n));
+  const moduleAt = (s: ts.Symbol | undefined): ts.SourceFile | undefined => {
+    const d = s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s).valueDeclaration : undefined;
     return d && ts.isSourceFile(d) && files.includes(d) ? d : undefined;
+  };
+  /** And that a path of names stands for: `ns.inner`, where the module of `ns` says `export * as inner from "./m"`. */
+  const spaceAt = (n: ts.Node): ts.SourceFile | undefined => {
+    if (ts.isIdentifier(n)) return spaceOf(n);
+    const [end, part, from] = ts.isPropertyAccessExpression(n) || ts.isQualifiedName(n) ? partOf(n) : [];
+    return end && part && from && moduleAt(member(from, part.text));
   };
   /** `ns.x`, as a value or a type, or `import("./m").x`: the node that stands for it, the x, and the module. */
   const partOf = (n: ts.Node): [end: ts.Node, part: ts.Identifier, from: ts.SourceFile] | [] => {
-    const [space, part] = ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) ? [n.expression, n.name] : ts.isQualifiedName(n) && ts.isIdentifier(n.left) ? [n.left, n.right] : [];
-    if (space && part && ts.isIdentifier(part)) { const m = spaceOf(space); return m ? [n, part, m] : []; }
+    const [space, part] = ts.isPropertyAccessExpression(n) ? [n.expression, n.name] : ts.isQualifiedName(n) ? [n.left, n.right] : [];
+    if (space && part && ts.isIdentifier(part)) { const m = spaceAt(space); return m ? [n, part, m] : []; }
     const m = ts.isImportTypeNode(n) && !n.isTypeOf && n.qualifier && ts.isLiteralTypeNode(n.argument) ? local(n.argument.literal as ts.Expression) : undefined;
     if (!m) return [];
     let first = (n as ts.ImportTypeNode).qualifier!;
@@ -430,13 +437,17 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     const asked = (f: ts.SignatureDeclaration): boolean => f.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this") || (ts.forEachChild(f, look) ?? false);
     return !f || !(ts.isClassDeclaration(f) || ts.isArrowFunction(f) || (ts.isFunctionLike(f) && !asked(f)));
   };
+  /** The names of modules in such a path. */
+  const along = (n: ts.Expression): ts.Symbol[] => {
+    const [, part, from] = ts.isPropertyAccessExpression(n) ? partOf(n) : [], s = from && part ? member(from, part.text) : checker.getSymbolAtLocation(n);
+    return [...(s ? [s] : []), ...(ts.isPropertyAccessExpression(n) ? along(n.expression) : [])];
+  };
   /** What stands for `ns.x` where it is replaced, if another name can. */
   const partly = (n: ts.Node): [end: ts.Node, x: ts.Symbol] | [] => {
     const [end, part, from] = partOf(n), x = from && part && member(from, part.text);
     if (!end || !x) return [];
     if (ts.isPropertyAccessExpression(n)) {
-      const space = checker.getSymbolAtLocation(n.expression);
-      if (isWritten(n) || ts.isDeleteExpression(n.parent) || asksThis(n, ended(x)) || (!isOfType(n) && ((space && typeOnly(space)) || typeOnly(x)))) return [];
+      if (isWritten(n) || ts.isDeleteExpression(n.parent) || asksThis(n, ended(x)) || (!isOfType(n) && [x, ...along(n.expression)].some(typeOnly))) return [];
     }
     return [end, x];
   };
@@ -633,7 +644,9 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     const look = (n: ts.Node): boolean => {
       if (ts.isImportDeclaration(n)) return false;
       if (ts.isIdentifier(n) && refers(n) && is.has(meant(n)!)) {
-        const [, x] = partly(n.parent);
+        let whole = n.parent;
+        while (spaceAt(whole)) whole = whole.parent;
+        const [, x] = partly(whole);
         if (!x || !called(x)) return !(typeOnly(meant(n)!) && !isOfType(n));
       }
       return ts.forEachChild(n, look) ?? false;

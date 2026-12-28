@@ -573,6 +573,9 @@ reads one text.
   number behind them. Nothing is printed anew, for the types and casts are what is asked, and what Node makes of the
   lines is compared. Where a name may mean another thing than in its module, an inner one, an enum's member or a global, it
   is another name as well.
+- **`ns.x` is the x of that module**, and so is what stands at the end of a path of modules (`api.tools.money.Money`, where `api` hands on
+  `export * as tools`; `spaceAt`, 2026-12-28). Every name on the way has to be there as a value: one that is imported or handed on for its
+  types alone gives nothing as the program runs, and has no rule.
 - **A type that TypeScript does not find is refused** (`refuseUnfound`, 2026-12-27). To TypeScript it is `any`, so nothing was asked where it
   stands. That was no matter of programs with errors alone: where a module has an enum with `import type` and names a member of it in a
   type (`type Few = Kind.A | Kind.B`), the one text called it by a name that nothing declares, and what stood at a `Few` was wrongly

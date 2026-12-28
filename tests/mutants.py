@@ -2518,7 +2518,7 @@ MUTANTS = [
     ('a namespace that is assigned is a value of that time', U, '(ts.isClassDeclaration(d) || ts.isModuleDeclaration(d) || ', '(ts.isClassDeclaration(d) || '),
     ('a namespace that adds to a class further down has done so', U, 'const before = (d: ts.Declaration): boolean => (g === f ? d.end <= s.pos : ', 'const before = (d: ts.Declaration): boolean => (g === f ? true : '),
     ('a name that is lost with its import is a fault of touchstone', U, '&& ![...otherwise.keys()].some(', '&& ![].some('),
-    ('a namespace in `{ m }` is not looked for', U, 'const s = ts.isIdentifier(n) ? meant(n) : checker.getSymbolAtLocation(n), d', 'const s = checker.getSymbolAtLocation(n), d'),
+    ('a namespace in `{ m }` is not looked for', U, 'moduleAt(ts.isIdentifier(n) ? meant(n) : checker.getSymbolAtLocation(n));', 'moduleAt(checker.getSymbolAtLocation(n));'),
     ('what is required names what it is required as', U, 'if (!local(fromOf(s))) for (const n of declared(s))', 'for (const n of declared(s))'),
     ('what another module exports under a name of its own nobody gets', U, '{ if (plain.has(space)) hands(space); continue; }', 'continue;'),
     ('what goes around in circles is handed out again and again', U, '    if (handed.has(f)) return;\n', ''),
@@ -2654,6 +2654,12 @@ MUTANTS = [
     ("the certificate finds nothing under the other names of a caller's thing", P, '((a[0] === "obj" || a[0] === "inst" || a[0] === "typed") && !ix.apart', '((a[0] === "obj" || a[0] === "inst") && !ix.apart'),
     ('what stands under all names but some is a miss under Node', O, '.some((ks) => !ks.has(k)) ? [OTHER] : []', '.some((ks) => ks.has(k)) ? [OTHER] : []'),
     ('the names that a store leaves out are not spelled as the kernel does', L, 'i[4] ?? false, i[5].map(spell)]', 'i[4] ?? false, i[5]]'),
+    ('a module is reached by its name alone, and by no path', U, '    return end && part && from && moduleAt(member(from, part.text));', '    return undefined;'),
+    ('a function at the end of a path of modules is not asked for its `this`', U, '    let c = n;\n', '    let c = n;\n    if (ts.isPropertyAccessExpression(n) && !ts.isIdentifier(n.expression)) return false;\n'),
+    ('a part of a path that is there for its types alone is there as a value', U, '[x, ...along(n.expression)].some(typeOnly)', '[x, ...along(n.expression).slice(-1)].some(typeOnly)'),
+    ('a path of modules begins with the types of its name alone and is a value', U, '[x, ...along(n.expression)].some(typeOnly)', '[x, ...along(n.expression).slice(0, 1)].some(typeOnly)'),
+    ('a path of modules is another use of the module than `ns.x`', U, '        while (spaceAt(whole)) whole = whole.parent;\n', ''),
+    ('a path that ends at a module is no value', U, '        if (!x || !called(x)) return !(typeOnly', '        if (whole === n.parent && (!x || !called(x))) return !(typeOnly'),
 ]
 
 
