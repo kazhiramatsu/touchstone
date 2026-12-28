@@ -825,7 +825,10 @@ class Prover {
               return least.every(([r]) => r!.at.join("\u0000") === at.join("\u0000")) ? [{ at, values: [...new Set(least.flatMap(([r]) => r!.values))] }, ...least[0]!.slice(1)] : least[0]!;
             }
             case "inter": return t[1].filter((u) => bad(a, u)).map((u) => reasons(a, u, deep - 1)).find((r) => r === true || r.length) ?? [];
-            case "arr": return a[0] !== "arr" || under(null, [...all(elemsOf(v)), ...numbers()], t[1]);
+            case "arr": {
+              const of = a[0] === "typed" ? this.t.tyOf(a[1]) : undefined, its = of?.[0] === "arr" ? inhabitAVals(of[1]) : [];
+              return a[0] !== "arr" && !its.length || under(null, [...its, ...all([...elemsOf(v), ...numberedOf(v)]), ...numbers()], t[1]);
+            }
             case "tuple": {
               if (a[0] !== "arr") return true;
               const more = fieldsOf(v).filter(([k]) => isIndex(k) && Number(k) >= t[1].length);

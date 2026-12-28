@@ -115,7 +115,7 @@ MUTANTS = [
     ("the other side of an equality is the same", L, "const l = this.tag(c.left, c.right, same === truth); return l.size > 0 ? l : this.tag(c.right, c.left, same === truth);", "const l = this.tag(c.left, c.right, true); return l.size > 0 ? l : this.tag(c.right, c.left, true);"),
     ("every comparison is one for equality", L, "    if (strictly) { const l = this.tag(", "    if (strictly || op === K.EqualsEqualsToken || op === K.PlusToken) { const l = this.tag("),
     ("any operator in front of a test denies it", L, "if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(", "if (ts.isPrefixUnaryExpression(c)) return this.facts("),
-    ("whatever is called `isArray` is the library's", L, 'called.name.text === "isArray" && this.libraryName(called.expression) === "Array")', 'called.name.text === "isArray")'),
+    ("whatever is called `isArray` is the library's", L, 'if (called && this.libraryPath(called) === "Array.isArray") {', 'if (called && /(^|\\.)isArray$/.test(called.getText())) {'),
     ("what a case assigns is not seen by its own switch", L, "this.under(facts, [s.expression, ...cases.map((x) => x.expression)],", "this.under(facts, [s.expression],"),
     ("a class that extends itself is like any other", L, "        if (this.isBelow(p, id)) {", "        if (false) {"),
     ('a class below sees a method that is called `constructor`', T, '.filter(([k]) => k !== "constructor" || q === c)', ''),
@@ -3330,6 +3330,17 @@ MUTANTS = [
     ('under which name of an index signature it stands is not said', P, 'k !== null && /^[^\\ue001]/.test(k) ? k : null', 'null'),
     ('what is `undefined` where it may be missing speaks against the object', P, 'if (!(opt && b[0] === "undef") && bad(b, u))', 'if (bad(b, u))'),
     ('`premises` does not say what in a value is wrong', Q, '...against(l, proof, h.id, t.ty), ', ''),
+    ('what a caller hands over as `unknown` is no array of theirs', L, 'if (i[0] === "assume" && i[3] === LIST && i[4] && this.libraryMode && !this.strangers) { this.asList(i[1], i[2], node); return; }\n', ''),
+    ('the arrays of code that nobody knows are like those of callers', L, 'i[3] === LIST && i[4] && this.libraryMode && !this.strangers)', 'i[3] === LIST && i[4] && this.libraryMode)'),
+    ('a list that is known by its type is one of anything', L, 'const strange = test(test(s, ["made", "outside"], true), ["made", "typed"], false);', 'const strange = test(s, ["made", "outside"], true);'),
+    ('a list that is known by its type is not found by `Array.isArray`', L, 'for (const own of [test(s, ["made", "outside"], false), test(s, ["made", "typed"], true)]) test(own, ["arr"], true, d);', 'test(test(s, ["made", "outside"], false), ["arr"], true, d);'),
+    ('a list that the module has made is not found by `Array.isArray`', L, 'for (const own of [test(s, ["made", "outside"], false), test(s, ["made", "typed"], true)]) test(own, ["arr"], true, d);', 'test(test(s, ["made", "typed"], true), ["arr"], true, d);'),
+    ('callers get at nothing in an array that they handed over as `unknown`', L, 'this.contract(this.lowerType(this.checker.getTypePredicateOfSignature(this.checker.getTypeOfSymbol(is).getCallSignatures()[0]!)!.type!))', 'this.anyList(false)'),
+    ('a union says what each thing of it is', L, ' || (t.isUnion() && t.types.some((u) => saysNothing(c, u)))', ''),
+    ('a type parameter says what it is', L, '\n  || ((t.flags & ts.TypeFlags.Instantiable) !== 0 && saysNothing(c, c.getBaseConstraintOfType(t) ?? c.getUnknownType()));', ';'),
+    ('`{}` says what it is', L, ' || ((t.flags & ts.TypeFlags.Object) !== 0 && c.getPropertiesOfType(t).length + c.getIndexInfosOfType(t).length === 0)', ''),
+    ('what is put into an array that is known by its type does not speak against it', P, '[...its, ...all([...elemsOf(v), ...numberedOf(v)]), ...numbers()]', '[...its, ...(its.length ? [] : all(elemsOf(v))), ...numbers()]'),
+    ('what an array of another type may hold does not speak against it', P, 'of?.[0] === "arr" ? inhabitAVals(of[1]) : []', '[] as AVal[]'),
 ]
 
 

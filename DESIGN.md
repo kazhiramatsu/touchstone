@@ -1859,6 +1859,12 @@ methods run, which nobody else may be able to call. As everywhere, a class that 
 `Symbol.hasInstance`, tell nothing. They keep to the class: an object with `Circle.prototype` above it that no constructor has made is
 for the types a Circle that lacks its fields, and whoever hands that over breaks the promise.
 
+**`Array.isArray` of what has no type** (2026-12-29, `asList`). What a caller hands over as `unknown`, `any` or a type parameter is something from outside, and
+stayed that after `Array.isArray(x)`: `x.map(…)` "has to be any[]". `deepClone`, `flatten`, `isEqual` and all that goes through values of which it knows nothing
+were open for it. It is one of their arrays from there on, with anything in it, so what is promised of these holds of it: nothing stands in place of a method. What
+comes as something known by its type, or was made by the module, stays that. It is one object by two names in the certificate, and `===` may hold of the two. This is not
+done where the program has code that nobody knows, for that has promised nothing.
+
 **How far a verdict goes with strangers.** All that crosses to them has to be asked for, or they hand on a thing that is not of its type and
 nobody has said so. Where one of these goals is open that may happen, and the report says so: what is proved holds until something
 open has given them what its type does not allow. (And under an index signature they do not

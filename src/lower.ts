@@ -540,6 +540,11 @@ function exportedFrom(d: ts.Node): ts.ModuleDeclaration | undefined {
 }
 /** Does it stand in an object literal under the name by which a proxy asks what is read of it? */
 const isTrap = (d: ts.Node): boolean => { const by = ts.isMethodDeclaration(d) ? d : ts.isPropertyAssignment(d.parent) && d.parent.initializer === d ? d.parent : undefined; return by !== undefined && ts.isObjectLiteralExpression(by.parent) && ts.isIdentifier(by.name) && by.name.text === "get"; };
+/** Does the type say nothing of what it is? */
+const saysNothing = (c: ts.TypeChecker, t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0 || ((t.flags & ts.TypeFlags.Object) !== 0 && c.getPropertiesOfType(t).length + c.getIndexInfosOfType(t).length === 0) || (t.isUnion() && t.types.some((u) => saysNothing(c, u)))
+  || ((t.flags & ts.TypeFlags.Instantiable) !== 0 && saysNothing(c, c.getBaseConstraintOfType(t) ?? c.getUnknownType()));
+/** `["arr"]` where the program itself has asked `Array.isArray` of something whose type does not say what it is (`asList`). */
+const LIST: Test = ["arr"];
 /** Does the code make an instance itself, and not only a function in it? */
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is it the pattern on the left of an assignment? */
@@ -2652,6 +2657,17 @@ class Lowering {
     this.emit(["copy", all.from, other], node);
     for (const q of [all.as, all.own]) test(q, ["there", other], true, d);
   }
+  /** What stands at `s` is an array. What callers handed over as `unknown` or `any` is one of theirs from here on, with anything in it. (Not where there is
+   *  code that nobody knows: nothing says of that what its arrays are.) */
+  private asList(d: number, s: number, node: ts.Node): void {
+    const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.write(["assume", to, of, t, truth], node); return to; };
+    // (`outside` is what is known by its type as well)
+    const strange = test(test(s, ["made", "outside"], true), ["made", "typed"], false);
+    for (const own of [test(s, ["made", "outside"], false), test(s, ["made", "typed"], true)]) test(own, ["arr"], true, d);
+    const list = this.temp(node), it = this.checker.resolveName("Array", undefined, ts.SymbolFlags.Value, false)!, is = this.checker.getTypeOfSymbol(it).getProperty("isArray")!;
+    this.write(["typed", list, this.contract(this.lowerType(this.checker.getTypePredicateOfSignature(this.checker.getTypeOfSymbol(is).getCallSignatures()[0]!)!.type!))], node);
+    test(list, ["there", test(strange, ["arr"], true)], true, d);
+  }
   /** Is it being written what those do that call the module? */
   private entering = false;
   private emit(i: Instr, node: ts.Node): void {
@@ -2737,6 +2753,7 @@ class Lowering {
       const c = this.classOfPlace.get(i[3][1]);
       if (c) { this.asOneOf(i[1], i[2], i[3][1], c, node); return; }
     }
+    if (i[0] === "assume" && i[3] === LIST && i[4] && this.libraryMode && !this.strangers) { this.asList(i[1], i[2], node); return; }
     if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {
       const q = this.guarded(i[2], node);
       if (q !== i[2]) {
@@ -4988,7 +5005,7 @@ class Lowering {
     };
     if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(c.operand, !truth);
     const called = ts.isCallExpression(c) && c.arguments.length === 1 ? bare(c.expression) : undefined;
-    if (called && ts.isPropertyAccessExpression(called) && called.name.text === "isArray" && this.libraryName(called.expression) === "Array") return one((c as ts.CallExpression).arguments[0]!, ["arr"], truth);
+    if (called && this.libraryPath(called) === "Array.isArray") { const it = (c as ts.CallExpression).arguments[0]!; return one(it, saysNothing(this.checker, this.typeOf(it)) ? LIST : ["arr"], truth); }
     // (`k in x`, where a trap answers, is below)
     const by = truth && !this.askedIn.has(c) ? this.askedFor(c) : undefined;
     if (by) {

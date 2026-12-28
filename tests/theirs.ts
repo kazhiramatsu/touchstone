@@ -159,11 +159,18 @@ class Module {
   }
   /** Asks whether the list has a first one. (That may be nothing where something open gave them that, and they have handed it on.) */
   private there(list: string): string { return `{ const q${this.sites}: {} = ${list}[0] as any; /*${this.sites++} ${list}*/ }`; }
+  /** Asks whether it is an array, and then for what is in there. (It only looks: they may have handed it over as something else as well.) */
+  private asList(y: string): string {
+    const z = `z${this.names++}`, does = this.r.pick<() => string>([() => this.site(`${y}[0]`, ["number"]), () => `const q${this.sites}: number = ${y}.length as any; /*${this.sites++}*/`, () => this.site(`${y}.map((e) => e)[0]`, ["string"]),
+      () => this.site("1", ["number"]), () => `for (const ${z} of ${y}) { ${this.site(z, ["A"])} }`, () => `${y}.forEach((${z}) => { ${this.site(z, ["number"])} });`])();
+    return `if (Array.isArray(${y})) { ${does} }`;
+  }
   private statements(depth: number): string {
     const r = this.r, one = (): string => {
       const all = this.all(), [e, t] = r.pick<[string, Ty]>(all.length ? all : [["1", ["number"]]]);
       if (r.below(2)) return this.site(...r.pick(all.filter(([, u]) => u[0] === "A" || u[0] === "number" || u[0] === "string" || u[0] === "opt").concat([["1", ["number"]]])));
       if (t[0] === "same" && depth < 4) return `${this.same(e, this.type(2), depth)};`;
+      if (depth < 4 && r.below(t[0] === "unknown" ? 2 : 12) === 0) return `{ const y: unknown = ${e}; ${this.asList("y")} }`;
       // (it may be what the library has given them as something else)
       if ((t[0] === "A" || t[0] === "unknown") && depth < 4 && r.below(2)) {
         const [c, does] = r.pick<() => [string, string]>([() => ["A1", `const q${this.sites}: 1 = y.two as any; /*${this.sites++}*/`], () => ["A1", `y.grow(${this.give(["number"], depth + 1)}, ${this.give(["A"], depth + 1)});`],
@@ -217,7 +224,12 @@ class Module {
   }
   /** One more thing that the module has, or exports. */
   more(): void {
-    const r = this.r, what = r.below(7), name = `v${this.names++}`;
+    const r = this.r, what = r.below(8), name = `v${this.names++}`;
+    if (what === 7) {
+      this.lines.push(`export function e${name}(x: unknown): number { ${this.asList("x")} ${this.asList("x")} return 1; }`);
+      this.exported.push([`e${name}`, "a value", ["fn", [["unknown"]], undefined, ["number"]]]);
+      return;
+    }
     // (a list that both of them have: they may have made it shorter when the library reads it)
     if (what === 6) {
       const t = this.type(1), f = this.fn(1), list = `e${name}`;
@@ -273,7 +285,7 @@ class Importer {
       case "set": return new Set(depth > 5 ? [] : [of(t[1])]);
       case "one": return of(r.pick([t[1], t[2]]));
       case "inst": return new this.has[`C${t[1]}`]!(...this.classes[t[1]]!.given.map(of));
-      case "unknown": { const all = [...this.pool.values()].flat(); return all.length ? r.pick(all) : 1; }
+      case "unknown": { const all = [...this.pool.values()].flat(); return r.below(3) === 0 ? of(["arr", ["opt", ["number"]]]) : all.length ? r.pick(all) : 1; }
       case "over": { const [a, b] = [of(t[1]), of(t[2])] as [(...given: unknown[]) => unknown, (...given: unknown[]) => unknown]; return (...given: unknown[]): unknown => (typeof given[0] === "number" ? a : b)(...given); }
       case "same": return (x: unknown, f: (y: unknown) => number): unknown => { if (r.below(2)) f(x); return x; };
       case "fn": return (...given: unknown[]): unknown => { t[1].forEach((p, i) => this.use(p, given[i], depth + 1)); for (const x of t[2] ? given.slice(t[1].length) : []) this.use(t[2]!, x, depth + 1); if (r.below(8) === 0) throw 1; return of(t[3]); };
@@ -338,7 +350,7 @@ class Importer {
 }
 
 /** So many places are proved, of so many, among those that get nothing but what they ask for in any run here. */
-const PROVED = [161, 190];
+const PROVED = [151, 189];
 /** What is wrong with any of so many random modules. What cannot be told of one that this file always makes (`from` 1) is wrong too; of others
  *  it is said, and is wrong where it is said of more than one in twenty: something of the library's comes back from outside in them and is
  *  stored into, which is no rule's. */
@@ -360,7 +372,7 @@ export function wrongTheirs(from = 1, many = 40, things = 6, untold: string[] = 
       const is = (q: number, x: unknown, list?: unknown[]): void => {
         reached.add(q);
         const t = asks.get(q)!;
-        if (!(t === "{}" ? list!.length > 0 : t === "1" ? x === 1 : t === "\"s\"" ? x === "s" : (x === undefined && t !== "A1") || (x as object | undefined)?.constructor?.name === "A1")) got.set(q, x);
+        if (!(t === "{}" ? list!.length > 0 : t === "1" ? x === 1 : t === "number" ? typeof x === "number" : t === "\"s\"" ? x === "s" : (x === undefined && t !== "A1") || (x as object | undefined)?.constructor?.name === "A1")) got.set(q, x);
       };
       try {
         new Function("exports", "c", "is", js)(has, () => { if (++steps > 2000) throw new Error("enough"); return r.below(2) === 0; }, is);
