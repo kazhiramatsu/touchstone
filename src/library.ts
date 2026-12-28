@@ -870,6 +870,12 @@ const dir: LibraryCall = (o, [v, how], d) => {
 export const NUMBERS = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array", "Float64Array"];
 /** What such an array is filled with: what can be iterated gives, or what is there under the indices. It becomes a number. */
 export function numbers(o: Out, from: number): number { const x = elements(o, from); o.emit(["coerce", x]); return x; }
+/** What the function says of each of what is iterated, and a new array of those of which it has said the same. */
+function grouped(o: Out, from: number, f: number): { key: number; list: number } {
+  const x = iterate(o, from), key = o.temp();
+  o.emit(["call", key, f, undef(o), [x, prim(o, "num")]]);
+  return { key, list: listOf(o, x) };
+}
 /** What `Array.from` takes: what iterating gives, and of what cannot be iterated the elements under their indices, as many
  *  as its `length` says, which need not be there. (Whatever has an iterator may give none by its name, as an accessor without a
  *  getter does, and then it is taken by its indices. An array and a string have one, and the same is under their indices.) */
@@ -1341,6 +1347,23 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     const x = iterate(o, from);
     o.emit(["obj", d]);
     o.emit(["setIndex", d, read(o, x, "0"), read(o, x, "1")]);
+    return true;
+  },
+  // (nobody above has anything under a name there: what is asked for is a list of what was handed over, or nothing)
+  "Object.groupBy": (o, [from, f], d) => {
+    if (from === undefined || f === undefined) return false;
+    const { key, list } = grouped(o, from, f);
+    o.emit(["obj", d, o.shape([BARE])]);
+    o.relink(d, undefined);
+    o.emit(["setIndex", d, key, list]);
+    return true;
+  },
+  "Map.groupBy": (o, [from, f], d) => {
+    if (from === undefined || f === undefined) return false;
+    const { key, list } = grouped(o, from, f);
+    o.emit(["new", d, o.classOf("Map"), []]);
+    o.emit(["set", d, KEYS, key]);
+    o.emit(["set", d, VALUES, list]);
     return true;
   },
   "Object.create": (o, [from, all], d, said) => {
@@ -2625,7 +2648,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ...ERRORS.slice(1).map((k): [string, LibraryClass] => [k, { above: "Error", outside: true, born: [...OF_EVERY_ERROR, ...(k === "AggregateError" ? ["errors"] : k === "SuppressedError" ? ["error", "suppressed"] : [])], texts: ["name", "message"], methods: [],
     ...(k === "AggregateError" && { ctor: [3, (o: Out, self: number, [errors, message, options]: number[]) => { failed(o, self, message!, options!); has(o, self, "errors", listOf(o, iterate(o, errors!))); }] }),
     ...(k === "SuppressedError" && { ctor: [3, (o: Out, self: number, [error, suppressed, message]: number[]) => { failed(o, self, message!, undef(o)); has(o, self, "error", error!); has(o, self, "suppressed", suppressed!); }] }) }]),
-  ["Map", { tagged: true, outside: true, getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], takesOut("undef")], [["forEach"], visits(KEYS)],
+  ["Map", { tagged: true, outside: true, statics: ["groupBy"], getters: sized, ctor: keeps("set", entry), methods: [...mapped, [["clear"], takesOut("undef")], [["forEach"], visits(KEYS)],
     [["keys"], each((o, self) => slot(o, self, KEYS))], [["values"], each((o, self) => slot(o, self, VALUES))],
     [["entries", ITERATOR], each((o, self) => pair(o, slot(o, self, KEYS), slot(o, self, VALUES)))]] }],
   ["Set", { tagged: true, outside: true, getters: sized, ctor: keeps("add", (_o, x) => [x]), methods: [...held, [["clear"], nothing], [["forEach"], visits(VALUES)],

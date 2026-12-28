@@ -369,7 +369,7 @@ MUTANTS = [
     ('Node asks nothing of an object that it prints', B, 'asked = PRINTED.filter((k) => o.accessors.has(k)),', 'asked: string[] = [],'),
     ("`super.m?.()` is never undefined", L, '        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);\n        return d;\n      }\n      let o', "        return d;\n      }\n      let o"),
     ("a class is shown by its own name alone", B, "const each = copied(o, all, up), c = ", "const each = copied(o, all), c = "),
-    ('the size of a Map is a field of its own', B, '["Map", { tagged: true, outside: true, getters: sized, ctor:', '["Map", { tagged: true, outside: true, fields: [0, (o, self) => o.emit(["set", self, "size", prim(o, "num")])], ctor:'),
+    ('the size of a Map is a field of its own', B, '["Map", { tagged: true, outside: true, statics: ["groupBy"], getters: sized, ctor:', '["Map", { tagged: true, outside: true, statics: ["groupBy"], fields: [0, (o, self) => o.emit(["set", self, "size", prim(o, "num")])], ctor:'),
     ("the field is asked for what an accessor gets", L, " && !(k !== undefined && this.accessors.has(k)) ? field", " ? field"),
     ("what an accessor of a literal gives is asked for nothing", L, " : placed ? this.goalOf(placed) : this.givenAbove(n)", " : this.givenAbove(n)"),
     ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
@@ -3170,6 +3170,11 @@ MUTANTS = [
     ("a getter that the library reads is called where the library's method is", G, '|| libraryName(i, node) !== undefined) return "library";', ') return "library";'),
     ('nobody knows which method of the library reads a getter', G, '.findLast((s) => s !== undefined) ?? libraryName(e.instr(way[0]!), node);', '.findLast((s) => s !== undefined);'),
     ('a getter under a symbol is read by a method of the library', G, '(ts.isPropertyAccessExpression(of) ? SYMBOLS.get(of.name.text) : (of as ts.Identifier | ts.StringLiteral).text) === k', '(of as ts.Identifier | ts.StringLiteral).text === k'),
+    ('a group has nothing in it', B, '  return { key, list: listOf(o, x) };', '  return { key, list: made(o) };'),
+    ('the function that groups gets no number', B, 'o.emit(["call", key, f, undef(o), [x, prim(o, "num")]]);\n  return { key, list', 'o.emit(["call", key, f, undef(o), [x]]);\n  return { key, list'),
+    ('the groups stand under no name', B, '    o.emit(["setIndex", d, key, list]);\n', ''),
+    ('a map of groups has no keys', B, '    o.emit(["new", d, o.classOf("Map"), []]);\n    o.emit(["set", d, KEYS, key]);\n', '    o.emit(["new", d, o.classOf("Map"), []]);\n'),
+    ('a map of groups has no groups', B, '    o.emit(["set", d, VALUES, list]);\n    return true;\n', '    return true;\n'),
 ]
 
 
