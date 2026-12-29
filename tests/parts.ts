@@ -410,6 +410,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random programs do in another order"() { return wrongNarrowed("order"); },
   "what random objects have two steps down"() { return wrongNarrowed("deep"); },
   "what random programs know of a length"() { return wrongNarrowed("lengths"); },
+  "what random programs know of a length two steps down"() { return wrongNarrowed("along"); },
   "what random accessors keep in another object"() { return wrongNarrowed("held"); },
   "what random methods write that only the object chooses"() { return wrongNarrowed("sent"); },
   "what is known of random variables that other functions assign"() { return wrongNarrowed("others"); },

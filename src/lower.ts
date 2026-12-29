@@ -307,8 +307,8 @@ interface AccessorPurity {
  *  are no path, but all on which it depends, some of them read of other things. `itself`: what `at` does comes before that too, as a
  *  function may change what it then asks for. */
 interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; mixed?: true; itself?: true; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
-/** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
-interface ArrRef { base: number; prop?: string; key: string }
+/** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`), or what stands under `names` of it, one after the other. */
+interface ArrRef { base: number; names: readonly string[]; key: string }
 type BoundKind =
   | { kind: "lt"; idx: number; offset: number; offsetVar?: number; idxUntil: number }
   | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true }
@@ -7436,23 +7436,29 @@ class Lowering {
     const s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
     return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
   }
-  /** Receiver reference for an array bound (`xs`, `base.prop`, `base["prop"]`, `base.#prop` without loose/prototype accessors). */
+  /** Receiver reference for an array bound (`xs`, `a.b.prop`, `base["prop"]`, `base.#prop`, none of the names loose/prototype accessors). */
   private arrRefOf(e: ts.Expression): ArrRef | undefined {
     e = this.nonNullUnwrap(e);
-    if (ts.isPropertyAccessExpression(e) && !ts.isOptionalChain(e)) {
-      const prop = this.nameOf(e.name);
-      if (prop === undefined || prop === "__proto__" || this.looseAccessors.has(prop) || this.everywhere.has(prop) || this.libraryPath(e) !== undefined) return undefined;
-      const base = this.plainPlace(e.expression);
-      return base === undefined ? undefined : { base, prop, key: `${base}.${prop}` };
+    if (!ts.isPropertyAccessExpression(e) && !ts.isElementAccessExpression(e)) {
+      const base = this.plainPlace(e);
+      return base === undefined ? undefined : { base, names: [], key: `${base}` };
     }
-    if (ts.isElementAccessExpression(e) && !ts.isOptionalChain(e)) {
-      const prop = this.named(e.argumentExpression);
-      if (prop === undefined || prop === "__proto__" || this.looseAccessors.has(prop) || this.everywhere.has(prop) || this.libraryPath(e) !== undefined) return undefined;
-      const base = this.plainPlace(e.expression);
-      return base === undefined ? undefined : { base, prop, key: `${base}.${prop}` };
+    if (ts.isOptionalChain(e)) return undefined;
+    const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : this.named(e.argumentExpression);
+    if (name === undefined || name === "__proto__" || this.looseAccessors.has(name) || this.everywhere.has(name) || this.libraryPath(e) !== undefined) return undefined;
+    const of = this.arrRefOf(e.expression);
+    return of && of.names.length < 8 ? { base: of.base, names: [...of.names, name], key: `${of.key}.${JSON.stringify(name)}` } : undefined;
+  }
+  /** What else may be found as the list of a bound, where a property on the way to it may give another thing each time that it is read. */
+  private otherLists(list: ts.Expression, arr: ArrRef, e: ts.Node): number[] {
+    const out: number[] = [], along = (q: number, names: readonly string[]): number => names.reduce((q, name) => { const to = this.temp(e); this.emit(["get", to, q, name], e); return to; }, q);
+    for (let n = arr.names.length - 1; n >= 0; n--) {
+      const of = (this.nonNullUnwrap(list) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
+      const at = this.valueOf.get(of) ?? along(this.read(arr.base, e), arr.names.slice(0, n));
+      for (const u of this.unsteady(at, arr.names[n]!, e)) out.push(along(u, arr.names.slice(n)));
+      list = of;
     }
-    const base = this.plainPlace(e);
-    return base === undefined ? undefined : { base, key: `${base}` };
+    return out;
   }
   private parseLenOf(e: ts.Expression): { arr: ArrRef; at: ts.Node; recv: ts.Expression } | undefined {
     e = this.nonNullUnwrap(e);
@@ -7520,8 +7526,7 @@ class Lowering {
       return g!;
     };
     const gs: Guard[] = [combined];
-    const u = this.nonNullUnwrap(arrExpr);
-    if (ts.isPropertyAccessExpression(u) || ts.isElementAccessExpression(u)) {
+    for (let u = this.nonNullUnwrap(arrExpr); ts.isPropertyAccessExpression(u) || ts.isElementAccessExpression(u); u = this.nonNullUnwrap(u.expression)) {
       const prop = ts.isPropertyAccessExpression(u) ? this.nameOf(u.name) : this.named(u.argumentExpression);
       if (prop !== undefined) gs.push(this.unsteadyGuard(fn, u.expression, prop, node));
     }
@@ -8120,7 +8125,7 @@ class Lowering {
               guards.push(...gs);
             }
             if (au !== undefined && guardsOk) {
-              this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: Infinity, from: d.end, tests, region, guards, noGrow: { skipDst: varPlace }, spec: { kind: "copyOf", src, srcUntil: au, dstPlace: varPlace } });
+              this.bounds.push({ arr: { base: varPlace, names: [], key: `${varPlace}` }, arrUntil: Infinity, from: d.end, tests, region, guards, noGrow: { skipDst: varPlace }, spec: { kind: "copyOf", src, srcUntil: au, dstPlace: varPlace } });
             }
           }
         }
@@ -8232,7 +8237,7 @@ class Lowering {
         const gs = this.realArrayGuards(this.fn, sl.recv, sl.call, "slice");
         const su = this.holds(sl.arr.base, tests, region);
         if (gs && su !== undefined) {
-          this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: sl.call.end, tests, region, guards: gs, noGrow: { skipDst: varPlace }, spec: { kind: "copyOf", src: sl.arr, srcUntil: su, dstPlace: varPlace } });
+          this.bounds.push({ arr: { base: varPlace, names: [], key: `${varPlace}` }, arrUntil: varUntil, from: sl.call.end, tests, region, guards: gs, noGrow: { skipDst: varPlace }, spec: { kind: "copyOf", src: sl.arr, srcUntil: su, dstPlace: varPlace } });
         }
         continue;
       }
@@ -8249,9 +8254,9 @@ class Lowering {
       if (ts.isArrayLiteralExpression(init) && !init.elements.some(ts.isOmittedExpression)) {
         let len = 0;
         for (const el of init.elements) { if (ts.isSpreadElement(el)) break; len++; }
-        if (len > 0) this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, spec: { kind: "minLen", min: len } });
+        if (len > 0) this.bounds.push({ arr: { base: varPlace, names: [], key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, spec: { kind: "minLen", min: len } });
       } else if (ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) && init.expression.name.text === "split" && this.findsOne(init)) {
-        this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, guards: [this.notGuard(this.fn, init.expression.expression, ["typeof", "string"], init)], spec: { kind: "minLen", min: 1 } });
+        this.bounds.push({ arr: { base: varPlace, names: [], key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, guards: [this.notGuard(this.fn, init.expression.expression, ["typeof", "string"], init)], spec: { kind: "minLen", min: 1 } });
       } else if (ts.isCallExpression(init) && this.libraryPath(bare(init.expression)) === "Math.min" && !init.arguments.some(ts.isSpreadElement)) {
         for (const arg of init.arguments) addFromArg(arg, false);
       } else {
@@ -8316,7 +8321,7 @@ class Lowering {
         if (!otherGuards || ou === undefined) continue;
         // Shrink of `arr` checked from `f.pos`; growth of `other` checked from `f.end`.
         const loopGuardBound: Bound = { arr, arrUntil: startParent ? Math.min(startParent.arrUntil, au) : au, from: f.pos, tests: [f], region: rest, ...(startParent ? { parent: startParent } : {}), guards: [...arrGuards, ...otherGuards], spec: { kind: "minLen", min: 0 } };
-        this.bounds.push({ arr, arrUntil: loopGuardBound.arrUntil, from: f.end, tests: [f], region: rest, parent: loopGuardBound, noGrow: arr.prop === undefined ? { skipDst: arr.base } : {}, spec: { kind: "lenLe", other: limitLen.arr, otherUntil: ou } });
+        this.bounds.push({ arr, arrUntil: loopGuardBound.arrUntil, from: f.end, tests: [f], region: rest, parent: loopGuardBound, noGrow: arr.names.length ? {} : { skipDst: arr.base }, spec: { kind: "lenLe", other: limitLen.arr, otherUntil: ou } });
       } else if (limitPlace !== undefined) {
         const vu = this.holds(limitPlace, [f], rest);
         if (vu === undefined) continue;
@@ -9086,9 +9091,9 @@ class Lowering {
       const noGrowBounds: Bound[] = [];
       this.eachBound(bound, (b) => {
         chain.push(b);
-        if (b.arr.prop !== undefined) props.push(b.arr.prop);
-        if (b.spec.kind === "copyOf" && b.spec.src.prop !== undefined) props.push(b.spec.src.prop);
-        if (b.spec.kind === "lenLe" && b.spec.other.prop !== undefined) props.push(b.spec.other.prop);
+        props.push(...b.arr.names);
+        if (b.spec.kind === "copyOf") props.push(...b.spec.src.names);
+        if (b.spec.kind === "lenLe") props.push(...b.spec.other.names);
         if (b.noGrow !== undefined) noGrowBounds.push(b);
         if (b.guards) for (const g of b.guards) { const q = g(); if (q < 0) changed = true; else guards.add(q); }
         if (b.needsProtoSafe) {
@@ -9100,7 +9105,7 @@ class Lowering {
       if (cuts && chain.some((b) => this.runsAgain(at, b.tests))) changed = true;
       if (changed) return { changed: true, guards };
       // A fresh unescaped local array with no dependency on another array's length cannot be shrunk by external calls.
-      const singleFresh = noGrowBounds.length === 0 && bound.arr.prop === undefined && chain.every((b) => b.arr.key === bound.arr.key)
+      const singleFresh = noGrowBounds.length === 0 && !bound.arr.names.length && chain.every((b) => b.arr.key === bound.arr.key)
         ? this.freshUnescaped(bound.arr.base, fn, at) : undefined;
       if (singleFresh) {
         for (const g of singleFresh.guards) { const q = g(); if (q < 0) return { changed: true, guards }; guards.add(q); }
@@ -9111,8 +9116,8 @@ class Lowering {
         return { changed: false, guards };
       }
       // (the length is the array's own: what is done to another one says nothing of it. The property that it stands in is looked at by its name)
-      const arrays = new Map<string, { base: number; prop?: string }>();
-      for (const b of chain) for (const r of [b.arr, ...(b.spec.kind === "copyOf" ? [b.spec.src] : []), ...(b.spec.kind === "lenLe" ? [b.spec.other] : [])]) arrays.set(r.key, { base: r.base, ...(r.prop !== undefined ? { prop: r.prop } : {}) });
+      const arrays = new Map<string, Pick<ArrRef, "base" | "names">>();
+      for (const b of chain) for (const r of [b.arr, ...(b.spec.kind === "copyOf" ? [b.spec.src] : []), ...(b.spec.kind === "lenLe" ? [b.spec.other] : [])]) arrays.set(r.key, r);
       for (const e of this.effects(fn)) {
         if (changed) break;
         if (selfSet !== undefined && e.selfSet === selfSet) continue;
@@ -9134,7 +9139,7 @@ class Lowering {
         if (all.names.includes("length")) touches();
         // (and what a text names may be the property that the array stands in)
         if (all.texts.length && all.elems?.length !== 0) {
-          const one = all.elems && this.linksStay() ? this.sameArray(fn, at, all.elems, [...arrays.values()].flatMap((a) => (a.prop !== undefined && isSpelled(a.prop) ? [a, { base: a.base }] : [a]))) : undefined;
+          const one = all.elems && this.linksStay() ? this.sameArray(fn, at, all.elems, [...arrays.values()].flatMap((a) => [a, ...a.names.flatMap((k, n) => (isSpelled(k) ? [{ base: a.base, names: a.names.slice(0, n) }] : []))])) : undefined;
           for (const t of all.texts) guards.add((one ? this.andGuard(t, one) : t)());
           if (one && this.unmade.has("prototype")) for (const t of all.texts) guards.add(this.andGuard(t, this.protoGuardFn)());
         }
@@ -9209,7 +9214,7 @@ class Lowering {
       return cut = { own, theirs, out, ownOut, bytes };
     };
     if (cutting.length) for (const { fn, at, of, to } of this.cuts) {
-      const { changed, guards } = checkBound(fn, at, { arr: { base: of, key: `${of}` }, arrUntil: Infinity, from: at.end, tests: [at], region: [], spec: { kind: "minLen", min: 0 } }, at);
+      const { changed, guards } = checkBound(fn, at, { arr: { base: of, names: [], key: `${of}` }, arrUntil: Infinity, from: at.end, tests: [at], region: [], spec: { kind: "minLen", min: 0 } }, at);
       if (!changed && !guards.size) continue;
       const { own, theirs, out, ownOut, bytes } = cutAnywhere();
       this.writing(fn, () => {
@@ -9248,7 +9253,7 @@ class Lowering {
   }
   /** May it be a text that is read there, and does the bound say nothing but how long that one is, which stands in a variable? */
   private ofOneText(at: ts.ElementAccessExpression, bound: Bound): boolean {
-    let one = bound.arr.prop === undefined;
+    let one = !bound.arr.names.length;
     this.eachBound(bound, ({ arr, spec }) => { for (const r of [arr, ...(spec.kind === "copyOf" ? [spec.src] : []), ...(spec.kind === "lenLe" ? [spec.other] : [])]) if (r.key !== bound.arr.key) one = false; });
     const t = this.typeOf(at.expression);
     return one && (t.isUnion() ? t.types : [t]).some((u) => u.flags & ts.TypeFlags.StringLike);
@@ -9932,7 +9937,7 @@ class Lowering {
     };
   }
   /** Something stands there where one of `arrays`, as the function has them, may be one of those that are touched. */
-  private sameArray(fn: number, at: ts.Node, touched: Touched, arrays: readonly { base: number; prop?: string }[]): Guard {
+  private sameArray(fn: number, at: ts.Node, touched: Touched, arrays: readonly { base: number; names?: readonly string[] }[]): Guard {
     let g: number | undefined;
     return () => {
       if (g === undefined) {
@@ -9943,9 +9948,9 @@ class Lowering {
         }
         this.writing(fn, () => {
           g = this.temp(at);
-          for (const { base, prop } of arrays) {
+          for (const { base, names = [] } of arrays) {
             let q = base;
-            if (prop !== undefined) this.emit(["get", q = this.temp(at), base, prop], at);
+            for (const name of names) { const of = q; this.emit(["get", q = this.temp(at), of, name], at); }
             this.emit(["assume", g, q, ["same", any!], true], at);
           }
         });
@@ -11699,15 +11704,7 @@ class Lowering {
         this.emit(tuple ? ["get", d, theirs, nth] : ["elem", d, theirs], e);
         if (!tuple) this.bounded.push({ fn: this.fn, at: e, to: d, of: theirs, idx, bound });
       }
-      if (bound.arr.prop !== undefined) {
-        const baseExpr = (this.nonNullUnwrap(e.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
-        const basePlace = this.valueOf.get(baseExpr) ?? this.read(bound.arr.base, e);
-        for (const u of this.unsteady(basePlace, bound.arr.prop, e)) {
-          const uProp = this.temp(e);
-          this.emit(["get", uProp, u, bound.arr.prop], e);
-          this.emit(["index", d, uProp, idx], e);
-        }
-      }
+      for (const list of this.otherLists(e.expression, bound.arr, e)) this.emit(["index", d, list, idx], e);
       this.bounded.push({ fn: this.fn, at: e, to: d, of: rest, idx, bound });
     } else this.emit(raw(d, o), e);
     if (byText) this.ofDictionary(asked, d, o, i, e);
@@ -12813,15 +12810,7 @@ class Lowering {
         this.emit(["assume", num, v, ["typeof", "number"], true], t);
         this.emit(["assume", shrunkArr, arr, ["there", num], true], t);
         this.emit(["shrink", shrunkArr], t);
-        if (lb.bound.arr.prop !== undefined) {
-          const baseExpr = (this.nonNullUnwrap(t.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
-          const basePlace = this.valueOf.get(baseExpr) ?? this.read(lb.bound.arr.base, t);
-          for (const u of this.unsteady(basePlace, lb.bound.arr.prop, t)) {
-            const uProp = this.temp(t);
-            this.emit(["get", uProp, u, lb.bound.arr.prop], t);
-            this.emit(["set", uProp, "length", num], t);
-          }
-        }
+        for (const list of this.otherLists(t.expression, lb.bound.arr, t)) this.emit(["set", list, "length", num], t);
         if (theirs !== undefined) {
           const shorter = this.temp(t);
           this.emit(["set", theirs, "length", nonNum], t);
@@ -12916,15 +12905,7 @@ class Lowering {
           this.emit(["setIndex", o, i, s, true], t);
         } else if (wb) {
           this.emit(["setIndex", o, i, s, true], t);
-          if (wb.arr.prop !== undefined) {
-            const baseExpr = (this.nonNullUnwrap(t.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
-            const basePlace = this.valueOf.get(baseExpr) ?? this.read(wb.arr.base, t);
-            for (const u of this.unsteady(basePlace, wb.arr.prop, t)) {
-              const uProp = this.temp(t);
-              this.emit(["get", uProp, u, wb.arr.prop], t);
-              this.emit(["setIndex", uProp, i, s], t);
-            }
-          }
+          for (const list of this.otherLists(t.expression, wb.arr, t)) this.emit(["setIndex", list, i, s], t);
           this.boundedWrites.push({ fn: this.fn, at: storeAt!, target: t, of: o, idx: i, val: s, bound: wb });
         } else {
           this.emit(["setIndex", o, i, s], t);

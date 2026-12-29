@@ -2041,9 +2041,10 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         tells as much. What has once been known so is a whole number from 0 on, whatever becomes of that list (`onceAnIndex`): `at < ys.length`
         is all that `ys[at]` needs. `xs[i++]` reads at what `i` was. `ofSteps` in `tests/narrowed.ts` holds this to random functions.
      3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
-        variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.prop`,
-        `prop` must have no loose or global accessor and `unsteady(base, prop)` guards add `undefined` if `base` could be a `Proxy`,
-        outside object, or accessor-bearing instance.
+        variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.a.b`
+        (up to eight names, through casts and `!`), none of its names may have a loose or global accessor, a store under any of them in between
+        voids the bound, and at each step `unsteady(…)` (`otherLists`) adds what is read without a bound if what stands there could be a
+        `Proxy`, outside object, or accessor-bearing instance. `ofHeldLengths` in `tests/narrowed.ts` holds this to random classes.
      4. *No intervening length-shrinking effect.* In `settle()`, `effects()` + `between()` inspect every instruction that may execute
         between each bound's test (and parent bounds' tests) and `e` (including inside `e` itself, across inner loops, and after the test
         inside compound conditions). Any `shrink`, store to `"length"` (or `arr.prop`), `lib`, `delete`, unknown call, or more than 64
