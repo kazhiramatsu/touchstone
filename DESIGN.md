@@ -2363,6 +2363,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     takes two things for equal only where they may be the same one (`maySame`), as `===` itself does. Not under a name that a getter answers, which would be
     asked once more, nor under one that is worked out.
   - `every` with such a function, a test for one text (`x.type === "ping"`) and functions that ask themselves deeper than three say nothing yet.
+- **A text or a number where a type asks for what it has (2026-12-29, `sayPrimitives` in `src/lower.ts`).** `f("abc")` is right by TypeScript for `f(s: { length: number })`, and so are
+  `{}`, `{ toString(): string }` and `Iterable<string>` for a text. With `--library` that was not thought of: in `typeof s === "string" ? … : …` the first branch was wrongly said to
+  be never reached. In a program of its own `shown(1)` was open under `{ toFixed(n: number): string }`, as the kernel knows of no method of a number what it gives. Such a type is
+  now written out once nothing is asked of the types any more: it is that of an object, or of one of the primitives that have every name it requires and that TypeScript takes for it.
+  The parts of an intersection stay as they were and it is written out as a whole, since a text may be of one part and not of the other. Under a class of the program's callers hand
+  over what the class has made, and `x.valueOf()` of a number still gives a text or a number once it is added to something.
 - **What a module looks for in what callers hand over (2026-12-29).** With `--library`, `export function nameOf(x: unknown) { return isUser(x) ? x.name : ""; }`
   was open for the same reason. A parameter of type `unknown` or `any` is given the types that together are everything (`partsOfAny` in `src/lower.ts`): the
   primitives, and for objects and for functions one type for each way in which one may be, by the names that the module looks for in it. The program's own

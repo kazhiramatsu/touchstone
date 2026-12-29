@@ -1355,6 +1355,7 @@ class Lowering {
     for (const cs of this.everyCtor) for (const [d, { library }] of this.classes.entries()) if (!library) cs.push(d);
     for (const [names, cs] of this.instancesOf) cs.push(...names.flatMap((k) => { const c = this.libraryIds.get(k); return c === undefined ? [] : [c]; }));
     this.sayApart();
+    this.sayPrimitives();
     if (this.onlyClasses) for (const [id, q] of this.places.entries()) {
       const cs = this.classGoalsOf(q.goal);
       this.places[id] = { ...q, goal: cs?.length ? this.unionTy([this.internTy(["cls", cs], cs.map((c) => this.classes[c]!.name).join(" | ")), this.internTy(["undef"], "undefined"), this.internTy(["null"], "null")]) : undefined };
@@ -1881,8 +1882,10 @@ class Lowering {
           if (followed.has(id)) continue;
           followed.add(id);
           some = true;
-          const q = this.temp(this.file), its = by.get(this.madeFirst(id)) ?? [];
-          this.emit(["typed", q, id], this.file);
+          const all = this.temp(this.file), q = this.temp(this.file), its = by.get(this.madeFirst(id)) ?? [];
+          this.emit(["typed", all, id], this.file);
+          // (a text or a number may be of the type too: `sayPrimitives`. Nobody puts anything into one)
+          this.emit(["assume", q, all, ["made", "typed"], true], this.file);
           for (const t of its) goes(q, t, this.file, true);
           // (what the module puts into one of which nothing is said they only look into)
           if (!its.length && !this.searched.types.has(id) && id !== this.listOfAny) this.letOut(q, id);
@@ -3030,6 +3033,33 @@ class Lowering {
         this.write(["assume", hidden, own, is, true], this.file);
       } });
     }
+  }
+  private readonly typeById = new Map<number, ts.Type>();
+  /** What is asked to have something may be a text or a number as well, where these have that: `{ length: number }`, `{ toString(): string }`, `{}`. The kernel looks
+   *  into what the type says, and knows of no method that a text has what it gives; and what callers hand over is no more than the type says. So such a type is
+   *  written out here, once nothing is asked of the types any more: it is that of an object, or of one of these. (Under a class callers hand over what the class has made.) */
+  private sayPrimitives(): void {
+    const c = this.checker, bare = new Map<number, number>(), found: [id: number, its: number[]][] = [], handed = this.fns.some(({ code }) => code.some((i) => i[0] === "typed"));
+    const kinds = ([[c.getStringType(), "str"], [c.getNumberType(), "num"], [c.getBooleanType(), "bool"], [c.getBigIntType(), "big"], [c.getESSymbolType(), "sym"]] as const)
+      .map(([type, k]) => ({ type, k, has: new Set(c.getPropertiesOfType(c.getApparentType(type)).map((p) => this.lowerPropName(p))) }));
+    const has = (id: number): string[] | undefined => {
+      const t = this.types[id]!;
+      if (t[0] === "obj") return t[1].flatMap(([k, optional]) => (optional ? [] : [k]));
+      const parts = t[0] === "inter" ? t[1].map(has) : [undefined];
+      return parts.includes(undefined) ? undefined : (parts as string[][]).flat();
+    };
+    // (what stands for the whole of a type, or for what callers hand over under it, is of that type)
+    for (const [id, l] of this.looseBy) { const t = this.typeById.get(id); if (t) for (const u of [l.whole ? l.all : undefined, l.handed]) if (u !== undefined && !this.typeById.has(u)) this.typeById.set(u, t); }
+    for (let id = 1; id < this.types.length; id++) {
+      const t = this.typeById.get(this.madeFirst(id)), names = t && has(id);
+      if (!names || !handed && !names.some((k) => k !== "length")) continue;
+      const its = kinds.filter((k) => names.every((n) => k.has.has(n) || objectMembers.has(n)) && c.isTypeAssignableTo(k.type, t)).map((k) => this.internTy(["prim", k.k], c.typeToString(k.type)));
+      if (its.length) found.push([id, its]);
+    }
+    for (const [id] of found) { const d = this.types.push(this.types[id]!) - 1, name = this.typeNames.get(id); bare.set(id, d); this.madeOf.set(d, id); if (name !== undefined) this.typeNames.set(d, name); }
+    // (the parts of an intersection are asked together: a text that is one of them may be none of the other)
+    if (found.length) for (const [id, t] of this.types.entries()) if (t[0] === "inter") this.types[id] = ["inter", t[1].map((u) => bare.get(u) ?? u)];
+    for (const [id, its] of found) this.types[id] = ["union", [bare.get(id)!, ...its]];
   }
   /** What stands in one of them under the names that not every object has: a function, a text, a number, or whatever. */
   private readonly libraryHas = new Map<string, ReadonlyMap<string, PKind | "function" | undefined>>();
@@ -4263,6 +4293,7 @@ class Lowering {
     if (cached !== undefined) return cached;
     // (`interface L<T> { next?: L<T[]> }` has no end, nor has a type literal in a function that names what the function gives. And
     //  where several such name each other, there are too many before each has met itself so often)
+    if (t.flags & ts.TypeFlags.Intersection) { const id = this.lowerNew(t); this.typeById.set(id, t); return id; }
     if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);
     const s = t.getSymbol() ?? (t as Partial<ts.TypeReference>).target ?? "nameless";
     const deep = this.nesting.get(s) ?? 0;
@@ -4272,6 +4303,7 @@ class Lowering {
     const id = this.lowerNew(t);
     this.nesting.set(s, deep);
     if (--this.typesUnder === 0) this.typesAgain = 0;
+    this.typeById.set(id, t);
     return id;
   }
   private readonly nesting = new Map<ts.Symbol | ts.Type | string, number>();

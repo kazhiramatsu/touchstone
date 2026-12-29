@@ -3713,6 +3713,13 @@ MUTANTS = [
     ('what a table is read by first is told apart from nothing', L, 'const q = n === names.length - 1 && of !== undefined ? of : n === 0 ? base : undefined;', 'const q = n === names.length - 1 && of !== undefined ? of : undefined;'),
     ('what stands in the first table of two is what stands in the second', L, 'const q = n === names.length - 1 && of !== undefined ? of : n === 0 ? base : undefined;', 'const q = of ?? base;'),
     ('a hash of a list of arguments is never a text', N, 'if (args[2] === undefined || more !== undefined) o.emit(["prim", d, "str"]); if (args[2] !== undefined)', 'if (args[2] === undefined) o.emit(["prim", d, "str"]); if (args[2] !== undefined)'),
+    ('a type that asks for what a text has is none of a text', L, '    this.sayApart();\n    this.sayPrimitives();', '    this.sayApart();'),
+    ('callers hand over no text where a type asks for what one has', L, 'handed = this.fns.some(({ code }) => code.some((i) => i[0] === "typed"));', 'handed = false;'),
+    ('a text is of a type whenever it has the names', L, 'names.every((n) => k.has.has(n) || objectMembers.has(n)) && c.isTypeAssignableTo(k.type, t)', 'names.every((n) => k.has.has(n) || objectMembers.has(n))'),
+    ('a truth value has no method that every object has', L, 'names.every((n) => k.has.has(n) || objectMembers.has(n))', 'names.every((n) => k.has.has(n))'),
+    ('a text may be one part of an intersection alone', L, 'if (found.length) for (const [id, t] of this.types.entries()) if (t[0] === "inter") this.types[id] = ["inter", t[1].map((u) => bare.get(u) ?? u)];', ''),
+    ('what is gone through is no text where callers hand it over', L, 'for (const u of [l.whole ? l.all : undefined, l.handed])', 'for (const u of [l.handed])'),
+    ('callers put something into a text', L, 'this.emit(["assume", q, all, ["made", "typed"], true], this.file);', 'this.emit(["copy", q, all], this.file);'),
 ]
 
 
