@@ -259,8 +259,9 @@ interface AccessorPurity {
   readonly hasRoundTripHelper: boolean;
 }
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
- *  instead, which gives it at `to`. `kept`: the variable that is read, or whose property it is, where another function may assign it. */
-interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
+ *  instead, which gives it at `to`. `kept`: the variable that is read, or whose property it is, where another function may assign it. `mixed`: the names
+ *  are no path, but all on which it depends, some of them read of other things. */
+interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; mixed?: true; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -366,6 +367,8 @@ class Names {
 }
 /** The methods of `Map` and `Set` that change the size. */
 const SIZED = new Set(["set", "add", "delete", "clear"]);
+/** Before the name of a getter of the library's whose answer has changed, though nothing has been stored under that name. */
+const TELLS = "\ue001tells ", SIZE = `${TELLS}size`, told = (k: string): string => (k.startsWith(TELLS) ? k.slice(TELLS.length) : k);
 /** The methods of a pattern that ask nothing of the program but by what they are given. */
 /** What arrays of numbers tell or store by themselves. */
 const OF_BYTES = /^(?:toString|join|equals|includes|indexOf|lastIndexOf|(?:read|write)[A-Z]\w*)$/;
@@ -6163,7 +6166,7 @@ class Lowering {
       } else {
         const extra = [...new Set(pathNames.flatMap((n) => this.accessorPurity(n).pureReadNames))];
         if (extra.length > 0) {
-          this.again.push({ fn: this.fn, at, base, names: [...new Set([...pathNames, ...extra])], ...kept, refined, to, raw });
+          this.again.push({ fn: this.fn, at, base, names: [...new Set([...pathNames, ...extra])], mixed: true, ...kept, refined, to, raw });
           return;
         }
       }
@@ -8169,11 +8172,37 @@ class Lowering {
     // (`x[k]` may have any name, and that of a symbol, but no private one and none of a variable: these begin with a number)
     const isSpelled = (k: string): boolean => !/^\ue001\d/.test(k) && !isEntry(k);
     // (what a map has for a key is there until something is taken out, and what has been asked of it is so until anything is put in)
-    const matchName = (k: string, names: readonly string[]): boolean => names.includes(k) || (k === INDEX && names.some(isIndexed)) || (k === LESS || k === VALUES ? names.some((n) => isEntry(n) && (k === LESS || n.startsWith(HELD))) : isSpelled(k) && names.some(isBy));
-    for (const { fn, at, base, names, kept, refined, to, of, raw, getterDeps } of this.again) {
+    const matchName = (k: string, names: readonly string[]): boolean => names.includes(told(k)) || (k === INDEX && names.some(isIndexed)) || (k === LESS || k === VALUES ? names.some((n) => isEntry(n) && (k === LESS || n.startsWith(HELD))) : isSpelled(k) && names.some(isBy));
+    for (const { fn, at, base, names, mixed, kept, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
-      const apart = of !== undefined && (isBy(names[names.length - 1]!) || isEntry(names[names.length - 1]!)) && this.linksStay();
+      const links = !mixed && this.linksStay();
+      /** What the names are read of under which what is stored as `k` may stand, if that is known, and each may be told apart from what it is stored in: as
+       *  nobody knows the name, or as it is the size of a collection. */
+      const readOf = (k: string): number[] | undefined => {
+        const all: number[] = [];
+        if (!links) return undefined;
+        for (const [n, name] of names.entries()) if (matchName(k, [name])) {
+          const q = n === names.length - 1 && of !== undefined ? of : n === 0 ? base : undefined;
+          if (q === undefined || !(isBy(name) || isEntry(name) || k === SIZE)) return undefined;
+          all.push(q);
+        }
+        return all;
+      };
+      /** Something stands there where the property is read of one of the things that tell something else now: an address, or an answer. */
+      const tells = (those: readonly number[]): number => {
+        const all = ["URL", "Response", "Request"].map((k) => this.libraryIds.get(k));
+        let teller = 0;
+        this.writing(fn, () => {
+          teller = this.temp(at);
+          for (const q of those) {
+            this.emit(["assume", teller, q, ["inst", this.placeOfAny(all.flatMap((c) => c ?? []), at)], true], at);
+            // (one that callers hand over may be of a class that this program does not name)
+            if (all.includes(undefined)) this.emit(["assume", teller, q, ["made", "typed"], true], at);
+          }
+        });
+        return teller;
+      };
       const oHint = names.length === 1 && of !== undefined && (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) ? this.hintClassOf(at.expression) : undefined;
       let pureGuardPlace: number | undefined;
       const pureGuard: Guard | undefined = getterDeps && of !== undefined ? () => {
@@ -8193,19 +8222,22 @@ class Lowering {
         }
         const all = this.summary(e);
         // (what is said of the property of any name is not changed by a store into something else. An element is stored in one of `elems`)
-        const only = apart ? all.elems : undefined, its = (k: string): boolean => only !== undefined && (k === INDEX || isIndexed(k)) && !matchName(k, names.slice(0, -1)), same = (more: readonly Guard[] = []): void => {
-          if (!only!.length) return;
-          for (const g of this.unmade.has("prototype") ? [this.sameArray(fn, at, only!, [{ base: of! }]), this.protoGuardFn] : [this.sameArray(fn, at, only!, [{ base: of! }])]) guards.add(more.reduce((g, m) => this.andGuard(m, g), g)());
+        const only = all.elems, its = (k: string): boolean => only !== undefined && (k === INDEX || isIndexed(k)) && readOf(k) !== undefined, same = (those: readonly number[], more: readonly Guard[] = []): void => {
+          if (!those.length || !only!.length) return;
+          const g = this.sameArray(fn, at, only!, those.map((base) => ({ base })));
+          for (const h of this.unmade.has("prototype") ? [g, this.protoGuardFn] : [g]) guards.add(more.reduce((g, m) => this.andGuard(m, g), h)());
         };
-        if (all.any || all.names.some((k) => k === kept || matchName(k, names) && !its(k))) { changed = true; continue; }
-        if (all.names.some(its)) same();
+        const theirs = (k: string): boolean => k !== SIZE && k.startsWith(TELLS) && readOf(k) !== undefined, found = all.names.filter((k) => matchName(k, names));
+        if (all.any || all.names.some((k) => k === kept) || found.some((k) => !its(k) && !theirs(k))) { changed = true; continue; }
+        for (const k of found) if (theirs(k)) { guards.add(tells(readOf(k)!)); break; }
+        same([...new Set(found.filter(its).flatMap((k) => readOf(k)!))]);
         // (a text spells no private name. What each of the others is read of may be what is stored in)
         if (all.texts.length && all.elems?.length !== 0 && names.some(isSpelled)) {
-          const those = names.length === 1 ? [of ?? base] : names.length === 2 && of !== undefined ? [base, of] : undefined;
+          const those = mixed ? undefined : names.length === 1 ? [of ?? base] : names.length === 2 && of !== undefined ? [base, of] : undefined;
           const one = those && all.elems && this.linksStay() ? [this.sameArray(fn, at, all.elems, those.filter((_, n) => isSpelled(names[n]!)).map((base) => ({ base }))), ...(this.unmade.has("prototype") ? [this.protoGuardFn] : [])] : undefined;
           for (const t of all.texts) if (one) for (const g of one) guards.add(this.andGuard(t, g)()); else guards.add(t());
         }
-        for (const gn of all.guardedNames) if (gn.name === kept || matchName(gn.name, names)) { if (gn.name !== kept && its(gn.name)) same([gn.guard]); else guards.add(gn.guard()); }
+        for (const gn of all.guardedNames) if (gn.name === kept || matchName(gn.name, names)) { if (gn.name !== kept && its(gn.name)) same(readOf(gn.name)!, [gn.guard]); else guards.add(gn.guard()); }
         for (const w of all.writes) {
           if (!matchName(w.name, names)) continue;
           // Writes to freshly allocated objects in callees (or disjoint/after/vs-preexisting in the same fn) cannot alias `of`.
@@ -8221,7 +8253,7 @@ class Lowering {
           }
           // Try separating `w.target` and `of` via a guaranteed-evaluated class `C` (sound by Law of Excluded Middle).
           // (what a class's instances get from its prototype changes with that, which is no instance)
-          const last = apart && !matchName(w.name, names.slice(0, -1));
+          const those = readOf(w.name);
           if (names.length === 1 && of !== undefined && this.protoSafe()) {
             const cw = w.hintCls !== undefined && this.guaranteedClass(w.hintCls) && (oHint === undefined || !this.isBelow(oHint, w.hintCls)) ? w.hintCls : undefined;
             const co = cw === undefined && oHint !== undefined && this.guaranteedClass(oHint) && (w.hintCls === undefined || !this.isBelow(w.hintCls, oHint)) ? oHint : undefined;
@@ -8235,8 +8267,8 @@ class Lowering {
               continue;
             }
           }
-          if (last) {
-            const g = this.sameArray(fn, at, this.storedIn(w), [{ base: of! }]);
+          if (those) {
+            const g = this.sameArray(fn, at, this.storedIn(w), those.map((base) => ({ base })));
             for (const h of this.unmade.has("prototype") ? [g, this.protoGuardFn] : [g]) guards.add(w.edgeGuard ? this.andGuard(w.edgeGuard, h)() : h());
             continue;
           }
@@ -8316,7 +8348,7 @@ class Lowering {
         if (!hit) for (const b of chain) if (this.between(e.node, b, at)) { hit = true; break; }
         if (!hit) continue;
         const all = this.summary(e);
-        changed = all.any || all.names.some((k) => props.includes(k));
+        changed = all.any || all.names.some((k) => props.includes(told(k)));
         if (changed) break;
         let same: Guard | undefined;
         /** What is done to some array, if the guard says so: is it one of these? */
@@ -8937,7 +8969,8 @@ class Lowering {
         const given = ofBytes ? i[4].map((q) => guard(q, ...object, [() => { const b = this.temp(node); this.emit(["assume", b, i[2], ["made", "numbers"], true], node); return ["there", b]; }, true])) : [];
         const id = (k: string): number | undefined => this.libraryIds.get(k), helper = id(HELPER), generator = id(GENERATOR), inst = (c: number, truth: boolean): [Test, boolean] => [["inst", this.classPlace(c, node)], truth];
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
-        const stored = i[3] === "delete" || i[3] === "clear" ? [writeSite(i[2], LESS)] : i[3] === "set" ? [writeSite(i[2], VALUES)] : [];
+        const searches = SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined;
+        const stored = [...(i[3] === "delete" || i[3] === "clear" ? [writeSite(i[2], LESS)] : i[3] === "set" ? [writeSite(i[2], VALUES)] : []), ...(searches && i[3] !== "sort" || SIZED.has(i[3]) ? [writeSite(i[2], SIZE)] : [])];
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
         // (what these do by their own methods is written out. Who listens to a signal is called by what stops it. And where nobody knows which methods of the
         //  program's these are, a class below may have one)
@@ -8947,7 +8980,7 @@ class Lowering {
           return cls === undefined || ofProgram === undefined && this.classes.some((x, c) => !x.library && x.members.some(([m]) => m === i[3]) && this.isUnder(c, cls)) ? [] : this.classes[cls]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls, fn: m[2] }] : []));
         });
         // (whatever reads a body uses it: a method of the response, or one of what its body gives, which may have any name)
-        const changed = [...(SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])];
+        const changed = [...(searches ? ["search", "href"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])].map((k) => TELLS + k);
         const prog = ofProgram ?? (its.length ? { good: [], badSubs: [] } : undefined);
         // (what every object and every array has not, one that the program writes out has only where that has put it: `toJSON`, which `JSON.stringify` asks for)
         const without: [Test, boolean][] = [];

@@ -2458,6 +2458,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   outside. `randomBytes(n, f)` gives nothing back, and `f` gets its error and its bytes later, either of which may be missing. A class of Node's that has no model is proved in part
   where something from outside is taken for one, and is what its type says where a caller hands it over. `util.inspect.defaultOptions = …` is refused: with it, every `console.log`
   may run getters.
+- **What a method changes of a collection (2026-12-29, `SIZE`, `TELLS`, `readOf` in `src/lower.ts`).** `if (lists[k]) { seen.add(k); return lists[k]; }` was open: `add`
+  counted as a store under the name `size`, and `k` may be that name. It is a store into `seen` now, as that of an element is one into its array, and the kernel is asked whether
+  the one may be the other. In the same way `searchParams.append` changes `href` and `search` of an address only, and what reads a body `bodyUsed` of an answer or a request: in a
+  program with a `Response` in it every call of any method had ended what was known of `lists[k]`. Where the thing is found by two steps (`grid[y][x]`, `rows[i].name`), each name
+  that may be meant is asked of what it is read of, so `queue.push(…)` leaves `grid[y][x]` as it was. Two collections of one program are still not told apart by their places.
 - **What is left of a truth value (2026-12-29, `settled`, `unlike` in the kernel).** `x !== undefined && x` has the type `string | false`, and the kernel said of what
   the test had not let through that it was a boolean, as it had been: every `cond && x` of a type that says `false` was open. A truth value that has come out true is now
   `true`, one that has not is `false`, a text that has not is `""`, and one that is not `false` (`x !== false`) is `true`. For that `maySpell`, which says what a primitive
