@@ -3170,6 +3170,7 @@
  "what stands under the name of an array's method is always the library's": "rules/library_functions_with_a_this.ts",
  "what stood there before a decorator is gone, whatever that gives": "rules/decorators.ts",
  "what stood there before a decorator stays, whatever that gives": "rules/decorators.ts",
+ "what stops a run is not told where a test has been passed before": "rules/stopped_behind_a_test.ts",
  "what stops a run is told of whoever reads the variable": "rules/stopped_where_it_is_said.ts",
  "what such an instance is given is not the class": "rules/statics_from_the_beginning.ts",
  "what swaps numbers swaps them in a buffer alone": "refused/functions_that_do_more.ts",

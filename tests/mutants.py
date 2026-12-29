@@ -3387,6 +3387,7 @@ MUTANTS = [
     ('a case is asked for whatever the others have said', L, 'if (asks && askedExprs.length) {', 'if (asks && askedExprs.length < 0) {'),
     ('a constant that keeps an answer is anything', L, 'isAnswer(this.behind(v)) ? this.facts', 'isAnswer(v) ? this.facts'),
     ('a case asks no constant for its answer', L, 'return ts.isCaseClause(by) || ts.isIfStatement(by)', 'return ts.isIfStatement(by)'),
+    ('what stops a run is not told where a test has been passed before', O, 'if (i[0] === "copy" || i[0] === "assume") push(copied', 'if (i[0] === "copy") push(copied'),
 ]
 
 
