@@ -3477,6 +3477,10 @@ MUTANTS = [
     ('nobody asks where else a promise takes what is being made', L, 'if (stops && !this.harmless(f.body, stands(st))) st.whole = false;', ''),
     ('a function has the `this` of what is around it', L, 'if (f && ts.isArrowFunction(f)) {', 'if (f) {'),
     ('what is waited for may have been read before', L, '|| ts.isElementAccessExpression(e) || ts.isAwaitExpression(e) ? [e.expression] :\n        ts.isVariableStatement', '|| ts.isElementAccessExpression(e) ? [e.expression] :\n        ts.isVariableStatement'),
+    ('what is waited for may change while it is read', L, 'ts.isDeleteExpression(n) || ts.isAwaitExpression(n) || ', 'ts.isDeleteExpression(n) || '),
+    ('what a generator hands out may change while it is read', L, ' || ts.isYieldExpression(n) || ts.isReturnStatement(n)', ' || ts.isReturnStatement(n)'),
+    ('an async generator waits before all that it does', L, 'this.returned(last, body.getLastToken(this.file)!)', 'this.returned(last, body)'),
+    ('what an async generator returns may change while it is read', L, ' || ts.isReturnStatement(n) || isAround(n);', ' || isAround(n);'),
 ]
 
 

@@ -2071,6 +2071,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   What stands in `new Promise((resolve) => { x = resolve; })` is done at once (2026-12-29, `stepsAtOnce`): so what `let resolve!: …` holds is never undefined behind it, nor are the
   fields that a constructor stores in there. That goes as far as it does nothing but store what it is given, or a function: nobody hears of what
   it throws, and what stands behind that is not done.
+- **What is waited for has been read before (2026-12-29, `after`).** `yield* this.left`, `await this.p` and an async generator's
+  `return this.xs.length` read the property first and wait then, so what others do meanwhile does not take away what was tested in
+  front. An async generator waits once more at its end: that stands at the last brace, and not at the whole body.
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.

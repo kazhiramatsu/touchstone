@@ -33,4 +33,4 @@ const th = new Th(), tg = through(th), first: A = (tg.next() as any).extra; tg.t
 // made before the test, and resumed after it
 const s3 = new S(), early = (function* (t: S): Generator<number> { yield 1; t.e = new B(); yield 2; })(s3);
 if (s3.e instanceof A) { early.next(); early.next(); const x: A = s3.e; console.log(x); }
-// in part: 5:17, 6:32, 6:52, 6:79, 6:99, 9:20, 9:46, 10:14, 12:69, 20:38, 20:65, 29:21, 29:32, 29:75, 32:52, 32:77
+// in part: 5:17, 6:32, 6:52, 6:79, 6:99, 9:20, 9:46, 10:14, 12:69, 29:21, 29:32, 29:75, 32:52, 32:77

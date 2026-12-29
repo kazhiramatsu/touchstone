@@ -602,7 +602,7 @@ function after(n: ts.Node, part: ts.Node): boolean {
   const once = onlyOnce(n);
   if (once) return inside(part, once);
   return ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n) ||
-    ts.isTemplateSpan(n) || ts.isSpreadElement(n) || ts.isDeleteExpression(n) || isAround(n);
+    ts.isTemplateSpan(n) || ts.isSpreadElement(n) || ts.isDeleteExpression(n) || ts.isAwaitExpression(n) || ts.isYieldExpression(n) || ts.isReturnStatement(n) || isAround(n);
 }
 /** The function in which the node runs. (A field's initializer runs at every `new`, not where it stands.) */
 const owner = (n: ts.Node): ts.Node | undefined => ts.findAncestor(n.parent, (p) => isFunction(p) || ts.isClassElement(p) || ts.isSourceFile(p));
@@ -11897,7 +11897,8 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body); } else if (!later && !returns(body)) this.resultless.add(ret); }
+    // (what it does at its end it does where the last brace stands: an async generator waits there once more)
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body.getLastToken(this.file)!); } else if (!later && !returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;
