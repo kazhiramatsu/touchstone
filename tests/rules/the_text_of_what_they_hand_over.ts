@@ -14,3 +14,6 @@ export const wrongCall = (o: { call: () => void; a: number }): string => JSON.st
 export const wrongJson = (): string => JSON.stringify(new Undefined());
 // (a symbol is no function, and has no text either)
 export const wrongStill = (o: {}): string => (typeof o === "symbol" ? "" : JSON.stringify(o));
+// (nor one whose `call` is something else)
+interface Phone { call: string; next: Phone | null }
+export const named = (o: { call: string }): string => JSON.stringify(o), phones = (o: Phone[]): string => o.map((p) => JSON.stringify(p)).join("");

@@ -30,3 +30,6 @@ export const ninth = (v: unknown): number => (isRoot(v) ? v.k : isNamed(v) ? v.j
 // (half of a character)
 export const tenth = (v: any): number => (v?.l === "\ud800" && typeof v.m === "number" ? v.m : v?.l === "z" && typeof v.n === "number" ? v.n : 0);
 export const parsed = (t: string): number => { const v: unknown = JSON.parse(t); return by7(v) ? (v.g ? v.h : v.i.length) : 0; };
+// (what a condition says at its end counts as well)
+const by9 = (v: any): v is (X & { k9: "x" }) | (Y & { k9: "y" }) => (typeof v === "object" && v !== null && v.k9 === "x" ? typeof v.b === "number" && typeof v.c === "number" && typeof v.d === "number" : v?.k9 === "y" && typeof v.e === "string" && typeof v.f === "string" && typeof v.g === "string");
+export const atItsEnd = (v: unknown): number => (by9(v) ? (v.k9 === "x" ? v.b + v.c + v.d : (v.e + v.f + v.g).length) : 0);

@@ -2547,7 +2547,7 @@
  "of an intersection the first type that has the name says what stands there": "rules/as_a_library_and_types_put_together.ts",
  "of an object without names it is said that it has none": "rules/an_enum_without_members.ts",
  "of an unknown under any name nothing is a list": "rules/what_says_nothing_may_be_a_map.ts",
- "of many names in JSON one is as it is wanted always": "rules/what_is_not_found_in_json.ts",
+ "of many names in JSON one is as it is wanted always": "rules/one_name_of_many_that_tell.ts",
  "of one file the places have its name": "touchstone premises commands/elements/entry.tsx",
  "of one of many numbers it is not said which flags have its bits": "rules/many_flags_that_are_asked.ts",
  "of several tests of a part only the last goes for what the thing is now": "rules/asked_before_what_it_is_of.ts",
