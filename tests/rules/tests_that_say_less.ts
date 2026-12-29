@@ -1,4 +1,4 @@
-// open: 10:33, 11:33, 12:37, 13:42, 14:30, 15:43, 16:30, 17:33, 19:39, 22:44, 23:34, 23:66, 25:70, 27:51, 29:75
+// open: 10:33, 11:33, 12:37, 13:42, 14:30, 15:43, 16:30, 17:33, 19:39, 22:44, 23:34, 25:70, 27:51, 29:75
 // Conditions that look like a test and are none, and tests that say the opposite. In each line the cast is wrong for what
 // passes, and would count as right if more were read into the condition than it says.
 class A { kind: string = "a"; n: number = 1; }
@@ -20,7 +20,7 @@ for (const x of both) {
 }
 for (const y of [new A(), [1]] as any[]) {
   if (mine.isArray(y)) void 0; else at(22, y as A);                // not the library's
-  if (y instanceof Array) at(23, y as unknown as A); else at(23, y as A);       // (the second is right: nobody knows what the library's class holds)
+  if (y instanceof Array) at(23, y as unknown as A); else at(23, y as A);       // (the first is wrong)
 }
 for (const z of ["kind", new A()] as any[]) if ("kind" === z) at(25, z as A);        // not `in`
 let w: any = new A();

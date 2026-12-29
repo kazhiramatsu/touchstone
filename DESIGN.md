@@ -1875,6 +1875,12 @@ they hand over has: until 2026-12-29 one such method wrongly took all this away 
 it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
 `o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.
 
+**`instanceof Array`, `Function` and `Object`** (2026-12-29, `isPlain`) said nothing until then, though `x instanceof Array` is what many programs ask. Every
+array, function and object inherits from these, so the first says what `Array.isArray` says, the second what `typeof` does, and what is one of the
+third is no text and no number. An object without a prototype is none, and nobody tells it from another here, so what is no instance of `Object` may still be an
+object. Where the program gives something another prototype (`Object.create([])`), the test tells nothing. Of what callers hand over, an array of another
+realm's would be no instance: the report names `Array` among what has to be the library's own.
+
 **What the program puts in place of a method of the library's** (2026-12-29, `placed` in `emitLibraryEntry`) is what whoever has the thing calls, and
 so are the methods that a class of the program's below one of the library's has. `make(): Map<string, number>` that gives an instance of
 `class Wrong extends Map`, a list whose `join` the program has replaced, and `xs.join = () => 5` for an `xs` of theirs were wrongly "proved": nobody asked these

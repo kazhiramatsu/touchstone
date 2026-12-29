@@ -5215,6 +5215,7 @@ class Lowering {
       const lib = this.libraryPath(bare(c.right)) ?? "", numbers = NUMBERS.includes(lib) || lib === "Buffer", e = numbers || THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
       const by = ts.isIdentifier(bare(c.right)) ? this.symbol(bare(c.right) as ts.Identifier) : undefined, d = by && this.inProgram(by) ? key(by) : undefined;
       if (e !== undefined && d && ts.isClassLike(d) && !this.assigned.get(d)?.length) this.classOfPlace.set(e, d);
+      if (lib === "Array" || lib === "Function" || lib === "Object") return this.isPlain(c, lib, truth, (t, as) => one(c.left, t, as));
       if (e === undefined) return new Map();
       const its = truth && !numbers && lib ? this.typeOf(c.right).getProperty("prototype") : undefined, theirs = its && this.checker.getTypeOfSymbolAtLocation(its, c.right);
       const is = one(c.left, theirs && saysNothing(this.checker, this.typeOf(c.left)) && !this.isRemade(theirs) ? this.oneOfTheirs(e, theirs, lib) : ["inst", e], truth);
@@ -5479,6 +5480,19 @@ class Lowering {
     const s = ts.isIdentifier(bare(e)) ? this.symbol(bare(e) as ts.Identifier) : undefined, d = s && this.inProgram(s) ? key(s) : undefined, lib = this.libraryPath(bare(e));
     const q = d && ts.isClassDeclaration(d) && !this.assigned.get(d)?.length ? this.variable(s!) : isKnownClass(lib) ? this.libraryClass(lib!) : undefined;
     return q !== undefined && this.places[q]!.home === 0 ? q : undefined;
+  }
+  /** `x instanceof Array`, `Function` and `Object`, which have no class in the rules: what every array, function and object inherits from. (Not so where the
+   *  program gives something another prototype. The library's own `Array.prototype` is an array and `Function.prototype` a function, and they inherit from neither:
+   *  of these no test says what they are.) */
+  private isPlain(c: ts.BinaryExpression, lib: "Array" | "Function" | "Object", truth: boolean, one: (test: Test, truth: boolean) => Facts): Facts {
+    const not = (...tests: Test[]): Facts => tests.map((t) => one(t, false)).reduce(both), but = (f: Facts): Facts => either(f, one(["there", this.linksChange()], true));
+    if (lib === "Array") {
+      if (this.libraryMode) this.plain.add(lib);
+      return truth ? but(one(saysNothing(this.checker, this.typeOf(c.left)) ? LIST : ["arr"], true)) : but(not(["arr"]));
+    }
+    if (lib === "Function") return truth ? but(one(["typeof", "function"], true)) : but(not(["typeof", "function"]));
+    // (an object without a prototype is no instance, and nobody tells it from another here)
+    return truth ? but(both(one(["truthy"], true), not(...["string", "number", "boolean", "bigint", "symbol"].map((t): Test => ["typeof", t])))) : but(not(["arr"], ["typeof", "function"]));
   }
   /** `(x.k & MASK) !== 0`, `x.k & MASK` as a condition, `x.k < N`: what a test of a number with a constant says of the x, and
    *  of the number itself where that is a variable, or is read again. */

@@ -3405,6 +3405,11 @@ MUTANTS = [
     ("callers get no text of a class below the library's that is none", L, 'this.internTy(["prim", "str"], "string")), gives], this.file);', 'this.internTy(["any"], "any")), gives], this.file);'),
     ('of `Record<string, unknown>` only what has such names is one', T, 'const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";', 'const saysNothing = (idx: number | null): boolean => idx === null;'),
     ('an object is a `Record` of anything', T, 'const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";', 'const saysNothing = (idx: number | null): boolean => true;'),
+    ('what inherits from an array is one', L, 'but = (f: Facts): Facts => either(f, one(["there", this.linksChange()], true));', 'but = (f: Facts): Facts => f;'),
+    ('every object is an instance of `Object`', L, 'but(not(["arr"], ["typeof", "function"]));', 'but(not(["arr"], ["typeof", "function"], ["made", "literal"]));'),
+    ('a text is an instance of `Object`', L, 'not(...["string", "number", "boolean", "bigint", "symbol"].map((t): Test => ["typeof", t]))', 'not(...["number", "boolean", "bigint", "symbol"].map((t): Test => ["typeof", t]))'),
+    ('undefined is an instance of `Object`', L, 'but(both(one(["truthy"], true), not(...["string", ', 'but(both(new Map(), not(...["string", '),
+    ('nothing is known of an instance of `Array`', L, 'if (lib === "Array" || lib === "Function"', 'if (lib === "Function"'),
 ]
 
 
