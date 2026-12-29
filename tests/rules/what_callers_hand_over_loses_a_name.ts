@@ -1,4 +1,4 @@
-// open: 6:1, 6:1, 6:172
+// open: 5:33, 6:1, 6:1, 6:172
 // as a library
 // One thing may be handed over twice: where the module deletes something of it, what was asked before says nothing.
 interface User { name: string }

@@ -1,4 +1,5 @@
-// open: 6:52, 6:52, 6:52, 7:64, 7:64, 7:64, 8:60, 8:60, 8:60, 9:73, 11:66, 11:66
+// open: 7:52, 7:52, 7:52, 8:64, 8:64, 8:64, 9:60, 9:60, 9:60, 10:73, 12:66, 12:66
+// in part: 10:73, 11:30, 11:81
 // as a library
 // What came by one type is given back by another, that says something else of what is in it.
 class A { v = 1n; } class B { w = "b"; }

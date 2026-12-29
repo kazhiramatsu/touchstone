@@ -324,13 +324,16 @@ export function target(i: Instr): number | undefined {
 
 /** Is it the type of a proxy of an instance? (Beside that of the instance it is what a class asks for in a program that follows its proxies.) */
 const standsForOne = (t: Ty): boolean => t[0] === "obj" && t[1].some(([k]) => k === BEHIND);
+/** The name by which the type of an instance says which class it is of, where that class is written elsewhere: none here makes one. */
+export const ELSEWHERE = "\ue001class ";
+export const isElsewhere = (t: Ty | undefined): boolean => t?.[0] === "obj" && t[1].some(([k]) => k.startsWith(ELSEWHERE));
 /** Extract the class IDs when `tid` is a pure class or nullable class union (used by `--tested-casts`). */
 export function classGoals(p: Pick<Program, "types">, tid: number): number[] | undefined {
   const t = p.types[tid];
   if (!t) return undefined;
   if (t[0] === "cls") return t[1];
   // (an instance whose fields the type says more of)
-  if (t[0] === "inter") { const [c, ...more] = t[1].map((u) => p.types[u]!); return c?.[0] === "cls" && more.every((u) => u[0] === "obj") ? c[1] : undefined; }
+  if (t[0] === "inter") { const [c, ...more] = t[1].map((u) => p.types[u]!); return c?.[0] !== "cls" || more.some((u) => u[0] !== "obj") ? undefined : more.some(isElsewhere) ? [] : c[1]; }
   if (t[0] === "union") {
     const cs: number[] = [];
     for (const u of t[1]) {
@@ -373,7 +376,7 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     return named ? `\`${named}\`, which nothing in the program is` : "never";
   }
   const named = names?.get(tid);
-  if (named) return named;
+  if (named) return t[0] === "inter" && t[1].length === 2 && isElsewhere(p.types[t[1][1]!]) ? `\`${named}\`, which nothing in the program is` : named;
   if (seen.has(tid)) return "...";
   const around = new Set([...seen, tid]), of = (id: number): string => formatTy(p, id, names, copies, deep, around);
   switch (t[0]) {

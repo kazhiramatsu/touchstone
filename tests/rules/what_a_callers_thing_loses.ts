@@ -1,4 +1,5 @@
-// open: 4:1, 4:1, 4:1, 4:23, 4:91, 5:1, 5:1, 5:24, 5:104, 6:1, 6:1, 6:27, 6:94, 7:1, 7:1, 7:24, 7:79, 7:88, 7:100, 8:1, 8:1, 8:24, 8:88, 8:93, 8:95, 9:62, 9:103, 9:120, 9:132, 10:1, 10:1, 10:69, 10:73, 10:132, 13:1, 13:1
+// open: 5:1, 5:1, 5:1, 5:23, 5:91, 6:1, 6:1, 6:24, 6:104, 7:1, 7:1, 7:27, 7:94, 8:1, 8:1, 8:24, 8:79, 8:88, 8:100, 9:1, 9:1, 9:24, 9:88, 9:93, 9:95, 10:62, 10:103, 10:120, 10:132, 11:1, 11:1, 11:69, 11:73, 11:132, 14:1, 14:1
+// in part: 11:22, 11:73
 // as a library
 // What the module deletes of something that callers hand over is gone, whatever the type says, and they have it without that.
 export function named(x: { a: string; b?: string }): string { delete (x as any).a; return x.a; }

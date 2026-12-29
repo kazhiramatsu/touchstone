@@ -19,6 +19,7 @@ import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
 import { wrongBorn, wrongStatics } from "./born.ts";
 import { wrongGiven, wrongHanded, wrongNarrowed } from "./narrowed.ts";
+import { PARTS, wrongRetyped } from "./retyped.ts";
 import { wrongActs, wrongWaiting } from "./waiting.ts";
 import { wrongTheirs } from "./theirs.ts";
 import { wrongTypes } from "./types.ts";
@@ -431,6 +432,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what is known of random private names"() { return wrongNarrowed("hidden"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },
+  ...Object.fromEntries(Array.from({ length: PARTS }, (_, k) => [`what is given back as another type (${k})`, () => wrongRetyped(k)])),
   "array-returning helper split"() {
     const { made } = lowered(`function cow(xs: number[]): number[] { for (const x of xs) void x; return xs; }\nfunction plain(x: number): number { return x + 1; }\nconsole.log(cow([1]), plain(1));\n`);
     const cowFn = made.program.fns.findIndex((fn) => fn.name === "cow");

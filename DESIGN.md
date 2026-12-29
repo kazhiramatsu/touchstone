@@ -1886,6 +1886,28 @@ did the same to a whole module. `object`, `{}`, `unknown` and `Function` may sti
 `src/library.ts`). The report also names the types of the library's for which it takes for granted that what is handed over is one of the
 library's own, for TypeScript asks only that it has the same methods: another thing with those of a `ReadonlyMap` is one to it.
 
+**One thing of theirs is not another** (2026-12-30). `(d: Date): RegExp => d as any` was wrongly "proved" in a module that says neither `new Date` nor `new RegExp`: what
+came by the name of a class of which there was no instance was of no class at all, and what is of none is of every one. Each class of the library's that a type names is
+one now, with those above it (`unusedClass`). So is each that is written elsewhere, with `declare class` or in Node's declarations (`namedElsewhere`): the type of its
+instances says which class that is, which ones are above it, and with which parameters, under names that no program has. What a class makes of its own parameters for the
+one above (`class Pile<T> extends Box<T[]>`) is not worked out: a `Pile<string>` is open as a `Box<string[]>`.
+
+What was in a collection of theirs was asked for where the collection itself was given back, and nowhere else: `{ of: Set<number> }`, `Set<number>[]` and
+`() => Promise<number>` were wrongly "proved" as the same things of `string`, and an `Iterable<number>` as one of `string`. The type that a goal stands for (`whole`) goes into
+all of these now, so they are "proved in part" at most: "a Set", which it is, and no `Set<string>`. Of a collection that is made here it is still asked where something is put there
+or taken out. Not looked into is what a function of theirs takes: `(x: Set<string>) => void` is "proved" as `(x: Set<number>) => void`.
+
+`tests/retyped.ts` gives 75 types back as each other, twice, and asks TypeScript which of these are allowed.
+
+**What a guard says to whoever calls** (2026-12-30, `believed`). `export function isUser(x: unknown): x is User { return true; }` was "proved", for `true` is a boolean. Those who
+call believe the type, so what the function lets through of all that they may give it has to be a `User`, and where the type of the parameter tells what else there may be
+(`x: User | string`), what it does not let through one of the others. The same is asked of `asserts x is T`, `asserts x` and `this is T`. The function is looked into as at a call of the module's
+own (`answersOf`), so what cannot be followed there (what is asked in a loop or a `try`) is open here.
+Which function that is the type does not say: the module may put another one in place of a method, or give a function out by a cast. First it is taken for the one that has the type.
+When the certificate has been found, `mistaken` looks at what stands there. Where that is another one all is lowered again, and each that was found is asked
+(`Meant.claimants`), whatever its own type says; what `bind` makes of one is that one, if it hands on what it gets. `Array.isArray` says what it says, and all others of the library's nothing.
+Not asked: a guard whose type is a type parameter without a constraint (`v is T` for a `T | null`), and that something is no `T` where `x is T` says no of an `unknown`.
+
 **What `instanceof` says of theirs** (2026-12-28, `asOneOf` in `src/lower.ts`). `if (s instanceof Circle) return s.r` for an `s: Shape` of theirs
 was open: the thing stayed a Shape, for the rules know what it came as and nothing else. Now what is found to be an instance, and came as
 something else than the class says (the test `isa` in the rules), is one of theirs of the class's type from there on. It is one object by

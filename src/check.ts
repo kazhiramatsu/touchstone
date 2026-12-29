@@ -3,12 +3,12 @@ import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
 import { isJoined, isNameless, joinOf, joined, requires, tell, tellOpen } from "./bundle.ts";
 import { hasElements, typeText } from "./jsx.ts";
-import { based, FUNCTION, lower, type Lowered, type Meant, type Place } from "./lower.ts";
+import { based, claimant, FUNCTION, BY_CALLERS, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { heldBack, stopping } from "./first.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, shortTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
+import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, ELSEWHERE, shortTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { hashing } from "./node.ts";
 import { HANDED_ON } from "./proxies.ts";
@@ -230,7 +230,7 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed, claiming, fnOf, library }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -302,7 +302,18 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
     }
   };
   const again = new Set([...retold, ...(wanting.size ? p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.flatMap(retells) : [])) : [])]);
-  return !addressed && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
+  // (who says `x is T` to callers: all that may stand there, also behind what `bind` has made of it, where that hands on what it gets as it is)
+  const writtenAt = new Map([...fnOf].map(([n, f]) => [f, claimant(n)])), claimants = new Map<string, ReadonlySet<string>>();
+  const stand = (q: number, met: Set<number>): string[] => (met.has(q) ? [] : (met.add(q), proof.at(q).flatMap(({ value: v }) => {
+    if (v[0] !== "fn") return proxies && (v[0] === "obj" || v[0] === "arr") ? [""] : [];
+    const f = p.fns[v[1]]!, on = f.makes === "bound" ? f.code.find((i) => i[0] === "call" && String(i[4]) === String(f.params)) : undefined;
+    return on ? stand(on[2] as number, met) : f.name === BY_CALLERS ? [] : [writtenAt.get(v[1]) ?? (library.has(v[1]) && f.makes === "library" ? f.name : "")];
+  })));
+  for (const { at, of, all: taken } of claiming) {
+    const others = stand(of, new Set()).filter((c) => !taken.has(c) && !taken.has(c.slice(c.lastIndexOf("."))));
+    if (others.length) claimants.set(at, new Set([...claimants.get(at) ?? [], ...taken, ...others]));
+  }
+  return !addressed && !claimants.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };
@@ -535,7 +546,8 @@ export function against(l: Lowered, proof: Proof, v: number, tid: number): { aga
     if (/^\d+$/.test(plain)) return `[${plain}]`;
     return /^#?[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(plain) ? `.${plain}` : `[${JSON.stringify(plain)}]`;
   };
-  return a ? { against: `${a.at.map(name).join("")} ${a.values.length ? "can be " : "comes from a getter that never gives anything"}${[...new Set(a.values.map((w) => describe(w, l, proof)))].slice(0, 3).join(" or ")}` } : {};
+  // (which class it is of is what its type says, and nothing that it has)
+  return a && !a.at.some((k) => k?.startsWith(ELSEWHERE)) ? { against: `${a.at.map(name).join("")} ${a.values.length ? "can be " : "comes from a getter that never gives anything"}${[...new Set(a.values.map((w) => describe(w, l, proof)))].slice(0, 3).join(" or ")}` } : {};
 }
 
 /** Where the object has it. (`#x` has its class before it.) */
