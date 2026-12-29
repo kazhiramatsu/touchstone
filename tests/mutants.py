@@ -11,7 +11,7 @@ Each mutant is the checker with one fault; a program of tests/ has to show it.
 the search for one begins there: that takes two seconds and not the whole of the tests.
 --by refused/prototypes.ts: those that this test has seen, for when it has been changed. (What is added to a test may hide what
 it saw: a step that a fault leaves out is taken after all for another line's sake.)
---since general: those that are new since that commit, or say something else.
+--since general: those that are new since that commit, or say something else, and those that a program has seen which says something else now.
 --take: what the hosted run's shards have found out about that (`gh run download ID -p 'seen-*' -D DIR`) goes into the file.
 
 Works on copies. Exit status 1 when a fault goes unseen."""
@@ -3546,7 +3546,10 @@ def before(commit):
 
 
 args = [a for a in sys.argv[1:] if a != "--random"]
-old = before(args.pop(args.index("--since") + 1)) if "--since" in args else set()
+since = args.pop(args.index("--since") + 1) if "--since" in args else None
+old = before(since) if since else set()
+# (they may see less now)
+changed = {f.removeprefix("tests/") for f in subprocess.run(["git", "diff", "--name-only", since, "--", "tests"], cwd=HERE, capture_output=True, text=True, check=True).stdout.split("\n")} if since else set()
 share, shares = (int(x) for x in args.pop(args.index("--shard") + 1).split("/")) if "--shard" in args else (1, 1)
 tests = [args.pop(n + 1) for n in reversed(range(len(args))) if args[n] == "--by"]
 wanted = [a for a in args if not a.startswith("-j") and a not in ("--shard", "--by", "--since")]
@@ -3578,7 +3581,7 @@ for n, (name, path, text, fault) in enumerate(MUTANTS):
     if sources[path].count(text) != 1:
         stale.append(name)
         print(f"{path} no longer has the text this fault changes: {name} ({sources[path].count(text)})", flush=True)
-    elif (name, path, text, fault) not in old and n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
+    elif ((name, path, text, fault) not in old or hints.get(name) in changed) and n % shares == share - 1 and (not (wanted or tests) or any(w in name for w in wanted) or hints.get(name) in tests):
         todo.put((name, path, text, fault))
 
 
