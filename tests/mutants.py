@@ -2554,7 +2554,7 @@ MUTANTS = [
     ("what a caller's iterator gives is not waited for by `for await`", B, '  o.emit(["assume", others, typed, ["prop", ASYNC_ITERATOR, ["typeof", "function"]], false]);\n', ''),
     ("what a caller's promise is fulfilled with nobody gets", B, '  o.emit(["set", p, VALUES, read(o, later, VALUES)]);\n', ''),
     ('what a caller hands over that is no promise is lost where it is waited for', B, '  o.emit(["set", p, VALUES, itself]);\n', ''),
-    ('the caller has no hold of what the program puts into its map', L, '          hand(d, t, node);\n', ''),
+    ('the caller has no hold of what the program puts into what a promise of theirs gives', L, '          hand(d, t, node);\n', ''),
     ('a part of a type is said to lack what another part has', L, '["inter", [...t[1].map(part), ...(none.length', '["inter", [...t[1], ...(none.length'),
     ('what a map holds need not be what the type says when a caller takes it out', L, '          if (goal !== undefined) this.emit(["copy", asked(`${text}: ${what}`', '          if (goal === -1) this.emit(["copy", asked(`${text}: ${what}`'),
     ('what an iterator gives a caller need not be what the type says', L, 'else if (name === "Iterator") gone(', 'else if (name === "Iterator") void ('),

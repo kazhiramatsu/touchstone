@@ -1,4 +1,4 @@
-// open: 16:102, 16:107, 16:107, 17:63, 17:68, 17:68, 18:7, 18:149, 18:154, 18:154, 19:84, 19:89, 19:89, 20:7, 20:30, 20:79, 20:84, 21:88, 21:93, 22:51, 22:56, 22:56
+// open: 17:102, 17:107, 17:107, 18:63, 18:68, 18:68, 19:7, 19:149, 19:154, 19:154, 20:84, 20:89, 20:89, 21:7, 21:30, 21:79, 21:84, 22:88, 22:93, 23:51, 23:56, 23:56
 // `Object.keys`, `Object.entries` and `for..in` give the names that the type of an object tells of one by one, and any text where it has something under another.
 const sizes = { small: 1, large: 2 }, all = Object.keys(sizes) as (keyof typeof sizes)[];
 for (const k of all) { const n: number = sizes[k]; console.log(k, n); }
@@ -11,6 +11,7 @@ const below: { small?: number; large?: number; other?: number } = Object.create(
 for (const k in below) { const is = k as "small" | "large" | "other"; console.log(is); }
 const total = <T extends { a: number; b: number }>(o: T): number => { let n = 0; for (const k of Object.keys(o) as ("a" | "b")[]) n += o[k]; return n; };
 console.log(total({ a: 1, b: 2 }));
+const names = <T extends { a?: number; b?: number }>(o: () => T): void => { for (const k of Object.keys(o()) as ("a" | "b")[]) console.log(k); }; names(() => ({ a: 1, b: 2 }));
 const named = { a: 1, [Symbol.toStringTag]: "x" }; for (const k of Object.keys(named) as "a"[]) console.log(k);
 // what the type does not tell of is listed too
 const never: { a: number } = { a: 1, get never(): number { throw new Error("never"); } }; for (const k of Object.keys(never) as "a"[]) console.log(k);

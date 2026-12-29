@@ -1,4 +1,4 @@
-// open: 8:152, 27:189, 29:194, 31:56, 32:155, 33:93, 33:155, 34:161, 34:191, 34:223, 34:300, 34:361, 38:1, 38:1, 39:1, 39:1, 40:1, 40:1
+// open: 8:152, 27:189, 29:194, 31:56, 32:155, 33:93, 33:155, 34:161, 34:191, 34:223, 34:300, 34:361, 38:1, 38:1, 39:1, 39:1, 40:1, 40:1, 44:1
 // in part: 20:29, 29:29, 29:57, 34:35, 34:210, 34:237
 // as a library
 // What a caller hands over to be gone through or waited for gives what its type says, and what the program puts there they get at.
@@ -40,3 +40,5 @@ export function got2(): bigint { return w!; }
 export function got3(): A { return z!; }
 export interface Opt { f?(x: string): bigint; g?: ((x: string) => string) | null }
 export function opt(m: Opt): bigint { const r = m.f?.("a"), q: bigint | undefined = r, t: string | undefined = m.g?.("b"); void t; return q ?? 0n; }
+// (what a promise of theirs gives is theirs still when the program has put something into it)
+export async function gave(p: Promise<{ n: bigint }>): Promise<void> { (await p as any).n = "a"; }

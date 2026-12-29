@@ -2396,7 +2396,7 @@
  "the bits of anything are a test": "tests/confirm.ts",
  "the call of a function of the program's may call anything": "rules/a_proxy_after_a_test.ts",
  "the callback of an array of numbers is not called": "rules/arrays_of_numbers.ts",
- "the caller has no hold of what the program puts into its map": "rules/what_a_caller_goes_through.ts",
+ "the caller has no hold of what the program puts into what a promise of theirs gives": "rules/what_a_caller_goes_through.ts",
  "the certificate finds nothing under the other names of a caller's thing": "rules/assigned_into_what_a_caller_holds.ts",
  "the certificate finds nothing under the other names of an instance": "rules/assigned_but_for_these_names.ts",
  "the certificate says of what is deleted from a class that it is found below": "rules/statics_from_the_beginning.ts",
