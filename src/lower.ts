@@ -8061,7 +8061,7 @@ class Lowering {
     };
     const addVarMin = (u: number, from: number, min: number, requireNonNeg = false): void => {
       if (min < 1) return;
-      for (const parent of this.bounds) {
+      for (const parent of [...this.bounds]) {
         if (parent.mayBeNaN || parent.spec.kind !== "le" || parent.spec.varPlace !== u || !parent.spec.isInt || !this.boundLive(parent, from)) continue;
         if (requireNonNeg && !parent.spec.nonNeg) continue;
         const au = this.holdsAll(parent.arr, tests, region);
@@ -8072,7 +8072,7 @@ class Lowering {
     };
     /** (`q` is none of the numbers below 0: of which bounds is it below the length then? `sure`: that has been asked with a comparison that NaN does not pass) */
     const addIndex = (q: number, from: number, sure: boolean): void => {
-      for (const parent of this.bounds) {
+      for (const parent of [...this.bounds]) {
         if (parent.spec.kind === "decLt" && parent.spec.varPlace === q && (sure || parent.spec.low) && this.boundLive(parent, from)) addLt(parent.arr, from, { idx: q, offset: 0, deps: [q] }, parent);
       }
     };
@@ -8088,7 +8088,7 @@ class Lowering {
       const q = this.plainPlace(e.operand), sets = q === undefined ? [] : this.assignments(q).filter((a) => tests.some((t) => inside(a, t)));
       const until = sets.length === 1 && inside(sets[0]!, e) ? this.holds(q!, [], region) : undefined;
       if (until === undefined) return;
-      for (const parent of this.bounds) {
+      for (const parent of [...this.bounds]) {
         const { spec } = parent;
         if (parent.mayBeNaN || !(spec.kind === "le" && spec.isInt && spec.varPlace === q || spec.kind === "decLt" && spec.varPlace === q) || !this.boundLive(parent, e.end)) continue;
         const au = this.holdsAll(parent.arr, tests, region);
@@ -8154,7 +8154,7 @@ class Lowering {
           const u = this.plainPlace(larger), info = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
           const sq = u !== undefined && !info ? this.plainPlace(smaller) : undefined;
           if (u === undefined || (!info && sq === undefined)) return;
-          for (const parent of this.bounds) {
+          for (const parent of [...this.bounds]) {
             if (!this.boundLive(parent, larger.end)) continue;
             if ((parent.spec.kind === "le" && parent.spec.varPlace === u) || (parent.spec.kind === "decLt" && parent.spec.varPlace === u) || (parent.spec.kind === "lt" && parent.spec.idx === u && parent.spec.offsetVar === undefined)) {
               // (all of them are whole numbers: `i < u` and `u < arr.length` leave room for one more)
@@ -8198,7 +8198,7 @@ class Lowering {
           // `i <= u` where `u < arr.length`
           const u = this.plainPlace(larger), low = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
           if (!low) return;
-          for (const parent of this.bounds) {
+          for (const parent of [...this.bounds]) {
             const { spec } = parent, more = spec.kind === "decLt" && spec.varPlace === u ? (spec.by ?? 1) - 1 : spec.kind === "lt" && spec.idx === u && spec.offsetVar === undefined ? spec.offset
               : spec.kind === "le" && spec.varPlace === u ? (spec.by ?? 0) - (spec.strict ? 0 : 1) : undefined;
             if (more !== undefined && more >= 0 && this.boundLive(parent, larger.end)) addLt(parent.arr, larger.end, low.offsetVar === undefined ? { ...low, offset: low.offset + more } : low, parent);
@@ -8342,7 +8342,7 @@ class Lowering {
             continue;
           }
           if (initSub.u !== undefined) {
-            for (const parent of this.bounds) {
+            for (const parent of [...this.bounds]) {
               if (parent.mayBeNaN || !this.boundLive(parent, initSub.leftEnd)) continue;
               if (((parent.spec.kind === "le" && parent.spec.isInt) || parent.spec.kind === "decLt") && parent.spec.varPlace === initSub.u || (parent.spec.kind === "lt" && parent.spec.idx === initSub.u && parent.spec.offsetVar === undefined)) {
                 const au = this.holdsAll(parent.arr, tests, region);
@@ -8420,7 +8420,7 @@ class Lowering {
         }
         const u = this.plainPlace(arg);
         if (u === undefined) return;
-        for (const parent of this.bounds) {
+        for (const parent of [...this.bounds]) {
           if (!this.boundLive(parent, arg.end)) continue;
           if ((parent.spec.kind === "le" && parent.spec.varPlace === u) || (parent.spec.kind === "decLt" && parent.spec.varPlace === u) || (parent.spec.kind === "lt" && parent.spec.idx === u && parent.spec.offsetVar === undefined)) {
             const pIsInt = exact && (parent.spec.kind !== "le" || parent.spec.isInt === true) ? true : undefined;
