@@ -1,4 +1,4 @@
-// open: 6:7, 11:7, 12:7
+// open: 5:28, 6:7, 7:25, 9:27, 11:7, 12:7
 // A header is a text even when its name and value came from the program.
 class A { a = 1; }
 class Value { toString() { return "first"; } }
@@ -15,4 +15,3 @@ class Entries {
   [Symbol.iterator]() { return [["w", new class { toString() { return "fourth"; } }()]].values(); }
 }
 console.log(new Headers(new Entries() as any).get("w"));
-// in part: 5:7, 6:14, 7:7, 9:7, 12:14, 17:13

@@ -4,7 +4,7 @@
 class Told { said = "gone out"; }
 queueMicrotask(Object.assign(() => {}, { told: new Told() }));
 const seen: unknown[] = [];
-const pattern: any = new AbortController();
+const pattern: any = new Blob([]).stream();
 
 class Node {
   #children: Node[] = [];

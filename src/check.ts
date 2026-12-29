@@ -9,7 +9,7 @@ import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
-import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
+import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { HANDED_ON } from "./proxies.ts";
 import { asksArrays, isOutside, plain, unmadeNames } from "./tables.ts";
 
@@ -221,15 +221,20 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
   const theirs = (v: AVal): boolean => (v[0] === "typed" ? out : isOutside(v)) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   // (what is put on an array or an instance of theirs is on no function of the library's)
+  // (may that put something under a name that a method of the library's things has?)
+  const isMethod = (k: string): boolean => k === ABOVE || outsideCalls.has(k);
+  const asMethod = (i: Instr): boolean => i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? isMethod(i[2]) :
+    (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") && holds(proof, i[2], (v) => v[0] === "const" ? v[1] === "str" && isMethod(v[2]) : v[0] !== "prim" || v[1] === "str");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside" || (v[0] === "typed" && mayBeFunction(p, v[1]))) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
   const now = { meets: out, puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
+    equips: equips || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => asMethod(i) && holds(proof, putsOn(i), isOutside))),
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(p, proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));
@@ -265,7 +270,7 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const made_ = new Set(handedOver.flatMap((q) => proof.at(q).map(({ value: v }) => JSON.stringify(v)))), ofTheLibrary = (v: AVal): boolean => made_.has(JSON.stringify(v)) || (v[0] === "typed" && isRemade(p, v[1]));
   const marks = (i: Instr): boolean => !byCallers.has(i) && (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? !i[2].startsWith("\ue001") : i[0] !== "putElem") && holds(proof, i[0] === "relink" ? i[1] : putsOn(i), ofTheLibrary);
   const named = marked || (made_.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some(marks)));
-  return told === heard && named === marked && now.meets === meets && now.puts === puts && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, unfollowed: !follows, bases: found, common: all };
+  return told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };

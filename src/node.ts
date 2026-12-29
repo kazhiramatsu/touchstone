@@ -635,5 +635,5 @@ for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {
 /** The path of a function that has two, which is one function all the same. */
 export const oneName = (path: string): string => names.get(path) ?? path;
 /** What a module exports that is a global too: there it has its rules. */
-const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|URLSearchParams|set\w+|clear\w+)$)/;
+const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|Blob|File|performance|URL|URLSearchParams|set\w+|clear\w+)$)/;
 export const globalName = (path: string): string => { const m = GLOBAL.exec(path); return m ? m[1] ?? (m[2] ? `process.${m[2]}` : m[3]!) : path; };

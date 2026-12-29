@@ -2307,7 +2307,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - A function that is given to `replace` is told the match, its groups, where it stands, the whole text and, if a group has a name, the groups by their names.
   - `RegExpExecArray`, `RegExpMatchArray` and `RegExpIndicesArray` say `string` of every element, which is more than is so: a value with a group that found nothing is
     proved in part, and what is read from it is asked where it is read.
-- **Instances of the library's classes without a rule** (`THEIRS_ALONE`: `String`, `Number`, `BigInt`, `Headers`, `AbortController` and more). The program
+- **Instances of the library's classes without a rule** (`THEIRS_ALONE`: `String`, `Number`, `BigInt`, `WeakRef` and more). The program
   makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
@@ -2355,6 +2355,17 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   the address (`SEARCHED`), and `append`, `set`, `delete` and `sort` change `size`, `search` and `href` (`SEARCHES`); of whose search it is
   nothing is asked, so they count for every address. Where the library is given an address it reads its parts and does not keep it
   (`addressed`): `existsSync(u)` leaves `u` what it was. The classes of `node:url` are the global ones. A class below one of them has no rule.
+- **`fetch`, `Headers`, `Request`, `Response`, `Blob`, `File`, `FormData`, `AbortController` and `AbortSignal` (2026-12-29)** (`OF_THE_WEB`). What is
+  read of a body comes later, as a text, bytes or what `JSON.parse` gives, and any method may have used the body: what was known of `bodyUsed` ends
+  at a call. `headers` and `signal` are objects that belong to theirs. A form gives back the files that the program has put into it. The reason
+  why a signal was stopped is whatever the program has told any signal, and whoever waits for a response or a body may be thrown it. Who listens is
+  called for the signal. A class below one of them, and the symbols that Node keeps on a `Blob` or a signal, have no rule. The body as a stream,
+  and the event, come from outside.
+- **Methods of what comes from outside (2026-12-29).** `x.on(...)`, `x.map(...)`, `x.postMessage(...)` of something from outside are taken for the
+  library's (`outsideCalls`). Where the program itself puts something on such a thing under one of these names, or by a name that it works out, or gives
+  it another prototype (`Meant.equips`), that may be the program's: before, `b.postMessage = () => 5; const n: undefined = b.postMessage()` was
+  wrongly proved. With `--library` it may be the caller's, and gives anything, where not the library itself declares the method for the
+  type (`asDeclared`; the report says of which types that is taken for granted). What listens to `process` is called with it for `this`.
 - **`TypedArray` / `DataView` `.buffer` and `BufferSource` types (`ArrayBuffer`, `SharedArrayBuffer`, sited `nums`).**
   - `ArrayBuffer` and `SharedArrayBuffer` are modeled as `libraryClasses` (refusing subclasses via `extends`, and refusing `slice()` on buffers with an own `constructor` or relinked prototype via `ownConstructor` because `slice` consults `Symbol.species`), with `slice`, `resize`, `grow`, `transfer`, and `transferToFixedLength`.
   - `AVal.nums` carries an allocation site (`["nums", site]`) with a born `"buffer"` field and an own `"parent"` field (`readOf .nums "buffer" = .born`, `readOf .nums "parent" = .own`, `storeOf .nums "parent" = .field`, `definesOn .nums k = (k = "buffer" || k = "parent" || k = "\uE001slice")`), verified by `proved_sound` in `kernel/Touchstone/Sound.lean`. Escaping a `nums` value escapes its non-plain `.buffer` and `.parent` (`goneOut`), `getAny` includes own fields on `nums`, `storeAny` flows computed string/bool stores into `"parent"`, and `Object.defineProperty` on `"buffer"` mirrors into `"parent"` while `"parent"` writes directly so Node's `Buffer.prototype.parent` getter (`return this.buffer`) and plain TypedArray `.parent` properties remain sound.

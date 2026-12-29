@@ -19,7 +19,7 @@ import { isAround } from "./around.ts";
 import { joinOf } from "./bundle.ts";
 import { ANY_NAME, classGoals, NUMBERED, OTHER, SYMBOLS, TAKEN, spell, tyAcceptsNullish, type AVal, type PKind } from "./ir.ts";
 import type { Result } from "./check.ts";
-import { ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, NUMBERS, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
+import { OF_THE_WEB, ASYNC_GENERATOR, CLONED_CLASSES, EACH, ERRORS, GENERATOR, HELPER, KEYS, MADE, NUMBERS, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, PROMISE, STACKS, VALUES, libraryCalls, libraryClasses } from "./library.ts";
 import { KNOWN_PATHS, STANDING, nodeCalls, oneName, BIGINT_STATS, nodeClasses } from "./node.ts";
 import { numbersOf, position } from "./check.ts";
 import { decoratorsOf, type Lowered } from "./lower.ts";
@@ -106,7 +106,7 @@ function native(name, p) {
   }
 }
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
-for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator](), "".matchAll(/a/g), new URLSearchParams().keys()]) native(${JSON.stringify(EACH)}, proto(it));
+for (const it of [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator](), "".matchAll(/a/g), new URLSearchParams().keys(), new Headers().keys(), new FormData().keys()]) native(${JSON.stringify(EACH)}, proto(it));
 native(${JSON.stringify(HELPER)}, proto([].keys().map((x) => x)));
 const generatorProto = proto(proto((function* () { })()));
 native(${JSON.stringify(GENERATOR)}, generatorProto);
@@ -666,7 +666,7 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
         if (name === BIGINT_STATS) return [["outside"]];
         // (a cloned collection, an error, what `move` gives, or a Node built-in instance may be inside an array/result, or come from another name:
         //  then no expression names the new instance)
-        if (own === undefined && (name === "ArrayBuffer" || name === "SharedArrayBuffer" || name === "URLSearchParams" || nodeClasses.has(name) || ((CLONED_CLASSES.includes(name) || ERRORS.includes(name) || STACKS.includes(name) || name === "URL") && !ts.isNewExpression(node)))) return [["inst", name], ["inst", `${name} ${at}`]];
+        if (own === undefined && (name === "ArrayBuffer" || name === "SharedArrayBuffer" || name === "URLSearchParams" || OF_THE_WEB.includes(name) || nodeClasses.has(name) || ((CLONED_CLASSES.includes(name) || ERRORS.includes(name) || STACKS.includes(name) || name === "URL") && !ts.isNewExpression(node)))) return [["inst", name], ["inst", `${name} ${at}`]];
         // (a promise that no expression of the program makes is made by Node, which nobody here sees; one that a function of
         //  the library makes there may be what it gives, or be in that)
         if (name === PROMISE && !ts.isNewExpression(node)) return l.makers.has(node) && !ts.isSourceFile(node) ? [["inst", name], ["inst", `${name} ${at}`]] : [["inst", name]];

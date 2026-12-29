@@ -11,7 +11,7 @@ import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, object
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { LESS, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -100,6 +100,8 @@ export interface Lowered {
   strangers: boolean;
   /** And where the program puts something on what comes from outside? (`Meant.puts`) */
   puts: boolean;
+  /** And where it does so itself? (`Meant.equips`) */
+  equips: boolean;
   /** And where it gives an array something in place of what every array has? (`Meant.owns`) */
   owns: boolean;
   /** Where the program has a prototype of the library's as a value that no class here has. */
@@ -302,7 +304,7 @@ interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
 const OF_THE_SAME: ReadonlySet<string> = new Set(["filter", "sort", "reverse", "slice", "toSorted", "toReversed"]);
 const ONE_BY_ONE: ReadonlySet<string> = new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "flatMap"]);
 /** The library's classes of which every instance is something from outside here: none has a rule, and none may be extended but `String` (`UNREAD`). */
-const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "Blob", "File", "Headers", "Request", "Response", "FormData", "AbortController", "AbortSignal", "WeakRef", "FinalizationRegistry"]);
+const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "WeakRef", "FinalizationRegistry"]);
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
@@ -355,7 +357,7 @@ const SIZED = new Set(["set", "add", "delete", "clear"]);
 /** The methods of a pattern that ask nothing of the program but by what they are given. */
 const PATTERNS_OWN = new Set(["exec", "test"]);
 /** The library's classes of which nothing is known here once a class of the program's is below them. */
-const UNBELOW: ReadonlySet<string> = new Set(["RegExp", "ArrayBuffer", "SharedArrayBuffer", "URL", "URLSearchParams"]);
+const UNBELOW: ReadonlySet<string> = new Set(["RegExp", "ArrayBuffer", "SharedArrayBuffer", "URL", "URLSearchParams", ...OF_THE_WEB]);
 /** What changes what is searched for in an address, and with it the address. */
 const SEARCHES = new Set(["append", "set", "delete", "sort"]);
 /** Those that call nothing, with an iterator's. */
@@ -716,6 +718,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
  *  `puts`: the program puts something on a thing from outside. That may be a function of the library's, which there is once, and which
  *  the program finds by another way as well: with `[].push.k = v` something stands under `Array.prototype.push.k`. As with `meets` it is
  *  taken for granted at first that it does no such thing.
+ *  `equips`: the program does so itself, and not only something from outside that it calls for another such thing: then what comes from outside may have
+ *  a method of the program's under a name that the library's things have.
  *  `owns`: the program gives an array something under a name that every array has from the library, or under a text that nobody knows,
  *  which may be such a name. Then what a method is called for calls what stands there as well, and so does whoever makes a text of
  *  an array. Few programs do that, and none is taken to.
@@ -731,7 +735,7 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
 /** (`allApart`: every function is taken for one whose types say nothing, for a test that compares it with what has none.) */
-export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
@@ -819,7 +823,7 @@ interface Gave { f: number; none: number }
 type Stands = (e: ts.Node) => Growing | null | undefined;
 
 /** The library's classes that make what is of the type, where that has a name of its own. */
-const INSTANCES: Readonly<Record<string, string[]>> = { ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], URLSearchParamsIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] };
+const INSTANCES: Readonly<Record<string, string[]>> = { ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], URLSearchParamsIterator: [EACH], HeadersIterator: [EACH], SpecIterableIterator: [EACH], FormDataIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] };
 class Lowering {
   private checker: ts.TypeChecker;
   private readonly program: ts.Program;
@@ -857,6 +861,7 @@ class Lowering {
   private readonly circles = new Map<number, readonly number[]>();
   private readonly strangers: boolean;
   private readonly puts: boolean;
+  private readonly equips: boolean;
   private readonly replaces: boolean;
   private readonly everywhere: ReadonlySet<string>;
   /** Where the values stand that the program has put there under each of these names, and the functions of the accessors. */
@@ -1195,7 +1200,7 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -1205,6 +1210,7 @@ class Lowering {
     this.onlyClasses = classes;
     this.strangers = strangers;
     this.puts = puts;
+    this.equips = equips;
     this.replaces = owns;
     this.protoIndexed = protoIndexed;
     this.adds = adds;
@@ -1338,7 +1344,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2482,6 +2488,7 @@ class Lowering {
       // (what a view stands on has a class that nobody has to name)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "buffer") this.libraryNames.add("ArrayBuffer");
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(URL(SearchParams)?|searchParams|pathToFileURL)$/.test(n.text)) for (const k of ["URL", "URLSearchParams"]) this.libraryNames.add(k);
+      if (ts.isIdentifier(n) && /^(fetch|Request|Response|Headers|Blob|File|FormData|Abort(Controller|Signal))$/.test(n.text)) for (const k of OF_THE_WEB) this.libraryNames.add(k);
       if (ts.isIdentifier(n)) {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)
@@ -3444,6 +3451,9 @@ class Lowering {
     const known = this.libraryPlaces.get(name);
     if (known !== undefined) return known;
     const { above, fields, ctor, getters, methods, statics, born, outside, hidden, tagged } = classDef(name)!, sup = above === undefined ? null : this.libraryClass(above);
+    // (what the class above does may name this one)
+    const meanwhile = this.libraryPlaces.get(name);
+    if (meanwhile !== undefined) return meanwhile;
     const texts = [...classDef(name)!.texts ?? [], ...(tagged && this.symbols.has(TO_STRING_TAG) ? [TO_STRING_TAG] : [])];
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
     const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [...(born ?? [])], library: true, ...(statics && { statics: [...statics] }), ...(hidden && { hidden }) };
@@ -3778,7 +3788,8 @@ class Lowering {
   private nodeClassOf(s: ts.Symbol | undefined): string | undefined {
     if (!s || (s.flags & ts.SymbolFlags.Class) === 0) return undefined;
     const ds = s.declarations;
-    if (!ds?.length || !ds.every((d) => d.getSourceFile().isDeclarationFile && d.getSourceFile().fileName.includes("/@types/node/"))) return undefined;
+    if (!ds?.length) return undefined;
+    if (OF_THE_WEB.includes(s.name)) return ds.every((d) => /\/undici-types\/(fetch|formdata)\.d\.ts$|\/@types\/node\/buffer(\.buffer)?\.d\.ts$/.test(d.getSourceFile().fileName)) ? s.name : undefined;
     const files = new Set(ds.map((d) => d.getSourceFile().fileName));
     if ((s.name === "Stats" || s.name === "Dirent") && [...files].every((f) => f.endsWith("/@types/node/fs.d.ts"))) return `node:fs.${s.name}`;
     if (s.name === "ChildProcess" && [...files].every((f) => f.endsWith("/@types/node/child_process.d.ts"))) return "node:child_process.ChildProcess";
@@ -3844,6 +3855,14 @@ class Lowering {
     }
     return { kind: "unknown" };
   }
+  /** Is that a method that the library declares? Then the types tell of the library's own, and callers are taken to hand over none other. */
+  private asDeclared(of: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
+    const ds = this.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(of) ? of.name : of.argumentExpression)?.declarations;
+    if (!ds?.length || !ds.every((d) => this.ofLibrary(d))) return false;
+    const by = this.checker.getTypeAtLocation(of.expression).getSymbol()?.name;
+    if (by !== undefined && !/^(Readonly)?Array$|^__/.test(by)) this.plain.add(by);
+    return true;
+  }
   private isDefaultLibOnly(s: ts.Symbol | undefined): boolean {
     if (!s || (s.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.Class)) === 0) return false;
     const ds = s.declarations;
@@ -3852,7 +3871,7 @@ class Lowering {
   /** Is that the library's or Node's? */
   private ofLibrary(d: ts.Declaration): boolean {
     const f = d.getSourceFile();
-    return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && f.fileName.includes("/@types/node/"));
+    return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && /\/@types\/node\/|\/undici-types\/(fetch|formdata)\.d\.ts$/.test(f.fileName));
   }
   private lowerCallSig(sig: ts.Signature): number {
     const th = sig.thisParameter;
@@ -8675,7 +8694,7 @@ class Lowering {
             const its: [Test, boolean][] = this.protoSafe() && !["toString", TO_PRIMITIVE].some((k) => this.looseAccessors.has(k) || this.everywhere.has(k)) ? [[["inst", i[2]], false]] : [];
             return is({ guards: i[3].flatMap((a) => [guard(a, ...object, ...its), ...(its.length ? [own(a, "toString"), own(a, TO_PRIMITIVE)] : [])]) });
           }
-          if ((lib === "Date" || lib === "RegExp" || lib === "URLSearchParams") && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
+          if ((lib === "Date" || lib === "RegExp" || lib === "URLSearchParams" || OF_THE_WEB.includes(lib)) && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
           if (ERRORS.includes(lib) && !OF_ERRORS.has(lib) && i[4] === undefined) {
             if (i[3].length === 0) return undefined;
             if (i[3].length === 1) return is({ guards: [coerces(i[3][0]!)] });
@@ -8698,12 +8717,14 @@ class Lowering {
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
         const stored = i[3] === "delete" || i[3] === "clear" ? [writeSite(i[2], LESS)] : i[3] === "set" ? [writeSite(i[2], VALUES)] : [];
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
-        // (what a pattern does by its own methods is written out, and what an address does, and they have none below them)
-        const its = this.looseAccessors.has(i[3]) || this.everywhere.has(i[3]) || !this.protoSafe() ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), "URL", "URLSearchParams"].flatMap((k) => {
+        // (what a pattern does by its own methods is written out, and what an address does, and they have none below them. Who listens to a signal is called
+        //  by what stops it)
+        const its = this.looseAccessors.has(i[3]) || this.everywhere.has(i[3]) || !this.protoSafe() ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), "URL", "URLSearchParams", ...OF_THE_WEB.filter((k) => !k.startsWith("Abort"))].flatMap((k) => {
           const cls = id(k);
           return cls === undefined ? [] : this.classes[cls]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls, fn: m[2] }] : []));
         });
-        const changed = SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : [];
+        // (whatever reads a body uses it: a method of the response, or one of what its body gives, which may have any name)
+        const changed = [...(SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])];
         const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);
         if (prog) {
           const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
@@ -11064,9 +11085,9 @@ class Lowering {
       }
       // what is an array runs the array's method, a string its own, and something from outside what it may have; the rest
       // what it has under the name (where a spread says which argument is which, the array's method is left to the kernel,
-      // which has no rule for it)
+      // which has no rule for it. Something from outside on which the program puts things may have one of its own there)
       const written = (methods: ReadonlyMap<string, ArrayCall>): ArrayCall | undefined => (k !== undefined && (more === undefined || fixed.length >= (alike.get(k) ?? Infinity)) ? methods.get(k) : undefined);
-      const outside = this.strangers ? undefined : written(outsideCalls), theirs = this.libraryMode ? written(arrayCalls) : undefined;
+      const outside = this.strangers || this.equips ? undefined : written(outsideCalls), theirs = this.libraryMode ? written(arrayCalls) : undefined;
       if (theirs) {
         // (an array that whoever calls hands over, and which keeps to its type, has its methods from the library: what these give, and what
         //  they call a function with, is what stands in it. What may be no array goes on as something from outside)
@@ -11134,6 +11155,8 @@ class Lowering {
             else if (its && k === "replace") replaceAny(this.out(e), a, each.map(there), r, undefined, its);
             else if (k === "split") splitAny(this.out(e), a, each.map(there), r, its, ts.isCallExpression(e) && this.findsOne(e));
             else method(this.out(e), a, each.map(there), r);
+            // (what callers hand over may have one of theirs there)
+            if (test[1] === "outside" && this.libraryMode && !this.asDeclared(of)) this.emit(["lib", r, each.map(there)], e);
           }
           // (its result apart: what the library makes for the method it goes on writing to)
           if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);

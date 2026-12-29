@@ -26,7 +26,7 @@ const copy = { ...bare }, again: A | undefined = copy[word("toString")];
 seen.push(typeof again);
 
 // What it keeps from outside is there, and what an accessor of its own gives.
-const pattern: any = new AbortController();
+const pattern: any = new Blob([]).stream();
 const theirs: Record<string, any> = { a: pattern };
 const kept: Function | undefined = theirs[word("a")];
 const got: Record<string, any> = { get x(): any { return pattern; } };

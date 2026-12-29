@@ -1,6 +1,5 @@
-// open: 6:78
+// open: 5:22, 5:47, 5:78
 // What these make has copies of the bytes and texts that they were given: nobody gets hold of the program's objects there.
-// in part: 6:13, 6:38
 class A { a = 1; }
 const x: any = { p: 1 }, y: any = { p: 1 }, z: any = { p: 1 };
 console.log(new File([x], "x").name, new Blob([y]).size, new URLSearchParams({ z }).get("z"));

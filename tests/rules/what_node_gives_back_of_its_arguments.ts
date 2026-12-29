@@ -16,4 +16,3 @@ lost.on("error", (e: any) => { for (const x of e.spawnargs) { const v: string = 
 const other: any = new ChildProcess().on("error", () => {});
 try { other.spawn({ file: "/nope", args: own, stdio: "ignore" }); } catch {}
 for (const x of other.spawnargs) { const v: string = x; console.log(typeof v); }
-// in part: 10:7, 10:98, 13:1
