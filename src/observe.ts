@@ -65,6 +65,7 @@ export interface Miss { seen: string; at: string; where: string }
 export interface Observation extends Outcome { stopped?: string | undefined; values: number; misses: Miss[]; threw?: string | undefined; blind?: string | undefined }
 
 /** The library's functions that a program can hold as values, each by one name. */
+const SETTERS = [...libraryClasses].flatMap(([name, c]) => (c.getters ?? []).flatMap(([k, , set]) => (set ? [`${name}.set ${k}`] : [])));
 const LIBRARY_FUNCTIONS = [...new Set([...libraryCalls.keys(), ...nodeCalls.keys()].map(oneName))];
 
 /** The recorder, a module of its own: the program may call its functions and variables what it likes, and may put other
@@ -98,11 +99,14 @@ function nameIt(v, name) {
   if (typeof k === "symbol") { const d = descriptionOf(k); k = d === undefined ? "" : "[" + d + "]"; }
   define(v, "name", { value: k, configurable: true });
 }
+// (what stores into a property of theirs is a function of its own, where the model has one)
+const settersOf = new Set(${JSON.stringify(SETTERS)});
 function native(name, p) {
   setOf(protos, p, name);
   for (let o = p; o !== null && o !== Object.prototype; o = proto(o)) for (const k of ownKeys(o)) {
     const d = own(o, k), f = d.value ?? d.get, by = spelled(k);
     if (typeof f === "function" && k !== "constructor" && !hasOf(fns, f) && by !== undefined) setOf(fns, f, name + "." + by);
+    if (typeof d.set === "function" && !hasOf(fns, d.set) && settersOf.has(name + ".set " + by)) setOf(fns, d.set, name + ".set " + by);
   }
 }
 for (const c of [${[...libraryClasses.keys()].filter((c) => c !== EACH && c !== HELPER && c !== GENERATOR && c !== ASYNC_GENERATOR).join(", ")}]) { setOf(classes, c, c.name); setOf(library, c.prototype, c.name); native(c.name, c.prototype); }
@@ -625,7 +629,7 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
 
 /** The functions of the library's by the names that a run has for them. */
 const ALL_CLASSES = [...libraryClasses, ...nodeClasses];
-const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...ALL_CLASSES.flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name === BIGINT_STATS ? "node:fs.Stats" : name}.${k}`))]);
+const THEIR_FUNCTIONS: ReadonlySet<string> = new Set([...LIBRARY_FUNCTIONS, ...SETTERS, ...ALL_CLASSES.flatMap(([name, c]) => [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks)].map((k) => `${name === BIGINT_STATS ? "node:fs.Stats" : name}.${k}`))]);
 /** The arrays of numbers that there are, and what looks at one. */
 const VIEWS: Sight[] = [...NUMBERS, "Buffer", "BigInt64Array", "BigUint64Array", "DataView"].map((k) => ["nums", k]);
 /** What comes from outside, be it an array, numbers, an iterator or an instance of the library's own, or a function of the

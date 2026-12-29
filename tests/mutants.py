@@ -3478,7 +3478,7 @@ MUTANTS = [
     ('any borrowed method changes the size', L, 'if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push(', 'if (COLLECTIONS.has(whose)) { if (true) all.push('),
     ('a borrowed method of a buffer changes nothing', L, '      else if (method !== undefined) all.push({ node: this.file, any: false, names: [], guards: [this.objectsAt(f, this.fns[f]!.self)], calls: [] });\n', ''),
     ('a part of an address is no text', B, 'getters: [...URL_PARTS.map((k): [string, LibraryFunction, LibraryFunction] => [k, gives("str"),', 'getters: [...URL_PARTS.map((k): [string, LibraryFunction, LibraryFunction] => [k, gives("bool"),'),
-    ('what is stored in an address is asked for nothing', B, '=> [k, gives("str"), [1, (o, _self, args) => coerce(o, args)]]),', '=> [k, gives("str"), [1, () => { }]]),'),
+    ('what is stored in an address is asked for nothing', B, '=> [k, gives("str"), [1, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]]),', '=> [k, gives("str"), [1, (o, _self, _args, d) => { o.emit(["undef", d]); }]]),'),
     ('an address asks nothing of what it is made of', B, '    ctor: [2, (o, _self, args) => coerce(o, args)],\n    getters: [...URL_PARTS', '    ctor: [2, () => { }],\n    getters: [...URL_PARTS'),
     ('what is searched for in an address is nothing', B, '=> o.emit(["own", d, self, SEARCHED])]]],', '=> { }]]],'),
     ('a search is made of texts', B, 'ctor: [1, (o, _self, [from]) => pairsOfTexts(o, from!, "URLSearchParams")]', 'ctor: [1, () => { }]'),
@@ -3805,6 +3805,16 @@ MUTANTS = [
     ('the marks of what a thing has not are names of it', I, ' || k.startsWith("\\ue002")', ''),
     ('what waits gives back what it does at its end before all that it does', L, 'this.returned(last, body.getLastToken(this.file)!)', 'this.returned(last, body)'),
     ('a place with what was given out is read though nothing was', L, '      this.writing(0, () => { this.write(["copy", hidden, hidden], this.file); });\n', ''),
+    ('what is stored in a part of an address is read again as it was', L, 'if (fromStore && (by || URL_PARTS.includes(name)) && this.libraryNames.has("URL")) out.push(', 'if (fromStore && (by || URL_PARTS.includes(name)) && this.libraryNames.has("URL") && !fromStore) out.push('),
+    ('what is stored in a part of an address by a worked-out name is read again as it was', L, 'if (fromStore && (by || URL_PARTS.includes(name)) &&', 'if (fromStore && URL_PARTS.includes(name) &&'),
+    ('a store into an address leaves the size of what is searched for', L, 'if (!SEARCHING.has(k)) return its;', 'if (k) return its;'),
+    ('a whole new address leaves the size of what is searched for', L, 'const SEARCHING = new Set(["href", "search"]);', 'const SEARCHING = new Set(["search"]);'),
+    ('what is searched for has another size after any store into an address', L, 'if (!SEARCHING.has(k)) return its;', ''),
+    ('a store into an address leaves where it comes from', L, '[...URL_PARTS, "origin"].filter((q) => q !== k)', 'URL_PARTS.filter((q) => q !== k)'),
+    ('what a caller searches for has the same size after a store into the address', L, 'this.emit(["get", list, theirs, "searchParams"], node);', ''),
+    ('an address of a type written elsewhere is not known for one', L, 'addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")),', 'addressed: false,'),
+    ('a store into an address gives nothing back, not even undefined', B, '[k, gives("str"), [1, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]]', '[k, gives("str"), [1, (o, _self, args) => { coerce(o, args); }]]'),
+    ('what stores into an address is no function of the library that Node has', O, 'if (typeof d.set === "function" && !hasOf(fns, d.set) && settersOf.has(name + ".set " + by))', 'if (d.set === null)'),
 ]
 
 

@@ -11,7 +11,7 @@ import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, object
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -89,6 +89,8 @@ export interface Lowered {
   searched: { names: ReadonlySet<string>; types: ReadonlySet<number>; turned: ReadonlySet<number> };
   /** Does the program put something there (`Meant.touched`)? */
   touched: boolean;
+  /** Was it lowered as one that has to do with URLs (`Meant.addresses`), and has it met a type that says so and is written elsewhere? */
+  addresses: boolean; addressed: boolean;
   /** Was it asked for classes only? */
   onlyClasses: boolean;
   /** Does the program name `Proxy`? */
@@ -381,6 +383,8 @@ const WRITTEN_OUT = ["URL", "URLSearchParams", ...OF_THE_WEB.filter((k) => !k.st
 const UNBELOW: ReadonlySet<string> = new Set(["RegExp", "ArrayBuffer", "SharedArrayBuffer", "URL", "URLSearchParams", ...OF_THE_WEB]);
 /** What changes what is searched for in an address, and with it the address. */
 const SEARCHES = new Set(["append", "set", "delete", "sort"]);
+/** The parts of an address that say what is searched for. */
+const SEARCHING = new Set(["href", "search"]);
 /** Those that call nothing, with an iterator's. */
 const KEEPING = new Set(["get", "set", "has", "add", "delete", "clear", "keys", "values", "entries", ITERATOR, "next", "return"]);
 
@@ -757,7 +761,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
 /** (`allApart`: every function is taken for one whose types say nothing, for a test that compares it with what has none.) */
 /** (`touched`: it puts something on what a caller hands over as `unknown`, which may be handed over twice.) */
-export interface Meant { touched?: boolean; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+/** (`addresses`: a type of another file tells of a URL, which the program itself never names.) */
+export interface Meant { touched?: boolean; addresses?: boolean; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
@@ -1226,8 +1231,10 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, bases = new Map(), common = new Set() }: Meant) {
     this.touched = touched;
+    this.addresses = addresses;
+    if (addresses) this.libraryNames.add("URL").add("URLSearchParams");
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -1372,7 +1379,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2238,6 +2245,7 @@ class Lowering {
   }
   private readonly searched = { names: new Set<string>(), types: new Set<number>(), turned: new Set<number>() };
   private readonly touched: boolean;
+  private readonly addresses: boolean;
   /** What a caller may hand over for a parameter of which nothing is said: anything, but told apart by what the module looks for in it (src/looks.ts), so
    *  that a test tells one from another. Undefined where it looks for nothing. */
   private partsOfAny(p: ts.Symbol, t: ts.Type): number | undefined {
@@ -5399,6 +5407,8 @@ class Lowering {
     if (this.libraryMode) this.emit(["assume", other = this.temp(e), o, ["made", "typed"], false], e);
     const out = [part(["made", "outside"]), ...(this.strangers ? [this.goneOut(other, this.temp(e), e)] : []), ...(isIndexed(name) || isBy(name) ? [part(["made", "numbers"])] : []), ...(this.follows ? [part(["born", ASKS])] : [])];
     const by = this.variablesBy.get(name), there = (q: number): void => { const t = this.temp(e); this.emit(["assume", t, o, ["there", q], true], e); out.push(t); };
+    // (what is stored in a URL becomes a text, and that another: `u.port = "080"`)
+    if (fromStore && (by || URL_PARTS.includes(name)) && this.libraryNames.has("URL")) out.push(part(["inst", this.libraryClass("URL")], o));
     // (a method of the program's own gives what it likes each time)
     if (isEntry(name)) { there(this.noMap(o, ["get"], e)); return out; }
     if (by) {
@@ -8860,8 +8870,18 @@ class Lowering {
     };
     const otherParts = (o: number, k: string): WriteSite[] => {
       if (!URL_PARTS.includes(k) || !this.libraryNames.has("URL")) return [];
-      const edgeGuard = addressed(o);
-      return URL_PARTS.filter((q) => q !== k).map((q) => ({ ...writeSite(o, q), edgeGuard }));
+      const edgeGuard = addressed(o), its = [...URL_PARTS, "origin"].filter((q) => q !== k).map((q) => ({ ...writeSite(o, q), edgeGuard }));
+      if (!SEARCHING.has(k)) return its;
+      // (what is searched for is the list that the address keeps, which has another size then)
+      const list = this.temp(node);
+      this.writing(f, () => {
+        this.emit(["own", list, edgeGuard(), SEARCHED], node);
+        if (!this.libraryMode) return;
+        const theirs = this.temp(node);
+        this.emit(["assume", theirs, edgeGuard(), ["made", "typed"], true], node);
+        this.emit(["get", list, theirs, "searchParams"], node);
+      });
+      return [...its, { name: SIZE, target: list, fn: f, node, freshInFn: false }];
     };
     /** Value coercion guard for `setIndex`: only TypedArrays (`made numbers`) coerce stored values when the index is a number. */
     const guardNums = (o: number, val: number): Guard => {

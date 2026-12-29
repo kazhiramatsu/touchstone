@@ -229,7 +229,7 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, addresses, addressed, hashed }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -281,7 +281,7 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   // (and what it runs of its own may put something on it)
   const runs = (i: Instr): boolean => (i[0] === "call" || (i[0] === "callm" && !objectMembers.has(i[3]))) && !byCallers.has(i) && holds(proof, i[2], (v) => v[0] === "typed" && searched.types.has(v[1]));
   const touches = touched || (searched.types.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
-  return touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, unfollowed: !follows, bases: found, common: all };
+  return !addressed && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };

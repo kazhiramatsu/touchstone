@@ -2950,7 +2950,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["URL", { tagged: true, outside: true, born: [SEARCHED], statics: ["canParse", "parse", "createObjectURL", "revokeObjectURL"],
     fields: [0, (o, self) => { const s = o.temp(); o.emit(["new", s, o.classOf("URLSearchParams"), []]); has(o, self, SEARCHED, s); }],
     ctor: [2, (o, _self, args) => coerce(o, args)],
-    getters: [...URL_PARTS.map((k): [string, LibraryFunction, LibraryFunction] => [k, gives("str"), [1, (o, _self, args) => coerce(o, args)]]), ["origin", gives("str")],
+    getters: [...URL_PARTS.map((k): [string, LibraryFunction, LibraryFunction] => [k, gives("str"), [1, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]]), ["origin", gives("str")],
       ["searchParams", [0, (o, self, _args, d) => o.emit(["own", d, self, SEARCHED])]]],
     methods: [[["toString"], gives("str")], [["toJSON"], gives("str")]] }],
   ["URLSearchParams", { tagged: true, outside: true, getters: sized, ctor: [1, (o, _self, [from]) => pairsOfTexts(o, from!, "URLSearchParams")], methods: [

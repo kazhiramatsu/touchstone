@@ -35,6 +35,8 @@ jobs:
           - { name: random narrowings, run: "for n in 0 6 12 18; do echo $((SEED + n)); done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs narrow 6 $0 120' && for n in 1 2 3 4; do echo $((SEED * 10 + n)); done | xargs -P4 -L1 sh -c 'node tests/narrowed.ts $0' && for n in $(seq 1 16); do echo $((SEED * 20 + n)); done | xargs -P4 -L1 sh -c 'node tests/waiting.ts $0'" }
           # (122 found that a copy was taken to have the methods of what it was made of)
           - { name: random snippets in every place, run: "for n in 122 $SEED; do echo $n; done | xargs -P2 -L1 sh -c 'node tests/snippets/run.mjs mixed 10 $0 120 all'" }
+          # (these found that what is read of an address is not what was stored in it)
+          - { name: "garnet's programs", garnet: true, run: "node tests/fixtures.ts garnet/tests/conformance/exhaustive/* && node tests/lies.ts garnet/tests/conformance/exhaustive/* && node tests/bundle.ts garnet/tests/bundler" }
           - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
           # (what is known of the library's classes is to cost a program that uses them nothing elsewhere)
           - { name: a large program that uses the net, large: true, run: "echo 'void fetch(\"data:,x\").then((r) => { console.log(r.status); });' >> tsc-ts/packages/tsc-ts/src/main.single.ts && NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts net" }
@@ -42,6 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
+      - if: matrix.garnet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: kazhiramatsu/garnet, path: garnet, sparse-checkout: tests }
       - if: matrix.large
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: kazhiramatsu/tsc-ts, ref: df7fed3e20578006605ed5ca54a81b7dc4b845bc, path: tsc-ts, sparse-checkout: packages/tsc-ts/src }

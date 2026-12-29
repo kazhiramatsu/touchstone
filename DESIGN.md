@@ -2421,7 +2421,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.
 - **`URL` and `URLSearchParams` (2026-12-29).** Each part of an address is a text, and a store into one makes a text of what is stored
-  (`guardAddress`) and changes the others (`otherParts`): `u.href = ...` ends what was known of `u.hash`. `searchParams` is one object that belongs to
+  (`guardAddress`) and changes the others (`otherParts`): `u.href = ...` ends what was known of `u.hash`, of `u.origin` and of `u.searchParams.size`.
+  So what is read after a store is not what was stored, as it is of other things: `port = "12ab"` gives "12" (`unsteady`). A type of
+  another file may tell of an address that the program never names: then it is lowered again as one that does (`addresses`). `searchParams` is one object that belongs to
   the address (`SEARCHED`), and `append`, `set`, `delete` and `sort` change `size`, `search` and `href` (`SEARCHES`); of whose search it is
   nothing is asked, so they count for every address. Where the library is given an address it reads its parts and does not keep it
   (`addressed`): `existsSync(u)` leaves `u` what it was. The classes of `node:url` are the global ones. A class below one of them has no rule.
