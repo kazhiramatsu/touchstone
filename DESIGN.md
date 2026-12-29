@@ -2074,6 +2074,12 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         handed over and has no name. The list has to be a real one whose method is the library's, and always the one that is in its variable. In
         `this.xs.forEach((x, i) => this.xs[i])` a store under `xs` in any round counts (`rounds`), and nothing may run between the list and the first call.
         `ofTold` holds this to random functions.
+        What makes a list says how long it is (2026-12-30, `madeAsLong`, `filledForEach`): as long as the one that it is made of (`xs.map(f)`, `toSorted`,
+        `toReversed`, `slice()`, `[...xs]`, `Array.from(xs, f)`: an index of the one is one of the other, both ways), as long at least (`[a, ...xs]`,
+        `for (const x of xs) ys.push(x)` without a `break`), or as long as a number says (`new Array(n + 1).fill(v)`, `Array.from({ length: n }, f)`).
+        What the function `f` puts into `xs` meanwhile counts; that the new list is filled does not (`putsIntoNew`). `new Array(n)` is an error where `n` is no whole
+        number, and `Array.from` drops a part: `i < n` may then be one too many. With `n + 1` that is one more than is needed, but `n` itself is no index:
+        `1e-17 + 1` is 1. `ofAlike` holds this to random functions.
      3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
         variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.a.b`
         (up to eight names, through casts and `!`), none of its names may have a loose or global accessor, a store under any of them in between
@@ -2691,7 +2697,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about, and such that do something with themselves while they are made | which fields an instance lacks when some code first sees it, and which the class |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.` | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.`; indices less a number, those that the library hands over, and lists that are as long as another one | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |

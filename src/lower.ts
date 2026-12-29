@@ -313,7 +313,8 @@ interface Again { fn: number; at: ts.Node; base: number; names: readonly string[
 interface ArrRef { base: number; names: readonly string[]; key: string }
 type BoundKind =
   | { kind: "lt"; idx: number; offset: number; offsetVar?: number; idxUntil: number }
-  | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true }
+  /** (`by`: and by so many below the length at least; `strict`: by more than that) */
+  | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true; by?: number; strict?: true }
   | { kind: "writeLe"; idx: number; idxUntil: number }
   /** (a whole number, below the length, and by `by` where that is said: as an index it is one of the array's if it is not negative; `low`: and not
    *  below -1) */
@@ -330,7 +331,7 @@ const COUNTED = 32;
 /** (what a bound says that is of no list) */
 const OF_NONE: ArrRef = { base: -1, names: [], key: "" };
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
-interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; rounds?: true; spec: BoundKind }
+interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number; making?: ts.Node }; mayBeNaN?: true; rounds?: true; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.ElementAccessExpression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
@@ -8135,7 +8136,7 @@ class Lowering {
             if (!this.boundLive(parent, larger.end)) continue;
             if ((parent.spec.kind === "le" && parent.spec.varPlace === u) || (parent.spec.kind === "decLt" && parent.spec.varPlace === u) || (parent.spec.kind === "lt" && parent.spec.idx === u && parent.spec.offsetVar === undefined)) {
               // (all of them are whole numbers: `i < u` and `u < arr.length` leave room for one more)
-              const more = parent.spec.kind === "decLt" ? parent.spec.by ?? 1 : parent.spec.kind === "lt" ? parent.spec.offset + 1 : 0;
+              const more = parent.spec.kind === "decLt" ? parent.spec.by ?? 1 : parent.spec.kind === "lt" ? parent.spec.offset + 1 : parent.spec.by ?? 0;
               if (info) addLt(parent.arr, larger.end, info.offsetVar === undefined ? { ...info, offset: info.offset + more } : info, parent);
               else addWriteLe(parent.arr, larger.end, sq!, parent);
             }
@@ -8176,8 +8177,9 @@ class Lowering {
           const u = this.plainPlace(larger), low = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
           if (!low) return;
           for (const parent of this.bounds) {
-            const { spec } = parent, more = spec.kind === "decLt" && spec.varPlace === u ? (spec.by ?? 1) - 1 : spec.kind === "lt" && spec.idx === u && spec.offsetVar === undefined ? spec.offset : undefined;
-            if (more !== undefined && this.boundLive(parent, larger.end)) addLt(parent.arr, larger.end, low.offsetVar === undefined ? { ...low, offset: low.offset + more } : low, parent);
+            const { spec } = parent, more = spec.kind === "decLt" && spec.varPlace === u ? (spec.by ?? 1) - 1 : spec.kind === "lt" && spec.idx === u && spec.offsetVar === undefined ? spec.offset
+              : spec.kind === "le" && spec.varPlace === u ? (spec.by ?? 0) - (spec.strict ? 0 : 1) : undefined;
+            if (more !== undefined && more >= 0 && this.boundLive(parent, larger.end)) addLt(parent.arr, larger.end, low.offsetVar === undefined ? { ...low, offset: low.offset + more } : low, parent);
           }
         };
         if (op === K.LessThanToken) { if (t) checkLt(e.left, e.right, true); else checkLe(e.right, e.left, false); return; }
@@ -8405,16 +8407,7 @@ class Lowering {
           }
         }
       };
-      // `const ys = xs.slice()` (0 arguments): `ys` is a brand-new array with `xs.length === ys.length`.
-      const sl = this.parseMethodCall(init, ["slice"]);
-      if (sl && sl.call.arguments.length === 0) {
-        const gs = this.realArrayGuards(this.fn, sl.recv, sl.call, "slice");
-        const su = this.holds(sl.arr.base, tests, region);
-        if (gs && su !== undefined) {
-          this.bounds.push({ arr: { base: varPlace, names: [], key: `${varPlace}` }, arrUntil: varUntil, from: sl.call.end, tests, region, guards: gs, noGrow: { skipDst: varPlace }, spec: { kind: "copyOf", src: sl.arr, srcUntil: su, dstPlace: varPlace } });
-        }
-        continue;
-      }
+      if (this.madeAsLong(init, varPlace, varUntil, tests, region)) continue;
       // `const idx = xs.indexOf(...)` / `lastIndexOf` / `findIndex` / `findLastIndex`: `-1 <= idx < xs.length`.
       const seek = this.parseMethodCall(init, ["indexOf", "lastIndexOf", "findIndex", "findLastIndex"]);
       if (seek) {
@@ -8437,6 +8430,52 @@ class Lowering {
         addFromArg(init, true);
       }
     }
+  }
+  /** What a list that is made here is as long as: another one (`xs.slice()`, `xs.map(f)`, `[...xs]`, `Array.from(xs, f)`), or what it is told to be
+   *  (`new Array(n + 1).fill(v)`, `Array.from({ length: n }, f)`). Whether that is all that `init` says of it. */
+  private madeAsLong(init: ts.Expression, made: number, until: number, tests: readonly ts.Node[], region: readonly ts.Node[]): boolean {
+    const arr: ArrRef = { base: made, names: [], key: `${made}` };
+    /** (what is done to the other one behind `from` counts, also by what is called meanwhile) */
+    const as = (src: ArrRef, guards: readonly Guard[] | undefined, from: number, making: ts.Node, both: boolean): void => {
+      const srcUntil = this.holds(src.base, tests, region);
+      if (!guards || srcUntil === undefined) return;
+      const here = { from, tests: [making, ...tests], region, guards };
+      if (both) this.bounds.push({ arr: src, arrUntil: srcUntil, ...here, noGrow: { making, ...(src.names.length ? {} : { skipDst: src.base }) }, spec: { kind: "lenLe", other: arr, otherUntil: until } });
+      this.bounds.push({ arr, arrUntil: until, ...here, noGrow: { making, skipDst: made }, spec: { kind: "lenLe", other: src, otherUntil: srcUntil } });
+    };
+    /** (a length that `new Array` is given is a whole number, or that is an error; from another one a part is dropped) */
+    const long = (e: ts.Expression, at: ts.Node, whole: boolean): void => {
+      const k = this.parseConstNonNegInt(e);
+      if (k !== undefined) { if (k) this.bounds.push({ arr, arrUntil: until, from: at.end, tests, region, spec: { kind: "minLen", min: k } }); return; }
+      const sum = bare(e), plus = ts.isBinaryExpression(sum) && sum.operatorToken.kind === K.PlusToken ? this.parseConstNonNegInt(sum.right) : undefined, by = plus ?? 0, of = plus === undefined ? sum : (sum as ts.BinaryExpression).left;
+      const len = this.parseLenOf(of);
+      if (len) { as(len.arr, this.realArrayGuards(this.fn, len.recv, len.at, undefined, true), len.at.end, at, by === 0); return; }
+      const q = this.plainPlace(of), scope = owner(at), decl = q === undefined ? undefined : this.declaredAt.get(q), n = decl && scope ? this.computeNonNegInts(scope).get(decl) : undefined, varUntil = q === undefined ? undefined : this.holds(q, tests, region);
+      if (varUntil === undefined || !n && !whole && !by) return;
+      const here = { arr, arrUntil: until, from: at.end, tests, region, guards: [this.nonNumGuard(this.fn, of, at), ...(n?.guards ?? [])], ...(n?.needsProtoSafe ? { needsProtoSafe: true as const } : {}) };
+      // (`n + 1` may be a whole number where `n` is a little more, or less, than one)
+      const spec: BoundKind = { kind: "le", varPlace: q!, varUntil };
+      this.bounds.push(n || whole && !by ? { ...here, spec: { ...spec, isInt: true, nonNeg: true, by } } : { ...here, mayBeNaN: true, spec: { ...spec, by: by - 1, strict: true } });
+      if (n && by) this.bounds.push({ ...here, spec: { kind: "lt", idx: q!, offset: by - 1, idxUntil: varUntil } });
+    };
+    if (ts.isArrayLiteralExpression(init)) {
+      for (const e of init.elements) if (ts.isSpreadElement(e)) { const src = this.arrRefOf(e.expression); if (src) as(src, this.realArrayGuards(this.fn, e.expression, e), e.end, init, init.elements.length === 1); }
+      return false;
+    }
+    const same = this.parseMethodCall(init, ["slice", "map", "toSorted", "toReversed"]);
+    if (same) { if (same.name !== "slice" || !same.call.arguments.length) as(same.arr, this.realArrayGuards(this.fn, same.recv, same.call, same.name), same.recv.end, same.call, true); return true; }
+    // (what fills a list gives the list)
+    const fill = ts.isCallExpression(init) && init.arguments.length === 1 && ts.isPropertyAccessExpression(init.expression) && !ts.isOptionalChain(init) && init.expression.name.text === "fill" && !this.everywhere.has("fill") ? init : undefined;
+    const e = fill ? bare((fill.expression as ts.PropertyAccessExpression).expression) : init, args = ts.isCallExpression(e) || ts.isNewExpression(e) ? e.arguments ?? [] : [], first = args[0];
+    if (!first || this.proxies || this.relinks || args.some(ts.isSpreadElement)) return false;
+    const lib = this.libraryPath(bare((e as ts.CallExpression | ts.NewExpression).expression));
+    if (lib === "Array" && args.length === 1) { long(first, init, true); return true; }
+    if (lib !== "Array.from" || fill || !ts.isCallExpression(e)) return false;
+    const of = bare(first), length = ts.isObjectLiteralExpression(of) && of.properties.length === 1 ? of.properties[0]! : undefined;
+    if (length && ts.isPropertyAssignment(length) && ts.isIdentifier(length.name) && length.name.text === "length") long(length.initializer, init, false);
+    const src = length ? undefined : this.arrRefOf(first);
+    if (src) as(src, this.realArrayGuards(this.fn, first, e), first.end, e, true);
+    return true;
   }
   /** `at` is an index of the list that `by` is called on, whenever `test` has run: the library gives none that is not there. */
   private indexGiven(by: { call: ts.CallExpression; arr: ArrRef; recv: ts.Expression; name: string }, at: ts.Node, test: ts.Node, region: readonly ts.Node[], fn: number): Bound[] {
@@ -8465,9 +8504,29 @@ class Lowering {
     const first = ts.isArrayBindingPattern(d.name) ? d.name.elements[0] : undefined, at = by?.name === "keys" ? d : first && ts.isBindingElement(first) && !first.initializer && !first.dotDotDotToken ? first : undefined;
     return by && at && ts.isIdentifier(at.name) && l.flags & ts.NodeFlags.BlockScoped ? this.indexGiven(by, at, l, [f.statement], this.fn) : [];
   }
+  /** `for (const x of xs) ys.push(f(x))`: when that is over `ys` is as long as `xs` at least. */
+  private filledForEach(f: ts.ForOfStatement, rest: readonly ts.Statement[]): void {
+    if (f.awaitModifier || [...this.ways(f.statement).keys()].some((k) => k.startsWith("break"))) return;
+    const by = this.parseMethodCall(f.expression, ["keys", "values", "entries"]), recv = by ? by.recv : f.expression, src = by ? by.arr : this.arrRefOf(recv);
+    const srcUntil = src && this.holds(src.base, [f], rest);
+    if (srcUntil === undefined) return;
+    for (const s of ts.isBlock(f.statement) ? f.statement.statements : [f.statement]) {
+      const push = ts.isExpressionStatement(s) ? this.parseMethodCall(s.expression, ["push"]) : undefined;
+      if (push && push.arr.key !== src!.key && push.call.arguments.some((a) => !ts.isSpreadElement(a))) {
+        const { arr, call } = push, gs = this.realArrayGuards(this.fn, push.recv, call, "push"), other = this.realArrayGuards(this.fn, recv, f.expression, by?.name), until = this.holds(arr.base, [f], rest);
+        if (gs && other && until !== undefined) {
+          // (nothing is taken out of the one since the loop began, and nothing put into the other, which has to be the one that is gone through)
+          this.bounds.push({ arr, arrUntil: until, from: f.expression.end, tests: [f], region: rest, guards: [...gs, ...other], noGrow: arr.names.length ? {} : { skipDst: arr.base }, spec: { kind: "lenLe", other: src!, otherUntil: srcUntil } });
+        }
+      }
+      // (what stands behind one that may go on elsewhere does not run each time)
+      if ([...this.ways(s).keys()].some((k) => k !== "")) return;
+    }
+  }
   /** Extracts `limit <= arr.length` / `other.length <= arr.length` after a filling loop `for (let i = start; i < limit; i++) arr.push(x)`. */
-  private fillLoopBounds(f: ts.ForStatement, rest: readonly ts.Statement[]): void {
+  private fillLoopBounds(f: ts.ForStatement | ts.ForOfStatement, rest: readonly ts.Statement[]): void {
     const scope = owner(f);
+    if (ts.isForOfStatement(f)) { this.filledForEach(f, rest); return; }
     if (!scope || !f.initializer || !ts.isVariableDeclarationList(f.initializer) || f.initializer.declarations.length !== 1) return;
     if ((f.initializer.flags & ts.NodeFlags.BlockScoped) === 0 || !f.condition || !f.incrementor) return;
     const d = f.initializer.declarations[0]!;
@@ -8495,9 +8554,10 @@ class Lowering {
     const stmts = ts.isBlock(f.statement) ? f.statement.statements : [f.statement];
     const pushes: { call: ts.CallExpression; arr: ArrRef; recv: ts.Expression }[] = [];
     for (const st of stmts) {
-      if (!ts.isExpressionStatement(st)) break;
-      const pushCall = this.parseMethodCall(st.expression, ["push"]);
+      const pushCall = ts.isExpressionStatement(st) ? this.parseMethodCall(st.expression, ["push"]) : undefined;
       if (pushCall && pushCall.call.arguments.length >= 1 && !pushCall.call.arguments.some(ts.isSpreadElement)) pushes.push(pushCall);
+      // (what stands behind one that may go on elsewhere does not run each time)
+      if ([...this.ways(st).keys()].some((k) => k !== "")) break;
     }
     if (!pushes.length) return;
     const startInit = bare(d.initializer), startZero = this.parseConstNonNegInt(startInit) === 0, startPlace = !startZero ? this.plainPlace(startInit) : undefined;
@@ -9371,7 +9431,7 @@ class Lowering {
           else changed = true;
           if (changed) break;
         }
-        if (!changed && noGrowBounds.some((ng) => (hitSelf || this.between(e.node, ng, at)) && (e.elemTarget === undefined || e.elemTarget !== ng.noGrow!.skipDst))) {
+        if (!changed && noGrowBounds.some((ng) => (hitSelf || this.between(e.node, ng, at)) && (e.elemTarget === undefined || e.elemTarget !== ng.noGrow!.skipDst) && !(ng.noGrow!.making && inside(e.node, ng.noGrow!.making) && this.putsIntoNew(e, ng.noGrow!.making)))) {
           if (all.names.includes(INDEX)) touches();
           for (const gn of all.guardedNames) if (gn.name === INDEX) touches(gn.guard);
         }
@@ -10146,6 +10206,11 @@ class Lowering {
       all: (some) => { if (!some) known = false; if (!known || !some!.length) return; only = all.size ? undefined : some; for (const t of some!) add(t); },
       found: () => (known ? only ?? [...all.values()] : undefined),
     };
+  }
+  /** Is all that happens there that something is put into a list that `making` has just made? */
+  private putsIntoNew(e: Effect, making: ts.Node): boolean {
+    const made = (q: number, depth = 16): boolean => { const ws = this.settleState?.allWriters.get(q); return depth > 0 && !!ws?.length && ws.every(({ instr, node }) => inside(node, making) && (instr[0] === "arr" || (instr[0] === "copy" || instr[0] === "assume") && made(instr[2], depth - 1))); };
+    return !e.any && !e.calls.length && !e.paramCalls && !e.names.includes("length") && !!e.elems?.length && e.elems.every(({ q }) => made(q));
   }
   /** Something stands there where one of `arrays`, as the function has them, may be one of those that are touched. */
   private sameArray(fn: number, at: ts.Node, touched: Touched, arrays: readonly { base: number; names?: readonly string[] }[]): Guard {
@@ -14277,7 +14342,7 @@ class Lowering {
       // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
       const rest = ss.slice(i + 1);
       if (rest.length && ts.isVariableStatement(s)) this.declBounds(s.declarationList, [s], rest);
-      if (rest.length && ts.isForStatement(s)) this.fillLoopBounds(s, rest);
+      if (rest.length && (ts.isForStatement(s) || ts.isForOfStatement(s))) this.fillLoopBounds(s, rest);
       if (rest.length && ts.isWhileStatement(s)) {
         if (![...this.ways(s.statement).keys()].some((k) => k.startsWith("break"))) {
           const bs = this.boundsOf(s.expression, false, [s.expression], rest);
