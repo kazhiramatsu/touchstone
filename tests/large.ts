@@ -9,6 +9,7 @@
 // itself, in which for all its types so much comes together that there is no answer.)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { calls } from "../src/calls.ts";
 import { check, equipping, position, type GoalResult } from "../src/check.ts";
 import { premises } from "../src/premises.ts";
@@ -41,6 +42,15 @@ for (const v of VERDICTS) console.log(`${String(counts[v]).padStart(7)}  ${v}${b
 const kinds = new Map<string, number>();
 for (const { verdict, place: { kind } } of r.goals) if (verdict === "tested") kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
 console.log(`to be tested: ${[...kinds].map(([k, n]) => `${n} ${k}`).join(", ")}`);
+// (and what it is that has no value there: of which of them there are most)
+const asks = new Map<string, number>();
+for (const { verdict, place: { kind, node } } of r.goals) if (verdict === "tested" && kind === "nonnull") {
+  let e: ts.Node = node;
+  while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+  const of = ts.isCallExpression(e) ? e.expression : e, name = ts.isPropertyAccessExpression(of) ? `.${of.name.text}` : ts.isElementAccessExpression(of) ? "[...]" : ts.isIdentifier(of) && of !== e ? of.text : "a variable", k = of === e ? name : `${name}()`;
+  asks.set(k, (asks.get(k) ?? 0) + 1);
+}
+console.log(`x! of: ${[...asks].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${n} ${k}`).join(", ")}`);
 const from = performance.now(), functions = premises(r), kept = (v: string): number => functions.filter((f) => f.verdict === v).length, others = functions.filter((f) => f.verdict === "open");
 console.log(`${functions.length} functions, whose types all calls keep to in ${kept("holds")}, and not in ${kept("open")}; ${kept("unreached")} are never called  (${Math.round((performance.now() - from) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB)`);
 const broken = new Map<string, number>();
