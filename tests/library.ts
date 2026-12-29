@@ -32,10 +32,21 @@ class Maker {
   args(as: readonly string[]): string { return as.map((a) => a.replace(/\bK\b/g, () => this.object())).join(", "); }
   line(s: string): void { this.lines.push(`try { ${s} } catch (e) { console.log("it throws"); }`); }
   text(): string { return [...this.classes, ...this.lines].join("\n") + "\n"; }
+  /** The same in several programs of so many lines, each with the classes that these name. */
+  texts(size: number): string[] {
+    const out: string[] = [];
+    for (let i = 0; i < Math.max(this.lines.length, 1); i += size) {
+      const lines = this.lines.slice(i, i + size).join("\n") + "\n", used = new Set([...lines.matchAll(/\b[kK](\d+)\b/g)].map((m) => m[1]!));
+      out.push([...this.classes.filter((c) => used.has(/^\w+ [kK](\d+)/.exec(c)![1]!)), lines].join("\n"));
+    }
+    return out;
+  }
 }
+/** What takes long where all of it stands in one program: any object may be `this` of any function that is given to code from outside. */
+const LONG = /^(fetch|new (Request|Response|FormData|Blob|File|AbortController)\b)/;
 /** The programs by their names. */
 export const libraryPrograms = new Map<string, string>();
-const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); libraryPrograms.set(name, m.text()); };
+const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); for (const [i, text] of (LONG.test(name) ? m.texts(name.startsWith("new Abort") ? 1 : 3) : [m.text()]).entries()) libraryPrograms.set(i ? `${name} (${i + 1})` : name, text); };
 
 const back = "((a: any, b: any, c: any, d: any): any => a)", gives = (m: Maker): string => `((a: any, b: any): any => ${m.object()})`;
 /** Goes through what a call gives, if that can be iterated, one step into each part. */
