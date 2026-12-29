@@ -5777,7 +5777,7 @@ class Lowering {
   }
   private narrowedAt(q: number, e: ts.Expression): { q: number; by: Refined } | undefined {
     if (this.flow && this.isFlowProp(q)) {
-      const fe = this.flow.get(q);
+      const fe = this.askedSince(q);
       return fe && { q, by: this.flowToRefined(q, fe, e) };
     }
     const by = this.refinedAt(q, e);
@@ -6676,7 +6676,7 @@ class Lowering {
       }
       if (this.isKept(q)) return this.readKept(q, this.flow.get(q), at);
       if (this.isFlowProp(q)) {
-        const fe = this.flow.get(q);
+        const fe = this.askedSince(q);
         if (!fe) return q;
         const d = this.temp(at), by = this.flowToRefined(q, fe, at);
         this.emit(["copy", d, by.copy], at);
@@ -7169,6 +7169,31 @@ class Lowering {
       return d;
     };
   }
+  /** What is known of a property. Where that of which it is read has been asked for something since, it is what the same tests let through of what stands there in what is left of
+   *  that: `if (!e.by) return 0; if (e.type === "c") … e.by.at`. */
+  private askedSince(q: number): FlowEntry | undefined {
+    const flow = this.flow!, known = flow.get(q), [b] = this.partOfPlace.get(q)!, root = this.pathOf.get(q)!.base, now = [...new Set([b, root])].map((p) => flow.get(p));
+    if (!known || !now.some((of) => of)) return known;
+    const had = this.sinceBy.get(known)?.find((x) => x.now.every((of, i) => of === now[i]));
+    if (had) return had.as;
+    const leaves = (of: FlowEntry): readonly FlowLeaf[] => (of.kind === "leaf" ? [of] : of.leaves), own = leaves(known).flatMap((l) => l.guards.map((g) => g.tests[0]!)), first = Math.min(...own.map((n) => n.end));
+    // (what has been found of another part says nothing of this one, and most of what is asked is of parts)
+    const ofIt = ({ test: t }: Path[number]): boolean => !(t[0] === "tag" && this.stoodBy.has(t[2])) && t[0] !== "made" && !(t[0] === "has" && t[1].startsWith("\ue002"));
+    const again = (of: FlowEntry): FlowEntry => {
+      if (of.kind === "union") { const all = of.leaves.map((l) => again(l) as FlowLeaf); return all.every((l, i) => l === of.leaves[i]) ? of : { kind: "union", leaves: all }; }
+      const parent = of.parent && again(of.parent), g = of.guards.at(-1), at = flow.get(b);
+      if (!g || (parent ? parent === of.parent : of.base !== q)) return of;
+      const { place: _, baseRef: __, baseEntry, parent: ___, ...rest } = of, env = new Map(flow);
+      if (parent) env.set(q, parent); else env.delete(q);
+      return { ...rest, ...(at ? { baseRef: at } : {}), ...(baseEntry && parent ? { baseEntry: parent } : {}), ...(parent ? { parent } : {}),
+        guards: [...of.guards.slice(0, -1), g.stood ? { ...g, stood: this.stoodThere(q, env, g.propNode ?? g.tests[0]!) } : g] };
+    };
+    const as = now.some((of) => of && leaves(of).every((l) => l.guards.some(({ tests: [n], paths }) => n!.pos >= first && !own.includes(n!) && paths.some((path) => path.some(ofIt))))) ? again(known) : known;
+    this.sinceBy.set(known, [...(this.sinceBy.get(known) ?? []), { now, as }]);
+    if (as !== known) this.sinceBy.set(as, [{ now, as }]);
+    return as;
+  }
+  private readonly sinceBy = new WeakMap<FlowEntry, { now: readonly (FlowEntry | undefined)[]; as: FlowEntry }[]>();
   /** Applies a nullish (`??` / `??=`) test on expression `e` to `env`. */
   private narrowEnvNullish(env: FlowEnv, e: ts.Expression, wantNullish: boolean, split = 0, part = 0, total = 0): FlowEnv {
     const u = this.nonNullUnwrap(e);

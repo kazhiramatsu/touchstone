@@ -2381,6 +2381,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
   - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and what a function that asks itself finds in the parts of parts say nothing yet.
+- **A part that was asked for before the thing itself (2026-12-30, `askedSince` in `src/lower.ts`).** `if (!e.by) return 0; if (e.type === "c") return e.by.at.x;` was open: what is known of
+  `e.by` was read of `e` as it was when that was asked, and the later test of `e` did not come to it. Where `e` has been asked for something since, the same tests are now put to what stands under
+  the name in what is left of `e`. That they still hold is asked as before (`settle`), from where each of them stands. Only a test of what `e` is counts, and not what has been found of its
+  other parts: with these a random program was lowered to 830,000 instructions in place of 490,000, and none was proved by it. Through another name (`const by = e.by`) nothing is said of `e.by`.
 - **Methods of theirs between a test and a read (2026-12-29, `asksNobody` in `src/lower.ts`).** With `--library` every method called on what a caller hands over ended what was known of
   all their things, for their code may change them: `typeof x.a === "string" && ys.includes(1) ? x.a : ""` was open. Under the type of a list, a `Map`, a `Set`, a `Date` or a `RegExp` they
   hand over none but the library's own, which the report says already, and most of its methods call nobody. Those are named one by one (`BY_THEMSELVES`, `LISTED`); a list that is
@@ -2465,7 +2469,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
       where two tests hold together is cut to 400 paths (`PATHS`): beyond these a goal stays open.
     - A part that may be missing is told by `!("note" in x)` or `x.note === undefined` as well (`missing` in `src/looks.ts`). The same goes for the elements that `every`, `filter` and `find` are
       asked for, for `o.data` and for `this.data`. A list that `every` was asked of is told apart again where it is read out of a list or a property whose type says nothing of it.
-    - Open are still: what `JSON.parse` gave and a library gives back under a declared type, and a part that was narrowed before the thing itself was (`if (!e.by) …; if (e.type === "c") e.by.at`).
+    - Open are still: what `JSON.parse` gave and a library gives back under a declared type.
     - Which type is below which is kept once the types change no more (`settled` in `src/tables.ts`), but not what rests on an answer that is still being looked for. The report writes a
       deep type down to where 600 characters are enough (`shortTy`).
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of

@@ -3960,6 +3960,11 @@ MUTANTS = [
     ('parts are told apart only as deep as they are looked at', J, 'DEEPEST = 8;', 'DEEPEST = 3;'),
     ('the parts of what is asked in another thing are not told apart', J, '&& above.some((ls) => ls.has(l)));', '&& above.length > 0);'),
     ('the parts of objects are asked in no property of another', J, '...names.flatMap((k, i) => below(this.everywhere()', '...[].flatMap((k, i) => below(this.everywhere()'),
+    ('what a thing is asked for later says nothing of what was found of its parts', L, 'paths.some((path) => path.some(ofIt))))) ? again(known) : known;', 'paths.some((path) => path.some(ofIt))))) ? known : known;'),
+    ('only what a thing is asked for after the last test of a part counts', L, 'first = Math.min(...own.map((n) => n.end));', 'first = Math.max(...own.map((n) => n.end));'),
+    ('a part of a part is read of what the thing was as it was asked', L, 'guards: [...of.guards.slice(0, -1), g.stood ? { ...g, stood: this.stoodThere(q, env, g.propNode ?? g.tests[0]!) } : g] };', 'guards: [...of.guards.slice(0, -1), g] };'),
+    ('of several tests of a part only the last goes for what the thing is now', L, '      if (parent) env.set(q, parent); else env.delete(q);\n', '      env.delete(q);\n'),
+    ('what is asked of the parts counts as if it were asked of the thing', L, '=> !(t[0] === "tag" && this.stoodBy.has(t[2])) &&', '=> !(t[0] === "tag" && t[1] !== "") &&'),
 ]
 
 
