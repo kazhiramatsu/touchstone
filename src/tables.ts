@@ -481,6 +481,8 @@ export class Tables {
   }
 
   subTy(a: number, b: number): boolean {
+    // (what may stand under the other names: of `Record<string, unknown>` every object is one)
+    const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";
     const go = (seen: Set<string>, fuel: number, x: number, y: number): boolean => {
       const key = `${x}:${y}`;
       if (x === y || seen.has(key)) return true;
@@ -520,11 +522,11 @@ export class Tables {
           return idx1 !== null && opt2 && sub(idx1, t2);
         });
         if (!propsOk) return false;
-        if (idx2 === null) return true;
-        return idx1 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
+        if (saysNothing(idx2)) return true;
+        return idx1 !== null && idx2 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
       }
       // (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
-      if (ty[0] === "obj" && ty[2] === null) {
+      if (ty[0] === "obj" && saysNothing(ty[2])) {
         if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, , t]) => k === "length" && this.takesNum(t));
         if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return !ty[1].length;
       }

@@ -3403,6 +3403,8 @@ MUTANTS = [
     ("what the program puts on a caller's thing is nowhere", L, 'only !== "below") for (const theirs of [true, false]) {', 'only !== "below") for (const theirs of [false]) {'),
     ('whatever has no `toJSON` may have been changed by it', B, 'o.emit(["assume", calls, v, ["prop", "toJSON", ["typeof", "function"]], true]);', 'o.emit(["copy", calls, v]);'),
     ("callers get no text of a class below the library's that is none", L, 'this.internTy(["prim", "str"], "string")), gives], this.file);', 'this.internTy(["any"], "any")), gives], this.file);'),
+    ('of `Record<string, unknown>` only what has such names is one', T, 'const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";', 'const saysNothing = (idx: number | null): boolean => idx === null;'),
+    ('an object is a `Record` of anything', T, 'const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";', 'const saysNothing = (idx: number | null): boolean => true;'),
 ]
 
 

@@ -1871,6 +1871,10 @@ or of another class of the library's (`mayBeOne`): an object with a `size` may b
 TypeScript, so what comes by that type is an instance or not. Those who call are no code of which nobody knows anything, whatever methods what
 they hand over has: until 2026-12-29 one such method wrongly took all this away from the whole module.
 
+**`Record<string, unknown>`** (2026-12-29, `subTyFrom` in `kernel/Touchstone/Tables.lean`). An index signature with `unknown` or `any` behind it says of an object only that
+it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
+`o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.
+
 **What the program puts in place of a method of the library's** (2026-12-29, `placed` in `emitLibraryEntry`) is what whoever has the thing calls, and
 so are the methods that a class of the program's below one of the library's has. `make(): Map<string, number>` that gives an instance of
 `class Wrong extends Map`, a list whose `join` the program has replaced, and `xs.join = () => 5` for an `xs` of theirs were wrongly "proved": nobody asked these

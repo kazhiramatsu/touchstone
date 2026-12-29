@@ -822,6 +822,11 @@ def takesNumFrom (p : Program) : Nat → TypeId → Bool
 
 def takesNum (p : Program) (tid : TypeId) : Bool := takesNumFrom p (p.types.size + 1) tid
 
+/-- Does it say nothing of what may stand under the other names? (Of `Record<string, unknown>` every object is one.) -/
+def saysNothing (p : Program) : Option TypeId → Bool
+  | none => true
+  | some i => match p.tyOf i with | .any => true | _ => false
+
 /-- Coinductive structural subtyping between two declared types `a <: b`, with contravariant function parameters
 and covariant returns. -/
 def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId → TypeId → Bool
@@ -860,14 +865,12 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
             match ps1.lookup k with
             | some (opt1, t1) => (!opt1 || opt2) && sub t1 t2
             | none => match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
-          match idx2 with
-          | none => true
-          | some i2 => match idx1 with
-              | some i1 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
-              | none => false
+          (saysNothing p idx2 || match idx1, idx2 with
+              | some i1, some i2 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
+              | _, _ => false)
       -- (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
-      | .arr _, .obj ps none | .tuple _ _, .obj ps none => ps.all fun (k, _, t) => k = "length" && takesNum p t
-      | .object, .obj [] none | .cls _ none, .obj [] none | .fn _ _ _ _ _, .obj [] none => true
+      | .arr _, .obj ps idx | .tuple _ _, .obj ps idx => saysNothing p idx && ps.all fun (k, _, t) => k = "length" && takesNum p t
+      | .object, .obj [] idx | .cls _ none, .obj [] idx | .fn _ _ _ _ _, .obj [] idx => saysNothing p idx
       | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
           sub th2 th1 && sub ret1 ret2 &&
           (ps1.zipIdx.all fun (t1, i) =>
