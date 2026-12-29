@@ -27,6 +27,14 @@ function* nodesIn(n: ts.Node): Generator<ts.Node> {
   ts.forEachChild(n, (c) => { all.push(c); });
   for (const c of all) yield* nodesIn(c);
 }
+/** What the text imports, by a statement or by a call. */
+function* imported(n: ts.Node): Generator<string> {
+  const from = ts.isImportDeclaration(n) ? n.moduleSpecifier : ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword ? n.arguments[0] : undefined;
+  if (from && ts.isStringLiteralLike(from)) yield from.text;
+  const all: ts.Node[] = [];
+  ts.forEachChild(n, (c) => { all.push(c); });
+  for (const c of all) yield* imported(c);
+}
 /** Where a type is another in the joined text than in the modules. */
 function typesOf(entry: string, joined: Joined, source: ts.SourceFile, program: ts.Program): string[] {
   const before = modules(entry), a = before.program.getTypeChecker(), b = program.getTypeChecker(), wrong: string[] = [];
@@ -62,7 +70,7 @@ try {
     // (a program that is refused need not be one that means the same)
     if (readFileSync(entry, "utf8").startsWith("// no rule: ")) { left++; continue; }
     // (and nobody tells there what an element is that stands for no call, or a name of the text's own module)
-    const bare = (p: string): string => p.replace(/\.[jt]sx?$/, ""), itself = source.statements.some((s) => ts.isImportDeclaration(s) && bare(resolve(dirname(entry), (s.moduleSpecifier as ts.StringLiteral).text)) === bare(entry));
+    const bare = (p: string): string => p.replace(/\.[jt]sx?$/, ""), itself = [...imported(source)].some((m) => bare(resolve(dirname(entry), m)) === bare(entry));
     if (all.elements || itself) { left++; console.log(`left   ${name}: ${itself ? "an import of itself" : "an element that is no call"}`); continue; }
     const types = typesOf(entry, all, source, program);
     for (const t of types) fail(t);
