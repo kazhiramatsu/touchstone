@@ -277,11 +277,14 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   const marks = (i: Instr): boolean => seen(i) && holds(proof, i[0] === "relink" ? i[1] : putsOn(i), ofTheLibrary);
   const named = marked || (made_.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some(marks)));
   // (one thing may be handed over twice, and looked at for other names each time: these are two here)
-  const whatever = (v: AVal): boolean => (v[0] === "typed" ? searched.types.has(v[1]) || searched.turned.has(v[1]) : v[0] === "outside" || ofTheLibrary(v));
-  const touch = (i: Instr): boolean => seen(i) && holds(proof, i[0] === "delete" ? i[1] : putsOn(i), whatever);
+  // (and a list may be one of which it asks elsewhere what its elements are, where the type that a caller sees is the same)
+  const elements = (id: number): number[] => { const t = p.types[id]!; return t[0] === "arr" ? [t[1]] : t[0] === "inter" ? t[1].flatMap(elements) : []; };
+  const asked = new Set([...searched.lists].flatMap(elements)), changed = (id: number): boolean => asked.size > 0 && elements(id).some((e) => asked.has(e));
+  const whatever = (v: AVal): boolean => (v[0] === "typed" ? searched.types.has(v[1]) || searched.turned.has(v[1]) || changed(v[1]) : v[0] === "outside" || ofTheLibrary(v));
+  const touch = (i: Instr): boolean => (seen(i) && holds(proof, i[0] === "delete" ? i[1] : putsOn(i), whatever)) || (i[0] === "putElem" && !byCallers.has(i) && holds(proof, i[1], (v) => v[0] === "typed" && changed(v[1])));
   // (and what it runs of its own may put something on it)
   const runs = (i: Instr): boolean => (i[0] === "call" || (i[0] === "callm" && !objectMembers.has(i[3]))) && !byCallers.has(i) && holds(proof, i[2], (v) => v[0] === "typed" && searched.types.has(v[1]));
-  const touches = touched || (searched.types.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
+  const touches = touched || (searched.types.size + searched.lists.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
   // (an object out of JSON is made with the names of what does not stand under another. What comes there later may be that)
   const lacked = wanting.size ? p.shapes.map((ks) => ks.flatMap((k) => { const at = wanting.get(k); return at ? [at] : []; })) : [];
   const spells = (v: AVal, k: string): boolean => (v[0] === "const" ? v[2] === k : v[0] !== "prim" || v[1] === "str" || (v[1] === "num" && namesElement(k)));

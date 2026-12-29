@@ -6,8 +6,8 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { arraysAsked, DEEP, lacks, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenThere, type Kind, type Looked, type Written } from "./looks.ts";
+import { arraysAsked, besides as besidesOf, DEEP, eachOf, everyOf, functionsAsked, isEvery, lacks, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenOf, type Every, type Kind, type Looked, type Written } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -86,7 +86,7 @@ export interface Lowered {
   halves: boolean;
   /** Nor change later what they hand over as something of which nothing is said, where the module looks for these names, nor hand over one of the module's own
    *  in there. (`types`: what stands for that, and `turned` for what it was found to be by an `instanceof`.) */
-  searched: { names: ReadonlySet<string>; types: ReadonlySet<number>; turned: ReadonlySet<number> };
+  searched: { names: ReadonlySet<string>; types: ReadonlySet<number>; turned: ReadonlySet<number>; lists: ReadonlySet<number> };
   /** Does the program put something there (`Meant.touched`)? */
   touched: boolean;
   /** Was it lowered as one that has to do with URLs (`Meant.addresses`), and has it met a type that says so and is written elsewhere? */
@@ -1378,6 +1378,7 @@ class Lowering {
     for (const [names, cs] of this.instancesOf) cs.push(...names.flatMap((k) => { const c = this.libraryIds.get(k); return c === undefined ? [] : [c]; }));
     this.sayApart();
     this.sayPrimitives();
+    this.sayEvery();
     if (this.onlyClasses) for (const [id, q] of this.places.entries()) {
       const cs = this.classGoalsOf(q.goal);
       this.places[id] = { ...q, goal: cs?.length ? this.unionTy([this.internTy(["cls", cs], cs.map((c) => this.classes[c]!.name).join(" | ")), this.internTy(["undef"], "undefined"), this.internTy(["null"], "null")]) : undefined };
@@ -1490,7 +1491,7 @@ class Lowering {
           // (what is the module's own it knows by itself)
           const all = this.temp(node);
           this.emit(["typed", a, parts], node);
-          this.emit(["typed", all, 0], node);
+          this.emit(["typed", all, this.checker.isArrayType(its[i]!) ? pt : 0], node);
           this.emit(["assume", a, all, ["made", "outside"], false], node);
         }
         else if (its[i] && this.isRemade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
@@ -1910,7 +1911,7 @@ class Lowering {
           this.emit(["assume", q, all, ["made", "typed"], true], this.file);
           for (const t of its) goes(q, t, this.file, true);
           // (what the module puts into one of which nothing is said they only look into)
-          if (!its.length && !this.searched.types.has(id) && id !== this.listOfAny) this.letOut(q, id);
+          if (!its.length && !this.searched.types.has(id) && !this.searched.lists.has(id) && id !== this.listOfAny) this.letOut(q, id);
         }
         for (const id of this.typesOfTheirs()) {
           const t = this.types[id]!, fns = (t[0] === "inter" ? t[1] : [id]).filter((u) => this.types[u]![0] === "fn");
@@ -2256,7 +2257,7 @@ class Lowering {
     }
     return as(id, ["inter", [as(id, t), rest()]]);
   }
-  private readonly searched = { names: new Set<string>(), types: new Set<number>(), turned: new Set<number>() };
+  private readonly searched = { names: new Set<string>(), types: new Set<number>(), turned: new Set<number>(), lists: new Set<number>() };
   private readonly touched: boolean;
   private readonly addresses: boolean;
   private readonly retold: ReadonlySet<string>;
@@ -2270,17 +2271,88 @@ class Lowering {
   /** What a caller may hand over for a parameter of which nothing is said: anything, but told apart by what the module looks for in it (src/looks.ts), so
    *  that a test tells one from another. Undefined where it looks for nothing. */
   private partsOfAny(p: ts.Symbol, t: ts.Type): number | undefined {
-    const d = p.valueDeclaration;
-    if (!this.isTold(t) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
-    const parts = this.partsBy([this.finding.ofVariable(d)]);
+    const d = p.valueDeclaration, of = this.libraryMode && !this.touched && this.checker.isArrayType(t) ? this.checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
+    if (!(of ? !this.isRemade(t) : this.isTold(t)) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
+    const sites = [this.finding.ofVariable(d)];
+    if (of) { const every = everyOf(sites); return every && this.internTy(["union", this.listsOfAny(sites, every, 0, [undefined], this.isTold(of) ? undefined : this.lowerType(of))], this.checker.typeToString(t)); }
+    const parts = this.partsBy(sites);
     return parts && this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...parts]], this.checker.typeToString(t));
   }
   private get finding(): Looks { return this.finder ??= new Looks(this.checker, this.file); }
   private isTold(t: ts.Type): boolean { return this.libraryMode && !this.touched && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0; }
   /** The functions and the objects that there may be. */
   private partsBy(sites: readonly Looked[]): number[] | undefined {
-    const objects = this.objectsOfAny(sites, 0, false);
-    return objects.length < 2 ? undefined : [...this.objectsOfAny(sites, 0, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; }), ...objects];
+    const every = everyOf(sites), objects = this.objectsOfAny(sites, 0, every !== undefined), lists = every ? this.listsOfAny(sites, every, 0, objects.length < 2 ? [undefined] : this.objectsOfAny(sites, 0, false)) : [];
+    return objects.length + lists.length < 2 ? undefined : [...this.functionsOfAny(sites, 0), ...objects, ...lists];
+  }
+  private functionsOfAny(sites: readonly Looked[], deep: number): number[] {
+    return this.objectsOfAny(sites, deep, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; });
+  }
+  /** The lists that there may be where a function is asked of each element of one: first those that have no other elements than it may say yes to, and then those that have. (What
+   *  it may say yes to is known where it is asked: `sayEvery`. The second say of themselves what they are by a name that nobody else has: `toldBy`.) */
+  private listsOfAny(sites: readonly Looked[], every: Every, deep: number, ways: readonly (number | undefined)[], of?: number): number[] {
+    const each = eachOf(sites), never = this.internTy(["never"], "never"), any = this.listOfAny ??= this.internTy(["arr", 0]), again = deep < DEEP ? everyOf(each) : undefined;
+    const all = of !== undefined ? [of] : [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]),
+      ...this.functionsOfAny(each, deep + 1), ...this.objectsOfAny(each, deep + 1, arraysAsked(each)), ...(again ? this.listsOfAny(each, again, deep + 1, [undefined]) : arraysAsked(each) ? [any] : [])], written = writtenOf(each), by = `${every} ${all.join(" ")} ${JSON.stringify(written)}`;
+    let slot = this.everyAt.get(by)?.slot;
+    if (slot === undefined) this.everyAt.set(by, { slot: slot = this.types.push(["union", all]) - 1, every, written });
+    const both = [[this.internTy(["arr", slot])], [of === undefined ? any : this.internTy(["arr", of]), this.internTy(["obj", [[toldBy("", every), true, never]], null])]];
+    return both.flatMap((its) => ways.map((way) => { const ts = way === undefined ? its : [...its, way], d = ts.length > 1 ? this.internTy(["inter", ts]) : ts[0]!; this.searched.lists.add(d); return d; }));
+  }
+  private readonly everyAt = new Map<string, { slot: number; every: Every; written: readonly Written[] }>();
+  /** What a function lets through of the elements that it was asked of, each time that it was: what else a list may have is none of those that it says yes to. */
+  private readonly saysEvery = new Map<Every, (readonly Path[])[]>();
+  /** The constants that stand at the places by which a test compares. */
+  private readonly comparedTo = new Map<number, AVal>();
+  private sayEvery(): void {
+    if (!this.everyAt.size) return;
+    const types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program), whole = new Set(objectMembers);
+    for (const lib of ["String", "Number", "Boolean", "BigInt", "Symbol"]) for (const k of this.hasMembers(lib).keys()) whole.add(k);
+    const members = (id: number): number[] => { const t = this.types[id]!; return t[0] === "union" && t[1].length ? t[1].flatMap(members) : [id]; };
+    // (undefined: nothing is said of it)
+    const stands = (id: number): (AVal | undefined)[] => members(id).map((id) => {
+      const t = this.types[id]!;
+      switch (t[0]) {
+        case "undef": return ["undef"];
+        case "null": return ["null"];
+        case "prim": return ["prim", t[1]];
+        case "lit": return ["const", t[1], t[2]];
+        case "obj": case "arr": case "tuple": case "fn": case "cls": case "inter": return ["typed", id];
+        default: return undefined;
+      }
+    });
+    const under = (v: AVal, k: string): (AVal | undefined)[] => {
+      if (v[0] !== "typed") return whole.has(k) || isIndex(k) ? [undefined] : [["undef"]];
+      const p = types.propRead(v[1], k);
+      return p.kind !== "known" || objectMembers.has(k) ? [undefined] : [...stands(p.ty), ...(p.opt ? [["undef"] as AVal] : [])];
+    };
+    /** Can it pass the test? (Yes, where that is not plain.) */
+    const may = (v: AVal | undefined, test: Test, truth: boolean): boolean => {
+      if (!v) return true;
+      switch (test[0]) {
+        case "typeof": return types.mayTypeof(v, test[1], truth);
+        case "truthy": return mayTruthy(v, truth);
+        case "arr": return types.mayArr(v, truth);
+        case "has": return v[0] !== "typed" || types.mayHave(v, test[1], truth);
+        case "made": return (v[0] === "typed" && (test[1] === "typed" || test[1] === "outside")) === truth;
+        case "same": { const c = this.comparedTo.get(test[1]); return !c || mayEq(v, c, truth); }
+        case "tag": { const c = this.comparedTo.get(test[2]); return !c || under(v, test[1]).some((w) => !w || mayEq(w, c, truth)); }
+        case "prop": return under(v, test[1]).some((w) => may(w, test[2], truth));
+        default: return true;
+      }
+    };
+    for (const { slot, every, written } of this.everyAt.values()) {
+      const all = members(slot).flatMap((id) => { const t = this.types[id]!; return t[0] === "prim" ? [id, ...written.filter((w) => valueOf(w)[0] === t[1]).flatMap((w) => this.typesOf(w, []))] : [id]; });
+      // (a text beside one that is written out is another)
+      const beside = new Set(all.flatMap((id) => { const t = this.types[id]!; return t[0] === "lit" ? [JSON.stringify(["const", t[1], t[2]])] : []; }));
+      const said = this.saysEvery.get(every), passes = (v: AVal | undefined): boolean => !said || said.some((paths) => paths.some((path) => path.every(({ test, truth, of, given }) => of !== undefined || given !== undefined || (may(v, test, truth) && !(truth && test[0] === "same" && v?.[0] === "prim" && beside.has(JSON.stringify(this.comparedTo.get(test[1]))))))));
+      this.types[slot] = ["union", all.filter((id) => stands(id).some(passes))];
+    }
+    // (as of any other array: `unnamed`)
+    for (const id of this.searched.lists) {
+      const t = this.types[id]!, none = [...this.lookedFor].filter((k) => !this.namesIt(id, k)).map((k): [string, boolean, number] => [k, true, this.internTy(["never"], "never")]);
+      if (none.length) this.types[id] = ["inter", [...(t[0] === "inter" ? t[1] : [this.types.push(t) - 1]), this.internTy(["obj", none, null])]];
+    }
   }
   /** The same for what comes from outside in any other way: where it is read under a name or as an element, by all that the module looks for in what stands
    *  there, and else by what it looks for in what the expression or the variable has. */
@@ -2339,7 +2411,7 @@ class Lowering {
   /** The objects that there may be, first the one where all is as it is looked for, as `objectsApart` makes them for JSON. (What can be called is not among them, or there is nothing
    *  else: `called`.) */
   private objectsOfAny(sites: readonly Looked[], deep: number, lists: boolean, called = false): number[] {
-    const never = this.internTy(["never"], "never"), below = new Map<string, number[]>();
+    const never = this.internTy(["never"], "never"), below = new Map<string, number[]>(), told = new Map<string, number[]>(), functions = new Map<string, number[]>();
     const as = (ps: [string, boolean, number][]): number => {
       const d = this.internTy(["obj", [...ps, ...(called ? [] : [["call", true, never] as [string, boolean, number]]), [lists ? NO_LIST : WHATEVER, true, never]], 0]);
       this.asSaid.add(d);
@@ -2350,17 +2422,27 @@ class Lowering {
     const all = deep < DEEP ? waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call")) : [];
     if (all.length < 2) return [as([])];
     // (a type has no way to say that a text is any but this one)
-    const out = new Map([...new Set(all.flatMap((way) => [...way.keys()]))].map((k) => [k, writtenThere(sites, k)]));
+    const out = new Map([...new Set(all.flatMap((way) => [...way.keys()]))].map((k) => [k, besidesOf(sites, k)]));
     const besides = (way: ReadonlyMap<string, ReadonlySet<Kind>>): [string, boolean, number][] => [...way].flatMap(([k, kinds]) => out.get(k)!.filter((w) => !kinds.has(w)).map((w): [string, boolean, number] => [toldBy(k, w), true, never]));
     return all.map((way) => as([...besides(way), ...[...way].map(([k, kinds]): [string, boolean, number] => {
       this.searched.names.add(k);
       let its = below.get(k);
       if (!its) { const here = under(sites, k); below.set(k, its = this.objectsOfAny(here, deep + 1, arraysAsked(here))); }
-      return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap((kind) => this.typesOf(kind, its)))];
+      const every = out.get(k)!.find(isEvery);
+      if (every && !told.has(k)) told.set(k, this.listsOfAny(under(sites, k), every, deep + 1, [undefined]));
+      // (where nobody asks for lists the others may be some)
+      const here = under(sites, k), lists = !kinds.has("other") || arraysAsked(here);
+      // (a function may have names of its own too, and is as it is wanted where it has these and nobody asks whether it is one)
+      let fns = functions.get(k);
+      if (!fns) functions.set(k, fns = this.functionsOfAny(here, deep + 1));
+      const wanted = fns.length > 1 && !functionsAsked(here);
+      const their = (kind: Kind): number[] => (kind === "array" && !lists ? [] : kind === "function" ? (fns.length < 2 ? [this.anyFunction()] : wanted ? fns.slice(1) : fns) : [...this.typesOf(kind, its, told.get(k)), ...(kind === "object" && wanted ? [fns[0]!] : [])]);
+      return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap(their))];
     })]));
   }
   private anyOf(ids: number[]): number { return ids.length === 1 ? ids[0]! : ids.length ? this.internTy(["union", ids]) : this.internTy(["never"], "never"); }
-  private typesOf(kind: Kind, objects: readonly number[]): number[] {
+  private typesOf(kind: Kind, objects: readonly number[], lists?: readonly number[]): number[] {
+    if (lists && (kind === "array" || isEvery(kind))) return [lists[kind === "array" ? 1 : 0]!];
     switch (kind) {
       case "absent": return [];
       case "undefined": return [this.internTy(["undef"])];
@@ -2374,7 +2456,7 @@ class Lowering {
       case "array": return [this.listOfAny ??= this.internTy(["arr", 0])];
       case "object": return [objects[0]!];
       case "other": return objects.length > 1 ? objects.slice(1) : [...objects];
-      default: { const [is, value] = valueOf(kind); return [this.internTy(["lit", is, value], is === "str" ? JSON.stringify(value) : value)]; }
+      default: { const [is, value] = valueOf(kind as Written); return [this.internTy(["lit", is, value], is === "str" ? JSON.stringify(value) : value)]; }
     }
   }
   private readonly contracts = new Map<number, number>();
@@ -3129,7 +3211,7 @@ class Lowering {
   }
   private sayApart(): void {
     for (const [parts, { all, some }] of this.toldBeforeAt) {
-      const here = new Set(this.namesLooked(parts)), these = this.types[parts]!, own = new Set(these[0] === "union" ? these[1] : [parts]), telling = [...this.searched.types].filter((id) => this.namesLooked(id).length > 0);
+      const here = new Set(this.namesLooked(parts)), these = this.types[parts]!, own = new Set(these[0] === "union" ? these[1] : [parts]), telling = [...this.searched.types, ...this.searched.lists].filter((id) => this.namesLooked(id).length > 0 || (own.has(id) && this.searched.lists.has(id)));
       const whole = (id: number): boolean => { const ks = this.namesLooked(id); return own.has(id) || [...here].every((k) => ks.includes(k)); };
       this.types[all] = ["union", telling.filter(whole)]; this.types[some] = ["union", telling.filter((id) => !whole(id))];
     }
@@ -3627,7 +3709,7 @@ class Lowering {
   private prim(k: PKind, n: ts.Node): number { const d = this.temp(n); this.emit(["prim", d, k], n); return d; }
   private undef(n: ts.Node): number { const d = this.temp(n); this.emit(["undef", d], n); return d; }
   private readonly nulls = new Set<number>();
-  private nullVal(n: ts.Node): number { const d = this.temp(n); this.emit(["null", d], n); this.nulls.add(d); return d; }
+  private nullVal(n: ts.Node): number { const d = this.temp(n); this.emit(["null", d], n); this.nulls.add(d); this.comparedTo.set(d, ["null"]); return d; }
   private constant(k: PKind, text: string, n: ts.Node): number { const d = this.temp(n); this.emit(["const", d, k, text], n); return d; }
   private coerce(q: number, n: ts.Node): void { this.emit(["coerce", q], n); }
   /** What stands at `s` becomes the prototype of what stands at `o`: without it, and where that is null, it has none. */
@@ -4936,6 +5018,11 @@ class Lowering {
     const text = this.textIn(e);
     return text !== undefined && this.isNamed(text, from, Infinity) ? this.refinable(e) : undefined;
   }
+  /** What a function whose answer is asked for here has been given for the parameter, where that is no expression but the element of a list. */
+  private elementAsked(e: ts.Expression): number | undefined {
+    const x = bare(e), s = this.asking && ts.isIdentifier(x) ? this.symbol(x) : undefined, d = s && key(s), as = d && this.asking!.given.get(d);
+    return typeof as === "number" ? as : undefined;
+  }
   /** Is what stands at the place, a variable's or a property's, read anywhere in these nodes? */
   private isRead(q: number, region: readonly ts.Node[]): boolean {
     const { base, names } = this.pathOf.get(q) ?? { base: q, names: [] }, p = this.places[base]!;
@@ -5700,7 +5787,7 @@ class Lowering {
     }
     const entry = truth && ts.isCallExpression(c) ? this.entryOf(c, HAS, "has") : undefined;
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
-    if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, out) : out; }
+    if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, this.everyOne(c, out)) : out; }
     if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
     if (ts.isIdentifier(c)) return both(one(c, ["truthy"], truth), this.saidBy(c, truth));
     if (!ts.isBinaryExpression(c) || stores(c.operatorToken.kind)) return one(c, ["truthy"], truth);
@@ -5960,7 +6047,7 @@ class Lowering {
     }
     const is = this.propertyOf(a), c = this.constantOf(v) ?? this.truthOf(v), from = this.asking?.at ?? a.end, out: Facts = new Map();
     // (what it has been compared with is what stands there)
-    const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a);
+    const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a) ?? this.elementAsked(a);
     if (own !== undefined) out.set(own, [[{ test: ["same", this.constantAt(c!, v)], truth, from }]]);
     if (c !== undefined) this.besides(a, out, (k) => [[{ test: ["tag", k, this.constantAt(c, v)], truth }]]);
     const there = truth && c !== undefined;                                       // (`x?.k !== 1` where there is no x)
@@ -5991,7 +6078,11 @@ class Lowering {
   private constantAt(c: number | string | boolean, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
     let q = this.asked.get(k);
-    if (q === undefined) this.asked.set(k, q = this.constant(typeof c === "number" ? "num" : typeof c === "string" ? "str" : "bool", String(c), n));
+    if (q === undefined) {
+      const kind = typeof c === "number" ? "num" : typeof c === "string" ? "str" : "bool";
+      this.asked.set(k, q = this.constant(kind, String(c), n));
+      this.comparedTo.set(q, ["const", kind, String(c)]);
+    }
     return q;
   }
   private truthOf(e: ts.Expression): boolean | undefined { return this.meant(e, (e) => (e.kind === K.TrueKeyword ? true : e.kind === K.FalseKeyword ? false : undefined)); }
@@ -6097,6 +6188,24 @@ class Lowering {
    *  `isCall(node)`. Undefined where that cannot come out. (Its text is what is believed, not its type.) */
   private told(c: ts.CallExpression, truth: Outcome): Facts | undefined {
     return c.arguments.some(ts.isSpreadElement) ? new Map() : this.answersOf(this.functionOfName(c.expression), c.arguments.map((e) => ({ e, where: this.asking })), truth, c);
+  }
+  /** `xs.every(f)` came out as true: each element is one of which f may say so. (Of what callers hand over the types say that of the whole list: `listsOfAny`. What the program has
+   *  made itself goes through.) */
+  private everyOne(c: ts.CallExpression, out: Facts): Facts {
+    const by = bare(c.expression), g = c.arguments[0] && bare(c.arguments[0]);
+    if (!this.libraryMode || this.touched || !ts.isPropertyAccessExpression(by) || by.name.text !== "every" || !g || ts.isSpreadElement(g)) return out;
+    const f = ts.isArrowFunction(g) || ts.isFunctionExpression(g) ? g : this.functionOfName(g);
+    if (!f?.body) return out;
+    const every = this.finding.every(f), x = this.temp(c);
+    // (only what is said of it matters: nothing stands there)
+    this.emit(["typed", x, this.internTy(["never"], "never")], c);
+    const says = this.answersOf(f, [x], true, c), known = this.saysEvery.get(every), paths = says ? says.get(x) ?? [[]] : [];
+    if (known) known.push(paths); else this.saysEvery.set(every, [paths]);
+    const xs = by.expression, q = this.refinable(xs), from = this.asking?.at ?? xs.end, is = this.propertyOf(xs);
+    const that = (on: { q: number }, k: string, more: object): Path[] => [[{ test: ["made", "typed"], truth: false, from, ...more }], [{ test: ["made", "typed"], truth: true, from, ...more }, { test: ["has", toldBy(k, every)], truth: true, from, ...more }]];
+    if (q !== undefined) out.set(q, that({ q }, "", {}));
+    if (is && is.k !== "__proto__") this.andAbove(out.set(is.q, that(is, is.k, { from: this.readAt(xs), ...inTest(is) })), is.q, xs);
+    return out;
   }
   /** The same of a function that is given these. */
   private answersOf(f: ts.FunctionLikeDeclaration | undefined, args: readonly Given[], truth: Outcome, c: ts.Node): Facts | undefined {

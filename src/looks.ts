@@ -6,15 +6,18 @@ const K = ts.SyntaxKind;
 
 /** A text, a number or a truth value that is written out in the program and compared with what stands somewhere. */
 export type Written = `=${"str" | "num" | "bool"}:${string}`;
+/** A list of which a function says of each element that it is as it is wanted, `xs.every(isText)`, and which function that is (`Looks.said`). */
+export type Every = `*${number}`;
 /** What may stand under a name. (`other`: an object in which something that is looked for is not as it is wanted, `parts`. A `string` is one of those that are written out nowhere here,
  *  where some are.) */
-export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other" | "undefined" | "function" | "bigint" | "symbol" | Written;
+export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other" | "undefined" | "function" | "bigint" | "symbol" | Written | Every;
 const isWritten = (k: Kind): k is Written => k.startsWith("=");
-const kindOf = (k: Written): Kind => (k.startsWith("=str") ? "string" : k.startsWith("=num") ? "number" : "boolean");
+export const isEvery = (k: Kind): k is Every => k.startsWith("*");
+const kindOf = (k: Written | Every): Kind => (isEvery(k) ? "array" : k.startsWith("=str") ? "string" : k.startsWith("=num") ? "number" : "boolean");
 /** `type: "add"` as the program has it: of which kind it is, and which one. */
 export const valueOf = (k: Written): [kind: "str" | "num" | "bool", value: string] => { const at = k.indexOf(":"); return [k.slice(1, at) as "str", k.slice(at + 1)]; };
 /** The name that something does not have where what stands under k is not that. (No program has such a name.) */
-export const toldBy = (k: string, w: Written): string => `\ue002${k}${w}`;
+export const toldBy = (k: string, w: Written | Every): string => `\ue002${k}${w}`;
 /** The name with which an object out of JSON is made where what stands under k is not that. (A copy has not got it, and nothing takes it away. With a `#` it would be
  *  the name of a private member.) */
 export const lacks = (k: string, w: Written): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
@@ -27,7 +30,7 @@ const NOTHING: ReadonlySet<Kind> = new Set(["null", "absent", "undefined"]);
  *  `x.type === "add" && typeof x.n === "number"`. */
 export interface Looked { readonly kinds: Map<Kind, number>; readonly parts: Map<string, Looked>; each?: Looked; readonly also: Set<Looked>; readonly cases: Map<string, Map<Written, Looked>> }
 const nothing = (): Looked => ({ kinds: new Map(), parts: new Map(), also: new Set(), cases: new Map() });
-const EQUAL = 1, UNEQUAL = 2;
+const EQUAL = 1, UNEQUAL = 2, LIST = 4;
 const note = (l: Looked, k: Kind, how: number): void => { l.kinds.set(k, (l.kinds.get(k) ?? 0) | how); };
 const part = (l: Looked, k: string): Looked => { let p = l.parts.get(k); if (!p) l.parts.set(k, p = nothing()); return p; };
 const inCase = (l: Looked, k: string, w: Written): Looked => { let by = l.cases.get(k); if (!by) l.cases.set(k, by = new Map()); let c = by.get(w); if (!c) by.set(w, c = nothing()); return c; };
@@ -46,6 +49,9 @@ function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
   if (parts) { out.delete("other"); out.delete("array"); out.add("object"); }
   if (!out.size) for (const k of of) if (!kinds.has(k)) out.add(k);
   for (const k of NOTHING) if ((kinds.get(k) ?? 0) & how) out.add(k);
+  // (a list of which something is asked is no other list. A list in a text of JSON does not say so)
+  const every = [...out].filter(isEvery);
+  if (every.length) { out.delete("array"); if (of === ALL) { for (const k of every) out.delete(k); out.add("array"); } }
   return out;
 }
 
@@ -59,10 +65,10 @@ export const DEEP = 3;
  *  who look are left out.) */
 export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
   // (what is written out for a name counts for all who look there)
-  const out = new Map<string, Written[]>();
-  for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, writtenThere(sites, k));
+  const out = new Map<string, (Written | Every)[]>();
+  for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, of === ALL ? writtenThere(sites, k) : besides(sites, k));
   const there = (k: string): Kind[] => { const ws = out.get(k)!, both = ws.some((w) => kindOf(w) === "boolean"); return [...of.filter((x) => x !== "boolean" || !both), ...ws]; };
-  const whole = (k: string, s: ReadonlySet<Kind>): Set<Kind> => new Set(there(k).filter((x) => s.has(x) || (isWritten(x) && s.has(kindOf(x)))));
+  const whole = (k: string, s: ReadonlySet<Kind>): Set<Kind> => new Set(there(k).filter((x) => s.has(x) || ((isWritten(x) || isEvery(x)) && s.has(kindOf(x)))));
   // (in a case it is said already what stands under the name that makes it)
   const told = (sites: readonly Looked[], said: readonly string[] = []): Way[] => {
     let all: Way[] = [new Map()];
@@ -86,11 +92,19 @@ export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
   return told(sites);
 }
 /** What is written out in the program for what stands under the name. */
-export function writtenThere(sites: readonly Looked[], k: string): Written[] {
-  const all = new Set(everyone(under(sites, k), true).flatMap(({ kinds }) => [...kinds.keys()].filter(isWritten)));
+export const writtenThere = (sites: readonly Looked[], k: string): Written[] => writtenOf(under(sites, k));
+/** What is written out in the program for one of these. */
+export function writtenOf(sites: readonly Looked[]): Written[] {
+  const all = new Set(everyone(sites, true).flatMap(({ kinds }) => [...kinds.keys()].filter(isWritten)));
   if ([...all].some((w) => kindOf(w) === "boolean")) for (const x of ["=bool:true", "=bool:false"] as const) all.add(x);
   return [...all];
 }
+/** That, and the lists that are told apart by what is asked of each of their elements. */
+export const besides = (sites: readonly Looked[], k: string): (Written | Every)[] => { const every = everyOf(under(sites, k)); return [...writtenThere(sites, k), ...(every ? [every] : [])]; };
+/** The first function that is asked of each element of one of these. (An empty list is as each of them wants it, so there are not two sorts of such lists.) */
+export function everyOf(sites: readonly Looked[]): Every | undefined { for (const l of everyone(sites, true)) for (const k of l.kinds.keys()) if (isEvery(k)) return k; return undefined; }
+/** What is looked for in the elements of one of these. */
+export const eachOf = (sites: readonly Looked[]): Looked[] => everyone(sites, true).flatMap(({ each }) => (each ? [each] : []));
 /** As one of the first says and as one of the others, where that can be. */
 function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
   return all.flatMap((a) => more.map((b): Way => new Map([...a, ...[...b].map(([k, s]): [string, ReadonlySet<Kind>] => { const has = a.get(k); return [k, has ? new Set([...s].filter((x) => has.has(x))) : s]; })])))
@@ -98,8 +112,10 @@ function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
 }
 /** What is looked for in what stands under the name, by whom ever. */
 export function under(sites: readonly Looked[], k: string): Looked[] { return everyone(sites, true).flatMap(({ parts }) => parts.get(k) ?? []); }
-/** Does anybody ask whether that is an array? */
-export function arraysAsked(sites: readonly Looked[]): boolean { return everyone(sites, true).some((l) => l.kinds.has("array")); }
+/** Does anybody ask whether that is an array? (`typeof x === "object"` does not tell one from another object.) */
+export function arraysAsked(sites: readonly Looked[]): boolean { return everyone(sites, true).some((l) => [...l.kinds].some(([k, how]) => (k === "array" && (how & LIST) !== 0) || isEvery(k))); }
+/** Does anybody ask whether that is a function, or one of the others that are no primitives? */
+export function functionsAsked(sites: readonly Looked[]): boolean { return everyone(sites, true).some(({ kinds }) => kinds.has("function") || kinds.has("object")); }
 /** What is looked for in the elements of any of the lists that are in there. */
 export function inLists(sites: readonly Looked[]): Looked[] {
   const all = new Set(sites), out: Looked[] = [];
@@ -246,6 +262,9 @@ export class Looks {
   private uses: Map<string, ts.Identifier[]> | undefined;
   /** Does it read JSON anywhere? */
   get reads(): boolean { return this.callsOf("parse").length + this.callsOf("json").length > 0; }
+  /** The function by which lists are told apart. (Two of the same text say the same of what they are given, or either may be meant.) */
+  every(f: ts.Node): Every { const text = f.getText(this.file); let n = this.said.indexOf(text); if (n < 0) n = this.said.push(text) - 1; return `*${n}`; }
+  private readonly said: string[] = [];
   /** In what all calls of methods by that name give. */
   ofAll(name: string): Looked[] { return this.callsOf(name).filter((c) => ts.isPropertyAccessExpression(c.expression)).map((c) => this.of(c)); }
 
@@ -295,12 +314,16 @@ export class Looks {
     } else if ((ts.isPropertyAccessExpression(up) || ts.isElementAccessExpression(up)) && up.expression === e) {
       const k = ts.isPropertyAccessExpression(up) ? up.name.text : ts.isStringLiteralLike(up.argumentExpression) ? up.argumentExpression.text : undefined, by = up.parent;
       if (k === undefined) this.see(up, l.each ??= nothing());
-      else if (ts.isCallExpression(by) && by.expression === up && by.arguments.length > 0 && EACH.test(k)) this.givenEach(by.arguments[0]!, l);
+      else if (ts.isCallExpression(by) && by.expression === up && by.arguments.length > 0 && EACH.test(k)) {
+        this.givenEach(by.arguments[0]!, l);
+        const f = k === "every" ? this.handedEach(by.arguments[0]!)?.parent : undefined;
+        if (f) note(l, this.every(f), EQUAL);
+      }
       // (a list has a length too)
       else if (k !== "length" && k !== "__proto__") this.see(up, part(l, k));
     } else if (ts.isCallExpression(up) && up.arguments.includes(e)) {
       const i = up.arguments.indexOf(e), of = inner(up.expression);
-      if (ts.isPropertyAccessExpression(of) && ts.isIdentifier(of.expression) && of.expression.text === "Array" && of.name.text === "isArray") note(l, "array", EQUAL);
+      if (ts.isPropertyAccessExpression(of) && ts.isIdentifier(of.expression) && of.expression.text === "Array" && of.name.text === "isArray") note(l, "array", EQUAL | LIST);
       if (ts.isPropertyAccessExpression(of) && ts.isIdentifier(of.expression) && of.expression.text === "Number" && of.name.text.startsWith("is")) note(l, "number", EQUAL);
       const by = this.checker.getResolvedSignature(up)?.declaration;
       if (by && !ts.isJSDocSignature(by) && !by.getSourceFile().isDeclarationFile) this.given(by.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"))[i], l);
@@ -315,7 +338,7 @@ export class Looks {
   }
   /** The function is handed each element of the list. */
   private givenEach(f: ts.Expression, l: Looked): void { const p = this.handedEach(f); if (p) this.given(p, l.each ??= nothing()); }
-  private handedEach(f: ts.Expression): ts.ParameterDeclaration | undefined {
+  handedEach(f: ts.Expression): ts.ParameterDeclaration | undefined {
     const e = inner(f), s = ts.isIdentifier(e) ? this.checker.getSymbolAtLocation(e) : undefined, by = s?.valueDeclaration, d = by && ts.isVariableDeclaration(by) && by.initializer ? inner(by.initializer) : by ?? e;
     return makes(d) ? d.parameters[0] : undefined;
   }

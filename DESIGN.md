@@ -2372,7 +2372,15 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     It is what stood there when it was read (`everStands`). In `if (s.e.kind === ((s.e = new B()), 1))` it was read before the comparison stored
     another: what stands there when the answer is known passed the test nowhere, and so the `s` itself was wrongly said to be nothing. The random
     programs of `tests/snippets` found it.
-  - `every` with such a function, a test for one text (`x.type === "ping"`) and functions that ask themselves deeper than three say nothing yet.
+  - `xs.every(isUser)` tells a caller's lists apart (`listsOfAny`): those that have no other elements than the function may say yes to, and all the others, which have a
+    name that no program has (`toldBy`), as the texts of tags do. What the function may say yes to is known only where it is asked, so the types of the elements are filled in at the
+    end (`sayEvery`): of `string | number | … | { name: string } | …` those are left that may pass one of its paths, and what is not plain passes. A text or a number that
+    the function compares with (`x === "admin"`) is a type of its own there, beside "another text". It works for a parameter of type `unknown[]`, `T[]` or `unknown`, for what stands under a name,
+    and for lists of lists. That it came out as false says nothing: the list may have become one of the first kind since.
+  - The lists that the module has made itself go through whatever `every` says, so one that it gives out and that may come back as `unknown` is open where it does not
+    fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
+    something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
+  - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and functions that ask themselves deeper than three say nothing yet.
 - **A text or a number where a type asks for what it has (2026-12-29, `sayPrimitives` in `src/lower.ts`).** `f("abc")` is right by TypeScript for `f(s: { length: number })`, and so are
   `{}`, `{ toString(): string }` and `Iterable<string>` for a text. With `--library` that was not thought of: in `typeof s === "string" ? … : …` the first branch was wrongly said to
   be never reached. In a program of its own `shown(1)` was open under `{ toFixed(n: number): string }`, as the kernel knows of no method of a number what it gives. Such a type is

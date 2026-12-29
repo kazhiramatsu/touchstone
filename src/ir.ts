@@ -360,6 +360,8 @@ export function tyAcceptsNullish(p: Pick<Program, "types">, tid: number, kind: "
 
 /** What a type of `objectsOfAny` (src/lower.ts) is known by, one of what may be an array, and one of what is none. */
 export const WHATEVER = "\ue001whatever", NO_LIST = "\ue001nolist";
+/** The text of a type without what stands in brackets. */
+function outermost(s: string): string { for (let was = ""; was !== s;) { was = s; s = s.replace(/\([^()]*\)|\{[^{}]*\}|\[[^[\]]*\]/g, ""); } return s; }
 /** Human-readable formatting of a lowered TypeId. */
 export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>, seen = new Set<number>()): string {
   const t = p.types[tid];
@@ -383,7 +385,7 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "prim": return { num: "number", str: "string", bool: "boolean", big: "bigint", sym: "symbol" }[t[1]];
     case "lit": return t[1] === "str" ? JSON.stringify(t[2]) : t[1] === "big" ? `${t[2]}n` : t[2];
     case "like": return "number";
-    case "arr": return `${formatTy(p, t[1], names, copies, new Set(seen))}[]`;
+    case "arr": { const of = formatTy(p, t[1], names, copies, new Set(seen)); return `${/ [|&] |=>/.test(outermost(of)) ? `(${of})` : of}[]`; }
     case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
     case "obj": {
       // (what stands for something of which nothing is said has a sign of that among its names: `partsOfAny` in src/lower.ts)
@@ -399,7 +401,11 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "made": return t[1] === "outside" ? "something from outside" : `made as ${t[1]}`;
     case "ctor": return t[1].length ? t[1].map((c) => `typeof ${p.classes[c]!.name}`).join(" | ") : "never";
     case "union": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" | ");
-    case "inter": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" & ");
+    case "inter": {
+      // (that it has nothing under some names says nothing to people: `lacking` in src/lower.ts)
+      const says = t[1].filter((u) => { const o = p.types[u]!; return o[0] !== "obj" || o[2] !== null || !o[1].length || o[1].some(([, opt, pt]) => !opt || p.types[pt]![0] !== "never"); });
+      return (says.length ? says : t[1]).map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" & ");
+    }
   }
 }
 
