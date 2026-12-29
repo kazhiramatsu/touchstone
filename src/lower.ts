@@ -3112,6 +3112,8 @@ class Lowering {
       const libs = by.split(" "), none = new Set(all.filter((id) => this.isApart(id, libs))), some = all.filter((id) => !none.has(id) && !["any", "never", "union"].includes(this.types[id]![0]) && [...none].some((n) => types.subTy(id, n)));
       this.types[apart] = ["union", [...none]];
       this.types[also] = ["union", some];
+      // (where nothing was handed out by a type that says so, nothing stands there)
+      this.writing(0, () => { this.write(["copy", hidden, hidden], this.file); });
       const its = libs.flatMap((l): Test[] => { const c = l === "Array" ? undefined : this.libraryIds.get(l); return l === "Array" ? [["arr"]] : isNumbers(l) ? [["made", "numbers"]] : c === undefined ? [] : [["inst", this.classPlace(c, this.file)]]; });
       if (its.length) this.writing(0, () => { for (const [t, q] of this.heldBy) if (this.isApart(this.lowerType(t), libs)) for (const is of its) {
         const own = this.temp(this.file);

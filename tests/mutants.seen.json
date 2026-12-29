@@ -1125,6 +1125,7 @@
  "a place is counted in characters": "touchstone calls --json commands/calls/entry.ts",
  "a place is one of the text that the modules have become": "touchstone info joined/lines_that_end/other.ts:3:46 in joined/lines_that_end/entry.ts",
  "a place of another function is not noticed": "a lowering that takes a place for another function's",
+ "a place with what was given out is read though nothing was": "rules/nothing_given_out_that_may_be_a_list.ts",
  "a plain store asks a proxy for no descriptor": "rules/followed_write.ts",
  "a plain store defines nothing": "rules/followed_write.ts",
  "a plain value is something to call": "rules/theirs_with_nothing_to_call.ts",
