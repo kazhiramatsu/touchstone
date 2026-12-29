@@ -2420,7 +2420,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     What is the program's own never lacks it: a copy, or what inherits from such a thing, may have been given the text. For objects out of `JSON.parse`, which are
     the program's own, a text tells nothing apart therefore; only `true` and `false` do.
   - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the
-    names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`).
+    names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`). Of an array of the callers' its type tells of no
+    such name: where the program says nothing of what stands there, it may be any of them as well.
+  - `Array.isArray(x.tags)` says of x which one it is, and so does `typeof x.run === "function"`: an object that is told apart from arrays has a sign of that in its type
+    (`noList` in the kernel), and one with `call?: never` is no function. A function of the module's that only asks this is followed as any other guard.
   - What the library keeps for itself in a thing of the callers' (a name that no program has) puts nothing on it: else each `await` of a caller's promise would.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one

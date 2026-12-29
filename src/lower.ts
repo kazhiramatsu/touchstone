@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { DEEP, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenThere, type Kind, type Looked } from "./looks.ts";
+import { arraysAsked, DEEP, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenThere, type Kind, type Looked } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -2272,8 +2272,9 @@ class Lowering {
     }
     return i[0] === "get" ? this.partsRead.names.get(i[3]) : this.partsRead.elements;
   }
-  /** Gives d what stands at v, and in place of something from outside of which nobody knows anything one of the parts. */
-  private asParts(d: number, v: number, parts: number, n: ts.Node): void {
+  /** Gives d what stands at v, and in place of something from outside of which nobody knows anything one of the parts. (`told`: the program says nothing of
+   *  what stands there. Elsewhere an array that is read may be one that is known to be there, as an entry of a map is.) */
+  private asParts(d: number, v: number, parts: number, n: ts.Node, told = false): void {
     const test = (of: number, t: Test, truth: boolean, to = this.temp(n)): number => { this.emit(["assume", to, of, t, truth], n); return to; }, its = this.temp(n);
     test(v, ["made", "outside"], false, d);
     const theirs = test(v, ["made", "outside"], true), strange = test(test(theirs, ["made", "typed"], false), ["made", "shared"], false), typed = test(theirs, ["made", "typed"], true);
@@ -2281,7 +2282,9 @@ class Lowering {
     const { all, some } = this.toldBefore(parts), rest = test(typed, ["isa", all], false);
     test(typed, ["isa", all], true, d);
     test(rest, ["isa", some], true, strange);
-    test(rest, ["isa", some], false, d);
+    // (of an array of theirs its type says nothing of a name that is looked for)
+    const other = told && this.namesLooked(parts).length ? test(rest, ["isa", some], false) : undefined;
+    if (other === undefined) test(rest, ["isa", some], false, d); else { const list: Test = ["isa", this.listOfAny ??= this.internTy(["arr", 0])]; test(other, list, true, strange); test(other, list, false, d); }
     test(theirs, ["made", "shared"], true, d);
     this.emit(["typed", its, parts], n);
     test(its, ["there", strange], true, d);
@@ -2289,7 +2292,7 @@ class Lowering {
   private lookedApart(v: number, t: ts.Type, looked: () => Looked, n: ts.Node, d?: number): number {
     const parts = this.isTold(t) ? this.partsBy([looked()]) : undefined;
     if (parts === undefined) return v;
-    this.asParts(d ??= this.temp(n), v, this.internTy(["union", parts]), n);
+    this.asParts(d ??= this.temp(n), v, this.internTy(["union", parts]), n, true);
     return d;
   }
   private listOfAny?: number;
@@ -2331,7 +2334,7 @@ class Lowering {
     return all.map((way) => as([...besides(way), ...[...way].map(([k, kinds]): [string, boolean, number] => {
       this.searched.names.add(k);
       let its = below.get(k);
-      if (!its) { const here = under(sites, k), arrays = here.some((l) => l.kinds.has("array")); below.set(k, its = this.objectsOfAny(here, deep + 1, arrays)); }
+      if (!its) { const here = under(sites, k); below.set(k, its = this.objectsOfAny(here, deep + 1, arraysAsked(here))); }
       return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap((kind) => this.typesOf(kind, its)))];
     })]));
   }
@@ -6086,7 +6089,7 @@ class Lowering {
   private givenAs(e: ts.Expression | undefined, truth: Outcome): Facts | undefined {
     const v = e && bare(e);
     if (truth === undefined) return v && ts.isCallExpression(v) ? this.told(v, truth) : new Map();
-    return !v || v.kind === K.FalseKeyword ? (truth ? undefined : new Map()) : v.kind === K.TrueKeyword ? (truth ? new Map() : undefined) : ts.isCallExpression(v) ? this.told(v, truth) : this.facts(v, truth);
+    return !v || v.kind === K.FalseKeyword ? (truth ? undefined : new Map()) : v.kind === K.TrueKeyword ? (truth ? new Map() : undefined) : ts.isCallExpression(v) && this.functionOfName(v.expression) ? this.told(v, truth) : this.facts(v, truth);
   }
   /** What the function lets through of the element `x` that an array's method is handed: `xs.filter((x) => x !== undefined)`. (Not where the method is
    *  called by another: `filter.call(xs, f)`.) */

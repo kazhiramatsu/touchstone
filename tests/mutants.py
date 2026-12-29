@@ -3772,7 +3772,7 @@ MUTANTS = [
     ('what was told apart for something else comes nowhere', L, '    test(rest, ["isa", some], true, strange);\n', ''),
     ('what is told apart by all of that comes nowhere', L, '    test(typed, ["isa", all], true, d);\n', ''),
     ('what is told apart by more is told apart anew', L, 'rest = test(typed, ["isa", all], false);', 'rest = typed;'),
-    ('what callers hand over by a type of its own comes nowhere', L, '    test(rest, ["isa", some], false, d);\n', ''),
+    ('what callers hand over by a type of its own comes nowhere', L, ' test(other, list, false, d); }', ' }'),
     ('a type says all when it says something', L, 'own.has(id) || [...here].every((k)', 'own.has(id) || [...here].some((k)'),
     ('no text of JSON is one that is written out', B, '        default: o.emit(["const", x, ...valueOf(kind as Written)]);\n', ''),
     ('one who asks for any text is not given the one that is written out', J, ' || (isWritten(x) && s.has(kindOf(x)))', ''),
@@ -3816,6 +3816,14 @@ MUTANTS = [
     ('what stores into an address is no function of the library that Node has', O, 'if (typeof d.set === "function" && !hasOf(fns, d.set) && settersOf.has(name + ".set " + by))', 'if (d.set === null)'),
     ('what a part was when it was read is what it is when the answer is known', L, 'this.lets(there, this.everStands(q, n), paths, n);', 'this.lets(there, this.standsNow(q, n), paths, n);'),
     ('what the whole was then is what it is when the answer is known', L, 'this.got(this.everStands(part[0], n), part[1], n)', 'this.got(this.standsNow(part[0], n), part[1], n)'),
+    ('a function that only asks whether something is an array says nothing', L, 'ts.isCallExpression(v) && this.functionOfName(v.expression) ? this.told(v, truth)', 'ts.isCallExpression(v) ? this.told(v, truth)'),
+    ('what stands under a name is asked for an array only where it is read', J, 'return everyone(sites, true).some((l) => l.kinds.has("array"));', 'return sites.some((l) => l.kinds.has("array"));'),
+    ('what is no list may be an array', T, '      if (t[0] === "obj") return t[1].some(([k]) => k === NO_LIST);\n', ''),
+    ('what has no `call` may be a function', T, '      if (t[0] === "obj") return t[1].some(([k, , u]) => k === "call" && this.tyOf(u)[0] === "never");\n', ''),
+    ('an array of theirs has nothing that its type does not tell of', L, '{ const list: Test = ["isa", this.listOfAny ??= this.internTy(["arr", 0])]; test(other, list, true, strange); test(other, list, false, d); }', 'test(rest, ["isa", some], false, d);'),
+    ('an array of theirs that is looked into comes nowhere', L, ' test(other, list, true, strange);', ''),
+    ('what is read of a known kind among what is unknown comes nowhere', L, 'if (other === undefined) test(rest, ["isa", some], false, d); else {', 'if (other !== undefined) {'),
+    ('an entry of a map may be anything where elements are looked into', L, 'const other = told && this.namesLooked', 'const other = this.namesLooked'),
 ]
 
 

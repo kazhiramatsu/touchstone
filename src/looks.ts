@@ -95,6 +95,8 @@ function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
 }
 /** What is looked for in what stands under the name, by whom ever. */
 export function under(sites: readonly Looked[], k: string): Looked[] { return everyone(sites, true).flatMap(({ parts }) => parts.get(k) ?? []); }
+/** Does anybody ask whether that is an array? */
+export function arraysAsked(sites: readonly Looked[]): boolean { return everyone(sites, true).some((l) => l.kinds.has("array")); }
 /** What is looked for in the elements of any of the lists that are in there. */
 export function inLists(sites: readonly Looked[]): Looked[] {
   const all = new Set(sites), out: Looked[] = [];

@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { HAS_INSTANCE, ITERATOR, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program, type Ty } from "./ir.ts";
+import { HAS_INSTANCE, ITERATOR, NO_LIST, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program, type Ty } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -588,6 +588,7 @@ export class Tables {
       if (fuel === 0) return false;
       const t = this.tyOf(id);
       if (t[0] === "fn" || t[0] === "cls") return true;
+      if (t[0] === "obj") return t[1].some(([k]) => k === NO_LIST);
       if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
       if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
       return false;
@@ -612,6 +613,8 @@ export class Tables {
       if (fuel === 0) return false;
       const t = this.tyOf(id);
       if (t[0] === "arr" || t[0] === "tuple" || t[0] === "cls") return true;
+      // (whatever can be called has a `call`)
+      if (t[0] === "obj") return t[1].some(([k, , u]) => k === "call" && this.tyOf(u)[0] === "never");
       if (t[0] === "inter") return t[1].some((u) => go(fuel - 1, u));
       if (t[0] === "union") return t[1].length > 0 && t[1].every((u) => go(fuel - 1, u));
       return false;

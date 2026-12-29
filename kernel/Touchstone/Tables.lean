@@ -921,11 +921,15 @@ def isArrTyFrom (p : Program) : Nat → TypeId → Bool
     | .union ts => !ts.isEmpty && ts.all (isArrTyFrom p fuel)
     | _ => false
 
+/-- No program has this name. An object under a type that tells of it is no array: what is handed over as anything is told apart so. -/
+def noList : Key := "\uE001nolist"
+
 def isNotArrTyFrom (p : Program) : Nat → TypeId → Bool
   | 0, _ => false
   | fuel + 1, tid =>
     match p.tyOf tid with
     | .fn _ _ _ _ _ | .cls _ _ => true
+    | .obj ps _ => ps.any fun (k, _, _) => k = noList
     | .inter ts => ts.any (isNotArrTyFrom p fuel)
     | .union ts => !ts.isEmpty && ts.all (isNotArrTyFrom p fuel)
     | _ => false
@@ -944,6 +948,8 @@ def isNonFnObjTyFrom (p : Program) : Nat → TypeId → Bool
   | fuel + 1, tid =>
     match p.tyOf tid with
     | .arr _ | .tuple _ _ | .cls _ _ => true
+    -- (whatever can be called has a `call`)
+    | .obj ps _ => ps.any fun (k, _, t) => k = "call" && (match p.tyOf t with | .never => true | _ => false)
     | .inter ts => ts.any (isNonFnObjTyFrom p fuel)
     | .union ts => !ts.isEmpty && ts.all (isNonFnObjTyFrom p fuel)
     | _ => false
