@@ -32,7 +32,7 @@ jobs:
           - { name: new faults in the checker (4), run: "python3 tests/mutants.py -j4 --shard 4/4 --since origin/general" }
           - { name: new faults in the kernel, run: "python3 kernel/tests/mutants.py -j4 --since origin/general" }
           - { name: random programs, run: "node tests/fuzz.ts 100 $SEED && node tests/theirs.ts $SEED 60 && node tests/callers.ts --seed=$SEED && node tests/properties.ts 15 $SEED 150 && node tests/proxied.ts 100 $SEED" }
-          - { name: random narrowings, run: "for n in 0 6 12 18; do echo $((SEED + n)); done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs narrow 6 $0 120' && for n in 1 2 3 4; do echo $((SEED * 10 + n)); done | xargs -P4 -L1 sh -c 'node tests/narrowed.ts $0' && for n in $(seq 1 16); do echo $((SEED * 20 + n)); done | xargs -P4 -L1 sh -c 'node tests/waiting.ts $0'" }
+          - { name: random narrowings, run: "for n in 0 12 24 36; do echo $((SEED + n)); done | xargs -P4 -L1 sh -c 'node tests/snippets/run.mjs narrow 12 $0 120' && for n in 1 2 3 4; do echo $((SEED * 10 + n)); done | xargs -P4 -L1 sh -c 'node tests/narrowed.ts $0' && for n in $(seq 1 16); do echo $((SEED * 20 + n)); done | xargs -P4 -L1 sh -c 'node tests/waiting.ts $0'" }
           # (122 found that a copy was taken to have the methods of what it was made of)
           - { name: random snippets in every place, run: "for n in 122 $SEED; do echo $n; done | xargs -P2 -L1 sh -c 'node tests/snippets/run.mjs mixed 10 $0 120 all'" }
           # (these found that what is read of an address is not what was stored in it)

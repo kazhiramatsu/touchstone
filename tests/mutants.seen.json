@@ -3669,7 +3669,7 @@
  "where the checker stops `premises` says nothing of functions": "touchstone premises --json commands/nested_too_deeply.ts",
  "where the checker stops no function is ever called": "touchstone calls --json commands/nested_too_deeply.ts",
  "where the module is nobody can change": "rules/import_meta.ts",
- "where the program puts what callers give is what has gone out": "rules/a_library_stores_under_texts.ts",
+ "where the program puts what callers give is what has gone out": "rules/kept_beside_code_nobody_knows.ts",
  "where there is a getter callers read what every object has under a name as well": "rules/what_stands_under_a_number.ts",
  "where there is no answer no function is ever called": "touchstone calls --json refused/forms.ts",
  "whether a text is an address runs nothing": "rules/addresses_and_what_they_run.ts",
