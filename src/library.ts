@@ -25,6 +25,8 @@ export interface Out {
   shape(keys: readonly string[]): number;
   internTy(ty: Ty): number;
   literalArg(idx: number): LiteralVal;
+  /** Is that a primitive in any case, as a text that is written out or what `typeof` gives? */
+  primitive(v: number): boolean;
   /** The names that the type of this argument tells of. */
   told(idx: number): readonly string[];
   /** The names under which an object of a literal's may have an accessor, if they are known. */
@@ -903,8 +905,10 @@ const print: LibraryCall = (o, args, d, [first]) => {
   // (only a text that comes first says how to show the others)
   const text = o.temp(), as = (v: number): number => (first === undefined ? where(o, v, text) : v);
   if (rest.length && first === undefined) o.emit(["assume", text, args[0]!, ["typeof", "string"], true]);
-  show(o, args, rest.length > 0 && first !== undefined && said("%o"));
-  if (rest.length && first === undefined) show(o, rest.map(as), true);
+  // (a text that is written out has nothing in it to ask for)
+  const things = (vs: number[]): number[] => vs.filter((v) => !o.primitive(v));
+  show(o, things(args), rest.length > 0 && first !== undefined && said("%o"));
+  if (rest.length && first === undefined) show(o, things(rest).map(as), true);
   if (rest.length && said("%j")) serialized(o, as(copied(o, ...rest)));
   if (said("%")) for (const a of rest) o.emit(["coerce", as(a)]);
   o.emit(["undef", d]);

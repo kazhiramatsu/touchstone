@@ -43,7 +43,7 @@ class Maker {
   }
 }
 /** What takes long where all of it stands in one program: any object may be `this` of any function that is given to code from outside. */
-const LONG = /^(fetch|new (Request|Response|FormData|Blob|File|AbortController)\b)/;
+const LONG = /^(fetch|new (Request|Response|FormData|Blob|File|AbortController)\b|Response's )/;
 /** The programs by their names. */
 export const libraryPrograms = new Map<string, string>();
 const program = (name: string, fill: (m: Maker) => void): void => { const m = new Maker(); fill(m); for (const [i, text] of (LONG.test(name) ? m.texts(name.startsWith("new Abort") ? 1 : 3) : [m.text()]).entries()) libraryPrograms.set(i ? `${name} (${i + 1})` : name, text); };

@@ -3628,7 +3628,7 @@ class Lowering {
         const f = this.libraryCode(MADE, params, false, (o, fn) => body(o, fn.params, fn.ret, fn.self), "nothing");
         if (asks) this.asksProxies.add(f);
         return f;
-      }, follows: this.follows, apart: (v) => { if (!this.follows) return undefined; const proxies = this.followed.those(n, v); return { proxies, others: this.followed.others(n, v), behind: this.followed.behind(n, proxies) }; }, emit: (i) => {
+      }, primitive: (v) => this.primitives.has(v), follows: this.follows, apart: (v) => { if (!this.follows) return undefined; const proxies = this.followed.those(n, v); return { proxies, others: this.followed.others(n, v), behind: this.followed.behind(n, proxies) }; }, emit: (i) => {
       if ((i[0] === "arr" || i[0] === "new") && !within) this.makers.set(n, "arr");
       const prev = this.inLibEmit;
       this.inLibEmit = true;
@@ -8947,8 +8947,8 @@ class Lowering {
         return is({ guards: [keyObj, ...(this.accessors.size ? [accGuard] : []), stackGuard] });
       }
       case "define": return state.freshLiteralDefines.has(i) ? undefined : is({ writes: [writeSite(i[1], i[2])], elems: [{ fn: f, q: i[1] }] });
-      // (an object that is only being made nobody has seen. What becomes of its name is asked for by itself: "coerce")
-      case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });
+      // (an object that is only being made nobody has seen, but what gives the name becomes a text)
+      case "defineIndex": return is(state.freshLiteralDefines.has(i) ? { guards: [coerces(i[2])] } : { any: true });
       case "preset": return is({ names: [i[2]] });
       case "update": return is({ names: this.changedWith(node), writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });
       case "set": {
@@ -9661,6 +9661,8 @@ class Lowering {
 
   // ----- expressions -----
 
+  /** Where nothing but a primitive ever stands. */
+  private readonly primitives = new Set<number>();
   /** Writes the expression and gives the place of its value. */
   private expr(e: ts.Expression): number {
     this.take(e);
@@ -9668,6 +9670,7 @@ class Lowering {
     const v = this.value(e), given = this.libraryMode && this.mayBeGiven(e) ? this.remade(v, this.typeOf(e), e) : v;
     const q = ts.isCallExpression(e) || ts.isAwaitExpression(e) ? this.lookedApart(given, this.typeOf(e), () => this.finding.of(e), e) : given;
     this.valueOf.set(e, q);
+    if (isPrimitive(e)) this.primitives.add(q);
     for (const { to, from, ks } of (ts.isCallExpression(e) && this.assigning.get(e)) || []) this.keepsNames(to, this.valueOf.get(from) ?? this.undef(from), ks, e);
     // (what it assigns is assigned only where it runs)
     if (before) { this.flow = this.joinEnv(before, this.flow ?? null, e) ?? new Map(); this.lastCond = undefined; }
