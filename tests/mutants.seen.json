@@ -3000,6 +3000,7 @@
  "undefined does not come through a test for a class or undefined": "rules/casts_to_a_class_or_nothing.ts",
  "undefined does not come through a test for an enum": "rules/casts_to_enums_tested.ts",
  "undefined does not get past a type": "rules/what_goes_wrong_first.ts",
+ "undefined in a map is forgotten where the program puts something on `Math`": "rules/undefined_is_kept_where_math_has_more.ts",
  "undefined is an instance of `Object`": "rules/instances_of_array_function_and_object.ts",
  "undefined is less than a number, or is not": "rules/numbers_of_chains_and_choices.ts",
  "undefined is not expected around `x!` where it throws": "rules/throws_by_itself_where_there_is_nothing.ts",

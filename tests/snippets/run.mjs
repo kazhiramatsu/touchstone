@@ -87,9 +87,11 @@ const THEIRS = `(() => {
 /** (Where what one snippet does may be done to all of a batch, that is more than is worth waiting for: half of the batch is less
  *  than half of that.) */
 const proven = (l, room = grammar === "handed" ? 2_000_000 : Infinity) => prove(l.program, { ...l, room, most: room });
+/** Does the program put something of its own on one of the library's things? That is looked for everywhere then. (Every other batch does.) */
+let more = false;
 /** The snippets with what each `see` saw that the certificate lacks; undefined for a batch that is refused. */
 function run(snippets) {
-  const text = HEAD + snippets.map((s) => `${s.text}\nfuel = 60; try { ${s.call}; } catch { }`).join("\n") + "\nexport {};\n";
+  const text = HEAD + (more ? "(Math as any).more = 1;\n" : "") + snippets.map((s) => `${s.text}\nfuel = 60; try { ${s.call}; } catch { }`).join("\n") + "\nexport {};\n";
   writeFileSync(file, text);
   const { program, source } = load(file);
   if (source.parseDiagnostics.length) return { refused: "parse: " + source.parseDiagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ") + " at " + JSON.stringify(text.slice(Math.max(0, d.start - 60), d.start + 20)))[0] };
@@ -159,6 +161,7 @@ function main() {
   let seen = 0, snips = 0, ran = 0, sees = 0, bad = 0;
   const refused = new Map();
   for (let b = first; b < first + batches; b++) {
+    more = b % 2 === 0;
     const r = new Random(b * 7919), m = new Maker(r);
     const to = where === "all" ? places[b % places.length] : where;
     // (a batch that is refused is cut in halves until only what is refused is left out)

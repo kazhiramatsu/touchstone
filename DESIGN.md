@@ -1438,6 +1438,8 @@ which the kernel would need a rule.
 
 **What a program puts on the library's own things, as built** (2026-12-23): `Object.prototype.k = v`, a getter for `Array.prototype`,
 `Promise.k = v`. Everything may find that. The kernel knows nothing new, for what it would have to know is said in the program that it gets.
+In such a program it was wrongly lost until 2026-12-30 that undefined had been put into a map, a set, a promise or a generator (the note of it was written only
+where nothing of the kind is looked for everywhere). Every other batch of the random snippets is such a program now.
 
 - **There is one place for each name** (`withCommon` in `src/lower.ts`), with one for its getters and one for its setters. What is stored on
   any of the library's own things, on one of its classes or their prototypes, goes there. Every read, call, store and test by the name is

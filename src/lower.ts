@@ -3706,8 +3706,7 @@ class Lowering {
       this.write(["protoOf", top, num], node);
       this.write(["assume", i[1], top, ["there", classes], true], node);
     }
-    if (this.everywhere.size) { this.withCommon(i, node); return; }
-    this.write(i, node);
+    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);
     if (i[0] === "set" && (i[2] === KEYS || i[2] === VALUES || i[2] === RETURNED)) {
       const none = this.temp(node), truth = this.temp(node), mark = this.temp(node);
       this.emit(["assume", none, i[3], ["typeof", "undefined"], true], node);

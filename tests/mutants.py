@@ -4056,6 +4056,7 @@ MUTANTS = [
     ('what has been an index is none any more', L, '(at === undefined ? undefined : this.onceAnIndex(at, x.end))', 'undefined'),
     ('what has been an index is one whatever has been put there since', L, ' || pos > b.spec.idxUntil) continue;\n      const guards', ') continue;\n      const guards'),
     ('what has been an index came from the library, whatever else has been put there', L, 'this.eachBound(b, (cur) => { guards.push(...(cur.guards ?? [])); needs', 'this.eachBound(b, (cur) => { needs'),
+    ('undefined in a map is forgotten where the program puts something on `Math`', L, '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (i[0] === "set" &&', '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (!this.everywhere.size && i[0] === "set" &&'),
 ]
 
 
