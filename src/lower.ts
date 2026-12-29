@@ -3882,7 +3882,9 @@ class Lowering {
   }
   private bind(d: ts.Declaration, q: number): void { this.variables.set(d, q); this.declaredAt.set(q, d); }
   /** Where the variable of the place is assigned after its declaration. (`this` never is.) */
-  private assignments(q: number): ts.Node[] { const d = this.declaredAt.get(q); return (d && !this.settled.has(q) && this.assigned.get(d)) || []; }
+  private assignments(q: number): ts.Node[] { return this.settled.has(q) ? [] : this.allAssignments(q); }
+  /** Those too that have been before the function here was made, in which nothing assigns to the variable any more. */
+  private allAssignments(q: number): ts.Node[] { const d = this.declaredAt.get(q); return (d && this.assigned.get(d)) || []; }
   /** The classes of the program that a class's type names: one, or none for a class that is only declared (`declare class`)
    *  or stands in another file, of which nothing here makes an instance. Undefined for a type that is no class's. */
   private classesOf(t: ts.Type): number[] | undefined {
@@ -5535,7 +5537,7 @@ class Lowering {
   private steady(q: number, d: ts.Node, e: ts.Node): boolean {
     // (what stands behind may run first: a case's expression before the bodies, the right side of a pattern before its parts)
     const first = (a: ts.Node): boolean => { for (let p: ts.Node | undefined = e.parent; p; p = p.parent) if (inside(a, p) && !ts.isIterationStatement(p, false) && this.before(a, p, e)) return true; return false; };
-    return this.assignments(q).every((a) => a.end <= d.pos || (a.pos >= e.end && !first(a) && !ts.findAncestor(a, (p) => ts.isIterationStatement(p, false) && inside(e, p) && !inside(d, p.statement))));
+    return this.allAssignments(q).every((a) => a.end <= d.pos || (a.pos >= e.end && !first(a) && !ts.findAncestor(a, (p) => ts.isIterationStatement(p, false) && inside(e, p) && !inside(d, p.statement))));
   }
   /** The number or text that the expression is, where that is written out: by itself, as an enum's member, or by a `const`. */
   private constantOf(e: ts.Expression, deep = 0): number | string | undefined {
@@ -5674,8 +5676,9 @@ class Lowering {
   private saidBy(c: ts.Identifier, truth: boolean): Facts {
     const s = this.asking ? undefined : this.symbol(c), d = s && key(s), said = d && this.saidByConstants.get(d), out: Facts = new Map();
     for (const [q, paths] of said?.of[truth ? 1 : 0] ?? []) {
-      const p = this.pathOf.get(q);
-      if (this.assignments(p?.base ?? q).length) continue;
+      const p = this.pathOf.get(q), base = p?.base ?? q;
+      // (what is assigned no more in the function here may have been since the constant got its value)
+      if (this.assignments(base).length || this.allAssignments(base).some((a) => a.end > d!.pos)) continue;
       out.set(q, paths.map((path) => path.flatMap((t) => (p ? [{ ...t, through: t.through ?? said!.init }] : said!.fn === this.fn || this.lasts(t.test) ? [t] : []))));
     }
     return out;

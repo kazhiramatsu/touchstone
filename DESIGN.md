@@ -2454,6 +2454,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Of a property it held where it was asked. So it goes through one more step (`through` in a `FlowGuard`): what is known where the constant is asked, less what the
     answer rules out, unless something may have been stored since then (`settle`); if so, what is known there stays as it is. What has been stored since then is known
     better than what was asked before it.
+  - Where a function is made behind the last assignment of a variable, nothing assigns to it any more as far as that function goes (`settles`). What a constant has said of
+    it before that assignment was taken to be so there all the same, and so was `const { k } = o` of an o that is another by then: a wrong answer, found by `ofAnswers`.
+    Both now ask for all assignments that there are (`allAssignments`).
   - Random functions that keep answers and ask them behind stores, in later rounds and in functions that run when all is over: `ofAnswers` in `tests/narrowed.ts`.
 - **What a `filter`, a `find` or a `findLast` lets through (2026-12-29, `letThrough`, `answersOf`).** `xs.filter((x) => x !== undefined)` gives a `string[]`, says TypeScript
   since 5.5, and `xs.filter(isText)` ever since there are type guards. Here all that had been gone through was in what they give, and `xs.filter(…).map((x) => x.v)` was

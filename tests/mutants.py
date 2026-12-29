@@ -3320,7 +3320,7 @@ MUTANTS = [
     ('what is put into an array that is known by its type does not speak against it', P, '[...its, ...all([...elemsOf(v), ...numberedOf(v)]), ...numbers()]', '[...its, ...(its.length ? [] : all(elemsOf(v))), ...numbers()]'),
     ('what an array of another type may hold does not speak against it', P, 'of?.[0] === "arr" ? inhabitAVals(of[1]) : []', '[] as AVal[]'),
     ('a constant says nothing but that it is truthy', L, 'return both(one(c, ["truthy"], truth), this.saidBy(c, truth));', 'return one(c, ["truthy"], truth);'),
-    ('what a constant says holds of what is assigned since', L, '      if (this.assignments(p?.base ?? q).length) continue;\n', ''),
+    ('what a constant says holds of what is assigned since', L, '      if (this.assignments(base).length || this.allAssignments(base).some((a) => a.end > d!.pos)) continue;\n', ''),
     ('what a constant says was asked where the constant is', L, '(p ? [{ ...t, through: t.through ?? said!.init }] :', '(p ? [{ ...t, from: c.end }] :'),
     ('what a constant says of a value is forgotten in other functions', L, ': said!.fn === this.fn || this.lasts(t.test) ? [t] : []))));', ': said!.fn === this.fn ? [t] : []))));'),
     ('what a constant says that came out false is what it says when true', L, 'of: [this.facts(init, false), this.facts(init, true)]', 'of: [this.facts(init, true), this.facts(init, true)]'),
@@ -3749,6 +3749,9 @@ MUTANTS = [
     ('a constant names nothing in `in` where it is false', L, 'ts.isPrivateIdentifier(c.left) ? this.nameOf(c.left) : this.constantOf(c.left); return typeof k', 'ts.isPrivateIdentifier(c.left) ? this.nameOf(c.left) : this.named(c.left); return typeof k'),
     ('what a constant names tells no union apart', L, 'asked = this.libraryMode && k !== undefined ? this.constantOf(e.left) : undefined', 'asked = this.libraryMode && k !== undefined ? this.named(e.left) : undefined'),
     ('a name that no type of a union has tells it apart', L, 'if (of?.isUnion() && of.types.some((u) => u.getProperty(asked as string)) && !of.types.every((u) => u.getProperty(asked as string)))', 'if (typeof asked === "string")'),
+    ('what a constant said of a variable is said to be so of what the variable gets after that, in a function made then', L, 'if (this.assignments(base).length || this.allAssignments(base).some((a) => a.end > d!.pos)) continue;', 'if (this.assignments(base).length) continue;'),
+    ('a constant taken out of a variable is said to be out of what the variable gets after that, in a function made then', L, 'return this.allAssignments(q).every((a) => a.end <= d.pos ||', 'return this.assignments(q).every((a) => a.end <= d.pos ||'),
+    ('what a constant said of a variable is so where another function or another round of a loop may have assigned since', L, 'if (this.assignments(base).length || this.allAssignments(base).some((a) => a.end > d!.pos)) continue;', 'if (this.allAssignments(base).some((a) => a.end > d!.pos)) continue;'),
 ]
 
 
