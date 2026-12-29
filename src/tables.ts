@@ -642,8 +642,8 @@ export class Tables {
       case "inst": return this.member(v[1], k) !== undefined || objectMembers.has(k) ? truth || isPrivate(k) : !truth && (isPrivate(k) || this.read(v, k) !== "born");
       case "obj": return objectMembers.has(k) || (!truth && this.read(v, k) !== "born");
       case "arr": return arrayMembers.has(k) || objectMembers.has(k) || (!truth && this.read(v, k) !== "born");
-      // (`{ k?: never }`: there is none)
-      case "typed": { const r = this.propRead(v[1], k); return !truth || !(r.kind === "known" && r.opt && this.tyOf(r.ty)[0] === "never"); }
+      // (`{ k?: never }`: there is none, but for what every object has)
+      case "typed": { const r = this.propRead(v[1], k); return !truth || objectMembers.has(k) || !(r.kind === "known" && r.opt && this.tyOf(r.ty)[0] === "never"); }
       default: return true;
     }
   }

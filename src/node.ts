@@ -8,14 +8,20 @@
 import { builtinModules } from "node:module";
 import { runInThisContext } from "node:vm";
 import { DISPOSE, type PKind } from "./ir.ts";
-import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, inPromise, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, objectsOf, others, ownly, prim, read, refusedWhere, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
+import { cloned, copied, data, forgets, freshArrayBuffer, element, foreign, formatted, inPromise, inspected, later, libraryCalls, libraryNews, listener, listOf, makeNums, numbers, numsFrom, before, objectsOf, others, ownly, prim, read, refusedWhere, SHARED_SLICE, theirOwn, timed, unknown, where, type Constant, type LibraryCall, type LibraryClass, type LibraryFunction, type LiteralVal, type Out } from "./library.ts";
 
-/** What is given back: a primitive, something from outside, numbers, or an array of texts or of things from outside. */
-type Gives = PKind | "undef" | "null" | "outside" | "numbers" | "texts" | "things";
+/** What is given back: a primitive, something from outside, an object from there (`thing`), numbers, or an array of texts or of things from outside. */
+type Gives = PKind | "undef" | "null" | "outside" | "thing" | "numbers" | "texts" | "things";
 function give(o: Out, d: number, what: Gives): void {
   if (what === "undef") o.emit(["undef", d]);
   else if (what === "null") o.emit(["null", d]);
   else if (what === "outside") o.emit(["outside", d]);
+  else if (what === "thing") {
+    const some = o.temp(), none = o.temp();
+    o.emit(["assume", some, foreign(o), ["typeof", "object"], true]);
+    o.emit(["null", none]);
+    o.emit(["assume", d, some, ["same", none], false]);
+  }
   else if (what === "numbers") nodeBuffer(o, d);
   else if (what === "texts" || what === "things") {
     const x = o.temp();
@@ -46,6 +52,18 @@ const of = (module: string, calls: Record<string, LibraryCall>): [string, Librar
 /** Makes a value and everything that it reaches immutable, and gives it back. (What is stored there later throws: that it
  *  goes there all the same is more than happens.) */
 const publish: LibraryCall = (o, [v], d) => { o.emit(v === undefined ? ["undef", d] : ["copy", d, v]); return true; };
+/** These run nothing of what Node keeps, listeners, timers and what waits for something, before they give something back: that waits until all that is being run is
+ *  over, and so does what `LATER` is given first and a function that `WHENEVER` is given. What the others are given they may run: an accessor, what makes a text of it, or
+ *  what shows it in the error that they throw. `PRINTS` write to a stream, or listen themselves, and let whoever listens for it know that; what `SHOWS` run is written out. */
+const quiet: Readonly<Record<string, string>> = {
+  "node:path.": "\\w+|(?:posix|win32)\\.\\w+", "node:os.": "\\w+", "node:fs.": "\\w+Sync", "node:child_process.": "execSync|execFileSync|spawnSync",
+  "node:crypto.": "createHash|createHmac|randomBytes|randomInt|getRandomValues|\\(hash\\)\\.(?:update|digest)|hash|pbkdf2Sync|scryptSync|randomUUID|timingSafeEqual", "node:url.": "fileURLToPath|pathToFileURL", "node:util.": "format|inspect|isDeepStrictEqual|stripVTControlCharacters", "node:zlib.": "\\w+Sync|crc32",
+  "process.": "cwd|chdir|hrtime|hrtime\\.bigint|memoryUsage|uptime|cpuUsage|resourceUsage|umask|getuid|geteuid|getgid|getegid|nextTick|on|once|addListener|stdout\\.write|stderr\\.write",
+  "Buffer.": "from|alloc|allocUnsafe|byteLength|concat|compare|isBuffer|isEncoding", "console.": "log|error|warn|info|debug",
+  "": "performance\\.now|crypto\\.(?:randomUUID|getRandomValues)|(?:set|clear)(?:Timeout|Interval|Immediate)|queueMicrotask|atob|btoa",
+};
+export const QUIET = new RegExp(`^(?:${Object.entries(quiet).map(([of, its]) => `${of.replace(".", "\\.")}(?:${its})`).join("|")})$`);
+export const LATER = /^(?:set(?:Timeout|Interval|Immediate)|queueMicrotask|process\.nextTick)$/, WHENEVER = /^node:crypto\.random(?:Bytes|Int)$/, PRINTS = /^(?:console|process\.(?:std(?:out|err)|(?:on|once|addListener)$))/, LISTENS = /^process\.(?:on|once|addListener)$/, SHOWS = /^(?:console|node:util)\./;
 /** Node calls that terminate the process and never return normally (unless replaced on `process`, which the kernel refuses). */
 export const NEVER_RETURNS = new Set(["process.exit", "process.abort", "process.reallyExit"]);
 /** Terminates the process without returning a value. `process.exit` may run `"exit"` listeners synchronously and throw into a
@@ -88,7 +106,7 @@ const statDate = (k: string): [string, LibraryFunction, LibraryFunction] => [
 const returnsBool: LibraryFunction = [0, (o, _self, _args, d) => { o.emit(["prim", d, "bool"]); }];
 /** Each of the questions asks `this._checkModeProperty`, which may be the program's, and that asks for `mode`. */
 const STATS_CHECKS: [string[], LibraryFunction][] = [
-  [DIRENT_CHECKS, [0, (o, self, _args, d) => { o.emit(["call", d, read(o, self, "_checkModeProperty"), self, [prim(o, "num")]]); }]],
+  [DIRENT_CHECKS, [0, (o, self, _args, d) => { o.emit(["callm", d, self, "_checkModeProperty", [prim(o, "num")]]); }]],
   [["_checkModeProperty"], [0, (o, self, _args, d) => { o.emit(["coerce", read(o, self, "mode")]); o.emit(["prim", d, "bool"]); }]],
 ];
 const returnsUndef: LibraryFunction = [0, (o, _self, _args, d) => { o.emit(["undef", d]); }];
@@ -501,6 +519,27 @@ const files: Record<string, LibraryCall> = {
     },
     readdirSync: readdirSyncCall,
 };
+/** A text where an encoding is named, but for the one that is called "buffer", and bytes where there is none. */
+const encoded = (o: Out, d: number, as: number | undefined): void => {
+  const none = o.temp(), named = o.temp(), buffer = o.temp(), text = o.temp();
+  if (as === undefined) return void give(o, d, "numbers");
+  o.emit(["assume", none, as, ["typeof", "string"], false]);
+  o.emit(["const", buffer, "str", "buffer"]);
+  o.emit(["assume", none, as, ["same", buffer], true]);
+  o.emit(["assume", named, as, ["typeof", "string"], true]);
+  o.emit(["assume", text, named, ["same", buffer], false]);
+  const bytes = o.temp();
+  give(o, bytes, "numbers");
+  o.emit(["copy", d, where(o, bytes, none)]);
+  o.emit(["copy", d, where(o, prim(o, "str"), text)]);
+};
+/** It is given back with other numbers in it. */
+const filled: LibraryCall = (o, [a], d) => { if (a === undefined) return false; o.emit(["copy", d, a]); return true; };
+/** The two methods of what `createHash` and `createHmac` make, where it is seen that they are called for one (`hashes` in lower.ts). */
+export const hashing = new Map<string, LibraryCall>([
+  ["node:crypto.(hash).update", asks("thing")],
+  ["node:crypto.(hash).digest", (o, args, d) => { data(o, args); encoded(o, d, args[0]); return true; }],
+]);
 /** What stands in `node:fs/promises`, which gives a promise of what the other gives. */
 const inPromises = ["readFile", "writeFile", "appendFile", "unlink", "rm", "rmdir", "rename", "copyFile", "chmod", "truncate", "realpath", "mkdtemp", "stat", "lstat", "mkdir", "utimes", "readdir"];
 export const nodeCalls = new Map<string, LibraryCall>([
@@ -512,6 +551,25 @@ export const nodeCalls = new Map<string, LibraryCall>([
     ...all(asks("outside"), "cpus", "loadavg"),
   }),
   ...of("node:url", { fileURLToPath: asks("str"), pathToFileURL: (o, args, d) => { data(o, args); o.emit(["new", d, o.classOf("URL"), []]); return true; } }),
+  ...of("node:crypto", {
+    ...all(asks("thing"), "createHash", "createHmac"), ...all(asks("numbers"), "pbkdf2Sync", "scryptSync"), randomUUID: asks("str"), timingSafeEqual: asks("bool"), getHashes: asks("texts"),
+    // (with a function they give what they give to that, later, and nothing back)
+    ...Object.fromEntries((["randomBytes", "randomInt"] as const).map((k): [string, LibraryCall] => [k, (o, args, d, _said, more) => {
+      const f = o.temp(), given = o.temp(), failed = o.temp(), one = o.temp();
+      const others = args.map((a) => { const x = o.temp(); o.emit(["assume", f, a, ["typeof", "function"], true]); o.emit(["assume", x, a, ["typeof", "function"], false]); return x; });
+      data(o, others);
+      give(o, given, k === "randomInt" ? "num" : "numbers");
+      give(o, failed, "thing"); give(o, failed, k === "randomInt" ? "undef" : "null"); o.emit(["copy", one, given]); o.emit(["undef", one]);
+      later(o, f, [failed, one]);
+      o.emit(["copy", d, more === undefined ? others.reduce((v, x) => where(o, v, x), given) : given]);
+      const none = o.temp(); o.emit(["undef", none]); o.emit(["copy", d, where(o, none, f)]);
+      return true;
+    }])),
+    hash: (o, args, d) => { data(o, args); if (args[2] === undefined) o.emit(["prim", d, "str"]); else { const options = o.temp(); o.emit(["assume", options, args[2], ["typeof", "object"], true]); encoded(o, d, args[2]); o.emit(["copy", d, where(o, prim(o, "str"), options)]); } return true; },
+  }),
+  ["crypto.randomUUID", asks("str")], ...of("crypto", { getRandomValues: filled }), ...of("node:crypto", { getRandomValues: filled }),
+  ...of("node:zlib", { ...all(asks("numbers"), "gzipSync", "gunzipSync", "unzipSync", "deflateSync", "inflateSync", "deflateRawSync", "inflateRawSync", "brotliCompressSync", "brotliDecompressSync"), crc32: asks("num") }),
+  ...of("node:util", { isDeepStrictEqual: asks("bool"), format: formatted, inspect: inspected, stripVTControlCharacters: asks("str") }),
   // (there is no output where it goes somewhere else)
   ...of("node:child_process", {
     spawnSync: spawnSyncCall,

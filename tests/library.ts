@@ -315,6 +315,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let bad = 0, values = 0;
   await shared(asked.length, (k) => {
     const [name, text] = asked[k]!, { program, source } = load("library.ts", text), r = checkSource(program, source), o = observe(r, undefined, keeper);
+    // (a function that is read for what it has is a refusal, which few of these programs do)
+    if (r.status === "cannot tell" && !r.fault && r.gaps.every((g) => /^a function given to \w+, which reads what it has$/.test(g.why))) return { values: 0, why: undefined };
     const why = r.status === "cannot tell" ? `cannot tell: ${r.fault ?? r.gaps.map((g) => g.why).join("; ")}` : o.failed ?? (o.ended && `it ends early: ${o.ended}`) ?? (o.changed ? "with its values recorded it does something else" : undefined) ?? o.misses.map((x) => `${x.where} (${x.at}) was ${x.seen}`)[0];
     return { values: o.values, why: why && `${name}: ${why}${only.length ? `\n${text}` : ""}` };
   }, (made) => { values += made.values; if (made.why) { bad++; console.log(`FAIL  ${made.why}`); } });

@@ -1001,8 +1001,8 @@ def mayHave (p : Program) (v : VSort) (k : Key) (truth : Bool) : Bool :=
   -- (one that `Object.create(null)` has made has nothing)
   | .obj _ => objectMembers.contains k || (!truth && readOf p v k != .born)
   | .arr _ _ => arrayMembers.contains k || objectMembers.contains k || (!truth && readOf p v k != .born)
-  -- (`{ k?: never }`: there is none)
-  | .typed tid => !truth || (match propRead p tid k with | .known true t => (match p.tyOf t with | .never => false | _ => true) | _ => true)
+  -- (`{ k?: never }`: there is none, but for what every object has)
+  | .typed tid => !truth || objectMembers.contains k || (match propRead p tid k with | .known true t => (match p.tyOf t with | .never => false | _ => true) | _ => true)
   | _ => true
 
 /-- May `v` be what an array test says? Data from outside may be an array. -/

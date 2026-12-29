@@ -19,6 +19,7 @@ import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
 import { wrongBorn, wrongStatics } from "./born.ts";
 import { wrongHanded, wrongNarrowed } from "./narrowed.ts";
+import { wrongActs, wrongWaiting } from "./waiting.ts";
 import { wrongTheirs } from "./theirs.ts";
 import { wrongTypes } from "./types.ts";
 import { wrongWays } from "./ways.ts";
@@ -393,6 +394,12 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random classes are born with"() { return wrongBorn(); },
   "what random classes have themselves from their beginning on"() { return wrongStatics(); },
   "how control goes through random functions"() { return wrongWays(); },
+  "what is run at once"() { return wrongActs(0, 5); },
+  "what is run at once beside a request"() { return wrongActs(1, 5); },
+  "what is run at once beside a promise"() { return wrongActs(2, 5); },
+  "what is run at once beside a timer"() { return wrongActs(3, 5); },
+  "what is run at once beside a listener"() { return wrongActs(4, 5); },
+  "what random programs do later"() { return wrongWaiting(); },
   "what tests say of random values"() { return wrongNarrowed("values"); },
   "what tests say of random indices"() { return wrongNarrowed("indices"); },
   "what tests say of random texts"() { return wrongNarrowed("texts"); },

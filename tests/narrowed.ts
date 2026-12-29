@@ -644,8 +644,8 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   let sites = 0;
   for (let k = 0; k < many; k++) { const mine: number[] = []; functions.push({ text: OF[of](r, `f${k}`, (e) => { mine.push(sites); return `{ const q${sites++}: ${TEXTS.has(of) ? "string" : "A"} = ${e}; }`; }, from), sites: mine }); }
   const text = HEAD + functions.map((f) => f.text).join("\n"), { program, source } = load("narrowed.ts", text), result = checkSource(program, source), wrong: string[] = [], says = new Map<number, string>();
-  // (there is no rule for taking away what a prototype may have under any name, which only a few of these functions do)
-  if (from !== 1 && result.status === "cannot tell" && !result.fault && result.gaps.every((g) => g.why.startsWith("deleting a property of the prototype of"))) return [];
+  // (there is no rule for taking away what a prototype may have under any name, nor for giving an array something under any symbol, which only a few of these functions do)
+  if (from !== 1 && result.status === "cannot tell" && !result.fault && result.gaps.every((g) => /^(deleting a property of the prototype of|giving an array something under a symbol that nobody knows)/.test(g.why))) return [];
   if (result.status === "cannot tell") return [`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}`];
   for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
   const got = new Map<number, unknown>(), reached = new Set<number>(), js = ts.transpile(text.split("\n").filter((l) => !/^f\d+\(/.test(l)).join("\n"), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "is($1, $2);");

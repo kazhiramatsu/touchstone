@@ -10,5 +10,4 @@ console.log([{ inner }]);
 const list: any = [1];
 list[inspect.custom] = () => { used(new B() as any); return "list"; };
 console.log(list);
-(inspect as any).defaultOptions = { depth: null };
-console.log([{ inner }]);
+console.dir([{ inner }], { depth: null });

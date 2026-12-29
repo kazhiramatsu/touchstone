@@ -2433,6 +2433,26 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   since 5.5, and `xs.filter(isText)` ever since there are type guards. Here all that had been gone through was in what they give, and `xs.filter(…).map((x) => x.v)` was
   open. What a function says of its argument where it is called (`told`) is now also asked of the element that the method hands it: its text is what is believed, not its type.
   Not of a function that a caller has handed over, nor where the method is called by another (`filter.call(xs, f)`), nor of an iterator's `filter`, which is one for all calls.
+- **What a call of the library's ends of what is known (2026-12-29).** Whatever is no part of the language itself may call what it keeps (`OF_THE_LANGUAGE`), so in a program with
+  one listener or one timer every `path.join(…)` between `if (n.id !== undefined)` and `n.id` ended what the test had said, and so did every promise. Four things are told apart now:
+  - *What runs later* (`Out.waits`, `postponed`). What a timer, a promise or an event calls is called where it is handed over, for that is where its arguments are known. It does
+    not run there. It runs when all that is being run is over: whoever waits for that with `await` or `yield` knows nothing any more, as before. What the library keeps, and may
+    call in between, is something else (`kept`, as in `process.exit()` and a listener for `exit`). The two functions that settle a promise are followed as well (`settlers`).
+  - *What runs nothing of it* (`QUIET` in `src/node.ts`): a list of functions of Node's by their names, such as `fs.readFileSync`, `console.log`, `setTimeout`. What they are given
+    they may still run, a `toString` or a getter. What prints, or listens to `process`, lets whoever listens for `newListener` know (`overheard`). None of this holds beside code that
+    nobody knows, where the program has put anything on what is the library's, or where it makes proxies.
+  - *What a class of the library's does by its methods* (`WRITTEN_OUT`), and what `new Promise(f)` does: it is written out here, so it is asked instead of being taken to do anything.
+  - *What has no such method* (`found`): `JSON.stringify(x)` calls `toJSON` only where there is one.
+
+  The list is a claim about Node which no program proves, so `tests/waiting.ts` runs it: 78 things that a program may do between a test and a read (`ACTS`) are run under Node
+  one by one, where each says whether what was tested still holds, and what changes it may not be proved, whether nothing else is going on or a request, a promise, a timer or a
+  listener is. Besides, random programs whose functions wait and run beside one another are held against what Node says.
+
+  With this came the types of what `node:crypto`, `node:zlib` and `node:util` give. `digest("hex")` is a text and `digest()` is bytes, and a computed encoding may be either. A hash
+  is known by where it was made (`hashes`), so one that comes from a variable that is assigned to, or on which the program has put a method (`Meant.equips`), is something from
+  outside. `randomBytes(n, f)` gives nothing back, and `f` gets its error and its bytes later, either of which may be missing. A class of Node's that has no model is proved in part
+  where something from outside is taken for one, and is what its type says where a caller hands it over. `util.inspect.defaultOptions = …` is refused: with it, every `console.log`
+  may run getters.
 - **What is left of a truth value (2026-12-29, `settled`, `unlike` in the kernel).** `x !== undefined && x` has the type `string | false`, and the kernel said of what
   the test had not let through that it was a boolean, as it had been: every `cond && x` of a type that says `false` was open. A truth value that has come out true is now
   `true`, one that has not is `false`, a text that has not is `""`, and one that is not `false` (`x !== false`) is `true`. For that `maySpell`, which says what a primitive

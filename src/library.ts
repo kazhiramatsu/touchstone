@@ -97,6 +97,8 @@ export interface Out {
   instead(d: number, f: number): void;
   /** It makes something for another than the constructor that it calls. */
   madeFor(by: number): void;
+  /** It is called when all that runs now is over, and not before: by a timer, by what waits for a promise, by what the library tells of an event. */
+  waits(call: Instr): void;
   /** The library keeps it where the program can find it again (`Program.kept`). */
   keep(v: number): void;
   /** A function that the library makes as it runs, for `fn`: it sees the places of the code that makes it, as a closure
@@ -284,11 +286,11 @@ function stackOf(name: string, waits: boolean): [string, LibraryClass] {
       for (const k of waits ? [ASYNC_DISPOSE, DISPOSE] : [DISPOSE]) { read(o, thing, k); keeps(o, self, where(o, code(o, (o, r) => { const x = o.temp(); o.emit(["callm", x, thing, k, []]); if (k === ASYNC_DISPOSE) o.emit(["copy", r, x]); else o.emit(["undef", r]); }), thing)); }
       o.emit(["copy", d, v!]);
     }]],
-    [["adopt"], [2, (o, self, [v, f], d) => { keeps(o, self, code(o, (o, r) => o.emit(["copy", r, calledLater(o, f!, [v!])]))); o.emit(["copy", d, v!]); }]],
+    [["adopt"], [2, (o, self, [v, f], d) => { keeps(o, self, code(o, (o, r) => o.emit(["copy", r, calledBy(o, f!, [v!])]))); o.emit(["copy", d, v!]); }]],
     [["defer"], [1, (o, self, [f], d) => { keeps(o, self, f!); o.emit(["undef", d]); }]],
     [["move"], [0, (o, self, _args, d) => { o.emit(["new", d, o.classOf(name), []]); keeps(o, d, slot(o, self, LATER)); }]],
     [waits ? ["disposeAsync", ASYNC_DISPOSE] : ["dispose", DISPOSE], [0, (o, self, _args, d) => {
-      const r = calledLater(o, slot(o, self, LATER), []);
+      const r = calledBy(o, slot(o, self, LATER), []);
       if (waits) { awaited(o, r); const p = promised(o); o.emit(["set", p.p, VALUES, undef(o)]); o.emit(["copy", d, p.p]); } else o.emit(["undef", d]);
       suppressing(o);
     }]],
@@ -608,20 +610,22 @@ function serialized(o: Out, v: number, by?: number): void {
 export function later(o: Out, f: number, args: number[], more?: number | undefined, kept?: true, self = foreign(o)): void {
   const g = o.temp(), other = o.temp();
   o.emit(["assume", g, f, ["typeof", "function"], true]);
-  o.emit(more === undefined ? ["call", o.temp(), g, self, args] : ["call", o.temp(), g, self, args, more]);
+  o.waits(more === undefined ? ["call", o.temp(), g, self, args] : ["call", o.temp(), g, self, args, more]);
   o.emit(["assume", other, f, ["typeof", "function"], false]);
   o.emit(["lib", o.temp(), [other]]);
   if (kept) o.keep(g);
 }
 /** A function that a promise calls, without a `this`, and what it gives back. What is no function it passes over; a class
  *  of the program's it calls, which throws, and one of the library's or a function from outside, which has no rule. */
-function calledLater(o: Out, f: number, args: number[], more?: number): number {
+function calledBy(o: Out, f: number, args: number[], more?: number, waits = false): number {
   const g = o.temp(), r = o.temp(), none = o.temp();
   o.emit(["undef", none]);
   o.emit(["assume", g, f, ["typeof", "function"], true]);
-  o.emit(more === undefined ? ["call", r, g, none, args] : ["call", r, g, none, args, more]);
+  const call: Instr = more === undefined ? ["call", r, g, none, args] : ["call", r, g, none, args, more];
+  if (waits) o.waits(call); else o.emit(call);
   return r;
 }
+const calledLater = (o: Out, f: number, args: number[]): number => calledBy(o, f, args, undefined, true);
 
 /** The class of promises. What one is fulfilled with it keeps under VALUES, and under RESOLVE and REJECT the functions that
  *  settle it. A rejection is thrown, and whoever catches anything gets what is thrown. */
@@ -824,7 +828,7 @@ export const promiseCalls = new Map<string, LibraryCall>(Object.entries({
   },
   "Promise.try": (o, [f, ...args], d, _said, more) => {
     const r = promised(o);
-    settle(o, r, calledLater(o, f ?? undef(o), before(args, more), others(o, more)));
+    settle(o, r, calledBy(o, f ?? undef(o), before(args, more), others(o, more)));
     o.emit(["copy", d, r.p]);
     return true;
   },
@@ -918,6 +922,17 @@ const dir: LibraryCall = (o, [v, how], d) => {
     o.emit(["lib", o.temp(), [where(o, v, more), where(o, how, more)]]);
   }
   o.emit(["undef", d]);
+  return true;
+};
+
+/** What `util.format` and `util.inspect` make is a text of what the others print. (In the older way it is `inspect(x, showHidden, depth, colors)`.) */
+export const formatted: LibraryCall = (o, args, d, said) => { if (args.length) print(o, args, o.temp(), said); o.emit(["prim", d, "str"]); return true; };
+export const inspected: LibraryCall = (o, args, d, said) => {
+  const [v, how, ...more] = args;
+  if (v !== undefined) dir(o, how === undefined ? [v] : [v, how], o.temp(), said);
+  if (v !== undefined && how !== undefined) { const old = o.temp(), hidden = o.temp(); o.emit(["assume", old, how, ["typeof", "boolean"], true]); o.emit(["assume", hidden, old, ["truthy"], true]); o.emit(["lib", o.temp(), [where(o, v, hidden)]]); }
+  data(o, more);
+  o.emit(["prim", d, "str"]);
   return true;
 };
 
@@ -2974,7 +2989,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     o.emit(["fn", reject, o.code(1, (o, [e], d) => { o.emit(["throw", e!]); o.emit(["undef", d]); }, true)]);
     o.emit(["set", self, RESOLVE, resolve]);
     o.emit(["set", self, REJECT, reject]);
-    calledLater(o, executor!, [resolve, reject]);
+    calledBy(o, executor!, [resolve, reject]);
   }], methods: [
     [["then"], [2, (o, self, [f, g], d) => chained(o, self, f!, g!, d)]],
     // (`catch` and `finally` call the promise's `then`, which may be one that the program has given it)
@@ -2994,8 +3009,8 @@ export const libraryClasses = new Map<string, LibraryClass>([
       const fn = o.temp(), notFn = o.temp(), thenF = o.temp(), catchF = o.temp();
       o.emit(["assume", fn, f!, ["typeof", "function"], true]);
       o.emit(["assume", notFn, f!, ["typeof", "function"], false]);
-      o.emit(["fn", thenF, o.code(1, (o, [v], r) => { awaited(o, calledLater(o, fn, [])); const p = promised(o); o.emit(["set", p.p, VALUES, v!]); o.emit(["copy", r, p.p]); })]);
-      o.emit(["fn", catchF, o.code(1, (o, [e], r) => { awaited(o, calledLater(o, fn, [])); o.emit(["throw", e!]); o.emit(["undef", r]); })]);
+      o.emit(["fn", thenF, o.code(1, (o, [v], r) => { awaited(o, calledBy(o, fn, [])); const p = promised(o); o.emit(["set", p.p, VALUES, v!]); o.emit(["copy", r, p.p]); })]);
+      o.emit(["fn", catchF, o.code(1, (o, [e], r) => { awaited(o, calledBy(o, fn, [])); o.emit(["throw", e!]); o.emit(["undef", r]); })]);
       // (each where it is so)
       const withFn = o.temp(), withNone = o.temp();
       o.emit(["assume", withFn, self, ["there", fn], true]);
