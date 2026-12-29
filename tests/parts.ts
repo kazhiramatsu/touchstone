@@ -18,7 +18,7 @@ import { causes, json, report } from "../src/report.ts";
 import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
 import { wrongBorn, wrongStatics } from "./born.ts";
-import { wrongNarrowed } from "./narrowed.ts";
+import { wrongHanded, wrongNarrowed } from "./narrowed.ts";
 import { wrongTheirs } from "./theirs.ts";
 import { wrongTypes } from "./types.ts";
 import { wrongWays } from "./ways.ts";
@@ -416,6 +416,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what is known of random truth values"() { return wrongNarrowed("truths"); },
   "what is known of random things that are taken apart"() { return wrongNarrowed("taken"); },
   "what is found in random texts of JSON"() { return wrongNarrowed("parsed"); },
+  "what random modules find in what they are handed as `any`"() { return wrongHanded(); },
   "what is known of random private names"() { return wrongNarrowed("hidden"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },

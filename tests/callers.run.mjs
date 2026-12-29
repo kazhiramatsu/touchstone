@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const dir = process.argv[2], { types, fns, gives, seed, rounds } = JSON.parse(readFileSync(join(dir, "t.json"), "utf8"));
+const dir = process.argv[2], { types, fns, gives, names, seed, rounds } = JSON.parse(readFileSync(join(dir, "t.json"), "utf8"));
 let state = (seed * 2654435761) >>> 0 || 1;
 const below = (n) => { state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0; return state % n; }, pick = (xs) => xs[below(xs.length)], chance = (p) => below(1000) < p * 1000;
 const entered = new Set(), bad = new Map(), amid = new Map();
@@ -85,7 +85,7 @@ function value(t, depth = 0) {
     return o;
   }
   switch (s[0]) {
-    case "any": return pick([1, "s", undefined, null, 2n, true, {}, [1], () => 1]);
+    case "any": return names.length && chance(0.7) ? thing(depth) : pick([1, "s", undefined, null, 2n, true, {}, [1], () => 1]);
     case "never": throw new None();
     case "prim": return s[1] === "undefined" ? undefined : s[1] === "null" ? null : s[1] === "number" ? pick([0, 1, -1, 2, 3, 0.5, 10, NaN]) : s[1] === "string" ? pick(["", "a", "b", "1", "word"]) : s[1] === "boolean" ? chance(0.5) : s[1] === "bigint" ? pick([0n, 1n, -1n, 2n, 3n, 5n, 13n]) : s[1] === "symbol" ? Symbol("s") : pick([() => ({}), () => [], () => () => 1])();
     case "lit": return s[1];
@@ -114,6 +114,12 @@ function value(t, depth = 0) {
       }
     }
   }
+}
+/** Something of which the type says nothing: with some of the names in it that the module looks for. */
+function thing(depth) {
+  const o = pick([() => ({}), () => ({}), () => ({}), () => ({}), () => [], () => new Map(), () => new Error("no"), () => () => 1, () => new (class Theirs { })()])(), all = names.length > 6 ? names.filter(() => chance(6 / names.length)) : names;
+  for (const k of all) if (chance(0.85)) try { o[k] = pick([() => "a", () => "a", () => "", () => 1, () => 1, () => 0.5, () => true, () => null, () => undefined, () => 2n, () => () => 1, () => ["a"], () => [1, "a"], () => (depth > 3 ? {} : thing(depth + 1))])(); } catch { }
+  return o;
 }
 /** A function of theirs is called with these. */
 function tells(g, xs) {

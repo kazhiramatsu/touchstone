@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, a
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { Looks, type Looked } from "./looks.ts";
+import { Looks, OF_ANY, under, ways as waysOf, type Kind, type Looked } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -82,6 +82,11 @@ export interface Lowered {
   plain: readonly string[];
   /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
   halves: boolean;
+  /** Nor change later what they hand over as something of which nothing is said, where the module looks for these names, nor hand over one of the module's own
+   *  in there. (`types`: what stands for that, and `turned` for what it was found to be by an `instanceof`.) */
+  searched: { names: ReadonlySet<string>; types: ReadonlySet<number>; turned: ReadonlySet<number> };
+  /** Does the program put something there (`Meant.touched`)? */
+  touched: boolean;
   /** Was it asked for classes only? */
   onlyClasses: boolean;
   /** Does the program name `Proxy`? */
@@ -738,7 +743,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`classes`: only what is typed by classes is asked for, and only that it is an instance of one: undefined and null go through.) */
 /** (`first`: what is plainly none of what a type allows goes no further: src/first.ts.) */
 /** (`allApart`: every function is taken for one whose types say nothing, for a test that compares it with what has none.) */
-export interface Meant { first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+/** (`touched`: it puts something on what a caller hands over as `unknown`, which may be handed over twice.) */
+export interface Meant { touched?: boolean; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
@@ -1203,7 +1209,8 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, bases = new Map(), common = new Set() }: Meant) {
+    this.touched = touched;
     this.bases = bases;
     this.everywhere = common;
     this.program = program;
@@ -1347,7 +1354,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], searched: this.searched, touched: this.touched, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1440,7 +1447,15 @@ class Lowering {
       const its = sig.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, node));
       const args = params.map((pt, i) => {
         const a = this.temp(node);
-        if (its[i] && this.isRemade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
+        const parts = its[i] && this.partsOfAny(sig.getParameters()[i]!, its[i]!);
+        if (parts !== undefined) {
+          // (what is the module's own it knows by itself)
+          const all = this.temp(node);
+          this.emit(["typed", a, parts], node);
+          this.emit(["typed", all, 0], node);
+          this.emit(["assume", a, all, ["made", "outside"], false], node);
+        }
+        else if (its[i] && this.isRemade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
         else this.emit(["typed", a, pt], node);
         return a;
       });
@@ -1854,7 +1869,8 @@ class Lowering {
           const q = this.temp(this.file), its = by.get(this.madeFirst(id)) ?? [];
           this.emit(["typed", q, id], this.file);
           for (const t of its) goes(q, t, this.file, true);
-          if (!its.length) this.letOut(q, id);
+          // (what the module puts into one of which nothing is said they only look into)
+          if (!its.length && !this.searched.types.has(id) && id !== this.listOfAny) this.letOut(q, id);
         }
         for (const id of this.typesOfTheirs()) {
           const t = this.types[id]!, fns = (t[0] === "inter" ? t[1] : [id]).filter((u) => this.types[u]![0] === "fn");
@@ -2172,6 +2188,63 @@ class Lowering {
       default: return undefined;
     }
     return as(id, ["inter", [as(id, t), rest()]]);
+  }
+  private readonly searched = { names: new Set<string>(), types: new Set<number>(), turned: new Set<number>() };
+  private readonly touched: boolean;
+  /** What a caller may hand over for a parameter of which nothing is said: anything, but told apart by what the module looks for in it (src/looks.ts), so
+   *  that a test tells one from another. Undefined where it looks for nothing. */
+  private partsOfAny(p: ts.Symbol, t: ts.Type): number | undefined {
+    const d = p.valueDeclaration;
+    if (this.touched || !(t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
+    const sites = [(this.finder ??= new Looks(this.checker, this.file)).ofParameter(d)], objects = this.objectsOfAny(sites, 0, false);
+    if (objects.length < 2) return undefined;
+    const functions = this.objectsOfAny(sites, 0, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; });
+    return this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...functions, ...objects]], this.checker.typeToString(t));
+  }
+  private listOfAny?: number;
+  /** The types of `objectsOfAny`: all, or those that may be arrays. */
+  private readonly whateverAt = new Map<boolean, number>();
+  private whatever(lists: boolean): number {
+    let at = this.whateverAt.get(lists);
+    if (at === undefined) this.whateverAt.set(lists, at = this.types.push(["union", []]) - 1);
+    return at;
+  }
+  private anyFunction(): number { return this.internTy(["fn", 0, [], 0, 0]); }
+  /** The objects that there may be, first the one where all is as it is looked for, as `objectsApart` makes them for JSON. (What can be called is not among them, or there is nothing
+   *  else: `called`.) */
+  private objectsOfAny(sites: readonly Looked[], deep: number, lists: boolean, called = false): number[] {
+    const never = this.internTy(["never"], "never"), below = new Map<string, number[]>();
+    const as = (ps: [string, boolean, number][]): number => {
+      const d = this.internTy(["obj", [...ps, ...(called ? [] : [["call", true, never] as [string, boolean, number]]), [lists ? NO_LIST : WHATEVER, true, never]], 0]);
+      this.asSaid.add(d);
+      this.searched.types.add(d);
+      return d;
+    };
+    const all = waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call"));
+    if (all.length < 2) return [as([])];
+    return all.map((way) => as([...way].map(([k, kinds]): [string, boolean, number] => {
+      this.searched.names.add(k);
+      let its = below.get(k);
+      if (!its) { const here = under(sites, k), arrays = here.some((l) => l.kinds.has("array")); below.set(k, its = this.objectsOfAny(here, deep + 1, arrays)); }
+      return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap((kind) => this.typesOf(kind, its)))];
+    })));
+  }
+  private anyOf(ids: number[]): number { return ids.length === 1 ? ids[0]! : ids.length ? this.internTy(["union", ids]) : this.internTy(["never"], "never"); }
+  private typesOf(kind: Kind, objects: readonly number[]): number[] {
+    switch (kind) {
+      case "absent": return [];
+      case "undefined": return [this.internTy(["undef"])];
+      case "null": return [this.internTy(["null"])];
+      case "string": return [this.internTy(["prim", "str"])];
+      case "number": return [this.internTy(["prim", "num"])];
+      case "boolean": return [this.internTy(["prim", "bool"])];
+      case "bigint": return [this.internTy(["prim", "big"])];
+      case "symbol": return [this.internTy(["prim", "sym"])];
+      case "function": return [this.anyFunction()];
+      case "array": return [this.listOfAny ??= this.internTy(["arr", 0])];
+      case "object": return [objects[0]!];
+      case "other": return objects.length > 1 ? objects.slice(1) : [...objects];
+    }
   }
   private readonly contracts = new Map<number, number>();
   /** For the types of the places, those that ask for the whole of what the type says, where the types themselves ask for less. */
@@ -2876,6 +2949,7 @@ class Lowering {
    *  class's own methods, which nobody else may call. */
   private asOneOf(d: number, s: number, by: number, c: ts.ClassLikeDeclaration, node: ts.Node): void {
     const type = this.checker.getTypeOfSymbolAtLocation(this.checker.getTypeOfSymbolAtLocation(this.checker.getSymbolAtLocation(c.name ?? c)!, c).getProperty("prototype")!, c), id = this.lowerType(type);
+    this.searched.turned.add(id);
     let all = this.found.get(c);
     if (!all) this.found.set(c, all = { from: this.place("", "value", this.file, undefined, 0), as: this.place("", "value", this.file, undefined, 0), own: this.place("", "value", this.file, undefined, 0), type });
     const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.emit(["assume", to, of, t, truth], node); return to; };
@@ -2923,6 +2997,7 @@ class Lowering {
     this.write(["assume", d, all.hidden, ["there", none], true], node);
   }
   private sayApart(): void {
+    for (const [lists, at] of this.whateverAt) this.types[at] = ["union", [...this.searched.types].filter((id) => { const t = this.types[id]!; return !lists || t[0] === "obj" && t[1].some(([k]) => k === WHATEVER); })];
     if (!this.apartFrom.size && !this.ofBigints.size) return;
     const all = [...new Set([...this.thingsOfTheirs(), ...this.typesOfTheirs()])], types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program);
     for (const [lib, slot] of this.ofBigints) {
@@ -2977,6 +3052,7 @@ class Lowering {
     // (what tells nothing of one says no more of what is of another type as well)
     const tells = (u: Ty): boolean => u[0] !== "obj" && !(u[0] === "cls" && u[1].some((c) => !this.classes[c]!.library));
     if (fuel === 0) return false;
+    if (this.searched.types.has(id)) return true;
     if (t[0] === "inter") return t[1].some((u) => tells(this.types[u]!) && this.isApart(u, libs, fuel - 1)) || t[1].every((u) => this.isApart(u, libs, fuel - 1));
     // (of a class that the program does not name there is none here, and its type says so by the name)
     const names = t[0] === "cls" ? this.instancesOf.find(([, cs]) => cs === t[1])?.[0] : undefined, other = (name: string): boolean => libraryClasses.has(name) && libs.every((l) => !above(l).includes(name) && !above(name).includes(l));
@@ -3000,12 +3076,14 @@ class Lowering {
    *  anything in it. (Not where there is code that nobody knows: nothing says of that what its arrays are.) */
   private asTheirs(d: number, s: number, is: Test, { type, libs = ["Array"], whole }: { type: ts.Type | undefined; libs?: readonly string[]; whole?: boolean }, node: ts.Node): void {
     const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.write(["assume", to, of, t, truth], node); return to; };
-    // (`outside` is what is known by its type as well)
+    // (`outside` is what is known by its type as well. What was told apart by what is looked for in it may be one all the same: `partsOfAny`)
     const strange = test(test(s, ["made", "outside"], true), ["made", "typed"], false);
+    if (this.libraryMode) test(s, ["isa", this.whatever(libs.includes("Array"))], true, strange);
     const given = (type: ts.Type): number => {
       if (this.isRemade(type)) return this.madeFor(type, node).all;
-      const one = this.temp(node);
-      this.write(["typed", one, this.contract(this.lowerType(type))], node);
+      const one = this.temp(node), id = this.contract(this.lowerType(type));
+      this.searched.turned.add(id);
+      this.write(["typed", one, id], node);
       return one;
     };
     if (type && whole) { test(given(type), ["there", strange], true, d); return; }
@@ -10197,7 +10275,16 @@ class Lowering {
     // (behind `?.` nothing is read where there is nothing, whether the type tells of that or not: `xs[i]?.k`. And what follows in the chain
     //  is undefined then)
     const at = this.chainOf(e), none = !at ? [] : at.questionDotToken ? [this.checker.getUndefinedType(), this.checker.getNullType()] : [this.checker.getUndefinedType()];
-    return this.relied(e, this.expr(e), [this.typeOf(e), ...none], member);
+    return this.relied(e, this.expr(e), [this.butFound(e), ...none], member);
+  }
+  /** Its type, but for the `Record<"k", unknown>` that TypeScript adds where an `in` has found the name: that has been asked of the value itself, and says
+   *  nothing of what stands there. */
+  private butFound(e: ts.Expression): ts.Type {
+    const t = this.typeOf(e), s = t.isIntersection() ? this.checker.getSymbolAtLocation(e) : undefined, found = (u: ts.Type): boolean => u.aliasSymbol?.name === "Record" && u.aliasSymbol.declarations?.every((d) => this.ofLibrary(d)) === true &&
+      (u.aliasTypeArguments![0]!.flags & ts.TypeFlags.StringLiteral) !== 0 && (u.aliasTypeArguments![1]!.flags & ts.TypeFlags.Unknown) !== 0;
+    if (!s || !t.isIntersection() || !t.types.some(found)) return t;
+    const by = this.checker.getTypeOfSymbol(s), rest = t.types.filter((u) => !found(u));
+    return rest.length === 1 && !(by.isUnionOrIntersection() ? by.types : [by]).some((u) => found(u) || u.isIntersection()) ? rest[0]! : t;
   }
   /** What reads it in an optional chain. */
   private chainOf(e: ts.Expression): ts.PropertyAccessChain | ts.ElementAccessChain | ts.CallChain | undefined {

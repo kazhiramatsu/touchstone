@@ -5,8 +5,11 @@ import ts from "typescript";
 const K = ts.SyntaxKind;
 
 /** What may stand under a name. (`other`: an object in which something that is looked for is not as it is wanted, `parts`.) */
-export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other";
+export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other" | "undefined" | "function" | "bigint" | "symbol";
 const ALL: readonly Kind[] = ["absent", "null", "string", "number", "boolean", "array", "object", "other"];
+/** What stands under a name in what somebody hands over may be more than a text of JSON can say. (`undefined`: it is there, and undefined.) */
+export const OF_ANY: readonly Kind[] = [...ALL, "undefined", "function", "bigint", "symbol"];
+const NOTHING: ReadonlySet<Kind> = new Set(["null", "absent", "undefined"]);
 /** What one variable is asked, or what stands there: for which kinds, by an `===` (1) or by its opposite (2), and what is asked of its parts, and
  *  of its elements. `also`: what others ask who are given it, each by itself. */
 export interface Looked { readonly kinds: Map<Kind, number>; readonly parts: Map<string, Looked>; each?: Looked; readonly also: Set<Looked> }
@@ -19,15 +22,15 @@ function everyone(ls: readonly Looked[]): Looked[] { const all = new Set(ls); fo
 
 /** What stands under a name where it is as the program wants it, if that is asked for anything. A test for null or undefined counts as one that lets
  *  it pass where it goes the same way as the one for the kind: `x === null || typeof x === "string"`, `x !== null && typeof x !== "string"`. */
-function fits(p: Looked, deep = 0): Set<Kind> | undefined {
+function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
   const all = everyone([p]), kinds = new Map<Kind, number>();
   for (const l of all) for (const [k, how] of l.kinds) kinds.set(k, (kinds.get(k) ?? 0) | how);
-  const parts = deep < DEEP && all.some((l) => [...l.parts.values()].some((x) => fits(x, deep + 1)));
+  const parts = deep < DEEP && all.some((l) => [...l.parts.values()].some((x) => fits(x, of, deep + 1)));
   if (!kinds.size && !parts) return undefined;
-  const real = [...kinds].filter(([k]) => k !== "null" && k !== "absent"), how = real.reduce((n, [, h]) => n | h, 0), out = new Set(real.map(([k]) => k));
+  const real = [...kinds].filter(([k]) => !NOTHING.has(k)), how = real.reduce((n, [, h]) => n | h, 0), out = new Set(real.map(([k]) => k));
   if (parts) { out.delete("other"); out.delete("array"); out.add("object"); }
-  if (!out.size) for (const k of ALL) if (!kinds.has(k)) out.add(k);
-  for (const k of ["null", "absent"] as const) if ((kinds.get(k) ?? 0) & how) out.add(k);
+  if (!out.size) for (const k of of) if (!kinds.has(k)) out.add(k);
+  for (const k of NOTHING) if ((kinds.get(k) ?? 0) & how) out.add(k);
   return out;
 }
 
@@ -39,14 +42,14 @@ export const DEEP = 3;
 /** Every object is as one of these says. For each of those who look into them there is one where all is as they want it, and one for each name
  *  under which something is not. (Of a few names it is said together which are and which are not: a test may want one or another. Where all that comes to more than MOST, the last
  *  who look are left out.) */
-export function ways(sites: readonly Looked[], deep = 0): Way[] {
+export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
   let all: Way[] = [new Map()];
   const told = new Set<string>();
   for (const { parts } of everyone(sites)) {
-    const wanted = [...parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = fits(p, deep + 1); return s ? [[k, s]] : []; }), text = JSON.stringify(wanted.map(([k, s]) => [k, [...s].sort()]).sort());
+    const wanted = [...parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = new Set([...fits(p, of, deep + 1) ?? []].filter((x) => of.includes(x))); return s.size ? [[k, s]] : []; }), text = JSON.stringify(wanted.map(([k, s]) => [k, [...s].sort()]).sort());
     if (!wanted.length || told.has(text)) continue;
     told.add(text);
-    const apart = wanted.map(([k, s]): Way[] => [new Map([[k, s]]), new Map([[k, new Set(ALL.filter((x) => !s.has(x)))]])]);
+    const apart = wanted.map(([k, s]): Way[] => [new Map([[k, s]]), new Map([[k, new Set(of.filter((x) => !s.has(x)))]])]);
     for (const more of [...(wanted.length <= FEW ? [apart.reduce(crossed)] : []), [new Map(wanted), ...apart.map(([, not]) => not!)]]) {
       const next = crossed(all, more);
       if (next.length <= MOST) { all = next; break; }
@@ -69,7 +72,7 @@ export function inLists(sites: readonly Looked[]): Looked[] {
 }
 
 /** The kind that `typeof` says, or a literal is of. */
-const SAID: Readonly<Record<string, Kind[]>> = { string: ["string"], number: ["number"], boolean: ["boolean"], undefined: ["absent"], object: ["array", "object", "other"] };
+const SAID: Readonly<Record<string, Kind[]>> = { string: ["string"], number: ["number"], boolean: ["boolean"], undefined: ["absent", "undefined"], object: ["array", "object", "other"], function: ["function"], bigint: ["bigint"], symbol: ["symbol"] };
 const strict = (o: ts.SyntaxKind): number | undefined => (o === K.EqualsEqualsEqualsToken || o === K.EqualsEqualsToken ? EQUAL : o === K.ExclamationEqualsEqualsToken || o === K.ExclamationEqualsToken ? UNEQUAL : undefined);
 const wrapped = (n: ts.Node): n is ts.Expression & { expression: ts.Expression } => ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertionExpression(n) || ts.isAwaitExpression(n);
 const inner = (e: ts.Expression): ts.Expression => { while (wrapped(e) && !ts.isAwaitExpression(e)) e = e.expression; return e; };
@@ -97,6 +100,8 @@ export class Looks {
   constructor(checker: ts.TypeChecker, file: ts.SourceFile) { this.checker = checker; this.file = file; }
   /** What is looked for in what this gives. */
   of(e: ts.Expression): Looked { const l = nothing(); this.see(e, l); return l; }
+  /** In what is handed over for the parameter. */
+  ofParameter(d: ts.ParameterDeclaration): Looked { const l = nothing(); this.given(d, l); return l; }
   /** In what all calls of methods by that name give. */
   ofAll(name: string): Looked[] { return this.callsOf(name).filter((c) => ts.isPropertyAccessExpression(c.expression)).map((c) => this.of(c)); }
 
@@ -125,7 +130,7 @@ export class Looks {
       if (c) {
         const nullish = o === K.EqualsEqualsToken || o === K.ExclamationEqualsToken, none = ts.isIdentifier(c.other) && c.other.text === "undefined";
         if (c.other.kind === K.NullKeyword || (nullish && none)) note(l, "null", c.how);
-        if (none || (nullish && c.other.kind === K.NullKeyword)) note(l, "absent", c.how);
+        if (none || (nullish && c.other.kind === K.NullKeyword)) for (const k of ["absent", "undefined"] as const) note(l, k, c.how);
         if (ts.isStringLiteralLike(c.other)) note(l, "string", c.how);
         if (ts.isNumericLiteral(c.other)) note(l, "number", c.how);
         if (c.other.kind === K.TrueKeyword || c.other.kind === K.FalseKeyword) note(l, "boolean", c.how);

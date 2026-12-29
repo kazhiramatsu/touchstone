@@ -1,0 +1,1 @@
+export function all(x: any): string { return typeof x?.a === "string" && typeof x.b === "string" && typeof x.c === "string" && typeof x.d === "string" && typeof x.e === "string" && typeof x.f === "string" && typeof x.g === "string" ? x.g : ""; }

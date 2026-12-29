@@ -100,6 +100,17 @@ function told(program: ts.Program, source: ts.SourceFile, table: Table): { js: s
 
 const RUN = fileURLToPath(new URL("callers.run.mjs", import.meta.url));
 export interface Called { functions: number; entered: number; wrong: string[]; untold?: string }
+/** The names that the text reads something by, or asks for by an `in`. */
+function lookedFor(source: ts.SourceFile): string[] {
+  const all = new Set<string>(), see = (n: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(n) && ts.isTypeOfExpression(n.parent)) all.add(n.name.text);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.InKeyword && ts.isStringLiteralLike(n.left)) all.add(n.left.text);
+    if (ts.isCallExpression(n) && n.expression.getText(source) === "Array.isArray" && ts.isPropertyAccessExpression(n.arguments[0]!)) all.add(n.arguments[0].name.text);
+    ts.forEachChild(n, see);
+  };
+  see(source);
+  return [...all].filter((k) => k !== "constructor" && !k.startsWith("#"));
+}
 /** What is wrong with the answer for the file. */
 export function wrongCalled(path: string, seed = 1, rounds = 200, tsconfig?: string): Called {
   const none = (untold: string): Called => ({ functions: 0, entered: 0, wrong: [], untold });
@@ -112,7 +123,7 @@ export function wrongCalled(path: string, seed = 1, rounds = 200, tsconfig?: str
   for (const n of source.statements.flatMap((s) => declared(s))) if (handed.has(n.text) && !more.has(n.text)) { const s = checker.getSymbolAtLocation(n); if (s && s.flags & ts.SymbolFlags.Value) { more.add(n.text); gives.push([n.text, table.of(checker.getTypeOfSymbolAtLocation(s, source))]); } }
   if (!gives.length) return none("exports nothing that is a value");
   const dir = mkdtempSync(join(tmpdir(), "callers-"));
-  writeFileSync(join(dir, "m.mjs"), more.size ? `${js}\nexport { ${[...more].join(", ")} };\n` : js); writeFileSync(join(dir, "t.json"), JSON.stringify({ types: table.all, fns, gives, seed, rounds }));
+  writeFileSync(join(dir, "m.mjs"), more.size ? `${js}\nexport { ${[...more].join(", ")} };\n` : js); writeFileSync(join(dir, "t.json"), JSON.stringify({ types: table.all, fns, gives, names: lookedFor(source), seed, rounds }));
   const ran = spawnSync(process.execPath, ["--no-warnings", RUN, dir], { encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 }), said = ran.stdout.split("\n").findLast((l) => l.startsWith("told ")) ;
   if (!said) return none(`does not run: ${(ran.stderr || ran.stdout).split("\n").find((l) => /Error/.test(l)) ?? ran.signal ?? ran.status}`);
   const { entered, bad, amid } = JSON.parse(said.slice(5)) as { entered: number[]; bad: [number, string, string][]; amid: [string, string][] }, wrong: string[] = [];

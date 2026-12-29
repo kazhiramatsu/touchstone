@@ -358,6 +358,8 @@ export function tyAcceptsNullish(p: Pick<Program, "types">, tid: number, kind: "
   return false;
 }
 
+/** What a type of `objectsOfAny` (src/lower.ts) is known by, one of what may be an array, and one of what is none. */
+export const WHATEVER = "\ue001whatever", NO_LIST = "\ue001nolist";
 /** Human-readable formatting of a lowered TypeId. */
 export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>, seen = new Set<number>()): string {
   const t = p.types[tid];
@@ -384,7 +386,8 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "arr": return `${formatTy(p, t[1], names, copies, new Set(seen))}[]`;
     case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
     case "obj": {
-      const ps = t[1].map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
+      // (what stands for something of which nothing is said has a sign of that among its names: `partsOfAny` in src/lower.ts)
+      const signed = t[1].some(([k]) => k === WHATEVER || k === NO_LIST), ps = t[1].filter(([k]) => !signed || ![WHATEVER, NO_LIST, "call"].includes(k)).map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
       if (t[2] !== null) ps.push(`[key: string]: ${formatTy(p, t[2], names, copies, new Set(seen))}`);
       return ps.length ? `{ ${ps.join("; ")} }` : "{}";
     }

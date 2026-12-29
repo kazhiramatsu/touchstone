@@ -2358,6 +2358,21 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     takes two things for equal only where they may be the same one (`maySame`), as `===` itself does. Not under a name that a getter answers, which would be
     asked once more, nor under one that is worked out.
   - `every` with such a function, a test for one text (`x.type === "ping"`) and functions that ask themselves deeper than three say nothing yet.
+- **What a module looks for in what callers hand over (2026-12-29).** With `--library`, `export function nameOf(x: unknown) { return isUser(x) ? x.name : ""; }`
+  was open for the same reason. A parameter of type `unknown` or `any` is given the types that together are everything (`partsOfAny` in `src/lower.ts`): the
+  primitives, and for objects and for functions one type for each way in which one may be, by the names that the module looks for in it. The program's own
+  things may be handed over too, and stand beside them.
+  - A type says what stands under a name for good, and nobody who hands over something as `unknown` has promised that. So the report says it, with the names
+    (`searched`, `kept` in `src/report.ts`). The program itself may break it: one thing may be handed over twice, looked into as one parameter and changed as
+    the other. Where the program puts something on such a thing, on what it has found one to be, or on anything from outside, or lets it run a method of its
+    own, the lowering is done again without the types (`touched` in `src/check.ts`). Storing an element is no such case: the elements are of no type here.
+  - What is one of these and what is a map, an array or an instance is told by an `instanceof`, which says so of any of them.
+  - `"name" in x` says no of a type that has `name?: never` (`mayHave` in the kernel). No type of a program's is that but under
+    `exactOptionalPropertyTypes`: elsewhere undefined may stand there.
+  - The `Record<"name", unknown>` that TypeScript adds behind an `in` is not asked of the object, for that has been asked.
+  - `wrongHanded` in `tests/narrowed.ts` hands random things to random modules, now and then one of them twice. `tests/callers.ts` puts the names that a file
+    looks for into what it hands over as `any`.
+  - Elements of `unknown[]`, what a caller's function gives as `unknown` and a parameter of type `Record<string, unknown>` are not told apart yet.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.

@@ -1,4 +1,4 @@
-// open: 6:88, 6:138, 10:33, 11:28, 11:40, 15:65, 17:64, 18:69
+// open: 6:88, 6:138, 10:33, 11:28, 15:65, 17:64, 18:69
 // as a library
 // What a caller hands over may be a thing that the module itself has given: behind a test or a cast it has what its own class has, or what stands
 // in the literal, and its own methods run.
