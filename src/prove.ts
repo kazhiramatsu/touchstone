@@ -2209,7 +2209,7 @@ class Prover {
         case "elems": this.flow(this.to(i[2]), this.elemsOf(v)); break;
         case "chars": case "throws": break;
         case "plain": this.goes(this.to(i[2])); break;
-        case "typedIter": this.goes(this.to(i[2]), this.stored); this.flow(this.to(i[2]), this.anyOf(v)); break;
+        case "typedIter": this.goes(this.to(i[2]), this.stored); this.flow(this.to(i[2]), this.fieldOf(v, NUMBERED)); break;
         case "numbers": case "library": this.gap(`adding an element to ${this.name(v)}`);
       } return;
       case "putNamed": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "arr") this.flow(this.to(i[2]), this.fieldOf(v, ANY_NAME)); return;

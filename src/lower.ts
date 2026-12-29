@@ -314,14 +314,21 @@ interface ArrRef { base: number; names: readonly string[]; key: string }
 type BoundKind =
   | { kind: "lt"; idx: number; offset: number; offsetVar?: number; idxUntil: number }
   | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true }
-  | { kind: "varMin"; varPlace: number; min: number }
   | { kind: "writeLe"; idx: number; idxUntil: number }
   /** (a whole number, below the length, and by `by` where that is said: as an index it is one of the array's if it is not negative; `low`: and not
    *  below -1) */
   | { kind: "decLt"; varPlace: number; varUntil: number; low?: true; by?: number }
   | { kind: "copyOf"; src: ArrRef; srcUntil: number; dstPlace: number }
   | { kind: "lenLe"; other: ArrRef; otherUntil: number }
-  | { kind: "minLen"; min: number };
+  | { kind: "minLen"; min: number }
+  /** (of a variable alone, whatever list there is: it is not below `min`; `index`: if it is one of the numbers from 0 on) */
+  | { kind: "least"; varPlace: number; varUntil: number; min: number; index?: true };
+/** What is known of a variable that only ever has whole numbers from 0 on in it (or Infinity): none is below `min`. */
+interface Natural { guards: readonly Guard[]; needsProtoSafe: boolean; min: number }
+/** (how far up the least of them is counted) */
+const COUNTED = 32;
+/** (what a bound says that is of no list) */
+const OF_NONE: ArrRef = { base: -1, names: [], key: "" };
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
 interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
@@ -1137,7 +1144,7 @@ class Lowering {
   /** Region for each local `const` array declaration that may be checked as a fresh unescaped array. */
   private readonly declRegion = new Map<ts.Declaration, { tests: readonly ts.Node[]; region: readonly ts.Node[] }>();
   /** Cached per-function map of local `let`/`const` declarations proved to hold only non-negative integers (with any required guards). */
-  private readonly nonNegIntCache = new Map<string, ReadonlyMap<ts.Declaration, { guards: readonly Guard[]; needsProtoSafe: boolean }>>();
+  private readonly nonNegIntCache = new Map<string, ReadonlyMap<ts.Declaration, Natural>>();
   /** Memoized interprocedural summary: parameter indices required to be non-negative integers so every return of `fn` is a non-negative integer. */
   private readonly fnNonNegReturnCache = new Map<ts.FunctionLikeDeclaration, { reqParams: readonly number[] } | null>();
   /** Where each variable is assigned after its declaration. */
@@ -7626,7 +7633,10 @@ class Lowering {
             this.emit(["assume", notArr, q, ["arr"], false], node);
             this.emit(["assume", bad, notArr, ["typeof", "string"], false], node);
           }
-          this.emit(["assume", bad, q, ["made", "outside"], true], node);
+          // (a list of the callers' is a real one: they have promised to put nothing in place of what it has)
+          const outside = this.temp(node);
+          this.emit(["assume", outside, q, ["made", "outside"], true], node);
+          this.emit(["assume", bad, outside, ["made", "typed"], false], node);
           if (methodName !== undefined) this.emit(["own", bad, q, methodName], node);
           g = bad;
         });
@@ -7783,7 +7793,7 @@ class Lowering {
   /** Greatest fixed point over local `let`/`const` declarations in `scope` proved to hold only non-negative integers (or `+Infinity`),
    *  including real array/string/TypedArray `.length` and interprocedural calls proved by `fnNonNegReturn`. (Each is taken to be one until
    *  something else is put into it: what is read of a variable has been put there before, so `let j = i; ... i = j` rest on each other.) */
-  private computeNonNegInts(scope: ts.Node): ReadonlyMap<ts.Declaration, { guards: readonly Guard[]; needsProtoSafe: boolean }> {
+  private computeNonNegInts(scope: ts.Node): ReadonlyMap<ts.Declaration, Natural> {
     const canGuard = scope === this.flowRoot;
     const cacheKey = `${canGuard ? this.fn : -1}:${scope.pos}:${scope.end}`;
     const cached = this.nonNegIntCache.get(cacheKey);
@@ -7802,22 +7812,24 @@ class Lowering {
     ts.forEachChild(scope, walk);
     const fnId = this.fn;
     const selfPlace = this.self;
-    type Info = { guards: Guard[]; needsProtoSafe: boolean };
+    type Info = { guards: Guard[]; needsProtoSafe: boolean; min: number };
+    const from0 = (min = 0): Info => ({ guards: [], needsProtoSafe: false, min: Math.min(min, COUNTED) });
     const known = new Map<ts.Declaration, Info>();
     // Per-iteration `for (let ...)` variables that are immutable inside `scope` inherit guard-free non-negative integer facts.
     for (let p = scope.parent; p; p = p.parent) {
       if (!ts.isForStatement(p) || !inside(scope, p.statement) || !p.initializer || !ts.isVariableDeclarationList(p.initializer)) continue;
       const loopOwner = owner(p);
       if (!loopOwner) continue;
-      let outerNonNegs: ReadonlyMap<ts.Declaration, { guards: readonly Guard[]; needsProtoSafe: boolean }> | undefined;
+      let outerNonNegs: ReadonlyMap<ts.Declaration, Natural> | undefined;
       for (const d of p.initializer.declarations) {
         if (!this.isImmutableForLet(d, scope)) continue;
         outerNonNegs ??= this.computeNonNegInts(loopOwner);
         const info = outerNonNegs.get(d);
-        if (info && !info.guards.length && !info.needsProtoSafe) known.set(d, { guards: [], needsProtoSafe: false });
+        if (info && !info.guards.length && !info.needsProtoSafe) known.set(d, from0(info.min));
       }
     }
-    const mergeInfo = (a: Info, b: Info): Info => ({
+    const mergeInfo = (a: Info, b: Info, min = Math.min(a.min, b.min)): Info => ({
+      min: Math.min(min, COUNTED),
       guards: [...a.guards, ...b.guards.filter((g) => !a.guards.includes(g))],
       needsProtoSafe: a.needsProtoSafe || b.needsProtoSafe,
     });
@@ -7849,25 +7861,47 @@ class Lowering {
     };
     // (the guards of a place are the same ones each time that it is asked for)
     const asked = new Map<ts.Node, unknown>(), once = <T>(n: ts.Node, make: () => T): T => { if (!asked.has(n)) asked.set(n, make()); return asked.get(n) as T; };
+    /** `i - k`: a whole number, which may be below 0 */
+    const less = (e: ts.Expression): Info | undefined => {
+      e = bare(e);
+      const k = ts.isBinaryExpression(e) && e.operatorToken.kind === K.MinusToken ? this.parseConstNonNegInt(e.right) : undefined, l = k === undefined ? undefined : exprInfo((e as ts.BinaryExpression).left);
+      return l && { ...l, min: l.min - k! };
+    };
     const exprInfo = (e: ts.Expression): Info | undefined => {
       e = bare(e);
-      if (ts.isNumericLiteral(e)) { const n = Number(e.text); return Number.isSafeInteger(n) && n >= 0 ? { guards: [], needsProtoSafe: false } : undefined; }
+      if (ts.isNumericLiteral(e)) { const n = Number(e.text); return Number.isSafeInteger(n) && n >= 0 ? from0(n) : undefined; }
       if (ts.isIdentifier(e)) {
         const s = this.symbol(e), d = s && this.inProgram(s) ? key(s) : undefined;
         if (d === undefined) return undefined;
         const hit = known.get(d);
-        return hit ? { guards: [...hit.guards], needsProtoSafe: hit.needsProtoSafe } : undefined;
+        return hit ? { ...hit, guards: [...hit.guards] } : undefined;
       }
       if (ts.isBinaryExpression(e)) {
         if (e.operatorToken.kind === K.PlusToken) {
           const l = exprInfo(e.left), r = exprInfo(e.right);
-          return l && r ? mergeInfo(l, r) : undefined;
+          return l && r ? mergeInfo(l, r, l.min + r.min) : undefined;
         }
-        if (e.operatorToken.kind === K.GreaterThanGreaterThanGreaterThanToken && this.constantOf(e.right) === 0) return { guards: [], needsProtoSafe: false };
+        // (`>>>` gives nothing else, whatever it is given, and `&` nothing above the one number that is not below 0 as 32 bits)
+        if (e.operatorToken.kind === K.GreaterThanGreaterThanGreaterThanToken) return from0();
+        if (e.operatorToken.kind === K.AmpersandToken && [e.left, e.right].some((x) => { const n = this.parseConstNonNegInt(x); return n !== undefined && n < 2 ** 31; })) return from0();
+        if (e.operatorToken.kind === K.MinusToken) { const l = less(e); return l && l.min >= 0 ? l : undefined; }
       }
       if (ts.isConditionalExpression(e)) {
         const t = exprInfo(e.whenTrue), f = exprInfo(e.whenFalse);
         return t && f ? mergeInfo(t, f) : undefined;
+      }
+      const made = ts.isCallExpression(e) && !ts.isOptionalChain(e) && !e.arguments.some(ts.isSpreadElement) ? this.libraryPath(bare(e.expression)) : undefined, of = made ? (e as ts.CallExpression).arguments : undefined;
+      if (of?.length && (made === "Math.min" || made === "Math.max")) {
+        // (`Math.max(0, i - 1)`: whole numbers, and none below 0 comes of them)
+        const all = of.map((x) => exprInfo(x) ?? less(x));
+        if (all.some((x) => !x)) return undefined;
+        const min = made === "Math.min" ? Math.min(...all.map((x) => x!.min)) : Math.max(...all.map((x) => x!.min));
+        return min >= 0 ? all.reduce((a, b) => mergeInfo(a!, b!, min)) : undefined;
+      }
+      if (of?.length === 1 && (made === "Math.floor" || made === "Math.trunc" || made === "Math.ceil" || made === "Math.round")) {
+        const x = bare(of[0]!), by = ts.isBinaryExpression(x) && x.operatorToken.kind === K.SlashToken ? this.parseConstNonNegInt(x.right) : undefined;
+        const i = by ? exprInfo((x as ts.BinaryExpression).left) : exprInfo(x);
+        return i && { ...i, min: by ? 0 : i.min };
       }
       // `arr.length` on a real Array or string is always a non-negative integer.
       if (canGuard) {
@@ -7877,7 +7911,7 @@ class Lowering {
           : undefined;
         if (recv) {
           const gs = once(e2, () => this.realArrayGuards(fnId, recv, e2, undefined, true));
-          if (gs) return { guards: gs, needsProtoSafe: false };
+          if (gs) return { guards: gs, needsProtoSafe: false, min: 0 };
         }
       }
       if (ts.isCallExpression(e) && !ts.isOptionalChain(e) && !e.arguments.some(ts.isSpreadElement)) {
@@ -7887,12 +7921,12 @@ class Lowering {
         if (target) {
           const sum = this.fnNonNegReturn(target);
           if (sum) {
-            let acc: Info = { guards: meth ? [...meth.guards] : [], needsProtoSafe: meth !== undefined };
+            let acc: Info = { guards: meth ? [...meth.guards] : [], needsProtoSafe: meth !== undefined, min: 0 };
             for (const req of sum.reqParams) {
               if (req >= e.arguments.length) return undefined;
               const ai = exprInfo(e.arguments[req]!);
               if (!ai) return undefined;
-              acc = mergeInfo(acc, ai);
+              acc = mergeInfo(acc, ai, 0);
             }
             return acc;
           }
@@ -7902,8 +7936,10 @@ class Lowering {
     };
     const assignInfo = (a: ts.Node): Info | undefined => {
       const p = a.parent;
-      if (ts.isPostfixUnaryExpression(p) || ts.isPrefixUnaryExpression(p)) return p.operand === a && p.operator === K.PlusPlusToken ? { guards: [], needsProtoSafe: false } : undefined;
-      if (ts.isBinaryExpression(p) && p.left === a && (p.operatorToken.kind === K.PlusEqualsToken || p.operatorToken.kind === K.EqualsToken)) return exprInfo(p.right);
+      if (ts.isPostfixUnaryExpression(p) || ts.isPrefixUnaryExpression(p)) return p.operand === a && p.operator === K.PlusPlusToken ? from0(COUNTED) : undefined;
+      if (ts.isBinaryExpression(p) && p.left === a && p.operatorToken.kind === K.EqualsToken) return exprInfo(p.right);
+      // (what something is put to that is not below 0 is no less than it was)
+      if (ts.isBinaryExpression(p) && p.left === a && p.operatorToken.kind === K.PlusEqualsToken) { const by = exprInfo(p.right); return by && { ...by, min: COUNTED }; }
       return undefined;
     };
     const allInfo = (d: ts.VariableDeclaration): Info | undefined => {
@@ -7911,10 +7947,15 @@ class Lowering {
       for (const a of this.assigned.get(d) ?? []) { const is = acc && assignInfo(a); acc = is && mergeInfo(acc!, is); }
       return acc;
     };
-    for (const d of candidates) known.set(d, { guards: [], needsProtoSafe: false });
+    for (const d of candidates) known.set(d, from0(COUNTED));
     for (let changed = true; changed;) {
       changed = false;
-      for (const d of candidates) if (known.has(d) && !allInfo(d)) changed = known.delete(d);
+      for (const d of candidates) {
+        const was = known.get(d), is = was && allInfo(d);
+        if (!was || is && is.min >= was.min) continue;
+        if (is) known.set(d, from0(is.min)); else known.delete(d);
+        changed = true;
+      }
     }
     // (what one of them rests on, those rest on that got something of it)
     for (let changed = true; changed;) {
@@ -7929,7 +7970,7 @@ class Lowering {
     this.nonNegIntCache.set(cacheKey, known);
     return known;
   }
-  private parseNonNegIndex(e: ts.Expression, nonNegs: ReadonlyMap<ts.Declaration, { guards: readonly Guard[]; needsProtoSafe: boolean }>): { idx: number; offset: number; offsetVar?: number; deps: number[]; guards: readonly Guard[]; needsProtoSafe: boolean } | undefined {
+  private parseNonNegIndex(e: ts.Expression, nonNegs: ReadonlyMap<ts.Declaration, Natural>): { idx: number; offset: number; offsetVar?: number; deps: number[]; guards: readonly Guard[]; needsProtoSafe: boolean } | undefined {
     e = bare(e);
     const asVar = (x: ts.Expression): { q: number; guards: readonly Guard[]; needsProtoSafe: boolean } | undefined => {
       x = bare(x);
@@ -7973,6 +8014,7 @@ class Lowering {
       if (cur.spec.kind === "decLt" && pos > cur.spec.varUntil) ok = false;
       if (cur.spec.kind === "copyOf" && pos > cur.spec.srcUntil) ok = false;
       if (cur.spec.kind === "lenLe" && pos > cur.spec.otherUntil) ok = false;
+      if (cur.spec.kind === "least" && pos > cur.spec.varUntil) ok = false;
     });
     return ok;
   }
@@ -8003,13 +8045,31 @@ class Lowering {
         if (au === undefined) continue;
         const arrUntil = Math.min(parent.arrUntil, au);
         out.push({ arr: parent.arr, arrUntil, from, tests, region, parent, spec: { kind: "minLen", min } });
-        out.push({ arr: parent.arr, arrUntil, from, tests, region, parent, spec: { kind: "varMin", varPlace: u, min } });
       }
     };
     /** (`q` is none of the numbers below 0: of which bounds is it below the length then? `sure`: that has been asked with a comparison that NaN does not pass) */
     const addIndex = (q: number, from: number, sure: boolean): void => {
       for (const parent of this.bounds) {
         if (parent.spec.kind === "decLt" && parent.spec.varPlace === q && (sure || parent.spec.low) && this.boundLive(parent, from)) addLt(parent.arr, from, { idx: q, offset: 0, deps: [q] }, parent);
+      }
+    };
+    /** (`index`: it is `min` at least if it is an index at all) */
+    const addLeast = (e: ts.Expression, min: number, index = false): void => {
+      const q = min >= 1 ? this.plainPlace(e) : undefined, until = q === undefined ? undefined : this.holds(q, tests, region);
+      if (until !== undefined) out.push({ arr: OF_NONE, arrUntil: Infinity, from: e.end, tests, region, spec: { kind: "least", varPlace: q!, varUntil: until, min, ...(index ? { index: true } : {}) } });
+    };
+    /** `i--` (or `--i`) where it was above `k`, or is not below it now: it is one less than it was, and none of the numbers below 0. */
+    const addStep = (e: ts.Expression): void => {
+      e = bare(e);
+      if (!ts.isPostfixUnaryExpression(e) && !ts.isPrefixUnaryExpression(e) || e.operator !== K.MinusMinusToken) return;
+      const q = this.plainPlace(e.operand), sets = q === undefined ? [] : this.assignments(q).filter((a) => tests.some((t) => inside(a, t)));
+      const until = sets.length === 1 && inside(sets[0]!, e) ? this.holds(q!, [], region) : undefined;
+      if (until === undefined) return;
+      for (const parent of this.bounds) {
+        const { spec } = parent;
+        if (parent.mayBeNaN || !(spec.kind === "le" && spec.isInt && spec.varPlace === q || spec.kind === "decLt" && spec.varPlace === q) || !this.boundLive(parent, e.end)) continue;
+        const au = this.holds(parent.arr.base, tests, region);
+        if (au !== undefined) out.push({ arr: parent.arr, arrUntil: Math.min(parent.arrUntil, au), from: e.end, tests, region, parent, spec: { kind: "lt", idx: q!, offset: 0, idxUntil: until } });
       }
     };
     const addWriteLe = (arr: ArrRef, from: number, q: number, parent?: Bound): void => {
@@ -8052,6 +8112,8 @@ class Lowering {
           // `k < u` (`k >= 0`) where `u <= arr.length` (exact integer) proves `u >= k + 1` and `arr.length >= k + 1`.
           const kLower = this.parseConstNonNegInt(smaller);
           if (kLower !== undefined) {
+            addLeast(larger, kLower + 1);
+            if (ts.isPostfixUnaryExpression(bare(larger))) addStep(larger);
             const uq = this.plainPlace(larger);
             if (uq !== undefined) addVarMin(uq, larger.end, kLower + 1);
           }
@@ -8099,6 +8161,8 @@ class Lowering {
           // `k <= i` (`k >= 0`): for `decLt` proves `0 <= i < arr.length`; for `le` (`k >= 1`) proves `i >= k` & `arr.length >= k`.
           const lowerK = this.parseConstNonNegInt(smaller);
           if (lowerK !== undefined) {
+            addLeast(larger, lowerK);
+            if (ts.isPrefixUnaryExpression(bare(larger))) addStep(larger);
             const q = this.plainPlace(larger);
             if (q !== undefined) {
               if (lowerK >= 1) addVarMin(q, larger.end, lowerK);
@@ -8138,6 +8202,7 @@ class Lowering {
           const kL = this.parseConstNonNegInt(e.left), kR = this.parseConstNonNegInt(e.right);
           const kv = kL ?? kR, varExpr = kL !== undefined ? e.right : e.left;
           const uq = kv !== undefined ? this.plainPlace(varExpr) : undefined;
+          if (kv !== undefined && (eq ? kv >= 1 : kv === 0)) addLeast(varExpr, eq ? kv : 1, true);
           if (uq !== undefined && kv !== undefined) {
             if (eq && kv >= 1) addVarMin(uq, varExpr.end, kv);
             else if (!eq && kv === 0) addVarMin(uq, varExpr.end, 1, true);
@@ -8149,6 +8214,7 @@ class Lowering {
       if (t) {
         const len = this.parseLenOf(e);
         if (len) { addMin(len.arr, len.at.end, 1); return; }
+        addLeast(e, 1, true);
         const uq = this.plainPlace(e);
         if (uq !== undefined) addVarMin(uq, e.end, 1, true);
       }
@@ -8462,6 +8528,18 @@ class Lowering {
   private minBound(arr: ArrRef, pos: number, need: number): Bound | undefined {
     return this.findBoundOnOrCopy(arr, pos, (b) => (b.spec.kind === "minLen" && need <= b.spec.min) || (b.spec.kind === "lt" && b.spec.offsetVar === undefined && need <= b.spec.offset + 1));
   }
+  /** `arr[u - sub]`: `u` is no more than the length, a whole number, and not below `sub`. */
+  private lessThan(arr: ArrRef, u: number, sub: number, pos: number, scope: ts.Node | undefined): Bound | undefined {
+    // (what is in it all the time is not below that)
+    const decl = this.declaredAt.get(u), all = decl && scope ? this.computeNonNegInts(scope).get(decl) : undefined, always = all && all.min >= sub ? all : undefined;
+    const asked = always ? [] : this.bounds.filter((b) => b.spec.kind === "least" && b.spec.varPlace === u && b.spec.min >= sub && this.boundLive(b, pos));
+    if (!always && !asked.length) return undefined;
+    // (`i !== 0` says nothing of -1)
+    const index = !always && asked.every((b) => b.spec.kind === "least" && b.spec.index);
+    const found = this.findBoundOnOrCopy(arr, pos, ({ spec, mayBeNaN }) => !mayBeNaN && (spec.kind === "lt" && (spec.idx === u || spec.offsetVar === u) || spec.kind === "le" && spec.varPlace === u && spec.isInt === true && (!index || spec.nonNeg === true)
+      || !index && spec.kind === "decLt" && spec.varPlace === u));
+    return found && always ? { ...found, guards: [...(found.guards ?? []), ...always.guards], ...(always.needsProtoSafe ? { needsProtoSafe: true } : {}) } : found;
+  }
   /** Finds a live bound proving that `e` (`arr[idx]`) accesses a valid index `0 <= idx < arr.length`. */
   private matchBound(e: ts.ElementAccessExpression): Bound | undefined {
     if (!this.bounds.length) return undefined;
@@ -8477,9 +8555,7 @@ class Lowering {
         const len = this.parseLenOf(idx.left);
         if (len && len.arr.key === arr.key) return findMin(sub);
         const u = this.plainPlace(idx.left);
-        if (u !== undefined) {
-          return this.findBoundOnOrCopy(arr, e.end, (b) => b.spec.kind === "varMin" && b.spec.varPlace === u && sub <= b.spec.min);
-        }
+        if (u !== undefined) return this.lessThan(arr, u, sub, e.end, owner(e));
       }
     }
     // (`arr[i++]` reads under what `i` was before)

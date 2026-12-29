@@ -462,6 +462,7 @@ MUTANTS = [
     ('an argument goes to the place of the one in front of it', '(c.outsAt p (takesAt p to (s.2 + 1)))) &&\n', '(c.outsAt p (takesAt p to s.2))) &&\n'),
     ('what a spread hands over goes to the first of the places alone', '(List.range (to.length + 1)).all fun i =>', '(List.range 1).all fun i =>'),
     ('what is stored in a thing whose type is known has gone nowhere', '  | .typedStore => sub (c.seen p x s) (c.outsAt p p.given) && sub', '  | .typedStore => sub'),
+    ('what is put into a thing whose type is known stands nowhere in it', ' && sub (c.seen p x s) (c.elemsOf a ++ c.numberedOf a)', ''),
     ('what is put under an index of a thing whose type is known has gone nowhere', '    | .typed _ => sub (c.seen p x s) (c.outsAt p p.given) && othersOk', '    | .typed _ => othersOk'),
     ('what a method of a thing whose type is known is handed goes to code from outside', '      | .typed tid => handedWith p c x (methodTo p tid k) b args', '      | .typed tid => handedWith p c x [] b args'),
     ('what is deleted from the class above is still found below', '    match a with\n    | .cls q => (classesUp p q).any (c.isDeleted · k)\n    | _ => false)', '    false)'),

@@ -1253,7 +1253,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .elems => sub (c.seen p x s) (c.elemsOf a)
       | .chars | .throws => true
       | .plain => sub (c.seen p x s) (c.outs p)
-      | .typedIter => sub (c.seen p x s) (c.outsAt p p.given) && sub (c.seen p x s) (c.elemsOf a)
+      | .typedIter => sub (c.seen p x s) (c.outsAt p p.given) && sub (c.seen p x s) (c.elemsOf a ++ c.numberedOf a)
       | .numbers | .library => false
   | .putNamed o s => (c.seen p x o).all fun a => !a.sort.isArr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>

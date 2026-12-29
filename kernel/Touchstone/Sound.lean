@@ -5752,7 +5752,10 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     refine ⟨hk', ?_⟩
     rw [← hnb.name (keeps_ne_prim hk')]
     have hne : b.sort.isArr = false := by cases hs : b.sort <;> rw [hnb.sort] at hs <;> rw [hs] at ht <;> simp [VSort.isTyped, VSort.isArr] at ht ⊢
-    exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun _ => names_followed (isIndex_names hk)) ((see ihr ihs).sub h.2)
+    obtain ⟨e, he, hn⟩ := (see ihr ihs).sub h.2
+    rcases List.mem_append.mp he with he | he
+    · exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun _ => names_followed (isIndex_names hk)) ⟨e, he, hn⟩
+    · exact in_numbered hne (isIndex_names hk) ⟨e, he, hn⟩
   | putNamed _ hin _ _ hv hk hne hs ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
