@@ -3862,7 +3862,8 @@ class Lowering {
       const m = /^__@([a-zA-Z]+)@\d+$/.exec(raw);
       return m ? SYMBOLS.get(m[1]!) : undefined;
     }
-    return spell(p.name);
+    const by = raw.startsWith("__#") ? (p.valueDeclaration as ts.NamedDeclaration | undefined)?.name : undefined;
+    return by && ts.isPrivateIdentifier(by) ? this.privateName(by) : spell(p.name);
   }
   /** A type of which less is asked than it says: `least` is what is asked, and `all`, where there is one, what would be the whole of it.
    *  What satisfies the first and not the second is proved in part. */

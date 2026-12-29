@@ -3459,6 +3459,8 @@ MUTANTS = [
     ('a union that is given out is told apart anew each time', L, 'if (!seen.has(t)) this.writing(0,', 'if (seen !== undefined) this.writing(0,'),
     ('nobody is told that nothing may be stored into a union', L, 'halves: this.halves, onlyClasses', 'halves: false, onlyClasses'),
     ('it is said of a union that it may be stored into though it is `readonly`', L, '.some((p) => !this.isConstant(p)))) this.halves = true;', '.length)) this.halves = true;'),
+    ('the type of a generic class tells of no private name of its own', L, 'const by = raw.startsWith("__#") ?', 'const by = raw.startsWith("#") ?'),
+    ('nothing is asked of what a private name holds', L, 'return by && ts.isPrivateIdentifier(by) ? this.privateName(by) : spell(p.name);', 'return by && ts.isPrivateIdentifier(by) ? undefined : spell(p.name);'),
 ]
 
 

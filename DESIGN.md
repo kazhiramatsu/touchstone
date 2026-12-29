@@ -1507,6 +1507,8 @@ They mean the nearest class around them that declares the name, which the text s
 (What a class extends stands outside of it.) All that a class in a function makes, however often it is evaluated, has one name:
 that `#x in o` is false therefore says nothing of an instance, as before. Without a rule stays a name in an object literal, and
 an array that is given one.
+The type of a generic class asks for its private names too, and until 2026-12-29 it did so by the name as it is written, which nothing has: every
+`const s = new Stack<string>()` of a class with a `#items` was wrongly left open.
 
 **What an expression gives is extended, as built** (2026-12-23): `extends mixin(B)`, a variable, a parameter, what a function
 gives. A class has one parent in the IR, and the kernel accepts a class only where nothing but that parent is extended.
