@@ -2367,6 +2367,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - What is known of `x.a.b` says of `x.a` and of `x` that they are ones that have that (`andAbove`): the tag is what stands there. That rule of the kernel
     takes two things for equal only where they may be the same one (`maySame`), as `===` itself does. Not under a name that a getter answers, which would be
     asked once more, nor under one that is worked out.
+    It is what stood there when it was read (`everStands`). In `if (s.e.kind === ((s.e = new B()), 1))` it was read before the comparison stored
+    another: what stands there when the answer is known passed the test nowhere, and so the `s` itself was wrongly said to be nothing. The random
+    programs of `tests/snippets` found it.
   - `every` with such a function, a test for one text (`x.type === "ping"`) and functions that ask themselves deeper than three say nothing yet.
 - **A text or a number where a type asks for what it has (2026-12-29, `sayPrimitives` in `src/lower.ts`).** `f("abc")` is right by TypeScript for `f(s: { length: number })`, and so are
   `{}`, `{ toString(): string }` and `Iterable<string>` for a text. With `--library` that was not thought of: in `typeof s === "string" ? … : …` the first branch was wrongly said to

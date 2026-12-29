@@ -5027,6 +5027,8 @@ class Lowering {
     if (!part) return s;
     return this.got(this.standsNow(part[0], n), part[1], n);
   }
+  /** What may ever stand there, whatever is known of it now. */
+  private everStands(q: number, n: ts.Node): number { const part = this.partOfPlace.get(q); return part ? this.got(this.everStands(part[0], n), part[1], n) : q; }
   private pathKey(b: number, name: string): string { return `${this.fn} ${b} ${name}`; }
   /** Analyzes all class accessors for property name `k`: which classes have pure read-only getters (and optional
    *  round-trip setters), and which classes must always fall back via `runsAccessor`. */
@@ -5951,7 +5953,8 @@ class Lowering {
     // (`x[k].c`, and what a map has for a key: that is no name of the x's. And a getter would be asked for it once more)
     if (b === undefined || out.has(b) || this.accessors.has(k!) || this.variablesBy.has(k!) || isEntry(k!) || !d || !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d) || !saysNothing(this.checker, this.typeOf((d as ts.VariableDeclaration).name))) return;
     const there = this.temp(n), paths = out.get(q)!;
-    this.lets(there, this.standsNow(q, n), paths, n);
+    // (what stood there when it was read. By now another may stand there: `x.a.kind === (x.a = b, 1)`)
+    this.lets(there, this.everStands(q, n), paths, n);
     out.set(b, [[{ test: ["tag", k!, there], truth: true, from: Math.min(...paths.flat().map((t) => t.from ?? 0)) }]]);
     this.andAbove(out, b, n);
   }

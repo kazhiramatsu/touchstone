@@ -3815,6 +3815,8 @@ MUTANTS = [
     ('an address of a type written elsewhere is not known for one', L, 'addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")),', 'addressed: false,'),
     ('a store into an address gives nothing back, not even undefined', B, '[k, gives("str"), [1, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]]', '[k, gives("str"), [1, (o, _self, args) => { coerce(o, args); }]]'),
     ('what stores into an address is no function of the library that Node has', O, 'if (typeof d.set === "function" && !hasOf(fns, d.set) && settersOf.has(name + ".set " + by))', 'if (d.set === null)'),
+    ('what a part was when it was read is what it is when the answer is known', L, 'this.lets(there, this.everStands(q, n), paths, n);', 'this.lets(there, this.standsNow(q, n), paths, n);'),
+    ('what the whole was then is what it is when the answer is known', L, 'this.got(this.everStands(part[0], n), part[1], n)', 'this.got(this.standsNow(part[0], n), part[1], n)'),
 ]
 
 
