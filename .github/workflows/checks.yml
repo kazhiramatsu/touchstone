@@ -67,7 +67,8 @@ jobs:
   tests:
     needs: kernel
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # (a fault that nothing sees any more takes 25 minutes of one core: then a part of the faults has to be able to end all the same)
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

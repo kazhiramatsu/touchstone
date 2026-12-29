@@ -28,3 +28,6 @@ export function stays(o: { f: Two }, f: Two): void { o.f = f; const s: string = 
 // a method of several signatures, in whose place they may have another one
 export class Over { r = 1; get(k: "a"): string; get(k: "b"): number; get(k: string): string | number { return k === "a" ? "x" : this.r; } }
 export function over(o: Over): string { return o.get("a"); }
+// (where all of them give the same each object calls what is its own)
+export interface Named { readonly f: Same; readonly n: number | string }
+export const one: Named = { f: function (this: any, x: any): any { const n: number = this.n; return x + String(n); } as any, n: 1 }, two: Named = { f: ((x: any) => String(x)) as any, n: "b" };

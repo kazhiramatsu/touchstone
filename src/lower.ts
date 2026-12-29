@@ -5725,17 +5725,6 @@ class Lowering {
   private addFlowSkipWays(ways: FlowWays, sk: ts.Node): void {
     for (const [k, env] of ways) ways.set(k, this.addFlowSkip(env, sk));
   }
-  private intersectSkip(a?: readonly ts.Node[], b?: readonly ts.Node[]): readonly ts.Node[] | undefined {
-    if (!a?.length || !b?.length) return undefined;
-    const out = a.filter((n) => b.includes(n));
-    return out.length ? out : undefined;
-  }
-  private withLeafSkip(l: FlowLeaf, skip: readonly ts.Node[] | undefined): FlowLeaf {
-    if (l.skip === skip || (!l.skip?.length && !skip?.length)) return l;
-    if (l.skip && skip && l.skip.length === skip.length && l.skip.every((x, i) => x === skip[i])) return l;
-    const { skip: _, ...rest } = l;
-    return skip?.length ? { ...rest, skip } : rest;
-  }
   /** The place of what a property is read of: the variable as it was known then. */
   private flowBase(b: number, known: FlowEntry | undefined, at: ts.Node): number { return !known ? b : this.isKept(b) ? this.readKept(b, known, at) : this.materializeFlow(b, known, at); }
   /** Lazily materializes a `FlowEntry` into an IR place (emitting `assume`/`copy`/`get` only when actually read or capped). */
@@ -5891,9 +5880,9 @@ class Lowering {
     let changed = true;
     while (changed) {
       changed = false;
-      // 1. Subsumption / dedup: `(root, P) ∪ (root, P ∧ Q) = (root, P)` (keeping only skips shared by both)
+      // 1. Subsumption / dedup: `(root, P) ∪ (root, P ∧ Q) = (root, P)` (what the wider one skips the other skips too)
       for (let i = 0; i < leaves.length; i++) {
-        let a = leaves[i]!;
+        const a = leaves[i]!;
         for (let j = i + 1; j < leaves.length; j++) {
           const b = leaves[j]!;
           if (!this.sameFlowRoot(a, b)) continue;
@@ -5902,12 +5891,10 @@ class Lowering {
           // (what may have run on the one way has not on the other: for something that others may change the two are kept apart)
           if (wide.skip?.length && !wide.skip.every((x) => more.skip?.includes(x)) && this.mayChange(q)) continue;
           if (p === a.guards.length) {
-            a = leaves[i] = this.withLeafSkip(a, this.intersectSkip(a.skip, b.skip));
             leaves.splice(j, 1);
             j--;
             changed = true;
           } else if (p === b.guards.length) {
-            leaves[j] = this.withLeafSkip(b, this.intersectSkip(a.skip, b.skip));
             leaves.splice(i, 1);
             i--;
             changed = true;
@@ -9292,8 +9279,7 @@ class Lowering {
     const all = this.temp(e), f = this.temp(e);
     this.emit(["copy", all, d], e);
     // (by its path it is known to be the library's, whatever it does: some are like functions of the program's. `Math.PI` is none)
-    // (nor is a thing of which only a type is known, though it may be a function)
-    if (byPath) { const its = this.temp(e); this.emit(["assume", its, d, ["made", "typed"], false], e); this.emit(["assume", f, its, ["typeof", "function"], true], e); }
+    if (byPath) this.emit(["assume", f, d, ["typeof", "function"], true], e);
     else this.emit(["assume", f, d, ["made", "library"], true], e);
     this.emit(["assume", all, this.nobodys, ["there", f], true], e);
     return all;
