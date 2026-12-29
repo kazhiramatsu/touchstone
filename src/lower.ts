@@ -6,7 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { arraysAsked, besides as besidesOf, DEEP, eachOf, everyOf, functionsAsked, isEvery, lacks, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenOf, type Every, type Kind, type Looked, type Written } from "./looks.ts";
+import { arraysAsked, askedThere, besides as besidesOf, eachOf, endless, everyone, everyOf, functionsAsked, isEvery, lacks, Looks, missing as nothingUnder, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenOf, type Above, type Every, type Kind, type Looked, type Written, type Way } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -182,31 +182,52 @@ const READ_OF_A_RESPONSE: ReadonlySet<string> = new Set(["ok", "status", "status
 const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node } => (given ? { given } : {});
 /** What is known where one of the two holds: what both say something of. */
 const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [number, Path[]][] => { const b = r.get(q); return b ? [[q, [...a, ...b]]] : []; }));
-/** What is known where both hold. (How many paths and tests that may come to: more than there are kinds of nodes in a
- *  syntax tree, nobody has written. Where there are more, one of the two has to do.) */
-const PATHS = 400;
+/** So many types at most are made of those by which callers' things are told apart, for what is found of their parts. */
+const MANY_KINDS = 1000;
 /** So many names at most are asked for one by one, where the type does not say which there are. */
 const MANY_NAMES = 24;
 /** What an error has itself, and no copy of it: these are not counted. */
 const uncounted: ReadonlySet<string> = new Set(["message", "stack", "cause", "errors"]);
+const sizeOf = (ps: readonly Path[]): number => ps.reduce((n, p) => n + p.length + 1, 0);
+const sameTest = (s: Path[number], t: Path[number]): boolean => s.truth === t.truth && s.test[0] === t.test[0] && s.given === t.given && s.through === t.through && s.of === t.of && s.made === t.made && JSON.stringify(s.test) === JSON.stringify(t.test);
+/** Does the path say that it is a caller's thing, or that it is none? */
+const theirs = (path: Path): boolean | undefined => path.find(({ test, of }) => of === undefined && test[0] === "made" && test[1] === "typed")?.truth;
+/** What all of these paths say, those of callers' things and the others each by themselves. */
+const commonOf = (ps: readonly Path[]): Path[] => [false, true, undefined].flatMap((by) => {
+  const [one, ...more] = ps.filter((p) => theirs(p) === by);
+  return one ? [one.flatMap((t) => { const all = [t, ...more.map((p) => p.find((s) => sameTest(s, t)))]; return all.includes(undefined) ? [] : [{ ...t, ...(t.from === undefined ? {} : { from: Math.max(...all.map((s) => s!.from ?? 0)) }) }]; })] : [];
+});
+/** What is known where both hold. (How many paths and tests that may come to: more than there are kinds of nodes in a syntax tree, nobody has written. Where there are more, that has to
+ *  do which all paths of the longer say, or of both, or one of the two.) */
+const PATHS = 400;
+/** (Nothing is a caller's thing and none. And what the one says already the other need not say.) */
+const crossing = (a: readonly Path[], b: readonly Path[]): Path[] | undefined => {
+  if (a.length * b.length > PATHS) return undefined;
+  const all = a.flatMap((x) => b.flatMap((y) => { const l = theirs(x), r = theirs(y); return l === undefined || r === undefined || l === r ? [[...x, ...y.filter((t) => !x.some((s) => sameTest(s, t) && (s.from ?? 0) <= (t.from ?? 0)))]] : []; }));
+  return sizeOf(all) <= PATHS ? all : undefined;
+};
 const both = (l: Facts, r: Facts): Facts => {
   const out: Facts = new Map();
   for (const q of new Set([...l.keys(), ...r.keys()])) {
-    const a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], size = (ps: Path[]): number => ps.reduce((n, p) => n + p.length + 1, 0);
-    out.set(q, size(a) * b.length + size(b) * a.length <= PATHS ? a.flatMap((x) => b.map((y) => [...x, ...y])) : size(a) <= size(b) ? a : b);
+    const a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], [long, short] = sizeOf(a) > sizeOf(b) ? [a, b] : [b, a], main = commonOf(long);
+    out.set(q, crossing(a, b) ?? crossing(main, short) ?? crossing(main, commonOf(short)) ?? short);
   }
   return out;
 };
 
+/** Where the first of the tests was. */
+const earliest = (paths: readonly Path[]): number => Math.min(...paths.flat().map((t) => t.from ?? 0));
 /** A property of a variable that a test has asked for something, as a variable of its own: `x.k`, `this.a.b`. */
 interface PathOf { base: number; names: readonly string[] }
 /** What a parameter has been given: what is written where the function is called, and there, or what is in a place. */
 type Given = { e: ts.Expression; where: Asking | undefined } | number;
 /** What a function's answer is as a condition takes it, or undefined: it comes back at all. */
 type Outcome = boolean | undefined;
-/** A function whose test is asked where it is called: what its parameters have been given; how deep
- *  in others, and how many statements may still be looked at. */
-interface Asking { at: number; given: Map<ts.Declaration, Given>; depth: number; left: { steps: number } }
+/** So often a function is asked within its own answer. */
+const AGAIN = 1;
+/** A function whose test is asked where it is called: what its parameters have been given; which it is and in
+ *  which others, and how many statements may still be looked at. */
+interface Asking { at: number; given: Map<ts.Declaration, Given>; by: readonly ts.FunctionLikeDeclaration[]; left: { steps: number } }
 
 /** Per-path invalidation window for a flow-tracked property (allows each branch of a union to keep its own `from` and skipped sibling subtrees). */
 interface FlowSlice {
@@ -1383,6 +1404,7 @@ class Lowering {
     for (const [names, cs] of this.instancesOf) cs.push(...names.flatMap((k) => { const c = this.libraryIds.get(k); return c === undefined ? [] : [c]; }));
     this.sayApart();
     this.sayPrimitives();
+    this.sayMarks();
     this.sayEvery();
     if (this.onlyClasses) for (const [id, q] of this.places.entries()) {
       const cs = this.classGoalsOf(q.goal);
@@ -2279,7 +2301,7 @@ class Lowering {
     const d = p.valueDeclaration, of = this.libraryMode && !this.touched && this.checker.isArrayType(t) ? this.checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
     if (!(of ? !this.isRemade(t) : this.isTold(t)) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
     const sites = [this.finding.ofVariable(d)];
-    if (of) { const every = everyOf(sites); return every && this.internTy(["union", this.listsOfAny(sites, every, 0, [undefined], this.isTold(of) ? undefined : this.lowerType(of))], this.checker.typeToString(t)); }
+    if (of) { const every = everyOf(sites); return every && this.internTy(["union", this.listsOfAny(sites, every, [], [undefined], this.isTold(of) ? undefined : this.lowerType(of))], this.checker.typeToString(t)); }
     const parts = this.partsBy(sites);
     return parts && this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...parts]], this.checker.typeToString(t));
   }
@@ -2287,18 +2309,18 @@ class Lowering {
   private isTold(t: ts.Type): boolean { return this.libraryMode && !this.touched && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0; }
   /** The functions and the objects that there may be. */
   private partsBy(sites: readonly Looked[]): number[] | undefined {
-    const every = everyOf(sites), objects = this.objectsOfAny(sites, 0, every !== undefined), lists = every ? this.listsOfAny(sites, every, 0, objects.length < 2 ? [undefined] : this.objectsOfAny(sites, 0, false)) : [];
-    return objects.length + lists.length < 2 ? undefined : [...this.functionsOfAny(sites, 0), ...objects, ...lists];
+    const every = everyOf(sites), objects = this.objectsOfAny(sites, [], every !== undefined), lists = every ? this.listsOfAny(sites, every, [], objects.length < 2 ? [undefined] : this.objectsOfAny(sites, [], false)) : [];
+    return objects.length + lists.length < 2 ? undefined : [...this.functionsOfAny(sites, []), ...objects, ...lists];
   }
-  private functionsOfAny(sites: readonly Looked[], deep: number): number[] {
-    return this.objectsOfAny(sites, deep, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; });
+  private functionsOfAny(sites: readonly Looked[], above: Above): number[] {
+    return this.objectsOfAny(sites, above, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); this.isAskedBy(f, sites); return f; });
   }
   /** The lists that there may be where a function is asked of each element of one: first those that have no other elements than it may say yes to, and then those that have. (What
    *  it may say yes to is known where it is asked: `sayEvery`. The second say of themselves what they are by a name that nobody else has: `toldBy`.) */
-  private listsOfAny(sites: readonly Looked[], every: Every, deep: number, ways: readonly (number | undefined)[], of?: number): number[] {
-    const each = eachOf(sites), never = this.internTy(["never"], "never"), any = this.listOfAny ??= this.internTy(["arr", 0]), again = deep < DEEP ? everyOf(each) : undefined;
+  private listsOfAny(sites: readonly Looked[], every: Every, above: Above, ways: readonly (number | undefined)[], of?: number): number[] {
+    const each = eachOf(sites), never = this.internTy(["never"], "never"), any = this.listOfAny ??= this.internTy(["arr", 0]), below = [...above, new Set(everyone(sites, true))], again = endless(sites, above) ? undefined : everyOf(each);
     const all = of !== undefined ? [of] : [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]),
-      ...this.functionsOfAny(each, deep + 1), ...this.objectsOfAny(each, deep + 1, arraysAsked(each)), ...(again ? this.listsOfAny(each, again, deep + 1, [undefined]) : arraysAsked(each) ? [any] : [])], written = writtenOf(each), by = `${every} ${all.join(" ")} ${JSON.stringify(written)}`;
+      ...this.functionsOfAny(each, below), ...this.objectsOfAny(each, below, arraysAsked(each)), ...(again ? this.listsOfAny(each, again, below, [undefined]) : arraysAsked(each) ? [any] : [])], written = writtenOf(each), by = `${every} ${all.join(" ")} ${JSON.stringify(written)}`;
     let slot = this.everyAt.get(by)?.slot;
     if (slot === undefined) this.everyAt.set(by, { slot: slot = this.types.push(["union", all]) - 1, every, written });
     const both = [[this.internTy(["arr", slot])], [of === undefined ? any : this.internTy(["arr", of]), this.internTy(["obj", [[toldBy("", every), true, never]], null])]];
@@ -2309,8 +2331,8 @@ class Lowering {
   private readonly saysEvery = new Map<Every, (readonly Path[])[]>();
   /** The constants that stand at the places by which a test compares. */
   private readonly comparedTo = new Map<number, AVal>();
-  private sayEvery(): void {
-    if (!this.everyAt.size) return;
+  /** Of what stands under a type, and what may pass a test of it (yes, where that is not plain). */
+  private whatMay(): { members: (id: number) => number[]; stands: (id: number) => (AVal | undefined)[]; may: (v: AVal | undefined, test: Test, truth: boolean, known?: boolean) => boolean; sure: (t: Path[number]) => boolean } {
     const types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program), whole = new Set(objectMembers);
     for (const lib of ["String", "Number", "Boolean", "BigInt", "Symbol"]) for (const k of this.hasMembers(lib).keys()) whole.add(k);
     const members = (id: number): number[] => { const t = this.types[id]!; return t[0] === "union" && t[1].length ? t[1].flatMap(members) : [id]; };
@@ -2331,8 +2353,8 @@ class Lowering {
       const p = types.propRead(v[1], k);
       return p.kind !== "known" || objectMembers.has(k) ? [undefined] : [...stands(p.ty), ...(p.opt ? [["undef"] as AVal] : [])];
     };
-    /** Can it pass the test? (Yes, where that is not plain.) */
-    const may = (v: AVal | undefined, test: Test, truth: boolean): boolean => {
+    const sure = ({ of, given }: Path[number]): boolean => of === undefined && given === undefined;
+    const may = (v: AVal | undefined, test: Test, truth: boolean, known = false): boolean => {
       if (!v) return true;
       switch (test[0]) {
         case "typeof": return types.mayTypeof(v, test[1], truth);
@@ -2341,16 +2363,89 @@ class Lowering {
         case "has": return v[0] !== "typed" || types.mayHave(v, test[1], truth);
         case "made": return (v[0] === "typed" && (test[1] === "typed" || test[1] === "outside")) === truth;
         case "same": { const c = this.comparedTo.get(test[1]); return !c || mayEq(v, c, truth); }
-        case "tag": { const c = this.comparedTo.get(test[2]); return !c || under(v, test[1]).some((w) => !w || mayEq(w, c, truth)); }
-        case "prop": return under(v, test[1]).some((w) => may(w, test[2], truth));
+        // (what stood there when a condition held is one of those that it lets through: `stoodAs`. Of that the kernel knows nothing)
+        case "tag": { const c = this.comparedTo.get(test[2]), by = truth && known ? this.stoodBy.get(test[2])?.paths : undefined; return !(c || by) || under(v, test[1]).some((w) => !w || (c ? mayEq(w, c, truth) : by!.some((path) => path.every((t) => !sure(t) || may(w, t.test, t.truth, true))))); }
+        case "prop": return under(v, test[1]).some((w) => may(w, test[2], truth, known));
         default: return true;
       }
     };
+    return { members, stands, may, sure };
+  }
+  /** Where there is looked for something in the things of a type by which they are told apart. */
+  private readonly askedBy = new Map<number, readonly Looked[]>();
+  private isAskedBy(id: number, sites: readonly Looked[]): void { this.askedBy.set(id, [...new Set([...(this.askedBy.get(id) ?? []), ...sites])]); }
+  /** What the program finds of what stands under `k` of a thing, by one of these paths. `name`: what those things say that they have not of which that is not so. */
+  private readonly marks = new Map<string, { k: string; paths: readonly Path[]; name: string; deep: number; at: (readonly [d: ts.Declaration | undefined, names: readonly string[]])[] }>();
+  private markOf({ b, k }: { b: number; k: string }, paths: readonly Path[]): string {
+    const by = this.markedBy(k, paths), { base, names } = this.pathOf.get(b) ?? { base: b, names: [] };
+    let mark = this.marks.get(by);
+    if (!mark) this.marks.set(by, mark = { k, paths, name: `\ue002 ${this.marks.size}`, deep: names.length, at: [] });
+    mark.at.push([this.declaredAt.get(base), names]);
+    return mark.name;
+  }
+  /** (Which test it is, and not where it stands: it may be asked twice.) */
+  private markedBy(k: string, paths: readonly Path[]): string {
+    const plainly = (q: number): AVal | "?" => this.comparedTo.get(q) ?? "?";
+    return JSON.stringify([k, paths.map((path) => path.map(({ test, truth, given, of }) => [test[0] === "same" ? ["same", plainly(test[1])] : test[0] === "tag" ? ["tag", test[1], plainly(test[2])] : test, truth, given === undefined && of === undefined]))]);
+  }
+  /** What callers hand over is told apart once more, by all that has been found of its parts: `isAdd(x)` may have asked for `x.by.unit`. Of each type there are then two, one where it
+   *  is so and one where it is not. (Of the parts of parts first, for what is found of these is found of the parts.) */
+  private sayMarks(): void {
+    if (!this.marks.size) return;
+    const { members, stands, may, sure } = this.whatMay(), never = this.internTy(["never"], "never"), first = this.types.length;
+    // (only what is asked for somewhere, and only of what gets as far as that: most say less than what has been found together, and what is none of those for
+    //  another reason need not be told apart by this one)
+    const by = new Map([...this.marks.values()].map((mark) => [mark.name, mark])), asked = new Map<string, ((id: number) => boolean)[]>();
+    for (const { code, ret } of this.fns) {
+      const from = new Map<number, Instr[]>(), to = new Map<number, (Instr | undefined)[]>([[ret, [undefined]]]), put = <T>(all: Map<number, T[]>, q: number, i: T): void => { const its = all.get(q); if (its) its.push(i); else all.set(q, [i]); };
+      for (const i of code) { const d = instrTarget(i); if (d !== undefined) put(from, d, i); for (const q of sources(i)) put(to, q, i); }
+      const passes = (id: number, i: Instr): boolean => i[0] !== "assume" || may(["typed", id], i[3], i[4]);
+      // Does it come there? And is it read there, or what stands under `k` of it? (Whether anything is there at all is no question about what it is.)
+      const gets = (id: number, q: number, seen: Set<number>): boolean => {
+        if (seen.has(q)) return false;
+        seen.add(q);
+        return (from.get(q) ?? [undefined]).some((i) => !i || !(i[0] === "assume" || i[0] === "copy") || (passes(id, i) && gets(id, i[2], seen)));
+      };
+      const read = (id: number, k: string, q: number, seen: Set<number>): boolean => {
+        if (seen.has(q)) return false;
+        seen.add(q);
+        return (to.get(q) ?? []).some((i) => !i || ((i[0] === "assume" || i[0] === "copy") && i[2] === q ? passes(id, i) && read(id, k, i[1], seen) : i[0] === "assume" ? i[3][0] !== "there" : !(i[0] === "get" || i[0] === "own") || i[3] === k));
+      };
+      for (const i of code) if (i[0] === "assume" && i[3][0] === "has") {
+        const mark = by.get(i[3][1]);
+        if (mark) asked.set(mark.name, [...(asked.get(mark.name) ?? []), (id) => gets(id, i[2], new Set()) && read(id, mark.k, i[1], new Set())]);
+      }
+    }
+    const all = [...this.marks.values()].filter(({ name }) => asked.has(name)).sort((a, b) => b.deep - a.deep).map((mark) => ({ ...mark, at: mark.at.flatMap(([d, names]) => this.finding.asked(d, names)) }));
+    // (first what the types say as they are, for they may become too many. And only those of things that come to where that is asked, where that is known)
+    for (const apart of [false, true]) for (const { k, paths, name, at } of all) for (const id of [...this.searched.types]) {
+      const sites = this.askedBy.get(id);
+      if (sites && !askedThere(sites, at)) continue;
+      if (apart && !asked.get(name)!.some((when) => when(id))) continue;
+      const t = this.types[id]!, its = t[0] === "obj" ? t[1].find(([has]) => has === k) : undefined;
+      if (t[0] !== "obj" || !its || t[1].some(([has]) => has === name)) continue;
+      const parts = [...members(its[2]).flatMap((u) => stands(u).map((v) => ({ u, v }))), ...(its[1] ? [{ u: undefined, v: ["undef"] as AVal }] : [])];
+      const is = parts.filter(({ v }) => paths.some((path) => path.every((t) => !sure(t) || may(v, t.test, t.truth, true)))), not = parts.filter(({ v }) => paths.every((path) => path.some((t) => !sure(t) || may(v, t.test, !t.truth, true))));
+      if (!not.length || (is.length === parts.length && not.length === parts.length)) continue;
+      const as = (these: typeof parts, more: [string, boolean, number][]): Ty => ["obj", [...t[1].map((p): [string, boolean, number] => (p === its ? [k, these.some(({ u }) => u === undefined), this.anyOf([...new Set(these.flatMap(({ u }) => u ?? []))])] : p)), ...more], t[2]];
+      const other = as(not, [[name, true, never]]);
+      if (!is.length) this.types[id] = other;
+      else if (apart && this.types.length - first < MANY_KINDS) {
+        const add = (ty: Ty): number => { const d = this.types.push(ty) - 1; this.asSaid.add(d); this.searched.types.add(d); if (sites) this.askedBy.set(d, sites); return d; }, both = [as(is, []), other].map(add);
+        this.types[id] = ["union", both];
+        // (and the functions that have such parts)
+        for (const f of [...this.searched.types]) { const u = this.types[f]!; if (u[0] === "inter" && u[1].includes(id)) this.types[f] = ["union", both.map((d) => add(["inter", u[1].map((x) => (x === id ? d : x))]))]; }
+      }
+    }
+  }
+  private sayEvery(): void {
+    if (!this.everyAt.size) return;
+    const { members, stands, may } = this.whatMay();
     for (const { slot, every, written } of this.everyAt.values()) {
       const all = members(slot).flatMap((id) => { const t = this.types[id]!; return t[0] === "prim" ? [id, ...written.filter((w) => valueOf(w)[0] === t[1]).flatMap((w) => this.typesOf(w, []))] : [id]; });
       // (a text beside one that is written out is another)
       const beside = new Set(all.flatMap((id) => { const t = this.types[id]!; return t[0] === "lit" ? [JSON.stringify(["const", t[1], t[2]])] : []; }));
-      const said = this.saysEvery.get(every), passes = (v: AVal | undefined): boolean => !said || said.some((paths) => paths.some((path) => path.every(({ test, truth, of, given }) => of !== undefined || given !== undefined || (may(v, test, truth) && !(truth && test[0] === "same" && v?.[0] === "prim" && beside.has(JSON.stringify(this.comparedTo.get(test[1]))))))));
+      const said = this.saysEvery.get(every), passes = (v: AVal | undefined): boolean => !said || said.some((paths) => paths.some((path) => path.every(({ test, truth, of, given }) => of !== undefined || given !== undefined || (may(v, test, truth, true) && !(truth && test[0] === "same" && v?.[0] === "prim" && beside.has(JSON.stringify(this.comparedTo.get(test[1]))))))));
       this.types[slot] = ["union", all.filter((id) => stands(id).some(passes))];
     }
     // (as of any other array: `unnamed`)
@@ -2371,18 +2466,25 @@ class Lowering {
     return i[0] === "get" ? this.partsRead.names.get(i[3]) : this.partsRead.elements;
   }
   /** Gives d what stands at v, and in place of something from outside of which nobody knows anything one of the parts. (`told`: the program says nothing of
-   *  what stands there. Elsewhere an array that is read may be one that is known to be there, as an entry of a map is.) */
-  private asParts(d: number, v: number, parts: number, n: ts.Node, told = false): void {
+   *  what stands there. Elsewhere an array that is read may be one that is known to be there, as an entry of a map is. `list`: it is an element of this.) */
+  private asParts(d: number, v: number, parts: number, n: ts.Node, told = false, k?: string, list?: number): void {
     const test = (of: number, t: Test, truth: boolean, to = this.temp(n)): number => { this.emit(["assume", to, of, t, truth], n); return to; }, its = this.temp(n);
     test(v, ["made", "outside"], false, d);
     const theirs = test(v, ["made", "outside"], true), strange = test(test(theirs, ["made", "typed"], false), ["made", "shared"], false), typed = test(theirs, ["made", "typed"], true);
     // (one that was told apart by what is looked for somewhere else may come back. A type that tells of more is one of those that tell of less)
-    const { all, some } = this.toldBefore(parts), rest = test(typed, ["isa", all], false);
+    const { all, some } = this.toldBefore(parts, n, k), rest = test(typed, ["isa", all], false);
     test(typed, ["isa", all], true, d);
     test(rest, ["isa", some], true, strange);
     // (of an array of theirs its type says nothing of a name that is looked for)
     const other = told && this.namesLooked(parts).length ? test(rest, ["isa", some], false) : undefined;
-    if (other === undefined) test(rest, ["isa", some], false, d); else { const list: Test = ["isa", this.listOfAny ??= this.internTy(["arr", 0])]; test(other, list, true, strange); test(other, list, false, d); }
+    if (list !== undefined && /\bevery\b/.test(this.file.text)) {
+      // (nor of one of which `every` was asked before, where it is read out of an array whose type tells nothing of its elements)
+      const { asked, known } = this.listsAsked ??= { asked: this.types.push(["union", []]) - 1, known: this.types.push(["union", []]) - 1 };
+      const more = test(rest, ["isa", some], false), of = test(more, ["isa", asked], true), from = test(list, ["made", "typed"], true);
+      test(more, ["isa", asked], false, d);
+      test(of, ["there", test(from, ["isa", known], true)], true, d); test(of, ["there", test(list, ["made", "typed"], false)], true, d);
+      test(of, ["there", test(from, ["isa", known], false)], true, strange);
+    } else if (other === undefined) test(rest, ["isa", some], false, d); else { const list: Test = ["isa", this.listOfAny ??= this.internTy(["arr", 0])]; test(other, list, true, strange); test(other, list, false, d); }
     test(theirs, ["made", "shared"], true, d);
     this.emit(["typed", its, parts], n);
     test(its, ["there", strange], true, d);
@@ -2394,6 +2496,7 @@ class Lowering {
     return d;
   }
   private listOfAny?: number;
+  private listsAsked: { asked: number; known: number } | undefined;
   /** The types of `objectsOfAny`: all, or those that may be arrays. */
   private readonly whateverAt = new Map<boolean, number>();
   private whatever(lists: boolean): number {
@@ -2402,11 +2505,14 @@ class Lowering {
     return at;
   }
   /** The types of `objectsOfAny` that say something: of all that these are told apart by, and of not all of it. */
-  private readonly toldBeforeAt = new Map<number, { all: number; some: number }>();
-  private toldBefore(parts: number): { all: number; some: number } {
-    let at = this.toldBeforeAt.get(parts);
-    if (!at) this.toldBeforeAt.set(parts, at = { all: this.types.push(["union", []]) - 1, some: this.types.push(["union", []]) - 1 });
-    return at;
+  private readonly toldBeforeAt = new Map<string, { parts: number; at: readonly Looked[]; all: number; some: number }>();
+  private readonly numberOfLooked = new Map<Looked, number>();
+  private numberOf(l: Looked): number { const had = this.numberOfLooked.get(l) ?? this.numberOfLooked.size; this.numberOfLooked.set(l, had); return had; }
+  private toldBefore(parts: number, n: ts.Node, k?: string): { all: number; some: number } {
+    const at = this.askedAt ?? this.finding.partOf(n, k), by = `${parts} ${at.map((l) => this.numberOf(l)).join(" ")}`;
+    let told = this.toldBeforeAt.get(by);
+    if (!told) this.toldBeforeAt.set(by, told = { parts, at, all: this.types.push(["union", []]) - 1, some: this.types.push(["union", []]) - 1 });
+    return told;
   }
   private namesLooked(id: number): string[] {
     const t = this.types[id]!;
@@ -2415,31 +2521,40 @@ class Lowering {
   private anyFunction(): number { return this.internTy(["fn", 0, [], 0, 0]); }
   /** The objects that there may be, first the one where all is as it is looked for, as `objectsApart` makes them for JSON. (What can be called is not among them, or there is nothing
    *  else: `called`.) */
-  private objectsOfAny(sites: readonly Looked[], deep: number, lists: boolean, called = false): number[] {
+  private readonly objectsBy = new Map<string, number[]>();
+  private objectsOfAny(sites: readonly Looked[], above: Above, lists: boolean, called = false): number[] {
+    const here = new Set(everyone(sites, true)), by = `${lists} ${called} ${[here, ...above].map((ls) => [...ls].map((l) => this.numberOf(l)).join(" ")).join("/")}`;
+    let ids = this.objectsBy.get(by);
+    if (!ids) this.objectsBy.set(by, ids = this.objectsIn(sites, above, [...above, here], lists, called));
+    return ids;
+  }
+  private objectsIn(sites: readonly Looked[], above: Above, within: Above, lists: boolean, called: boolean): number[] {
     const never = this.internTy(["never"], "never"), below = new Map<string, number[]>(), told = new Map<string, number[]>(), functions = new Map<string, number[]>();
     const as = (ps: [string, boolean, number][]): number => {
       const d = this.internTy(["obj", [...ps, ...(called ? [] : [["call", true, never] as [string, boolean, number]]), [lists ? NO_LIST : WHATEVER, true, never]], 0]);
       this.asSaid.add(d);
       this.searched.types.add(d);
+      this.isAskedBy(d, sites);
       return d;
     };
-    // (what looks into its own parts, and into the parts of those, does so without an end)
-    const all = deep < DEEP ? waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call")) : [];
+    const all = !endless(sites, above) ? waysOf(sites, OF_ANY).filter((way) => !way.has("call")) : [];
     if (all.length < 2) return [as([])];
     // (a type has no way to say that a text is any but this one)
     const out = new Map([...new Set(all.flatMap((way) => [...way.keys()]))].map((k) => [k, besidesOf(sites, k)]));
-    const besides = (way: ReadonlyMap<string, ReadonlySet<Kind>>): [string, boolean, number][] => [...way].flatMap(([k, kinds]) => out.get(k)!.filter((w) => !kinds.has(w)).map((w): [string, boolean, number] => [toldBy(k, w), true, never]));
-    return all.map((way) => as([...besides(way), ...[...way].map(([k, kinds]): [string, boolean, number] => {
+    const besides = (way: ReadonlyMap<string, ReadonlySet<Kind>>): [string, boolean, number][] => [...way].flatMap(([k, kinds]) => out.get(k)!.filter((w) => !kinds.has(w)).map((w): [string, boolean, number] => [toldBy(k, w), true, never]).concat(kinds.has("undefined") && !kinds.has("absent") ? [[nothingUnder(k), true, never]] : []));
+    // (of a name of which one says nothing it says that anything may stand there: what does is told apart like that of the others)
+    const whole = (way: Way): Way => new Map([...way, ...[...out].flatMap(([k, more]) => (way.has(k) ? [] : [[k, new Set([...OF_ANY.filter((x) => x !== "boolean" || !more.includes("=bool:true")), ...more])] as const]))]);
+    return all.map(whole).map((way) => as([...besides(way), ...[...way].map(([k, kinds]): [string, boolean, number] => {
       this.searched.names.add(k);
       let its = below.get(k);
-      if (!its) { const here = under(sites, k); below.set(k, its = this.objectsOfAny(here, deep + 1, arraysAsked(here))); }
+      if (!its) { const here = under(sites, k); below.set(k, its = this.objectsOfAny(here, within, arraysAsked(here))); }
       const every = out.get(k)!.find(isEvery);
-      if (every && !told.has(k)) told.set(k, this.listsOfAny(under(sites, k), every, deep + 1, [undefined]));
+      if (every && !told.has(k)) told.set(k, this.listsOfAny(under(sites, k), every, within, [undefined]));
       // (where nobody asks for lists the others may be some)
       const here = under(sites, k), lists = !kinds.has("other") || arraysAsked(here);
       // (a function may have names of its own too, and is as it is wanted where it has these and nobody asks whether it is one)
       let fns = functions.get(k);
-      if (!fns) functions.set(k, fns = this.functionsOfAny(here, deep + 1));
+      if (!fns) functions.set(k, fns = this.functionsOfAny(here, within));
       const wanted = fns.length > 1 && !functionsAsked(here);
       const their = (kind: Kind): number[] => (kind === "array" && !lists ? [] : kind === "function" ? (fns.length < 2 ? [this.anyFunction()] : wanted ? fns.slice(1) : fns) : [...this.typesOf(kind, its, told.get(k)), ...(kind === "object" && wanted ? [fns[0]!] : [])]);
       return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap(their))];
@@ -3215,12 +3330,16 @@ class Lowering {
     this.write(["assume", d, all.hidden, ["there", none], true], node);
   }
   private sayApart(): void {
-    for (const [parts, { all, some }] of this.toldBeforeAt) {
+    for (const { parts, at, all, some } of this.toldBeforeAt.values()) {
       const here = new Set(this.namesLooked(parts)), these = this.types[parts]!, own = new Set(these[0] === "union" ? these[1] : [parts]), telling = [...this.searched.types, ...this.searched.lists].filter((id) => this.namesLooked(id).length > 0 || (own.has(id) && this.searched.lists.has(id)));
-      const whole = (id: number): boolean => { const ks = this.namesLooked(id); return own.has(id) || [...here].every((k) => ks.includes(k)); };
+      const whole = (id: number): boolean => { const ks = this.namesLooked(id); return askedThere(this.askedBy.get(id) ?? [], at) || [...here].every((k) => ks.includes(k)); };
       this.types[all] = ["union", telling.filter(whole)]; this.types[some] = ["union", telling.filter((id) => !whole(id))];
     }
     for (const [lists, at] of this.whateverAt) this.types[at] = ["union", [...this.searched.types].filter((id) => { const t = this.types[id]!; return !lists || t[0] === "obj" && t[1].some(([k]) => k === WHATEVER); })];
+    if (this.listsAsked) {
+      this.types[this.listsAsked.asked] = ["union", [...this.searched.lists]];
+      this.types[this.listsAsked.known] = ["union", this.types.flatMap((t, id) => (t[0] === "arr" ? this.types[t[1]]![0] !== "any" : t[0] === "tuple") ? [id] : [])];
+    }
     if (!this.apartFrom.size && !this.ofBigints.size) return;
     const all = [...new Set([...this.thingsOfTheirs(), ...this.typesOfTheirs()])], types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program);
     for (const [lib, slot] of this.ofBigints) {
@@ -3356,7 +3475,12 @@ class Lowering {
   private entering = false;
   private emit(i: Instr, node: ts.Node): void {
     const parts = this.partsOfRead(i);
-    if (parts !== undefined) { const v = this.temp(node), d = i[1]; this.emitAll([i[0], v, ...i.slice(2)] as unknown as Instr, node); this.asParts(d as number, v, parts, node); }
+    if (parts !== undefined) {
+      // (a property of which nothing is said: not what a test before has found there, but what is declared)
+      const of = i[0] === "get" && ts.isPropertyAccessExpression(node) ? this.checker.getSymbolAtLocation(node.name) : undefined, type = this.placeRead !== undefined ? this.typeAt(this.placeRead) : of && this.checker.getTypeOfSymbol(of);
+      const v = this.temp(node), d = i[1]; this.emitAll([i[0], v, ...i.slice(2)] as unknown as Instr, node);
+      this.asParts(d as number, v, parts, node, i[0] === "get" && type !== undefined && this.isTold(type), i[0] === "get" ? i[3] : undefined, i[0] === "elem" ? i[2] : undefined);
+    }
     else this.emitAll(i, node);
   }
   private emitAll(i: Instr, node: ts.Node): void {
@@ -4978,10 +5102,10 @@ class Lowering {
   private refinable(e: ts.Expression): number | undefined {
     return this.meant(e, (e) => {
       const of = this.partOf(e) ?? (ts.isCallExpression(e) ? this.entryOf(e, HELD) : undefined), b = of && this.refinable(of.object);
-      if (of && b !== undefined) return this.asking && [...this.asking.given.values()].includes(b) ? undefined : this.partAt(b, of.name, e);
+      if (of && b !== undefined) return this.asking && !this.declaredAt.has(b) && [...this.asking.given.values()].includes(b) ? undefined : this.partAt(b, of.name, e);
       // (inside of a test that a function makes, its own variables are none of those here, but for what it was given)
       if (this.asking) { const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), as = d && this.asking.given.get(d); return typeof as === "number" ? as : undefined; }
-      if (e.kind === K.ThisKeyword) return this.self;
+      if (e.kind === K.ThisKeyword) { if (this.self !== undefined && !this.typeOfThis.has(this.self)) this.typeOfThis.set(this.self, this.typeOf(e)); return this.self; }
       const s = ts.isIdentifier(e) ? this.symbol(e) : undefined;
       return s && this.inProgram(s) ? this.variables.get(key(s)) : undefined;
     });
@@ -5144,10 +5268,25 @@ class Lowering {
   private standsNow(q: number, n: ts.Node): number {
     const s = this.read(q, n), part = s === q ? this.partOfPlace.get(q) : undefined;
     if (!part) return s;
-    return this.got(this.standsNow(part[0], n), part[1], n);
+    return this.gotAt(q, this.standsNow(part[0], n), part[1], n);
   }
   /** What may ever stand there, whatever is known of it now. */
-  private everStands(q: number, n: ts.Node): number { const part = this.partOfPlace.get(q); return part ? this.got(this.everStands(part[0], n), part[1], n) : q; }
+  private everStands(q: number, n: ts.Node): number { const part = this.partOfPlace.get(q); return part ? this.gotAt(q, this.everStands(part[0], n), part[1], n) : q; }
+  /** Reads k of s, which is what stands at q. */
+  private gotAt(q: number, s: number, k: string, n: ts.Node): number {
+    const { base, names } = this.pathOf.get(q)!, was = this.askedAt;
+    this.askedAt = this.finding.asked(this.declaredAt.get(base), names);
+    try { return this.gotBy(q, s, k, n); } finally { this.askedAt = was; }
+  }
+  private gotBy(q: number, s: number, k: string, n: ts.Node): number {
+    const was = this.placeRead;
+    this.placeRead = q;
+    try { return this.got(s, k, n); } finally { this.placeRead = was; }
+  }
+  /** The place whose value is being read there, if one is. */
+  private placeRead: number | undefined;
+  /** Where that which is being read is asked for something, if no expression there gives it. */
+  private askedAt: readonly Looked[] | undefined;
   private pathKey(b: number, name: string): string { return `${this.fn} ${b} ${name}`; }
   /** Analyzes all class accessors for property name `k`: which classes have pure read-only getters (and optional
    *  round-trip setters), and which classes must always fall back via `runsAccessor`. */
@@ -5765,14 +5904,19 @@ class Lowering {
     const one = (e: ts.Expression, test: Test, t: boolean): Facts => {
       const out: Facts = new Map();
       const missing = test[0] === "typeof" ? (test[1] === "undefined") === t : !t, q = this.refinable(e), from = this.asking?.at ?? e.end;
-      if (q !== undefined) out.set(q, [[{ test, truth: t, from }]]);
+      // (of what callers hand over the types say beside that where something is there that is undefined: `objectsOfAny`)
+      const all = (more: object): Path[] => { const said: Path = [{ test, truth: t, from, ...more }], typed = (truth: boolean): Path[number] => ({ test: ["made", "typed"], truth, from, ...more }); return t || test[0] !== "has" || !this.libraryMode ? [said] : [[...said, typed(false)], [...said, typed(true), { test: ["has", nothingUnder(test[1])], truth: true, from, ...more }]]; };
+      if (q !== undefined) out.set(q, all({}));
       const to = this.justGot(e);
-      if (to) out.set(to.q, [[{ test, truth: t, from, given: to.given }]]);
+      if (to) out.set(to.q, all({ given: to.given }));
       const is = this.propertyOf(e);
       if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined) {
         const pt = ofPart(test);
         const undefPasses = pt ? (pt[0] === "truthy" ? !t : pt[0] === "typeof" ? (pt[1] === "undefined") === t : !t) : true;
-        if (pt && (!is.maybe || !undefPasses)) this.andAbove(out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e), ...inTest(is) }]]), is.q, e);
+        if (pt && (!is.maybe || !undefPasses)) {
+          const from = this.readAt(e);
+          this.ofThePart(out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from, ...inTest(is) }]]), is, [[{ test: pt, truth: t, from }]], e);
+        }
       }
       this.besides(e, out, (k) => { const pt = ofPart(test); return pt && [[{ test: ["prop", k, pt], truth: t }]]; });
       return missing ? out : this.linksOf(e, out);
@@ -5800,7 +5944,7 @@ class Lowering {
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
       // (what stands on the right is asked only where the left has come out so)
       const and = op === K.AmpersandAmpersandToken, l = this.facts(c.left, truth), r = this.facts(c.right, truth);
-      return and === truth ? both(l, r) : either(l, both(this.facts(c.left, !truth), r));
+      return and === truth ? this.bothOf(l, r) : either(l, this.bothOf(this.facts(c.left, !truth), r));
     }
     const number = this.number(c, truth);
     if (number) return number;
@@ -5987,7 +6131,11 @@ class Lowering {
     if (q !== undefined) says(q, [["same", nullQ], ["typeof", "undefined"]], this.asking?.at ?? e.end);
     const to = this.justGot(e);
     if (to) says(to.q, [["same", nullQ], ["typeof", "undefined"]], e.end, to.given);
-    if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at, is.given);
+    if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined && (!is.maybe || !truth)) {
+      says(is.q, [["tag", is.k, nullQ], ["prop", is.k, ["typeof", "undefined"]]], at, is.given);
+      const its = ([["same", nullQ], ["typeof", "undefined"]] as Test[]).map((test) => ({ test, truth, from: at }));
+      this.ofThePart(out, is, truth ? its.map((t) => [t]) : [its], e);
+    }
     this.besides(e, out, (k) => { const all: Path = [{ test: ["tag", k, nullQ], truth }, { test: ["prop", k, ["typeof", "undefined"]], truth }]; return truth ? all.map((t) => [t]) : [all]; });
     return truth ? out : this.linksOf(e, out);
   }
@@ -6071,14 +6219,61 @@ class Lowering {
   /** What is known of `x.a` says something of the `x` as well: it is one that has that there. (Only of an x whose type tells nothing: where
    *  TypeScript knows more, `x.a.k` tells it nothing of the x either.) */
   private andAbove(out: Facts, q: number, n: ts.Node): void {
-    const [b, k] = this.partOfPlace.get(q) ?? [], d = this.declaredAt.get(this.pathOf.get(q)?.base ?? q);
-    // (`x[k].c`, and what a map has for a key: that is no name of the x's)
-    if (b === undefined || out.has(b) || this.variablesBy.has(k!) || isEntry(k!) || !d || !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d) || !saysNothing(this.checker, this.typeOf((d as ts.VariableDeclaration).name))) return;
-    const there = this.temp(n), paths = out.get(q)!;
-    // (what stood there when it was read. By now another may stand there: `x.a.kind === (x.a = b, 1)`)
+    const is = this.whoseIs(q);
+    if (!is || out.has(is.b)) return;
+    const paths = out.get(q)!, tag = this.stoodAs(q, is.k, paths, n);
+    out.set(is.b, this.saidAbove(is, paths).map((path) => [tag, ...path]));
+    this.andAbove(out, is.b, n);
+  }
+  /** What stood at `q`, which is the `.k` of something, when it was asked what the paths say. (By now another may stand there: `x.a.kind === (x.a = b, 1)`.) */
+  private stoodAs(q: number, k: string, paths: readonly Path[], n: ts.Node): Path[number] {
+    const there = this.temp(n);
     this.lets(there, this.everStands(q, n), paths, n);
-    out.set(b, [[{ test: ["tag", k!, there], truth: true, from: Math.min(...paths.flat().map((t) => t.from ?? 0)) }]]);
-    this.andAbove(out, b, n);
+    this.stoodBy.set(there, { paths, n });
+    return { test: ["tag", k, there], truth: true, from: earliest(paths) };
+  }
+  /** The type that says so where it is a part of `this`, which is no declaration. */
+  private readonly typeOfThis = new Map<number, ts.Type>();
+  private readonly stoodBy = new Map<number, { paths: readonly Path[]; n: ts.Node }>();
+  /** `x.a`, where that is what a thing has of which the type tells nothing. (`x[k].c`, and what a map has for a key: that is no name of the x's.) */
+  private whoseIs(q: number): { b: number; k: string } | undefined { const [b, k] = this.partOfPlace.get(q) ?? []; return b === undefined ? undefined : this.vaguely(b, k!); }
+  private vaguely(b: number, k: string): { b: number; k: string } | undefined {
+    const t = this.variablesBy.has(k) || isEntry(k) ? undefined : this.typeAt(b);
+    return t && saysNothing(this.checker, t) ? { b, k } : undefined;
+  }
+  /** The type by which that is declared. (`o.data`: what the type of the o tells of it.) */
+  private typeAt(q: number): ts.Type | undefined {
+    const { base, names } = this.pathOf.get(q) ?? { base: q, names: [] }, d = this.declaredAt.get(base);
+    if (d && !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d)) return undefined;
+    let t: ts.Type | undefined = d ? this.typeOf((d as ts.VariableDeclaration).name) : this.typeOfThis.get(base);
+    for (const k of names) if (t && !saysNothing(this.checker, t)) { const p = this.checker.getPropertyOfType(t, k); t = p && this.checker.getTypeOfSymbol(p); }
+    return t;
+  }
+  /** By these paths something has been found of `is.k`: what that says of the thing beside what is known of it already, and of what that is a part of. */
+  private ofThePart(out: Facts, is: { q: number; k: string; given?: ts.Node }, paths: readonly Path[], n: ts.Node): void {
+    if (!is.given) { const more = this.saidAbove(this.vaguely(is.q, is.k), paths); out.set(is.q, out.get(is.q)!.flatMap((x) => more.map((y) => [...x, ...y]))); }
+    this.andAbove(out, is.q, n);
+  }
+  /** What that says of a thing that callers hand over: it is none of those that say of themselves that no such thing stands there (`sayMarks`). */
+  private saidAbove(is: { b: number; k: string } | undefined, paths: readonly Path[]): Path[] {
+    if (!is || !this.libraryMode || this.touched) return [[]];
+    const from = earliest(paths), typed = (truth: boolean): Path[number] => ({ test: ["made", "typed"], truth, from });
+    return [[typed(false)], [typed(true), { test: ["has", this.markOf(is, paths)], truth: true, from }]];
+  }
+  /** What is known where both hold. What they say together of `x.a` says more of the x than what each of them says of it. */
+  private bothOf(l: Facts, r: Facts): Facts {
+    const out = both(l, r), deep = (q: number): number => this.pathOf.get(q)?.names.length ?? 0, parts = [...out.keys()].filter((q) => l.has(q) && r.has(q) && deep(q) > 0);
+    for (let n = Math.max(0, ...parts.map(deep)); n > 0; n--) for (const q of parts.filter((q) => deep(q) === n)) {
+      const is = this.whoseIs(q), a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], all = out.get(q)!, known = is && out.get(is.b);
+      if (!known || !crossing(a, b)) continue;
+      // (what each of them has said of it need not be said any more)
+      const marks = [a, b].flatMap((ps) => this.marks.get(this.markedBy(is.k, ps))?.name ?? []), before = known.flat().flatMap(({ test }) => { const by = test[0] === "tag" && test[1] === is.k ? this.stoodBy.get(test[2]) : undefined; return by && (by.paths === a || by.paths === b) ? [by] : []; });
+      if (!before.length) continue;
+      const less = known.map((path) => path.filter(({ test: t }) => !(t[0] === "has" && marks.includes(t[1])) && !(t[0] === "tag" && before.includes(this.stoodBy.get(t[2])!)))), tag = this.stoodAs(q, is.k, all, before[0]!.n);
+      out.set(is.b, both(new Map([[is.b, less]]), new Map([[is.b, this.saidAbove(is, all).map((path) => [tag, ...path])]])).get(is.b)!);
+      if (deep(is.b) > 0 && !parts.includes(is.b)) parts.push(is.b);
+    }
+    return out;
   }
   private constantAt(c: number | string | boolean, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
@@ -6204,6 +6399,7 @@ class Lowering {
     const every = this.finding.every(f), x = this.temp(c);
     // (only what is said of it matters: nothing stands there)
     this.emit(["typed", x, this.internTy(["never"], "never")], c);
+    if (f.parameters[0]) this.declaredAt.set(x, f.parameters[0]);
     const says = this.answersOf(f, [x], true, c), known = this.saysEvery.get(every), paths = says ? says.get(x) ?? [[]] : [];
     if (known) known.push(paths); else this.saysEvery.set(every, [paths]);
     const xs = by.expression, q = this.refinable(xs), from = this.asking?.at ?? xs.end, is = this.propertyOf(xs);
@@ -6214,14 +6410,16 @@ class Lowering {
   }
   /** The same of a function that is given these. */
   private answersOf(f: ts.FunctionLikeDeclaration | undefined, args: readonly Given[], truth: Outcome, c: ts.Node): Facts | undefined {
-    if (!f?.body || modified(f, K.AsyncKeyword) || f.asteriskToken || (this.asking?.depth ?? 0) >= 4) return new Map();
+    // (one that asks itself says nothing of the parts of parts: there is no end to these)
+    const by = this.asking?.by ?? [];
+    if (!f?.body || modified(f, K.AsyncKeyword) || f.asteriskToken || by.length >= 4 || by.filter((x) => x === f).length >= AGAIN) return new Map();
     const given = new Map<ts.Declaration, Given>();
     for (const [i, p] of f.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).entries()) {
       const a = args[i];
       if (a !== undefined && ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);
     }
     const was = this.asking;
-    this.asking = { at: was?.at ?? c.getStart(this.file), given, depth: (was?.depth ?? 0) + 1, left: was?.left ?? { steps: 500 } };
+    this.asking = { at: was?.at ?? c.getStart(this.file), given, by: [...by, f], left: was?.left ?? { steps: 500 } };
     try { return ts.isBlock(f.body) ? this.answers(f.body.statements, truth) : this.givenAs(f.body, truth); } finally { this.asking = was; }
   }
   /** What is known where a function gives the value of the expression, or nothing. */
@@ -6236,6 +6434,7 @@ class Lowering {
     const by = ts.isCallExpression(c) ? bare(c.expression) : undefined, e = by && ts.isPropertyAccessExpression(by) && /^(filter|find|findLast)$/.test(by.name.text) ? (c as ts.CallExpression).arguments[0] && bare((c as ts.CallExpression).arguments[0]!) : undefined;
     if (!e) return x;
     const f = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.functionOfName(e);
+    if (f?.parameters[0]) this.declaredAt.set(x, f.parameters[0]);
     const says = this.libraryPath(e) === "Boolean" ? new Map([[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);
     this.elementsOf.set(x, (by as ts.PropertyAccessExpression).expression);
     // (one that never says yes lets nothing through)
@@ -6335,7 +6534,7 @@ class Lowering {
   /** What is known where the statements of a function come to a `return` whose value is `truth`, as a condition takes it.
    *  Undefined: they never do. */
   private answers(ss: readonly ts.Statement[], truth: Outcome): Facts | undefined {
-    const or = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => (l && r ? either(l, r) : l ?? r), and = (l: Facts, r: Facts | undefined): Facts | undefined => r && both(l, r);
+    const or = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => (l && r ? either(l, r) : l ?? r), and = (l: Facts, r: Facts | undefined): Facts | undefined => r && this.bothOf(l, r);
     for (const [i, s] of ss.entries()) {
       const rest = ss.slice(i + 1);
       if (this.asking!.left.steps-- < 0) return new Map();
@@ -6661,7 +6860,7 @@ class Lowering {
       if (fe.baseEntry) return (fe.place = this.materializeFlow(q, fe.baseEntry, at));
       if (isProp && fe.base === q) {
         const part = this.partOfPlace.get(q)!;
-        return (fe.place = this.got(this.flowBase(part[0], fe.baseRef, at), part[1], at));
+        return (fe.place = this.gotBy(q, this.flowBase(part[0], fe.baseRef, at), part[1], at));
       }
       return (fe.place = fe.base);
     }
@@ -6685,7 +6884,7 @@ class Lowering {
       } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);
     } else if (isProp && fe.base === q) {
       const part = this.partOfPlace.get(q)!;
-      cur = this.got(this.flowBase(part[0], fe.baseRef, n), part[1], g.propNode ?? n);
+      cur = this.gotBy(q, this.flowBase(part[0], fe.baseRef, n), part[1], g.propNode ?? n);
     } else {
       cur = fe.base;
     }

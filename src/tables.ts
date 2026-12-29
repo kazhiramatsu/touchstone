@@ -97,8 +97,12 @@ export class Tables {
   private readonly own: ReadonlySet<string>[];
   private readonly shapes: ReadonlySet<string>[];
 
-  constructor(p: Program) {
+  /** Which types are below which, as far as that has been asked: only where the types of the program change no more. */
+  private readonly below: Map<number, boolean> | undefined;
+
+  constructor(p: Program, settled = false) {
     this.p = p;
+    this.below = settled ? new Map() : undefined;
     this.chains = p.classes.map((_, c) => {
       const out: number[] = [];
       for (let q: number | null = c; q !== null && out.length < p.classes.length; q = p.classes[q]!.parent) out.push(q);
@@ -483,13 +487,23 @@ export class Tables {
   subTy(a: number, b: number): boolean {
     // (what may stand under the other names: of `Record<string, unknown>` every object is one)
     const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";
-    const go = (seen: Set<string>, fuel: number, x: number, y: number): boolean => {
-      const key = `${x}:${y}`;
-      if (x === y || seen.has(key)) return true;
-      if (fuel === 0) return false;
-      const next = new Set(seen);
-      next.add(key);
-      const sub = (u: number, v: number): boolean => go(next, fuel - 1, u, v);
+    // (what is being asked already holds for as long as nothing speaks against it. `first`: the outermost of these on which the answer rests)
+    const asked = new Map<number, number>();
+    let first = Infinity;
+    const sub = (x: number, y: number): boolean => {
+      if (x === y) return true;
+      const key = x * 2 ** 26 + y, at = asked.get(key), had = this.below?.get(key);
+      if (at !== undefined) { first = Math.min(first, at); return true; }
+      if (had !== undefined) return had;
+      const deep = asked.size, before = first;
+      first = Infinity;
+      asked.set(key, deep);
+      const is = go(x, y);
+      asked.delete(key);
+      if (!is || first >= deep) { this.below?.set(key, is); first = before; } else first = Math.min(first, before);
+      return is;
+    };
+    const go = (x: number, y: number): boolean => {
       const tx = this.tyOf(x), ty = this.tyOf(y);
       if (ty[0] === "any" || tx[0] === "never") return true;
       if (tx[0] === "union") return tx[1].every((u) => sub(u, y));
@@ -543,7 +557,7 @@ export class Tables {
       }
       return false;
     };
-    return go(new Set(), this.p.types.length * this.p.types.length + 4, a, b);
+    return sub(a, b);
   }
 
   private typedIsSub(tid: number, c: number): boolean {

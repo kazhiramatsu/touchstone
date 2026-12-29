@@ -8,7 +8,7 @@ import { heldBack, stopping } from "./first.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
-import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, formatTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
+import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, shortTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { hashing } from "./node.ts";
 import { HANDED_ON } from "./proxies.ts";
@@ -594,7 +594,7 @@ export function describe(v: AVal, l: Lowered, proof: Proof): string {
     case "obj": case "arr": { const { f, n } = proof.madeAt(v[1]), i = l.program.fns[f]!.code[n]!; return i[0] === "fn" ? `the prototype of the function ${l.program.fns[i[2]]!.name}` : l.library.has(f) ? `an ${v[0] === "obj" ? "object" : "array"} that the library makes` : `the ${v[0] === "obj" ? "object" : "array"} made at ${position(l.at[f]![n]!)}`; }
     case "nums": { const of = numbersOf(v, proof); return of?.length ? of.map((k) => `${k.startsWith("I") ? "an" : "a"} ${k}`).join(" or ") : "an array of numbers of the library's"; }
     case "outside": return "something from outside the program";
-    case "typed": return `an external ${formatTy(l.program, v[1], l.typeNames, l.copies)}`;
+    case "typed": return `an external ${shortTy(l.program, v[1], l.typeNames, l.copies)}`;
     case "shared": return "one of the library's own things";
   }
 }

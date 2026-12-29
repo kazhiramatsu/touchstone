@@ -2361,8 +2361,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   has put there by its `this`.
 - **What a program looks for in JSON (2026-12-29)** (`src/looks.ts`). `const v: unknown = JSON.parse(s); if (isUser(v)) v.name.length;` was open: one
   object stood for all that a text can say, and no test tells one thing from itself. The library now makes one object for each way in which one may be:
-  as the function wants it, and for each name that it asks for one where something else stands there or nothing (`ways`, at most 32 for one call; of a
-  part of a part three deep). Together they are all objects that there are, whatever the program asks, so a mistake in what it looks for costs a proof and
+  as the function wants it, and for each name that it asks for one where something else stands there or nothing (`ways`, at most 32 for one call; of
+  parts of parts as deep as is asked, 8 at most). Together they are all objects that there are, whatever the program asks, so a mistake in what it looks for costs a proof and
   gives none. The same goes for the elements of lists and for `.json()` of a response, there for all that any call of `json` is asked.
   `JSON.parse` with a function has one object still.
   - A function that `asserts x is T` is asked what is so when it comes back, as one that `x is T` is asked what is so when it says yes.
@@ -2380,7 +2380,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - The lists that the module has made itself go through whatever `every` says, so one that it gives out and that may come back as `unknown` is open where it does not
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
-  - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and functions that ask themselves deeper than three say nothing yet.
+  - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and what a function that asks itself finds in the parts of parts say nothing yet.
 - **Methods of theirs between a test and a read (2026-12-29, `asksNobody` in `src/lower.ts`).** With `--library` every method called on what a caller hands over ended what was known of
   all their things, for their code may change them: `typeof x.a === "string" && ys.includes(1) ? x.a : ""` was open. Under the type of a list, a `Map`, a `Set`, a `Date` or a `RegExp` they
   hand over none but the library's own, which the report says already, and most of its methods call nobody. Those are named one by one (`BY_THEMSELVES`, `LISTED`); a list that is
@@ -2429,7 +2429,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     has been waited for, `o.data`, `m.get(k)`, `r["user"]` of a `Record<string, unknown>`. It is not known by a type but `outside`, "something from outside of which nobody knows
     anything", beside whatever the module has made itself. In place of the `outside` stand the types, and the rest stays. What stands in a variable or a parameter is told apart by
     what is asked of that, and so is what a call gives (`x = f()`); under a name (`names`) and for elements read by an index or by a method (`elements`, `xs.filter(isUser)`) by what is
-    looked for wherever the module reads one, for there is one type for all that is read under it (`everywhere` in `src/looks.ts`). What looks into its own parts (`depth(x.next)`) is followed as deep as `DEEP`.
+    looked for wherever the module reads one, for there is one type for all that is read under it (`everywhere` in `src/looks.ts`). What looks into its own parts (`depth(x.next)`) is
+    told apart once (`endless`), and a function is asked once within its own answer (`AGAIN`): a guard of a tree with two branches took minutes when it was asked four deep.
   - What is written out tells things apart as well (`x.type === "add"`, `switch (x.kind)`, `x.ok !== true`; `Written` in `src/looks.ts`): each text, number or truth
     value that the module compares what stands under a name with is a kind of its own beside "a text". What is asked where one of them holds is asked of what has that
     one only (`cases`), so that five messages with three names each are five types and not two to the fifteenth. That what stands there is another text than `"add"` no type
@@ -2455,6 +2456,18 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - `Array.isArray(x.tags)` says of x which one it is, and so does `typeof x.run === "function"`: an object that is told apart from arrays has a sign of that in its type
     (`noList` in the kernel), and one with `call?: never` is no function. A function of the module's that only asks this is followed as any other guard.
   - What the library keeps for itself in a thing of the callers' (a name that no program has) puts nothing on it: else each `await` of a caller's promise would.
+  - **What is found of the parts (2026-12-30, `sayMarks`).** In `isOrder(x) ? x.customer.address.city : ""` the guard finds what `x.customer.address` is, and `x` was open all the same: that what
+    stands under `customer` passed a test is nothing that a type of `x` said. The types are now told apart once more when everything has been lowered. Of each there are two, one of things where
+    it is so and one where it is not, and the second is without a name that no program has (`markOf`), as with the texts of tags; the test lets through what has that name or is none that callers
+    hand over. Where all that may stand there passes, or nothing does, it stays one type. What the module has made itself never lacks such a name, so it goes through whatever has been found. And
+    if the module puts something on such a thing, all is lowered again without this (`touched`).
+    - Only those types are split that come to where the thing is read after the test: most of what is found is never asked for. There are 1,000 more at most (`MANY_KINDS`), and what is known
+      where two tests hold together is cut to 400 paths (`PATHS`): beyond these a goal stays open.
+    - A part that may be missing is told by `!("note" in x)` or `x.note === undefined` as well (`missing` in `src/looks.ts`). The same goes for the elements that `every`, `filter` and `find` are
+      asked for, for `o.data` and for `this.data`. A list that `every` was asked of is told apart again where it is read out of a list or a property whose type says nothing of it.
+    - Open are still: what `JSON.parse` gave and a library gives back under a declared type, and a part that was narrowed before the thing itself was (`if (!e.by) …; if (e.type === "c") e.by.at`).
+    - Which type is below which is kept once the types change no more (`settled` in `src/tables.ts`), but not what rests on an answer that is still being looked for. The report writes a
+      deep type down to where 600 characters are enough (`shortTy`).
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.

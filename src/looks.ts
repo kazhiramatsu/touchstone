@@ -18,6 +18,8 @@ const kindOf = (k: Written | Every): Kind => (isEvery(k) ? "array" : k.startsWit
 export const valueOf = (k: Written): [kind: "str" | "num" | "bool", value: string] => { const at = k.indexOf(":"); return [k.slice(1, at) as "str", k.slice(at + 1)]; };
 /** The name that something does not have where what stands under k is not that. (No program has such a name.) */
 export const toldBy = (k: string, w: Written | Every): string => `\ue002${k}${w}`;
+/** And the one that something does not have where undefined stands under k: `!("k" in x)` says that nothing does. */
+export const missing = (k: string): string => `\ue002${k}-`;
 /** The name with which an object out of JSON is made where what stands under k is not that. (A copy has not got it, and nothing takes it away. With a `#` it would be
  *  the name of a private member.) */
 export const lacks = (k: string, w: Written): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
@@ -36,8 +38,13 @@ const part = (l: Looked, k: string): Looked => { let p = l.parts.get(k); if (!p)
 const inCase = (l: Looked, k: string, w: Written): Looked => { let by = l.cases.get(k); if (!by) l.cases.set(k, by = new Map()); let c = by.get(w); if (!c) by.set(w, c = nothing()); return c; };
 const casesOf = (l: Looked): Looked[] => [...l.cases.values()].flatMap((by) => [...by.values()]);
 /** It, and all that are given it. (`cases`: and what is asked in one of them.) */
-function everyone(ls: readonly Looked[], cases = false): Looked[] { const all = new Set(ls); for (const l of all) for (const x of [...l.also, ...(cases ? casesOf(l) : [])]) all.add(x); return [...all]; }
+export function everyone(ls: readonly Looked[], cases = false): Looked[] { const all = new Set(ls); for (const l of all) for (const x of [...l.also, ...(cases ? casesOf(l) : [])]) all.add(x); return [...all]; }
 
+/** Does one of these ask in one of those places? */
+export const askedThere = (ls: readonly Looked[], places: readonly Looked[]): boolean => everyone(ls, true).some((l) => places.includes(l));
+
+/** Is something asked by an `===` or by its opposite, of these or of their parts? */
+const asks = (ls: readonly Looked[], deep = 0): number => everyone(ls, true).reduce((n, l) => [...l.kinds].reduce((n, [k, how]) => (NOTHING.has(k) ? n : n | how), deep < DEEP ? n | [...l.parts.values()].reduce((n, x) => n | asks([x], deep + 1), 0) : n), 0);
 /** What stands under a name where it is as the program wants it, if that is asked for anything. A test for null or undefined counts as one that lets
  *  it pass where it goes the same way as the one for the kind: `x === null || typeof x === "string"`, `x !== null && typeof x !== "string"`. */
 function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
@@ -45,7 +52,7 @@ function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
   for (const l of all) for (const [k, how] of l.kinds) kinds.set(k, (kinds.get(k) ?? 0) | how);
   const parts = deep < DEEP && all.some((l) => [...l.parts.values()].some((x) => fits(x, of, deep + 1)));
   if (!kinds.size && !parts) return undefined;
-  const real = [...kinds].filter(([k]) => !NOTHING.has(k)), how = real.reduce((n, [, h]) => n | h, 0), out = new Set(real.map(([k]) => k));
+  const real = [...kinds].filter(([k]) => !NOTHING.has(k)), how = real.length ? real.reduce((n, [, h]) => n | h, 0) : asks(all), out = new Set(real.map(([k]) => k));
   if (parts) { out.delete("other"); out.delete("array"); out.add("object"); }
   if (!out.size) for (const k of of) if (!kinds.has(k)) out.add(k);
   for (const k of NOTHING) if ((kinds.get(k) ?? 0) & how) out.add(k);
@@ -58,12 +65,12 @@ function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
 /** One way in which an object may be: what of each name stands there. Of all other names nothing is said. */
 export type Way = ReadonlyMap<string, ReadonlySet<Kind>>;
 const MOST = 32, FEW = 3, FAR = 60;
-/** So deep are the parts of parts looked at. */
-export const DEEP = 3;
+/** So deep are the parts of parts looked at to find what somebody wants. */
+const DEEP = 4;
 /** Every object is as one of these says. For each of those who look into them there is one where all is as they want it, and one for each name
  *  under which something is not. (Of a few names it is said together which are and which are not: a test may want one or another. Where all that comes to more than MOST, the last
  *  who look are left out.) */
-export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
+export function ways(sites: readonly Looked[], of = ALL): Way[] {
   // (what is written out for a name counts for all who look there)
   const out = new Map<string, (Written | Every)[]>();
   for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, of === ALL ? writtenThere(sites, k) : besides(sites, k));
@@ -74,17 +81,24 @@ export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
     let all: Way[] = [new Map()];
     const before = new Set<string>();
     for (const l of everyone(sites)) {
-      const wanted = [...l.parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = whole(k, fits(p, of, deep + 1) ?? new Set()); return s.size && !said.includes(k) ? [[k, s]] : []; }), text = JSON.stringify([wanted.map(([k, s]) => [k, [...s].sort()]).sort(), l.cases.size ? before.size : 0]);
+      const wanted = [...l.parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = whole(k, fits(p, of) ?? new Set()); return s.size && !said.includes(k) ? [[k, s]] : []; }), text = JSON.stringify([wanted.map(([k, s]) => [k, [...s].sort()]).sort(), l.cases.size ? before.size : 0]);
       if (!wanted.length || before.has(text)) continue;
       before.add(text);
       const not = wanted.map(([k, s]): Way => new Map([[k, new Set(there(k).filter((x) => !s.has(x)))]]));
-      const apart = wanted.map(([k, s], n): Way[] => {
-        const ws = [...s].filter(isWritten), rest = [...s].filter((x) => !isWritten(x));
-        return [...ws.flatMap((w) => { const c = l.cases.get(k)?.get(w), is: Way[] = [new Map([[k, new Set([w])]])]; return c ? crossed(is, told([c], [...said, k])) : is; }), ...(rest.length ? [new Map([[k, new Set(rest)]])] : []), not[n]!];
-      });
-      for (const more of [...(wanted.length <= FEW ? [apart.reduce(crossed)] : []), [new Map(wanted), ...not]]) {
-        const next = crossed(all, more);
-        if (next.length <= MOST) { all = next; break; }
+      // (`joined`: together, where the same is asked in each of the cases)
+      const wants = ([k, s]: [string, Set<Kind>], joined: boolean): Way[] => {
+        const by = new Map<string, { as: Set<Kind>; ways: Way[] }>();
+        for (const w of s) {
+          const c = isWritten(w) ? l.cases.get(k)?.get(w) : undefined, its = c ? told([c], [...said, k]) : [new Map()], text = !isWritten(w) || joined ? JSON.stringify(its.map((way) => [...way].map(([k, s]) => [k, [...s]]))) : w, has = by.get(text);
+          if (has) has.as.add(w); else by.set(text, { as: new Set([w]), ways: its });
+        }
+        return [...by.values()].flatMap(({ as, ways }) => crossed([new Map([[k, as]])], ways));
+      };
+      const together = (all: Way[][]): Way[] | undefined => all.reduce<Way[] | undefined>((a, b) => (a && a.length * b.length <= MOST * MOST ? crossed(a, b) : undefined), [new Map()]);
+      const apart = (joined: boolean): Way[] | undefined => together(wanted.map((w, n) => [...wants(w, joined), not[n]!])), only = together(wanted.map((w) => wants(w, true)));
+      for (const more of [...(wanted.length <= FEW ? [apart(false), apart(true)] : []), only && [...only, ...not], [new Map(wanted), ...not]]) {
+        const next = more && together([all, more]);
+        if (next && next.length <= MOST) { all = next; break; }
       }
     }
     return all;
@@ -109,6 +123,14 @@ export const eachOf = (sites: readonly Looked[]): Looked[] => everyone(sites, tr
 function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
   return all.flatMap((a) => more.map((b): Way => new Map([...a, ...[...b].map(([k, s]): [string, ReadonlySet<Kind>] => { const has = a.get(k); return [k, has ? new Set([...s].filter((x) => has.has(x))) : s]; })])))
     .filter((w) => [...w.values()].every((s) => s.size));
+}
+/** What is asked of each of the things in which one stands, the outermost first. */
+export type Above = readonly ReadonlySet<Looked>[];
+/** So deep are things told apart by what is asked of them. */
+const DEEPEST = 8;
+/** Is that asked within itself, or deeper than anybody asks? (A guard of a tree asks itself what the branches are: there is no end to the parts of its parts.) */
+export function endless(sites: readonly Looked[], above: Above): boolean {
+  return above.length >= DEEPEST || everyone(sites, true).some((l) => (l.parts.size > 0 || l.each !== undefined) && above.some((ls) => ls.has(l)));
 }
 /** What is looked for in what stands under the name, by whom ever. */
 export function under(sites: readonly Looked[], k: string): Looked[] { return everyone(sites, true).flatMap(({ parts }) => parts.get(k) ?? []); }
@@ -211,9 +233,16 @@ export class Looks {
   of(e: ts.Expression): Looked { const l = nothing(); this.see(e, l); return l; }
   /** In what comes to stand in the variable or the parameter. */
   ofVariable(d: ts.Declaration): Looked { const l = nothing(); this.given(d, l); return l; }
+  /** What is asked in just that variable or parameter, or of what stands there under these names, and not where it is handed on; or anywhere of what is read under the last of these names. */
+  asked(d: ts.Declaration | undefined, names: readonly string[]): readonly Looked[] {
+    const whole = (ls: readonly Looked[]): Looked[] => ls.flatMap((l) => [l, ...whole(casesOf(l))]), below = (ls: readonly Looked[], ks: readonly string[]): Looked[] => ks.reduce((all, k) => whole(all.flatMap((l) => l.parts.get(k) ?? [])), whole(ls));
+    if (d) this.ofVariable(d);
+    return [...below([(d && this.at.get(d)) ?? []].flat(), names), ...names.flatMap((k, i) => below(this.everywhere().names.get(k) ?? [], names.slice(i + 1)))];
+  }
   /** In all that is read under a name, and in the elements that are read by an index or that a method hands on, where their types say nothing of them.
    *  (What a loop or a pattern of a list reads comes to stand in a variable.) */
   everywhere(): { names: ReadonlyMap<string, readonly Looked[]>; elements: readonly Looked[] } {
+    if (this.all) return this.all;
     const names = new Map<string, Looked[]>(), elements: Looked[] = [];
     const vague = (n: ts.Node): boolean => (this.checker.getTypeAtLocation(n).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
     const under = (k: string, l: Looked): void => { const all = names.get(k); if (all) all.push(l); else names.set(k, [l]); };
@@ -224,8 +253,9 @@ export class Looks {
       ts.forEachChild(n, visit);
     };
     visit(this.file);
-    return { names, elements };
+    return this.all = { names, elements };
   }
+  private all: { names: ReadonlyMap<string, readonly Looked[]>; elements: readonly Looked[] } | undefined;
   /** The value as it is written out somewhere to be compared with what stands under the name, if it is. */
   written(k: string, value: string | number | boolean): Written | undefined {
     if (!this.told) {
@@ -280,8 +310,19 @@ export class Looks {
     }
     return this.calls.get(name) ?? [];
   }
+  private readonly seen = new Map<ts.Node, Looked[]>();
+  /** For what a part of what stands in a variable is looked at there, `x.a.b`: the expression, or what stands under the name in it. */
+  partOf(e: ts.Node, name?: string): readonly Looked[] {
+    let x = e, by = e;
+    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) { if (ts.isPropertyAccessExpression(x) && x.name.text === name) by = x; x = inner(x.expression); }
+    const d = x !== e && ts.isIdentifier(x) ? this.checker.getSymbolAtLocation(x)?.valueDeclaration : undefined;
+    if (d) this.ofVariable(d);
+    return (d && this.seen.get(by)) ?? [];
+  }
   /** The expression gives the value that `l` is about: what is asked of it there? */
   private see(e: ts.Expression, l: Looked): void {
+    const by = this.seen.get(e);
+    if (by) by.push(l); else this.seen.set(e, [l]);
     e = outer(e);
     let ls = [l];
     for (const [k, ws] of casesAround(e)) ls = ls.flatMap((l) => ws.map((w) => inCase(l, k, w)));

@@ -372,7 +372,7 @@ class Prover {
     this.way = way;
     this.endsAt = endsAt;
     this.limit = limit;
-    this.t = new Tables(p);
+    this.t = new Tables(p, true);
     this.full = p.fns.map(() => 0);
     this.rough = p.fns.map(() => 0);
     this.begins = new Int32Array(p.fns.length + 1);

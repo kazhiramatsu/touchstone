@@ -362,8 +362,8 @@ export function tyAcceptsNullish(p: Pick<Program, "types">, tid: number, kind: "
 export const WHATEVER = "\ue001whatever", NO_LIST = "\ue001nolist";
 /** The text of a type without what stands in brackets. */
 function outermost(s: string): string { for (let was = ""; was !== s;) { was = s; s = s.replace(/\([^()]*\)|\{[^{}]*\}|\[[^[\]]*\]/g, ""); } return s; }
-/** Human-readable formatting of a lowered TypeId. */
-export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>, seen = new Set<number>()): string {
+/** Human-readable formatting of a lowered TypeId. (`deep`: so many objects at most in one another. There may be a lot more to tell than there are types.) */
+export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>, deep = 4, seen: ReadonlySet<number> = new Set()): string {
   const t = p.types[tid];
   if (!t) return "any";
   if (t[0] === "cls") {
@@ -375,7 +375,7 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
   const named = names?.get(tid);
   if (named) return named;
   if (seen.has(tid)) return "...";
-  seen.add(tid);
+  const around = new Set([...seen, tid]), of = (id: number): string => formatTy(p, id, names, copies, deep, around);
   switch (t[0]) {
     case "any": return "any";
     case "never": return "never";
@@ -385,28 +385,35 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "prim": return { num: "number", str: "string", bool: "boolean", big: "bigint", sym: "symbol" }[t[1]];
     case "lit": return t[1] === "str" ? JSON.stringify(t[2]) : t[1] === "big" ? `${t[2]}n` : t[2];
     case "like": return "number";
-    case "arr": { const of = formatTy(p, t[1], names, copies, new Set(seen)); return `${/ [|&] |=>/.test(outermost(of)) ? `(${of})` : of}[]`; }
-    case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
+    case "arr": { const its = of(t[1]); return `${/ [|&] |=>/.test(outermost(its)) ? `(${its})` : its}[]`; }
+    case "tuple": return `[${[...t[1].map(of), ...(t[2] !== null ? [`...${of(t[2])}[]`] : [])].join(", ")}]`;
     case "obj": {
+      if ([...seen].filter((id) => p.types[id]![0] === "obj").length >= deep) return "{ ... }";
       // (what stands for something of which nothing is said has a sign of that among its names: `partsOfAny` in src/lower.ts)
-      const signed = t[1].some(([k]) => k === WHATEVER || k === NO_LIST), ps = t[1].filter(([k]) => !signed || !([WHATEVER, NO_LIST, "call"].includes(k) || k.startsWith("\ue002"))).map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
-      if (t[2] !== null) ps.push(`[key: string]: ${formatTy(p, t[2], names, copies, new Set(seen))}`);
+      const signed = t[1].some(([k]) => k === WHATEVER || k === NO_LIST), ps = t[1].filter(([k]) => !signed || !([WHATEVER, NO_LIST, "call"].includes(k) || k.startsWith("\ue002"))).map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${of(pt)}`);
+      if (t[2] !== null) ps.push(`[key: string]: ${of(t[2])}`);
       return ps.length ? `{ ${ps.join("; ")} }` : "{}";
     }
     case "fn": {
-      const ps = t[2].map((pt, i) => `p${i}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
-      if (t[3] !== null) ps.push(`...rest: ${formatTy(p, t[3], names, copies, new Set(seen))}[]`);
-      return `(${ps.join(", ")}) => ${formatTy(p, t[4], names, copies, new Set(seen))}`;
+      const ps = t[2].map((pt, i) => `p${i}: ${of(pt)}`);
+      if (t[3] !== null) ps.push(`...rest: ${of(t[3])}[]`);
+      return `(${ps.join(", ")}) => ${of(t[4])}`;
     }
     case "made": return t[1] === "outside" ? "something from outside" : `made as ${t[1]}`;
     case "ctor": return t[1].length ? t[1].map((c) => `typeof ${p.classes[c]!.name}`).join(" | ") : "never";
-    case "union": return t[1].map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" | ");
+    case "union": return [...new Set(t[1].map(of))].join(" | ");
     case "inter": {
       // (that it has nothing under some names says nothing to people: `lacking` in src/lower.ts)
       const says = t[1].filter((u) => { const o = p.types[u]!; return o[0] !== "obj" || o[2] !== null || !o[1].length || o[1].some(([, opt, pt]) => !opt || p.types[pt]![0] !== "never"); });
-      return (says.length ? says : t[1]).map((u) => formatTy(p, u, names, copies, new Set(seen))).join(" & ");
+      return (says.length ? says : t[1]).map(of).join(" & ");
     }
   }
+}
+/** That in a text that people may read: as deep as it takes no more than a few lines. */
+export function shortTy(p: Program, tid: number, names?: ReadonlyMap<number, string>, copies?: ReadonlyMap<number, number>): string {
+  let text = formatTy(p, tid, names, copies, 1);
+  for (let deep = 2; deep <= 4; deep++) { const more = formatTy(p, tid, names, copies, deep); if (more.length > 600) break; text = more; }
+  return text;
 }
 
 /** The places that each instruction reads. */

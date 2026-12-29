@@ -5,7 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
-import { DEEP, inLists, under, valueOf, ways, writtenThere, type Looked, type Written } from "./looks.ts";
+import { endless, everyone, inLists, under, valueOf, ways, writtenThere, type Above, type Looked, type Written } from "./looks.ts";
 import { namesElement, sharedNames, unmadeNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
@@ -1001,7 +1001,7 @@ function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: num
   o.emit(["assume", arrays, holder, ["arr"], true]);
   const apart = (sites: readonly Looked[]): number => {
     let objects: number[] = [];
-    o.fromJson(() => { objects = objectsApart(o, sites, { v, arrays, object }, 0); });
+    o.fromJson(() => { objects = objectsApart(o, sites, { v, arrays, object }, []); });
     if (objects.length < 2) return v;
     const d = o.temp();
     for (const k of ["str", "num", "bool"] as const) o.emit(["prim", d, k]);
@@ -1014,10 +1014,10 @@ function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: num
 }
 /** The objects in a text of JSON, one for each way in which one may be (src/looks.ts). Under a name in which something is looked for in turn stands one of
  *  others that are apart by that: the first of those where it is as it is wanted, and any of the others where it is not. */
-function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number }, deep: number): number[] {
-  const all = ways(sites, deep), below = new Map<string, number[]>();
+function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number }, above: Above): number[] {
+  const all = endless(sites, above) ? [] : ways(sites), within = [...above, new Set(everyone(sites, true))], below = new Map<string, number[]>();
   if (all.length < 2) return [any.object];
-  const standing = (k: string): number[] => { let xs = below.get(k); if (!xs) below.set(k, xs = deep < DEEP - 1 ? objectsApart(o, under(sites, k), any, deep + 1) : [any.object]); return xs; };
+  const standing = (k: string): number[] => { let xs = below.get(k); if (!xs) below.set(k, xs = objectsApart(o, under(sites, k), any, within)); return xs; };
   return all.map((way) => {
     const d = o.temp(), born = [...way].flatMap(([k, kinds]) => [...(kinds.has("absent") ? [] : [k]), ...o.apartBy(k, writtenThere(sites, k).filter((w) => !kinds.has(w)))]);
     o.emit(born.length ? ["obj", d, o.shape(born)] : ["obj", d]);
