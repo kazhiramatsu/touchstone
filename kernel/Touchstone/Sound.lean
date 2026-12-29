@@ -3878,7 +3878,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨e, he, hne⟩ := see ihr ihq
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     exact List.any_eq_true.mpr ⟨e, he, by rw [hnb.sort, hne.sort, hm, Bool.true_or, Bool.true_or]⟩
-  | assumeTag _ hin _ _ _ hm ihr ihs ihread ihq =>
+  | assumeTag _ hin _ _ _ hm hs ihr ihs ihread ihq =>
     have h := hi ihr hin
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     obtain ⟨e, he, hne⟩ := see ihr ihq
@@ -3886,7 +3886,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     obtain ⟨w, hw, hnw⟩ := ihread b hnb S hS
     refine put ihr (pass_in h hb ?_ hnb)
     simp only [mayPass, hS, Option.getD_some, Bool.or_eq_true]
-    exact Or.inr (List.any_eq_true.mpr ⟨w, hw, List.any_eq_true.mpr ⟨e, he, mayEq_names hnw hne hm⟩⟩)
+    exact Or.inr (List.any_eq_true.mpr ⟨w, hw, List.any_eq_true.mpr ⟨e, he, maySame_names hnw hne hm hs⟩⟩)
   | assumeInstOut _ hin _ _ hv _ ihr ihs ihq ihe =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     obtain ⟨e, he, hne⟩ := see ihr ihq

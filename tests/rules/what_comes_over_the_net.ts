@@ -1,4 +1,3 @@
-// open: 13:22
 // What a request, a response and their headers say of themselves is what their types say, and what is read of a body too.
 interface Told { id: number }
 const isTold = (x: unknown): x is Told => typeof x === "object" && x !== null && "id" in x && typeof x.id === "number";

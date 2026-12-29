@@ -5,6 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
+import { DEEP, inLists, under, ways, type Looked } from "./looks.ts";
 import { namesElement, sharedNames, unmadeNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
@@ -28,6 +29,8 @@ export interface Out {
   told(idx: number): readonly string[];
   /** The names under which an object of a literal's may have an accessor, if they are known. */
   readonly loose: readonly string[] | undefined;
+  /** What the program looks for in what this call gives, or in what each call of a method by this name gives (src/looks.ts). */
+  looked(k?: string): readonly Looked[];
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
   /** Of the element `x` what the function says yes to that the array's method is handed. */
@@ -960,19 +963,57 @@ function written(o: Out, x: unknown): number {
   return d;
 }
 /** What any other text of JSON says: primitives, objects that have any names, and arrays. One object stands for all that one
- *  call makes here, and one array. */
-function parsed(o: Out): { v: number; holder: number } {
+ *  call makes here, and one array. (But of the values that it gives those that are objects are apart by what the program looks for in them.) */
+function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: number } {
   const v = o.temp(), object = o.temp(), holder = made(o);
   o.emit(["obj", object]);
   for (const k of ["str", "num", "bool"] as const) o.emit(["prim", v, k]);
   o.emit(["null", v]);
-  o.emit(["putElem", holder, v]);
   o.emit(["copy", holder, object]);
   o.emit(["copy", v, holder]);
   o.emit(["defineIndex", object, prim(o, "str"), v]);
   // (such a text comes from anywhere, and may well have the names that no program makes: the lowering counts on two of them. That
   //  it has no `__proto__`, by which an object may get a prototype when it is copied, is taken for granted like the rest)
-  return { v, holder };
+  const arrays = o.temp();
+  o.emit(["assume", arrays, holder, ["arr"], true]);
+  const apart = (sites: readonly Looked[]): number => {
+    const objects = objectsApart(o, sites, { v, arrays, object }, 0);
+    if (objects.length < 2) return v;
+    const d = o.temp();
+    for (const k of ["str", "num", "bool"] as const) o.emit(["prim", d, k]);
+    o.emit(["null", d]);
+    for (const x of [arrays, ...objects]) o.emit(["copy", d, x]);
+    return d;
+  };
+  o.emit(["putElem", holder, apart(inLists(sites))]);
+  return { v: apart(sites), holder };
+}
+/** The objects in a text of JSON, one for each way in which one may be (src/looks.ts). Under a name in which something is looked for in turn stands one of
+ *  others that are apart by that: the first of those where it is as it is wanted, and any of the others where it is not. */
+function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number }, deep: number): number[] {
+  const all = ways(sites, deep), below = new Map<string, number[]>();
+  if (all.length < 2) return [any.object];
+  const standing = (k: string): number[] => { let xs = below.get(k); if (!xs) below.set(k, xs = deep < DEEP - 1 ? objectsApart(o, under(sites, k), any, deep + 1) : [any.object]); return xs; };
+  return all.map((way) => {
+    const d = o.temp(), sure = [...way].filter(([, kinds]) => !kinds.has("absent")).map(([k]) => k);
+    o.emit(sure.length ? ["obj", d, o.shape(sure)] : ["obj", d]);
+    for (const [k, kinds] of way) {
+      const x = o.temp();
+      for (const kind of kinds) switch (kind) {
+        case "string": o.emit(["prim", x, "str"]); break;
+        case "number": o.emit(["prim", x, "num"]); break;
+        case "boolean": o.emit(["prim", x, "bool"]); break;
+        case "null": o.emit(["null", x]); break;
+        case "array": o.emit(["copy", x, any.arrays]); break;
+        case "object": o.emit(["copy", x, standing(k)[0]!]); break;
+        case "other": { const xs = standing(k); for (const q of xs.length > 1 ? xs.slice(1) : xs) o.emit(["copy", x, q]); break; }
+        case "absent": break;
+      }
+      if (kinds.size > 1 || !kinds.has("absent")) o.emit(["define", d, k, x]);
+    }
+    if (way.size) o.emit(["setIndex", d, prim(o, "str"), any.v, false, [...way.keys()]]); else o.emit(["setIndex", d, prim(o, "str"), any.v]);
+    return d;
+  });
 }
 /** The arguments in front of those: what a spread gives may be fewer than are written out here, and a parameter that nothing comes to
  *  is undefined. */
@@ -1332,7 +1373,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "JSON.parse": (o, [text, by], d, [said]) => {
     if (text !== undefined) o.emit(["coerce", text]);
     if (said && by === undefined) try { o.emit(["copy", d, written(o, JSON.parse(said))]); return true; } catch { /* (it throws there too) */ }
-    const { v, holder } = parsed(o);
+    const { v, holder } = parsed(o, by === undefined ? o.looked() : []);
     if (by !== undefined) {
       // (it is given each value with what holds it and the text it was read from, and what it makes of one stands there
       //  afterwards)
@@ -2671,7 +2712,7 @@ const ofSignal: LibraryFunction = [0, (o, self, _args, d) => o.emit(["own", d, s
 const ofHeaders: [string, LibraryFunction][] = [["headers", [0, (o, self, _args, d) => o.emit(["own", d, self, HEADS])]], ["body", [0, (o, _self, _args, d) => { opaque(o, d); o.emit(["null", d]); }]]];
 /** What is read of a body comes later, and is new each time. */
 const inTime = (what: (o: Out, d: number) => void): LibraryFunction => [0, (o, _self, _args, d) => { inPromise((o, _args, d) => { givenUp(o); what(o, d); return true; })(o, [], d, []); }];
-const OF_A_BODY: LibraryClass["methods"] = [[["text"], inTime((o, d) => o.emit(["prim", d, "str"]))], [["json"], inTime((o, d) => o.emit(["copy", d, parsed(o).v]))], [["arrayBuffer"], inTime((o, d) => o.emit(["copy", d, freshArrayBuffer(o)]))],
+const OF_A_BODY: LibraryClass["methods"] = [[["text"], inTime((o, d) => o.emit(["prim", d, "str"]))], [["json"], inTime((o, d) => o.emit(["copy", d, parsed(o, o.looked("json")).v]))], [["arrayBuffer"], inTime((o, d) => o.emit(["copy", d, freshArrayBuffer(o)]))],
   [["bytes"], inTime((o, d) => { makeNums(o, d, "Uint8Array"); })], [["blob"], inTime((o, d) => o.emit(["copy", d, newOne(o, "Blob")]))], [["formData"], inTime((o, d) => o.emit(["copy", d, newOne(o, "FormData")]))]];
 const anew = (name: string): LibraryFunction => [0, (o, _self, _args, d) => o.emit(["copy", d, newOne(o, name)])];
 /** What a form has under a name: a text, a file that the program has put there, or one that Node has made of what is no file. */

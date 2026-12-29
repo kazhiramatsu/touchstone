@@ -15,6 +15,7 @@ import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, a
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
+import { Looks, type Looked } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -179,9 +180,11 @@ const both = (l: Facts, r: Facts): Facts => {
 interface PathOf { base: number; names: readonly string[] }
 /** What a parameter has been given: what is written where the function is called, and there, or what is in a place. */
 type Given = { e: ts.Expression; where: Asking | undefined } | number;
+/** What a function's answer is as a condition takes it, or undefined: it comes back at all. */
+type Outcome = boolean | undefined;
 /** A function whose test is asked where it is called: what its parameters have been given; how deep
  *  in others, and how many statements may still be looked at. */
-interface Asking { at: number; given: ReadonlyMap<ts.Declaration, Given>; depth: number; left: { steps: number } }
+interface Asking { at: number; given: Map<ts.Declaration, Given>; depth: number; left: { steps: number } }
 
 /** Per-path invalidation window for a flow-tracked property (allows each branch of a union to keep its own `from` and skipped sibling subtrees). */
 interface FlowSlice {
@@ -3426,7 +3429,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
@@ -3800,6 +3803,12 @@ class Lowering {
     // (those of the module are the global ones)
     if ((s.name === "URL" || s.name === "URLSearchParams") && [...files].every((f) => f.endsWith("/@types/node/url.d.ts"))) return s.name;
     return undefined;
+  }
+  private finder?: Looks;
+  /** What the program looks for in what the call gives, or in what all calls of methods by that name give. */
+  private lookedIn(n: ts.Node, k?: string): readonly Looked[] {
+    const looks = (this.finder ??= new Looks(this.checker, this.file));
+    return k !== undefined ? looks.ofAll(k) : ts.isCallExpression(n) ? [looks.of(n)] : [];
   }
   /** The names that the type of an argument tells of, those that need not be there too, but for what the library's things have, and those that
    *  what the program hands over for a parameter tells of. (Whoever asks has a way for all others.) */
@@ -5392,7 +5401,7 @@ class Lowering {
       if (is && is.k !== "__proto__" && this.libraryPath(e) === undefined) {
         const pt = ofPart(test);
         const undefPasses = pt ? (pt[0] === "truthy" ? !t : pt[0] === "typeof" ? (pt[1] === "undefined") === t : !t) : true;
-        if (pt && (!is.maybe || !undefPasses)) out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e), ...inTest(is) }]]);
+        if (pt && (!is.maybe || !undefPasses)) this.andAbove(out.set(is.q, [[{ test: ["prop", is.k, pt], truth: t, from: this.readAt(e), ...inTest(is) }]]), is.q, e);
       }
       this.besides(e, out, (k) => { const pt = ofPart(test); return pt && [[{ test: ["prop", k, pt], truth: t }]]; });
       return missing ? out : this.linksOf(e, out);
@@ -5676,8 +5685,19 @@ class Lowering {
     if (!is || (is.maybe && !there)) return there ? this.linksOf(a, out) : out;
     const e = c !== undefined ? this.constantAt(c, v) : this.asking ? undefined : this.written(v);
     // (the getter of a tag may store another object where this one has been read)
-    if (e !== undefined) out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a), ...inTest(is) }]]);
+    if (e !== undefined) this.andAbove(out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a), ...inTest(is) }]]), is.q, a);
     return there ? this.linksOf(a, out) : out;
+  }
+  /** What is known of `x.a` says something of the `x` as well: it is one that has that there. (Only of an x whose type tells nothing: where
+   *  TypeScript knows more, `x.a.k` tells it nothing of the x either.) */
+  private andAbove(out: Facts, q: number, n: ts.Node): void {
+    const [b, k] = this.partOfPlace.get(q) ?? [], d = this.declaredAt.get(this.pathOf.get(q)?.base ?? q);
+    // (`x[k].c`, and what a map has for a key: that is no name of the x's. And a getter would be asked for it once more)
+    if (b === undefined || out.has(b) || this.accessors.has(k!) || this.variablesBy.has(k!) || isEntry(k!) || !d || !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d) || !saysNothing(this.checker, this.typeOf((d as ts.VariableDeclaration).name))) return;
+    const there = this.temp(n), paths = out.get(q)!;
+    this.lets(there, this.standsNow(q, n), paths, n);
+    out.set(b, [[{ test: ["tag", k!, there], truth: true, from: Math.min(...paths.flat().map((t) => t.from ?? 0)) }]]);
+    this.andAbove(out, b, n);
   }
   private constantAt(c: number | string | boolean, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
@@ -5778,13 +5798,19 @@ class Lowering {
     const up = by === K.GreaterThanToken || by === K.GreaterThanEqualsToken, least = (by === K.GreaterThanToken && !truth) || (by === K.LessThanEqualsToken && truth) ? m + 1 : m;
     return said(n === undefined ? r : l, ["least", least], up === truth, !up && !truth, !up && !truth);
   }
+  /** What is known behind a statement that calls a function which throws unless what it is given is as it says: `asserts x is A`. */
+  private cameBack(e: ts.Expression): Facts {
+    e = bare(e);
+    const f = ts.isCallExpression(e) && !ts.isOptionalChain(e) ? this.functionOfName(e.expression) : undefined;
+    return (f?.type && ts.isTypePredicateNode(f.type) && f.type.assertsModifier && this.told(e as ts.CallExpression, undefined)) || new Map();
+  }
   /** What a function of the program has asked of the variables that it was given, when its answer came out as `truth`:
    *  `isCall(node)`. Undefined where that cannot come out. (Its text is what is believed, not its type.) */
-  private told(c: ts.CallExpression, truth: boolean): Facts | undefined {
+  private told(c: ts.CallExpression, truth: Outcome): Facts | undefined {
     return c.arguments.some(ts.isSpreadElement) ? new Map() : this.answersOf(this.functionOfName(c.expression), c.arguments.map((e) => ({ e, where: this.asking })), truth, c);
   }
   /** The same of a function that is given these. */
-  private answersOf(f: ts.FunctionLikeDeclaration | undefined, args: readonly Given[], truth: boolean, c: ts.Node): Facts | undefined {
+  private answersOf(f: ts.FunctionLikeDeclaration | undefined, args: readonly Given[], truth: Outcome, c: ts.Node): Facts | undefined {
     if (!f?.body || modified(f, K.AsyncKeyword) || f.asteriskToken || (this.asking?.depth ?? 0) >= 4) return new Map();
     const given = new Map<ts.Declaration, Given>();
     for (const [i, p] of f.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this")).entries()) {
@@ -5796,8 +5822,9 @@ class Lowering {
     try { return ts.isBlock(f.body) ? this.answers(f.body.statements, truth) : this.givenAs(f.body, truth); } finally { this.asking = was; }
   }
   /** What is known where a function gives the value of the expression, or nothing. */
-  private givenAs(e: ts.Expression | undefined, truth: boolean): Facts | undefined {
+  private givenAs(e: ts.Expression | undefined, truth: Outcome): Facts | undefined {
     const v = e && bare(e);
+    if (truth === undefined) return v && ts.isCallExpression(v) ? this.told(v, truth) : new Map();
     return !v || v.kind === K.FalseKeyword ? (truth ? undefined : new Map()) : v.kind === K.TrueKeyword ? (truth ? new Map() : undefined) : ts.isCallExpression(v) ? this.told(v, truth) : this.facts(v, truth);
   }
   /** What the function lets through of the element `x` that an array's method is handed: `xs.filter((x) => x !== undefined)`. (Not where the method is
@@ -5837,7 +5864,7 @@ class Lowering {
   }
   /** What is known where the statements of a function come to a `return` whose value is `truth`, as a condition takes it.
    *  Undefined: they never do. */
-  private answers(ss: readonly ts.Statement[], truth: boolean): Facts | undefined {
+  private answers(ss: readonly ts.Statement[], truth: Outcome): Facts | undefined {
     const or = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => (l && r ? either(l, r) : l ?? r), and = (l: Facts, r: Facts | undefined): Facts | undefined => r && both(l, r);
     for (const [i, s] of ss.entries()) {
       const rest = ss.slice(i + 1);
@@ -5852,7 +5879,10 @@ class Lowering {
         const none = cases.reduce<Facts>((l, c) => both(l, this.tag(s.expression, c.expression, false)), new Map()), other = clauses.findIndex(ts.isDefaultClause);
         return clauses.reduce<Facts | undefined>((l, c, i) => (ts.isCaseClause(c) ? or(l, and(this.tag(s.expression, c.expression, true), from(i))) : l), and(none, other < 0 ? this.answers(rest, truth) : from(other)));
       }
+      if (ts.isThrowStatement(s)) return undefined;
+      if (ts.isExpressionStatement(s)) { const e = bare(s.expression); if (ts.isCallExpression(e)) return and(this.told(e, undefined) ?? new Map(), this.answers(rest, truth)); continue; }
       if (!ts.isVariableStatement(s)) return new Map();
+      for (const d of s.declarationList.declarations) if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && ts.isIdentifier(d.name) && d.initializer) this.asking!.given.set(d, { e: d.initializer, where: this.asking });
     }
     return truth ? undefined : new Map();
   }
@@ -12928,6 +12958,7 @@ class Lowering {
       }
       const savedFlow = this.flow;
       if (cur !== null) this.flow = cur;
+      if (rest.length && ts.isExpressionStatement(s)) this.refine(this.cameBack(s.expression), [s.expression], rest);
       for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
         const then = this.leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && this.leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
         if (then === otherwise) break;
@@ -13003,7 +13034,9 @@ class Lowering {
       case K.ExpressionStatement: {
         const e = (s as ts.ExpressionStatement).expression;
         this.expr(e);
-        return this.isExitsCall(e) ? new Map() : normal();
+        if (this.isExitsCall(e)) return new Map();
+        if (this.flow && this.flowLive) this.flow = this.narrowEnvByFacts(this.flow, this.cameBack(e), [e]);
+        return normal();
       }
       case K.Block: return this.block((s as ts.Block).statements);
       case K.IfStatement: {

@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, mayEq, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -1867,7 +1867,7 @@ class Prover {
       case "tag": case "number": case "prop": {
         const is = (w: number): boolean => {
           const b = this.vals[w]!;
-          if (t[0] === "tag") return es.some((e) => mayEq(b, this.vals[e]!, truth));
+          if (t[0] === "tag") return es.some((e) => maySame(b, this.vals[e]!, truth));
           if (t[0] === "number") return mayNumber(b, t.slice(2) as unknown as Numeric, truth);
           const pt = t[2];
           switch (pt[0]) {

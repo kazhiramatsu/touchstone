@@ -1048,7 +1048,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
   | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b || !(found p c a).isEmpty ||
       a.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .tag k q => !(gettersAll p c a k).isEmpty ||
-      ((readAll p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.mayEq e b
+      ((readAll p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.maySame e b
   | .same q => (c.seen p x q).any (a.maySame · b)
   | .value t => a.mayNumber t b
   | .there q => !(c.seen p x q).isEmpty

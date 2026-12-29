@@ -18,7 +18,7 @@ Works on copies. Exit status 1 when a fault goes unseen."""
 import json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X, H, A, G = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts", "src/jsx.ts", "src/proxies.ts", "src/around.ts", "src/calls.ts"
+L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X, H, A, G, J = "src/lower.ts", "src/library.ts", "src/tables.ts", "src/check.ts", "src/cli.ts", "src/prove.ts", "src/bundle.ts", "src/node.ts", "src/observe.ts", "src/write.ts", "src/numbers.ts", "src/kernel.ts", "src/ir.ts", "src/common.ts", "src/confirm.ts", "src/first.ts", "src/premises.ts", "src/jsx.ts", "src/proxies.ts", "src/around.ts", "src/calls.ts", "src/looks.ts"
 # (These places are no faults here, for no program is known that shows them: what they find is found in another way too. They stay, for that
 #  other way may change. `callSuper` for what everything has and `own` of the library's own things in `withCommon`, `isKnown` in
 #  `isSharedPrototype`, that an array is not given a name of Node's a second time in `showThemselves`, and `relinks` in
@@ -467,7 +467,7 @@ MUTANTS = [
     ("what is taken apart is evaluated where it stands", L, "return by !== undefined && inside(n, by);", "void by; return false;"),
     ("the end of a `for` comes before its body", L, "    if (loop && inside(n, loop.statement)) return true;\n", ""),
     ('a getter in the midst of a name gives the same again', L, 'return names.length > 1 && names.some((k) => this.accessors.has(k)) || names.some(isEntry) ?', 'return names.some(isEntry) ?'),
-    ("the getter of a tag leaves the object where it was", L, "truth, from: this.readAt(a), ...inTest(is) }]]);", "truth, from: this.asking?.at ?? a.end, ...inTest(is) }]]);"),
+    ('the getter of a tag leaves the object where it was', L, 'truth, from: this.readAt(a), ...inTest(is) }]]), is.q, a);', 'truth, from: this.asking?.at ?? a.end, ...inTest(is) }]]), is.q, a);'),
     ("what is taken away is still there", L, "        push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)", "        if (false) push(this.deletes, this.fn, { node: e, name: ts.isPropertyAccessExpression(o)"),
     ("what stands at a place of another function is asked for here", L, "for (const g of e.guards) gs.push(() => this.shared(f, g));", "for (const g of e.guards) gs.push(g);"),
     ("what a function that is called stores is forgotten", L, "          for (const edge of eff.calls) {\n            const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);", "          for (const edge of [] as CallEdge[]) {\n            const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);"),
@@ -1090,9 +1090,9 @@ MUTANTS = [
     ("a text of JSON that is written out has nothing in it", B, '    for (const [k, v] of Object.entries(x)) o.emit(["define", d, k, written(o, v)]);\n', ''),
     ("a text of JSON that is written out has no arrays", B, '  else if (Array.isArray(x)) {\n    o.emit(x.length > 0 ? ["arr", d, x.length] : ["arr", d]);\n    for (let i = 0; i < x.length; i++) o.emit(["define", d, String(i), written(o, x[i])]);\n  } else {', '  else if (false) {\n  } else {'),
     ("a text of JSON that is written out has no null", B, '  if (x === null) o.emit(["null", d]);\n  else if (typeof x !== "object")', '  if (x === null) o.emit(["prim", d, "str"]);\n  else if (typeof x !== "object")'),
-    ("a text of JSON has no numbers in it", B, 'for (const k of ["str", "num", "bool"] as const) o.emit(["prim", v, k]);\n  o.emit(["null", v]);\n  o.emit(["putElem", holder, v]);', 'for (const k of ["str", "bool"] as const) o.emit(["prim", v, k]);\n  o.emit(["null", v]);\n  o.emit(["putElem", holder, v]);'),
-    ("a text of JSON has no null in it", B, '  o.emit(["null", v]);\n  o.emit(["putElem", holder, v]);', '  o.emit(["putElem", holder, v]);'),
-    ("an array out of a text of JSON is empty", B, '  o.emit(["putElem", holder, v]);\n  o.emit(["copy", holder, object]);', '  o.emit(["copy", holder, object]);'),
+    ('a text of JSON has no numbers in it', B, '  for (const k of ["str", "num", "bool"] as const) o.emit(["prim", v, k]);\n  o.emit(["null", v]);\n  o.emit(["copy", holder, object]);', '  for (const k of ["str", "bool"] as const) o.emit(["prim", v, k]);\n  o.emit(["null", v]);\n  o.emit(["copy", holder, object]);'),
+    ('a text of JSON has no null in it', B, '  o.emit(["null", v]);\n  o.emit(["copy", holder, object]);', '  o.emit(["copy", holder, object]);'),
+    ('an array out of a text of JSON is empty', B, '  o.emit(["putElem", holder, apart(inLists(sites))]);\n', '  apart(inLists(sites));\n'),
     ("a text of JSON has no objects in it", B, '  o.emit(["copy", holder, object]);\n  o.emit(["copy", v, holder]);', '  o.emit(["copy", v, holder]);'),
     ("a text of JSON has primitives in it alone", B, '  o.emit(["copy", v, holder]);\n  o.emit(["defineIndex", object, prim(o, "str"), v]);', '  o.emit(["defineIndex", object, prim(o, "str"), v]);'),
     ("an object out of a text of JSON is empty", B, '  o.emit(["defineIndex", object, prim(o, "str"), v]);\n  // (such a text', '  // (such a text'),
@@ -2198,7 +2198,7 @@ MUTANTS = [
     ("exits skips data on arguments", N, 'const exits: LibraryCall = (o, args, d) => {\n  data(o, args);', 'const exits: LibraryCall = (o, _args, d) => {'),
     ("process.exit treats optional chain as never returning", L, 'if (!ts.isCallExpression(e) || ts.isOptionalChain(e)) return false;', 'if (!ts.isCallExpression(e)) return false;'),
     ("known library optional chain omits undefined return", L, 'if (ok && ts.isOptionalChain(e)) this.emit(["undef", d], e);', ''),
-    ("ExpressionStatement ignores isExitsCall in flow analysis", L, 'return this.isExitsCall(e) ? new Map() : normal();', 'return normal();'),
+    ('ExpressionStatement ignores isExitsCall in flow analysis', L, '        if (this.isExitsCall(e)) return new Map();\n        if (this.flow && this.flowLive)', '        if (this.flow && this.flowLive)'),
     ("ways ignores exits in ExpressionStatement", L, 'return exits(e) ? new Map() : on(b);', 'return on(b);'),
     ("neverReturns ignores isExitsCall", L, 'if (this.isExitsCall(e)) return true;', 'if (false) return true;'),
     ("exits gives undefined instead of unreachable place", N, 'o.emit(["assume", d, u, ["typeof", "undefined"], false]);', 'o.emit(["copy", d, u]);'),
@@ -3611,6 +3611,36 @@ MUTANTS = [
     ('the names that are read by an index are kept in a place that nobody wrote', L, '    this.writing(0, () => this.emit(["assume", all, this.constant("bool", "true", this.file), ["typeof", "undefined"], true], this.file));\n', ''),
     ("another `prototype` may stand in place of that of the library's classes", L, 'const protoGuard: Guard[] = ofProgram && this', 'const protoGuard: Guard[] = this'),
     ("what a module's own name gives is not the global thing", L, '&& globalName(k) !== k ? globalName(k) : undefined; }', '&& globalName(k) !== k ? undefined : undefined; }'),
+    ('what is not as it is wanted under a name in JSON is forgotten', J, 'new Map([[k, new Set(ALL.filter((x) => !s.has(x)))]])]);', 'new Map([[k, s]])]);'),
+    ('of many names in JSON one is as it is wanted always', J, '[new Map(wanted), ...apart.map(([, not]) => not!)]]', '[new Map(wanted), ...apart.slice(1).map(([, not]) => not!)]]'),
+    ('what is looked for in JSON by one is not looked for by the next', J, 'if (!wanted.length || told.has(text)) continue;', 'if (!wanted.length || told.size) continue;'),
+    ('a test for null in JSON lets it pass always', J, 'if ((kinds.get(k) ?? 0) & how) out.add(k);', 'if (!kinds.has(k) || (kinds.get(k) ?? 0) & how) out.add(k);'),
+    ('what is wanted of a part of a part in JSON is not looked at', J, 'if (parts) { out.delete("other"); out.delete("array"); out.add("object"); }', ''),
+    ('a function that hands on what is out of JSON is not followed', J, 'if (s) l.also.add(this.known(f!,', 'if (s && !name) l.also.add(this.known(f!,'),
+    ('what a pattern takes out of JSON is not looked at', J, 'if (ts.isObjectBindingPattern(name)) for', 'if (false as boolean && ts.isObjectBindingPattern(name)) for'),
+    ('what a list out of JSON hands to a function is not looked at', J, '&& EACH.test(k)) this.givenEach(by.arguments[0]!, l);', '&& EACH.test(k)) void 0;'),
+    ('what comes out of a list in JSON one by one is not looked at', J, 'this.given(up.initializer.declarations[0], l.each ??= nothing());', 'this.given(up.initializer.declarations[0], nothing());'),
+    ('what `in` finds in JSON is not looked at', J, 'note(part(l, key.text), "absent", ts.isPrefixUnaryExpression(outer(up).parent) ? EQUAL : UNEQUAL);', 'void 0;'),
+    ("no call of a function in JSON's way is found", J, 'const by = this.checker.getResolvedSignature(up)?.declaration;', 'const by = undefined as ts.SignatureDeclaration | undefined;'),
+    ('a name that may be missing in an object of JSON is there always', B, 'const d = o.temp(), sure = [...way].filter(([, kinds]) => !kinds.has("absent")).map(([k]) => k);', 'const d = o.temp(), sure = [...way].map(([k]) => k);'),
+    ('a part in JSON that is not as it is wanted is as it is', B, 'for (const q of xs.length > 1 ? xs.slice(1) : xs) o.emit(["copy", x, q]); break;', 'o.emit(["copy", x, xs[0]!]); break;'),
+    ('an object out of JSON has nothing but what is looked for', B, 'if (way.size) o.emit(["setIndex", d, prim(o, "str"), any.v, false, [...way.keys()]]); else o.emit(["setIndex", d, prim(o, "str"), any.v]);', ''),
+    ('what is looked for in an object of JSON may be anything all the same', B, 'if (way.size) o.emit(["setIndex", d, prim(o, "str"), any.v, false, [...way.keys()]]); else o.emit(["setIndex", d, prim(o, "str"), any.v]);', 'o.emit(["setIndex", d, prim(o, "str"), any.v]);'),
+    ('what is out of JSON is no array where it is looked into', B, 'for (const x of [arrays, ...objects]) o.emit(["copy", d, x]);', 'for (const x of objects) o.emit(["copy", d, x]);'),
+    ('what is out of JSON is no text where it is looked into', B, '    const d = o.temp();\n    for (const k of ["str", "num", "bool"] as const) o.emit(["prim", d, k]);\n    o.emit(["null", d]);\n    for (const x of [arrays', '    const d = o.temp();\n    o.emit(["null", d]);\n    for (const x of [arrays'),
+    ('what a list in JSON holds is not looked into', B, 'o.emit(["putElem", holder, apart(inLists(sites))]);', 'o.emit(["putElem", holder, v]);'),
+    ('what is read of a body is not looked into', B, 'parsed(o, o.looked("json")).v', 'parsed(o).v'),
+    ('what a test says of a part says nothing of the whole', L, 'if (pt && (!is.maybe || !undefPasses)) this.andAbove(', 'if (pt && (!is.maybe || !undefPasses)) void ('),
+    ('a part under a worked-out name is one by that name', L, 'this.accessors.has(k!) || this.variablesBy.has(k!) || isEntry(k!) ||', 'this.accessors.has(k!) || isEntry(k!) ||'),
+    ('what a map has for a key is a part of it', L, 'this.variablesBy.has(k!) || isEntry(k!) ||', 'this.variablesBy.has(k!) ||'),
+    ('nothing is known behind a call that throws', L, 'if (rest.length && ts.isExpressionStatement(s)) this.refine(this.cameBack(s.expression), [s.expression], rest);', ''),
+    ('nothing is known of a property behind a call that throws', L, 'if (this.flow && this.flowLive) this.flow = this.narrowEnvByFacts(this.flow, this.cameBack(e), [e]);', ''),
+    ('a call that comes back has said yes', L, 'if (truth === undefined) return v && ts.isCallExpression(v) ? this.told(v, truth) : new Map();', 'if (truth === undefined) return v && ts.isCallExpression(v) ? this.told(v, true) : new Map();'),
+    ('a function that throws comes back all the same', L, 'if (ts.isThrowStatement(s)) return undefined;', ''),
+    ('a variable of a function that is asked is what it was at first', L, 'for (const d of s.declarationList.declarations) if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && ts', 'for (const d of s.declarationList.declarations) if (ts'),
+    ('a constant of a function that is asked is not followed', L, 'if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && ts.isIdentifier(d.name) && d.initializer) this.asking!.given.set(d, { e: d.initializer, where: this.asking });', 'void d;'),
+    ('two objects are equal where a property is asked for one', P, 'if (t[0] === "tag") return es.some((e) => maySame(b, this.vals[e]!, truth));', 'if (t[0] === "tag") return es.some((e) => maySame(b, this.vals[e]!, truth) || (b[0] === "obj" && this.vals[e]![0] === "obj"));'),
+    ('a part that a getter gives is asked for once more', L, 'if (b === undefined || out.has(b) || this.accessors.has(k!) || this.variablesBy.has(k!)', 'if (b === undefined || out.has(b) || this.variablesBy.has(k!)'),
     ('an array or an object that is written out may have any method that the library has', L, 'handled = [...kept, ...without, ...runs.map(', 'handled = [...kept, ...runs.map('),
 ]
 

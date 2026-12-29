@@ -361,7 +361,8 @@ inductive May (p : Program) : Fact → Prop where
   | assumeInst {a n d s q b v e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.inst q) b) →
       May p (p.holds a s v) → May p (p.holds a q e) → mayInst p v.sort e.sort b = true → May p (p.holds a d v)
   | assumeTag {a n d s k q b v w e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.tag k q) b) →
-      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → w.mayEq e b = true → May p (p.holds a d v)
+      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → w.mayEq e b = true →
+      (b = true → w.sort.toldApart e.sort = true → w = e) → May p (p.holds a d v)
   /-- code from outside that has the class may have made something of its own an instance of it: a proxy of one is -/
   | assumeInstOut {a n d s q b v e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.inst q) b) →
       May p (p.holds a s v) → May p (p.holds a q e) → v.sort.isOutside = true → May p (.stands .main p.out e) →

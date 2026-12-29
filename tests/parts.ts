@@ -415,6 +415,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what is known of what random functions choose"() { return wrongNarrowed("chosen"); },
   "what is known of random truth values"() { return wrongNarrowed("truths"); },
   "what is known of random things that are taken apart"() { return wrongNarrowed("taken"); },
+  "what is found in random texts of JSON"() { return wrongNarrowed("parsed"); },
   "what is known of random private names"() { return wrongNarrowed("hidden"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },

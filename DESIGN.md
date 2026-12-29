@@ -2347,6 +2347,17 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   accessors (`copied`). That nothing but objects of the program's comes there is taken for granted at first, and asked of the certificate (`Meant.strays`).
 - **`JSON.parse` with a function** stores what that gives where the value stood, and deletes the property where it is undefined. That may be a thing of the program's, which the function
   has put there by its `this`.
+- **What a program looks for in JSON (2026-12-29)** (`src/looks.ts`). `const v: unknown = JSON.parse(s); if (isUser(v)) v.name.length;` was open: one
+  object stood for all that a text can say, and no test tells one thing from itself. The library now makes one object for each way in which one may be:
+  as the function wants it, and for each name that it asks for one where something else stands there or nothing (`ways`, at most 32 for one call; of a
+  part of a part three deep). Together they are all objects that there are, whatever the program asks, so a mistake in what it looks for costs a proof and
+  gives none. The same goes for the elements of lists and for `.json()` of a response, there for all that any call of `json` is asked.
+  `JSON.parse` with a function has one object still.
+  - A function that `asserts x is T` is asked what is so when it comes back, as one that `x is T` is asked what is so when it says yes.
+  - What is known of `x.a.b` says of `x.a` and of `x` that they are ones that have that (`andAbove`): the tag is what stands there. That rule of the kernel
+    takes two things for equal only where they may be the same one (`maySame`), as `===` itself does. Not under a name that a getter answers, which would be
+    asked once more, nor under one that is worked out.
+  - `every` with such a function, a test for one text (`x.type === "ping"`) and functions that ask themselves deeper than three say nothing yet.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.
