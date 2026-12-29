@@ -2077,6 +2077,13 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
 - **What a class of the library's has itself is there from the beginning (2026-12-29).** `Date.now`, `ArrayBuffer.isView` and the like
   are among the `statics` of their class, as the methods of the program's own classes are, so `now: () => number = Date.now` is a
   function. A `delete` takes them away as it does there.
+- **What `console.log`, a template and `JSON.stringify` run (2026-12-29, `stacked`, `coerces`, `show`).** Any of them between a test and a read took away what
+  had been tested as soon as the program named a class of errors (the `stack` of whatever is shown is read, and V8 may make it then), where
+  `console.log` was given something first that is no text written out (what follows a `%o` is shown with what stands on its prototypes), and where an
+  object was made a text. Now a `stack` counts only of what may be an error; what follows is shown so only behind a text; what the library's own
+  prototypes have is not looked through, unless the program has put something there; and an object or array that the program writes out runs
+  something only where it has something under one of the names that are asked for: `toString`, `valueOf`, `Symbol.toPrimitive`, `toJSON`, and an
+  accessor for `Symbol.toStringTag`. In `--library` the last does not hold: a caller may have put it there.
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.

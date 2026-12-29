@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, HAS_INSTANCE, ITERATOR, NUMBERED, RETURNS, THEIRS, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
-import { arrayCoercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
+import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
@@ -3390,7 +3390,7 @@ class Lowering {
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
     return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
-      unmade: this.unmade, proxies: this.proxies, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
+      unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       looksFor: (k) => { this.lookedFor.add(k); }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs, stand) => { this.shown.push({ fn: this.fn, node: n, vs, stand }); },
@@ -8363,10 +8363,29 @@ class Lowering {
           this.emit(["assume", nested, elOwn, ["arr"], true], node);
           this.emit(["elem", els, nested], node);
           this.emit(["assume", bad, elOwn, ["arr"], false], node);
-          g = bad;
+          // (an object that the program writes out does what every object does, but for what it has under one of these names itself)
+          const asked = [...coercers, TO_STRING_TAG];
+          if (this.libraryMode || this.proxies || asked.some((k) => this.everywhere.has(k) || this.accessors.has(k))) { g = bad; return; }
+          const plain = this.temp(node), other = this.temp(node);
+          this.emit(["assume", plain, bad, ["made", "literal"], true], node);
+          this.emit(["assume", other, bad, ["made", "literal"], false], node);
+          for (const k of asked) this.besideAll(() => this.emit(["own", other, plain, k], node));
+          g = other;
         });
         return g!;
       };
+    };
+    /** Those of them whose `stack` may be made when it is asked for: that calls what the program has put into `Error.prepareStackTrace`. (An object or
+     *  an array that the program writes out is no error, and has the stack of one only where something has given it that. And what whoever calls
+     *  the module hands over runs nothing when it is read: so it is promised.) To be written where `f` is. */
+    const stacked = (o: number): number[] => {
+      if (this.relinks) return [o];
+      let s = o;
+      for (const test of [["made", "literal"], ["arr"], ...(this.libraryMode ? [["made", "typed"]] : [])] as Test[]) { const d = this.temp(node); this.emit(["assume", d, s, test, false], node); s = d; }
+      if (this.stackGiven === null) return [s];
+      const those = this.temp(node);
+      this.emit(["assume", those, o, ["same", this.stackGiven], true], node);
+      return [s, those];
     };
     /** Value coercion guard for `setIndex`: only TypedArrays (`made numbers`) coerce stored values when the index is a number. */
     const guardNums = (o: number, val: number): Guard => {
@@ -8454,7 +8473,16 @@ class Lowering {
       case "lib": return is({ names: [INDEX, "length"] });
       case "coerce": return is({ guards: [coerces(i[1])] });
       // (the first line of an error's stack is made when somebody asks for that, by whatever name; reading a property of `null` always throws before any accessor runs)
-      case "get": return ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword ? undefined : i[3] === "stack" ? is({ any: true }) : is(accessor(i[2], i[3], ts.isGetAccessor));
+      case "get": {
+        if (ts.isPropertyAccessExpression(node) && bare(node.expression).kind === K.NullKeyword) return undefined;
+        const its = accessor(i[2], i[3], ts.isGetAccessor);
+        if (i[3] !== "stack") return is(its);
+        let g: number | undefined;
+        return is({ ...its, guards: [() => {
+          if (g === undefined) this.writing(f, () => { g = this.temp(node); for (const q of stacked(i[2])) this.emit(["copy", g, q], node); });
+          return g!;
+        }] });
+      }
       case "getSuper": return this.accessors.has(i[4]) ? is({ any: true }) : undefined;
       case "index": {
         if (numbered) return is({ guards: [guard(i[2], ...(this.everywhere.size ? [] : [[["has", "toString"], true] as [Test, boolean]])), guard(i[3], ...object)] });
@@ -8465,16 +8493,8 @@ class Lowering {
             const k = this.temp(node), eq = this.temp(node);
             this.emit(["const", k, "str", "stack"], node);
             this.emit(["assume", eq, i[3], ["same", k], true], node);
-            const by = (q: number): void => { this.emit(["assume", stackPlace!, eq, ["there", q], true], node); }, given = this.stackGiven;
             stackPlace = this.temp(node);
-            if (this.relinks) by(i[2]); else {
-              // (an object or an array that the program writes out is no error, and has the stack of one only where something has given it that. And
-              //  what whoever calls the module hands over runs nothing when it is read: so it is promised)
-              let s = i[2];
-              for (const test of [["made", "literal"], ["arr"], ...(this.libraryMode ? [["made", "typed"]] : [])] as Test[]) { const d = this.temp(node); this.emit(["assume", d, s, test, false], node); s = d; }
-              by(s);
-              if (given !== null) { const those = this.temp(node); this.emit(["assume", those, i[2], ["same", given], true], node); by(those); }
-            }
+            for (const q of stacked(i[2])) this.emit(["assume", stackPlace, eq, ["there", q], true], node);
           });
           return stackPlace!;
         };
@@ -8615,6 +8635,11 @@ class Lowering {
             calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
+        }
+        // (what every object and every array has not, one that the program writes out has only where that has put it: `toJSON`, which `JSON.stringify` asks for)
+        if (!i[3].startsWith("\ue001") && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe()) {
+          if (!(i[3] in {})) kept.push([["made", "literal"], false]);
+          if (!(i[3] in [])) kept.push([["arr"], false]);
         }
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)

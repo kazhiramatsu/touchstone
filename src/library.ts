@@ -70,6 +70,8 @@ export interface Out {
   readonly unmade: ReadonlySet<string>;
   /** Does it make proxies? */
   readonly proxies: boolean;
+  /** Does it put anything on what every object of a kind inherits from? */
+  readonly common: boolean;
   /** Is it asked what holds where whoever calls the module keeps to its types? */
   readonly called: boolean;
   /** Where stands what says whether something is an instance, if the program puts that somewhere without naming the symbol. */
@@ -347,7 +349,10 @@ export function show(o: Out, vs: number[], hidden = false): void {
     const protos = o.temp();
     o.emit(["assume", protos, all, ["made", "prototype"], true]);
     for (const v of [prototypes(o, copied(o, all, up)), read(o, protos, "constructor")]) o.emit(["copy", all, v]);
-    o.emit(["values", all, up]);
+    // (what the library's own prototypes have it does not show, and there is nothing of the program's where that has put nothing there)
+    const theirs = o.common ? up : o.temp();
+    if (theirs !== up) o.emit(["assume", theirs, up, ["made", "shared"], false]);
+    o.emit(["values", all, theirs]);
   }
   if (o.relinks) o.emit(["copy", all, unnamed(o, up)]);
   for (const k of asked) o.emit(["coerce", read(o, all, k)]);
@@ -861,10 +866,11 @@ const math = Object.fromEntries(
  *  `%d` it becomes a primitive too, and after one with a `%j` a text of JSON. */
 const print: LibraryCall = (o, args, d, [first]) => {
   const rest = args.slice(1), said = (k: string): boolean => first === undefined || (first ?? "").includes(k);
-  show(o, args, rest.length > 0 && said("%o"));
   // (only a text that comes first says how to show the others)
   const text = o.temp(), as = (v: number): number => (first === undefined ? where(o, v, text) : v);
   if (rest.length && first === undefined) o.emit(["assume", text, args[0]!, ["typeof", "string"], true]);
+  show(o, args, rest.length > 0 && first !== undefined && said("%o"));
+  if (rest.length && first === undefined) show(o, rest.map(as), true);
   if (rest.length && said("%j")) serialized(o, as(copied(o, ...rest)));
   if (said("%")) for (const a of rest) o.emit(["coerce", as(a)]);
   o.emit(["undef", d]);
