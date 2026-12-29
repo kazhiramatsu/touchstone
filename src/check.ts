@@ -12,7 +12,8 @@ import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, class
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { hashing } from "./node.ts";
 import { HANDED_ON } from "./proxies.ts";
-import { asksArrays, isOutside, objectMembers, plain, unmadeNames } from "./tables.ts";
+import { lacks, valueOf, type Written } from "./looks.ts";
+import { asksArrays, isOutside, namesElement, objectMembers, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
   // (with the newest declarations of the library: what they do not have is an `any` to the checker, and nobody would be asked
@@ -229,7 +230,7 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, addresses, addressed, hashed }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -281,7 +282,24 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   // (and what it runs of its own may put something on it)
   const runs = (i: Instr): boolean => (i[0] === "call" || (i[0] === "callm" && !objectMembers.has(i[3]))) && !byCallers.has(i) && holds(proof, i[2], (v) => v[0] === "typed" && searched.types.has(v[1]));
   const touches = touched || (searched.types.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
-  return !addressed && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
+  // (an object out of JSON is made with the names of what does not stand under another. What comes there later may be that)
+  const lacked = wanting.size ? p.shapes.map((ks) => ks.flatMap((k) => { const at = wanting.get(k); return at ? [at] : []; })) : [];
+  const spells = (v: AVal, k: string): boolean => (v[0] === "const" ? v[2] === k : v[0] !== "prim" || v[1] === "str" || (v[1] === "num" && namesElement(k)));
+  const mayBe = (v: AVal, w: Written): boolean => { const [kind, text] = valueOf(w); return v[0] === "const" ? v[1] === kind && v[2] === text : v[0] === "prim" ? v[1] === kind : isOutside(v); };
+  const retells = (i: Instr): readonly string[] => {
+    const on = (q: number, says: (k: string, w: Written) => boolean): readonly string[] => (fromJson.has(i) ? [] : proof.at(q).flatMap(({ value: o }) => (o[0] === "obj" ? (lacked[o[2] ?? 0] ?? []).filter(([k, w]) => says(k, w)).map(([k, w]) => lacks(k, w)) : [])));
+    switch (i[0]) {
+      case "set": case "define": case "preset": return on(i[1], (k, w) => k === i[2] && holds(proof, i[3], (v) => mayBe(v, w)));
+      case "setIndex": case "defineIndex": return on(i[1], (k, w) => holds(proof, i[2], (v) => spells(v, k)) && holds(proof, i[3], (v) => mayBe(v, w)));
+      case "getter": return on(i[1], (k) => k === i[2]);
+      case "accessorIndex": return on(i[1], (k) => holds(proof, i[2], (v) => spells(v, k)));
+      // (the others are done with nothing that comes out of JSON today: with lists, with what the library makes to look into something, and with classes)
+      case "relink": case "putElem": case "assign": case "update": return on(i[0] === "update" ? i[2] : i[1], () => true);
+      default: return [];
+    }
+  };
+  const again = new Set([...retold, ...(wanting.size ? p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.flatMap(retells) : [])) : [])]);
+  return !addressed && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };

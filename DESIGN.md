@@ -2417,8 +2417,21 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     value that the module compares what stands under a name with is a kind of its own beside "a text". What is asked where one of them holds is asked of what has that
     one only (`cases`), so that five messages with three names each are five types and not two to the fifteenth. That what stands there is another text than `"add"` no type
     can say; so such a type is without a name that no program has (`toldBy`), and what the test lets through has that name or is none that callers hand over.
-    What is the program's own never lacks it: a copy, or what inherits from such a thing, may have been given the text. For objects out of `JSON.parse`, which are
-    the program's own, a text tells nothing apart therefore; only `true` and `false` do.
+    What is the program's own never lacks it: a copy, or what inherits from such a thing, may have been given the text. Objects out of `JSON.parse` have a sign of
+    their own (next).
+  - Objects out of `JSON.parse` and out of `.json()` of a response are the program's own, and are made with the name of what does *not* stand there (`lacks`: "has
+    something else than the text `"add"` under `type`"). The kernel knows it as any other name that a thing has had from the beginning; that nothing in the program
+    is made with it and has the text all the same, and that nobody puts the text there later, is the lowering's to see to. So after the certificate has been found,
+    `mistaken` looks at whatever the program stores, defines or puts in place of a prototype on such an object: where that may be the text (or a value of
+    which nobody knows, or under a name of which nobody knows), all is lowered again and the sign counts for nothing (`Meant.retold`, one by one: that the program
+    gives some of them `kind = "seen"` leaves `type === "add"` alone).
+  - Where it counts for nothing, it still does for what has only just come out of JSON: `const m = JSON.parse(s); if (isAdd(m)) …`. Nobody else has got that
+    object, so it is as it was made if nothing is stored under the names between there and the test, which is what is asked of any test and the read behind it
+    (`again`). It goes with a variable that is not assigned to, a pattern without defaults, elements, `for`-`of`, `filter`, `?? {}`, and with the parameter of a
+    function that is only ever called by its name, with nothing but a fresh `JSON.parse(…)` there (`declaredFrom`, `givenFresh`). A response counts as long as it
+    comes from `fetch` in the same function, is only read or called, and no name `json` is ever stored under. `ofTagged` in `tests/narrowed.ts` holds all
+    this to random functions.
+  - What an object keeps under names that nobody looks for is one object still that says nothing: so what callers read out of an answer and hand back as `unknown` is not told apart.
   - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the
     names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`). Of an array of the callers' its type tells of no
     such name: where the program says nothing of what stands there, it may be any of them as well.

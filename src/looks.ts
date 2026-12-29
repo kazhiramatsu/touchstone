@@ -15,6 +15,9 @@ const kindOf = (k: Written): Kind => (k.startsWith("=str") ? "string" : k.starts
 export const valueOf = (k: Written): [kind: "str" | "num" | "bool", value: string] => { const at = k.indexOf(":"); return [k.slice(1, at) as "str", k.slice(at + 1)]; };
 /** The name that something does not have where what stands under k is not that. (No program has such a name.) */
 export const toldBy = (k: string, w: Written): string => `\ue002${k}${w}`;
+/** The name with which an object out of JSON is made where what stands under k is not that. (A copy has not got it, and nothing takes it away. With a `#` it would be
+ *  the name of a private member.) */
+export const lacks = (k: string, w: Written): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
 const ALL: readonly Kind[] = ["absent", "null", "string", "number", "boolean", "array", "object", "other"];
 /** What stands under a name in what somebody hands over may be more than a text of JSON can say. (`undefined`: it is there, and undefined.) */
 export const OF_ANY: readonly Kind[] = [...ALL, "undefined", "function", "bigint", "symbol"];
@@ -211,7 +214,11 @@ export class Looks {
   written(k: string, value: string | number | boolean): Written | undefined {
     if (!this.told) {
       const all = this.told = new Set<string>(), visit = (n: ts.Node): void => {
-        const at = (a: ts.Expression, b: ts.Expression): void => { const w = writtenOut(inner(b)), x = w ? inner(a) : undefined, k = x && (ts.isPropertyAccessExpression(x) ? x.name.text : ts.isElementAccessExpression(x) && ts.isStringLiteralLike(x.argumentExpression) ? x.argumentExpression.text : undefined); if (k !== undefined) all.add(toldBy(k, w!)); };
+        const at = (a: ts.Expression, b: ts.Expression): void => {
+          const w = writtenOut(inner(b)), x = w ? inner(a) : undefined, k = x && (ts.isPropertyAccessExpression(x) ? x.name.text : ts.isElementAccessExpression(x) && ts.isStringLiteralLike(x.argumentExpression) ? x.argumentExpression.text : undefined);
+          // (a variable may be a parameter for what stands under any name)
+          if (k !== undefined) all.add(toldBy(k, w!)); else if (x && ts.isIdentifier(x)) all.add(w!);
+        };
         if (ts.isBinaryExpression(n) && strict(n.operatorToken.kind)) { at(n.left, n.right); at(n.right, n.left); }
         if (ts.isSwitchStatement(n)) for (const c of n.caseBlock.clauses) if (ts.isCaseClause(c)) at(n.expression, c.expression);
         ts.forEachChild(n, visit);
@@ -219,9 +226,26 @@ export class Looks {
       visit(this.file);
     }
     const w: Written = `=${typeof value === "string" ? "str" : typeof value === "number" ? "num" : "bool"}:${value}`;
-    return this.told.has(toldBy(k, w)) ? w : undefined;
+    return this.told.has(toldBy(k, w)) || this.told.has(w) ? w : undefined;
   }
   private told: Set<string> | undefined;
+  /** Where the name stands, but for where it is known to be that of something else. */
+  usesOf(name: ts.Identifier): readonly ts.Identifier[] {
+    if (!this.uses) {
+      const uses = this.uses = new Map<string, ts.Identifier[]>(), visit = (n: ts.Node): void => { if (ts.isIdentifier(n)) { const all = uses.get(n.text); if (all) all.push(n); else uses.set(n.text, [n]); } ts.forEachChild(n, visit); };
+      visit(this.file);
+    }
+    const all = this.uses.get(name.text)!;
+    return all.filter((n) => {
+      const at = ts.isShorthandPropertyAssignment(n.parent) ? this.checker.getShorthandAssignmentValueSymbol(n.parent) : ts.isExportSpecifier(n.parent) ? this.checker.getExportSpecifierLocalTargetSymbol(n.parent) : this.checker.getSymbolAtLocation(n);
+      const s = at && at.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(at) : at;
+      // (`x.f` is a variable's only where x is a namespace, or the global object of a script)
+      return s?.declarations?.length ? s.declarations.includes(name.parent as ts.Declaration) : !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && ts.isExternalModule(this.file));
+    });
+  }
+  private uses: Map<string, ts.Identifier[]> | undefined;
+  /** Does it read JSON anywhere? */
+  get reads(): boolean { return this.callsOf("parse").length + this.callsOf("json").length > 0; }
   /** In what all calls of methods by that name give. */
   ofAll(name: string): Looked[] { return this.callsOf(name).filter((c) => ts.isPropertyAccessExpression(c.expression)).map((c) => this.of(c)); }
 
@@ -263,7 +287,10 @@ export class Looks {
       // (`"k" in x`: it is not absent)
       if (o === K.InKeyword && up.right === e && ts.isStringLiteralLike(key)) note(part(l, key.text), "absent", ts.isPrefixUnaryExpression(outer(up).parent) ? EQUAL : UNEQUAL);
       if (o === K.EqualsToken && up.right === e && ts.isIdentifier(up.left)) this.given(this.checker.getSymbolAtLocation(up.left)?.valueDeclaration, l);
-    } else if (ts.isSwitchStatement(up) && up.expression === e) {
+      // (`JSON.parse(s) ?? {}` is that as well)
+      if (o === K.QuestionQuestionToken || o === K.BarBarToken || (o === K.AmpersandAmpersandToken && up.right === e)) this.see(up, l);
+    } else if (ts.isConditionalExpression(up) && up.condition !== e) this.see(up, l);
+    else if (ts.isSwitchStatement(up) && up.expression === e) {
       for (const { expression: x } of up.caseBlock.clauses.filter(ts.isCaseClause)) { const w = writtenOut(inner(x)); if (w) note(l, w, EQUAL); }
     } else if ((ts.isPropertyAccessExpression(up) || ts.isElementAccessExpression(up)) && up.expression === e) {
       const k = ts.isPropertyAccessExpression(up) ? up.name.text : ts.isStringLiteralLike(up.argumentExpression) ? up.argumentExpression.text : undefined, by = up.parent;
@@ -298,6 +325,7 @@ export class Looks {
     l.also.add(this.known(d, (l) => {
       const { name } = d;
       if (ts.isObjectBindingPattern(name)) for (const x of name.elements) { const k = x.propertyName ?? x.name; if (!x.dotDotDotToken && (ts.isIdentifier(k) || ts.isStringLiteralLike(k))) this.given(x, part(l, k.text)); }
+      if (ts.isArrayBindingPattern(name)) for (const x of name.elements) if (ts.isBindingElement(x) && !x.dotDotDotToken) this.given(x, l.each ??= nothing());
       const s = ts.isIdentifier(name) ? this.checker.getSymbolAtLocation(name) : undefined;
       if (!s) return;
       let home: ts.Node = d;
