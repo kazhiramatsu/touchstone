@@ -1,4 +1,4 @@
-// open: 6:88, 6:138, 10:33, 11:28, 15:65, 17:64, 18:69
+// open: 6:88, 6:138, 10:33, 11:28, 15:65, 17:64, 18:69, 19:115
 // as a library
 // What a caller hands over may be a thing that the module itself has given: behind a test or a cast it has what its own class has, or what stands
 // in the literal, and its own methods run.
@@ -16,4 +16,4 @@ const kept = { name: "k", more: 1, run(n: number): void { const m: string = n as
 export function give(): Named { return kept; }
 export function back(x: Named): void { if (x === kept) { const k: string = x.more as any; void k; x.run(3); } }
 export function mine(f: () => void): void { if (f === mine) { const m: string = 1 as any; void m; } }
-export class Own { #k = 1; same(o: Own): number { const u: number = o.#k; return u; } }
+export class Own { #k = 1; same(o: Own): number { const u: number = o.#k; return u; } other(o: Own): void { const u: string = o.#k as any; void u; } }
