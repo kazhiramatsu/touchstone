@@ -2369,6 +2369,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   now written out once nothing is asked of the types any more: it is that of an object, or of one of the primitives that have every name it requires and that TypeScript takes for it.
   The parts of an intersection stay as they were and it is written out as a whole, since a text may be of one part and not of the other. Under a class of the program's callers hand
   over what the class has made, and `x.valueOf()` of a number still gives a text or a number once it is added to something.
+- **`get` of a table in a program that uses the net (2026-12-29, `ofAnother` in `src/lower.ts`).** With one `fetch` in it, tsc-ts had 7,587 open goals in place of 32. `Headers`
+  and `URLSearchParams` have a `get` whose steps are written out, and what a call of `get` changes was asked of these too, each behind the question whether the thing is one. So
+  what the program's own `Table.get` does stood behind such a question as well, was taken for more than it is, and ended `i < members.length`. Where the type of the receiver is a
+  class of the program's, a `Map` or a `Set`, only what these do is asked now. A `Headers` that a cast hides behind such a type is something of which nothing is known.
 - **What a module looks for in what callers hand over (2026-12-29).** With `--library`, `export function nameOf(x: unknown) { return isUser(x) ? x.name : ""; }`
   was open for the same reason. A parameter of type `unknown` or `any` is given the types that together are everything (`partsOfAny` in `src/lower.ts`): the
   primitives, and for objects and for functions one type for each way in which one may be, by the names that the module looks for in it. The program's own

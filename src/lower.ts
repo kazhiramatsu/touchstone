@@ -9007,7 +9007,8 @@ class Lowering {
         // (what these do by their own methods is written out. Who listens to a signal is called by what stops it. And where nobody knows which methods of the
         //  program's these are, a class below may have one)
         const ofProgram = this.methodDispatchFor(i[3], node, kept.length > 0);
-        const its = !plainly ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), ...WRITTEN_OUT].flatMap((k) => {
+        // (where the type tells of another class nobody asks what these do: were it one of them all the same, it would be something of which nothing is known)
+        const its = !plainly || this.ofAnother(node) ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), ...WRITTEN_OUT].flatMap((k) => {
           const cls = this.strangers && k === "Promise" ? undefined : id(k);
           return cls === undefined || ofProgram === undefined && this.classes.some((x, c) => !x.library && x.members.some(([m]) => m === i[3]) && this.isUnder(c, cls)) ? [] : this.classes[cls]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls, fn: m[2] }] : []));
         });
@@ -9445,6 +9446,14 @@ class Lowering {
       ...accClasses.filter((a) => good.some((g) => this.isBelow(a, g.cls))),
     ])];
     return { good, badSubs };
+  }
+  /** Is the method called for something that has the type of a class of the program's, or of a collection? */
+  private ofAnother(node: ts.Node): boolean {
+    const callee = ts.isCallExpression(node) ? bare(calleeOf(node)) : undefined, t = callee && ts.isPropertyAccessExpression(callee) ? this.typeOf(callee.expression) : undefined;
+    return t !== undefined && (t.isUnion() ? t.types : [t]).every((u) => {
+      const s = u.getSymbol();
+      return s ? this.classIds.has(key(s)) || this.isDefaultLibOnly(s) && /^(Readonly|Weak)?(Map|Set)$/.test(s.name) : (u.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0;
+    });
   }
   /** What the accessors do that the instruction may call: the names under which they store something, and a guard for the
    *  instances of those that may do anything. (One for all of them: there may be many, and many that read the name.) */

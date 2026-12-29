@@ -3720,6 +3720,11 @@ MUTANTS = [
     ('a text may be one part of an intersection alone', L, 'if (found.length) for (const [id, t] of this.types.entries()) if (t[0] === "inter") this.types[id] = ["inter", t[1].map((u) => bare.get(u) ?? u)];', ''),
     ('what is gone through is no text where callers hand it over', L, 'for (const u of [l.whole ? l.all : undefined, l.handed])', 'for (const u of [l.handed])'),
     ('callers put something into a text', L, 'this.emit(["assume", q, all, ["made", "typed"], true], this.file);', 'this.emit(["copy", q, all], this.file);'),
+    ('the `get` of a table may be that of headers', L, 'const its = !plainly || this.ofAnother(node) ? []', 'const its = !plainly ? []'),
+    ('what may be missing may be headers', L, ' : (u.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0;\n    });', ' : false;\n    });'),
+    ('a Map may be headers', L, ' || this.isDefaultLibOnly(s) && /^(Readonly|Weak)?(Map|Set)$/.test(s.name)', ''),
+    ('a class of the program may be headers', L, 'return s ? this.classIds.has(key(s)) || this.isDefaultLibOnly(s)', 'return s ? this.isDefaultLibOnly(s)'),
+    ('no type tells of an address', L, 'const its = !plainly || this.ofAnother(node) ? []', 'const its = true ? []'),
 ]
 
 
