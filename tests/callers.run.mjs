@@ -127,6 +127,8 @@ function tells(g, xs) {
   quiet++;
   try { g.params.forEach((t, i) => { const w = i >= g.least && xs[i] === undefined || amid.has(g.at[i]) ? undefined : amiss(xs[i], t); if (w) amid.set(g.at[i], w); }); } catch { } finally { quiet--; }
 }
+/** What it is called on where it says what its `this` is. (One that says nothing of it is called on nothing, or on what it is a method of.) */
+const self = (g, depth) => (g.self === undefined ? undefined : value(g.self, depth + 1));
 const given = (g, depth = 0) => [...g.params.slice(0, g.least + below(g.params.length - g.least + 1)).map((u) => value(u, depth + 1)), ...(g.rest !== undefined ? value(g.rest, depth + 1) : [])];
 const attempt = (f) => { try { return f(); } catch { return undefined; } };
 /** They do with it what its type lets them. */
@@ -135,12 +137,12 @@ function use(v, t, depth = 0) {
   if (depth > 6 || v === undefined || v === null) return;
   if (!Array.isArray(s)) {
     if (s.makes.length && typeof v === "function") { const g = pick(s.makes), o = attempt(() => new v(...given(g))); if (o !== undefined) use(o, g.ret, depth + 1); }
-    if (s.sigs.length && typeof v === "function") { const g = pick(s.sigs), r = attempt(() => v(...given(g))); use(r, g.ret, depth + 1); }
+    if (s.sigs.length && typeof v === "function") { const g = pick(s.sigs), r = attempt(() => v.apply(self(g, depth), given(g))); use(r, g.ret, depth + 1); }
     for (const [k, , u, method, writable] of s.props) {
       if (chance(0.3)) continue;
       if (writable && !method && chance(0.2)) attempt(() => { v[k] = value(u); });
       const w = attempt(() => v[k]), of = types[u];
-      if (typeof w === "function" && !Array.isArray(of) && of.sigs.length) { const g = pick(of.sigs), r = attempt(() => v[k](...given(g))); use(r, g.ret, depth + 1); } else use(w, u, depth + 1);
+      if (typeof w === "function" && !Array.isArray(of) && of.sigs.length) { const g = pick(of.sigs), r = attempt(() => (g.self !== undefined && chance(0.5) ? w.apply(self(g, depth), given(g)) : v[k](...given(g)))); use(r, g.ret, depth + 1); } else use(w, u, depth + 1);
     }
     return;
   }

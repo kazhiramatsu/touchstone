@@ -4006,6 +4006,9 @@ MUTANTS = [
     ('what asks for a tag has never put it there itself', L, 'if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;', 'if (!this.between(e.node, refined, at)) continue;'),
     ('what filter makes is put into the list that it asks', L, 'if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;', 'if (!(itself && e.node === at) && !this.between(e.node, refined, at)) continue;'),
     ('what a function calls that asks for a tag puts nothing there', L, '!(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))', '!(e.names.every((k) => k === INDEX))'),
+    ('a `this` that may be anything is nothing to callers', L, 'const said = thisOf(sig) !== undefined, selfArg', 'const said = thisTy !== 0, selfArg'),
+    ('callers call a method on nothing but what has it', L, 'const free = sigs.filter(thisOf), code = d();', 'const free = sigs.filter((sig) => !sig && thisOf(sig)), code = d();'),
+    ('callers call each method on anything', L, 'const free = sigs.filter(thisOf), code = d();', 'const free = sigs, code = d();'),
 ]
 
 

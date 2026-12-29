@@ -19,7 +19,7 @@ import { NUMBERS } from "../src/library.ts";
 
 /** A type as the run knows it, by its number in the table. (`own`: it has members that only its class can give it. `any`: the function is one
  *  for any T, and nobody who does not know what it does can write another.) */
-type Sig = { params: number[]; rest?: number; least: number; ret: number; any: boolean; at: string[] };
+type Sig = { self?: number; params: number[]; rest?: number; least: number; ret: number; any: boolean; at: string[] };
 type Said = ["any"] | ["never"] | ["prim", string] | ["lit", string | number | boolean] | ["big", string] | ["union", number[]] | ["inter", number[]] | ["arr", number] | ["tuple", number[], number | null, number] | ["lib", string, number[]]
   | { props: [name: string, optional: boolean, of: number, method: boolean, writable: boolean][]; index: number | null; sigs: Sig[]; makes: Sig[]; cls: string | null; own: boolean };
 
@@ -45,7 +45,8 @@ class Table {
   private signature(s: ts.Signature): Sig {
     const ps = s.getParameters(), type = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.source), last = ps.at(-1), d = last?.valueDeclaration, rest = d && ts.isParameter(d) && d.dotDotDotToken ? last : undefined;
     const least = ps.findIndex((p) => { const d = p.valueDeclaration; return d && ts.isParameter(d) && (d.questionToken || d.initializer || d.dotDotDotToken); });
-    return { params: ps.filter((p) => p !== rest).map((p) => this.of(type(p))), ...(rest && { rest: this.of(type(rest)) }), least: least < 0 ? ps.length : least, ret: this.of(s.getReturnType()), any: (s.getTypeParameters()?.length ?? 0) > 0,
+    const self = (s as unknown as { thisParameter?: ts.Symbol }).thisParameter;
+    return { ...(self && { self: this.of(type(self)) }), params: ps.filter((p) => p !== rest).map((p) => this.of(type(p))), ...(rest && { rest: this.of(type(rest)) }), least: least < 0 ? ps.length : least, ret: this.of(s.getReturnType()), any: (s.getTypeParameters()?.length ?? 0) > 0,
       at: ps.filter((p) => p !== rest).map((p) => `${p.valueDeclaration ? position(p.valueDeclaration) : ""} ${p.name}`) };
   }
   private said(t: ts.Type): Said {

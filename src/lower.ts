@@ -1538,8 +1538,9 @@ class Lowering {
     const makeSigArgs = (sig: ts.Signature, node: ts.Node): { selfArg: number; args: number[]; more: number | undefined } => {
       const [, onIt, taken, others] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
       const thisTy = this.contract(onIt), params = taken.map((u) => this.contract(u)), rest = others === null ? null : this.contract(others);
-      const selfArg = thisTy === 0 ? this.undef(node) : this.temp(node);
-      if (thisTy !== 0) this.emit(["typed", selfArg, thisTy], node);
+      // (`this: any` is anything, and what is not said is nothing)
+      const said = thisOf(sig) !== undefined, selfArg = said ? this.temp(node) : this.undef(node);
+      if (said) this.emit(["typed", selfArg, thisTy], node);
       const its = sig.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, node));
       const args = params.map((pt, i) => {
         const a = this.temp(node);
@@ -1899,7 +1900,15 @@ class Lowering {
         const put = d();
         this.emit(["own", put, has, k], node);
         for (const sig of sigs) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
-        if (p.flags & ts.SymbolFlags.Method) { hand(put, pt, node); for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]); continue; }
+        if (p.flags & ts.SymbolFlags.Method) {
+          hand(put, pt, node);
+          for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
+          // (one that says what its `this` is may be taken out, and called on whatever is of that type)
+          const free = sigs.filter(thisOf), code = d();
+          if (free.length) this.emit(["get", code, ours, k], node);
+          for (const sig of free) called(sig, node, (r, args, more, self) => ["call", r, notTheirs(code), self, args, ...with_(more)]);
+          continue;
+        }
         const setter = p.declarations?.find(ts.isSetAccessorDeclaration);
         if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) {
           taken(pt, (v, o) => this.emit(["get", v, o, k], node), k);

@@ -1750,6 +1750,9 @@ Strangers store in the elements of a tuple as well, behind its named ones too, a
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
 elements that its type names. (`pair.reverse()`, which TypeScript lets through, breaks that promise.)
+What says of its `this` what it is they call on anything of that type, and a method that says so on what it is a method of as well: `f(this: any)` may have
+anything there. Until 2026-12-30 that was taken for a function that says nothing of its `this`, which is called on undefined: what stood behind `this.a` was wrongly
+said never to run. `m(this: { a: string })` was only called on its own object.
 **Properties that the module deletes** (2026-12-29). `delete (x as any).a`, `delete x[k]` and `Reflect.deleteProperty(x, "a")` on something that a
 stranger has handed over were forgotten until then: `x.a` was wrongly "proved" to be what the type of `x` says, through a copy and a
 pattern too, and the stranger was not told that it is missing from then on. Whatever a type tells of can be `deleted` now (`readTypedLost`
