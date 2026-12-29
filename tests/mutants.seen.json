@@ -2615,7 +2615,7 @@
  "what `concat` makes has no hole of what is added": "rules/a_hole_stays_a_hole.ts",
  "what `concat` spreads has something under every number": "rules/holes_that_concat_makes.ts",
  "what `declare global` declares is the program's": "refused/declared_global.ts",
- "what `delete o[k]` deletes has no name": "rules/what_prototypes_lose.ts",
+ "what `delete o[k]` deletes has no name": "rules/deleted_by_a_written_number.ts",
  "what `delete o[k]` deletes is only what its types tell of": "rules/names_of_what_is_copied.ts",
  "what `encodeInto` gives gets its names afterwards": "rules/made_with_their_names.ts",
  "what `for await` gets of an iterator is not waited for": "rules/async_generators.ts",
