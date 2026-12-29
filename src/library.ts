@@ -5,7 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
-import { DEEP, inLists, under, ways, type Looked } from "./looks.ts";
+import { DEEP, inLists, under, valueOf, ways, type Looked, type Written } from "./looks.ts";
 import { namesElement, sharedNames, unmadeNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
@@ -1027,6 +1027,7 @@ function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays
         case "object": o.emit(["copy", x, standing(k)[0]!]); break;
         case "other": { const xs = standing(k); for (const q of xs.length > 1 ? xs.slice(1) : xs) o.emit(["copy", x, q]); break; }
         case "absent": break;
+        default: o.emit(["const", x, ...valueOf(kind as Written)]);
       }
       if (kinds.size > 1 || !kinds.has("absent")) o.emit(["define", d, k, x]);
     }

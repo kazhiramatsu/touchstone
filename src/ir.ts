@@ -387,7 +387,7 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     case "tuple": return `[${[...t[1].map((e) => formatTy(p, e, names, copies, new Set(seen))), ...(t[2] !== null ? [`...${formatTy(p, t[2], names, copies, new Set(seen))}[]`] : [])].join(", ")}]`;
     case "obj": {
       // (what stands for something of which nothing is said has a sign of that among its names: `partsOfAny` in src/lower.ts)
-      const signed = t[1].some(([k]) => k === WHATEVER || k === NO_LIST), ps = t[1].filter(([k]) => !signed || ![WHATEVER, NO_LIST, "call"].includes(k)).map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
+      const signed = t[1].some(([k]) => k === WHATEVER || k === NO_LIST), ps = t[1].filter(([k]) => !signed || !([WHATEVER, NO_LIST, "call"].includes(k) || k.startsWith("\ue002"))).map(([k, opt, pt]) => `${k}${opt ? "?" : ""}: ${formatTy(p, pt, names, copies, new Set(seen))}`);
       if (t[2] !== null) ps.push(`[key: string]: ${formatTy(p, t[2], names, copies, new Set(seen))}`);
       return ps.length ? `{ ${ps.join("; ")} }` : "{}";
     }

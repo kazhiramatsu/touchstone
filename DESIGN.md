@@ -2408,6 +2408,14 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     anything", beside whatever the module has made itself. In place of the `outside` stand the types, and the rest stays. What stands in a variable or a parameter is told apart by
     what is asked of that, and so is what a call gives (`x = f()`); under a name (`names`) and for elements read by an index or by a method (`elements`, `xs.filter(isUser)`) by what is
     looked for wherever the module reads one, for there is one type for all that is read under it (`everywhere` in `src/looks.ts`). What looks into its own parts (`depth(x.next)`) is followed as deep as `DEEP`.
+  - What is written out tells things apart as well (`x.type === "add"`, `switch (x.kind)`, `x.ok !== true`; `Written` in `src/looks.ts`): each text, number or truth
+    value that the module compares what stands under a name with is a kind of its own beside "a text". What is asked where one of them holds is asked of what has that
+    one only (`cases`), so that five messages with three names each are five types and not two to the fifteenth. That what stands there is another text than `"add"` no type
+    can say; so such a type is without a name that no program has (`toldBy`), and what the test lets through has that name or is none that callers hand over.
+    What is the program's own never lacks it: a copy, or what inherits from such a thing, may have been given the text. For objects out of `JSON.parse`, which are
+    the program's own, a text tells nothing apart therefore; only `true` and `false` do.
+  - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the
+    names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`).
   - What the library keeps for itself in a thing of the callers' (a name that no program has) puts nothing on it: else each `await` of a caller's promise would.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one

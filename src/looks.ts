@@ -4,26 +4,38 @@ import ts from "typescript";
 
 const K = ts.SyntaxKind;
 
-/** What may stand under a name. (`other`: an object in which something that is looked for is not as it is wanted, `parts`.) */
-export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other" | "undefined" | "function" | "bigint" | "symbol";
+/** A text, a number or a truth value that is written out in the program and compared with what stands somewhere. */
+export type Written = `=${"str" | "num" | "bool"}:${string}`;
+/** What may stand under a name. (`other`: an object in which something that is looked for is not as it is wanted, `parts`. A `string` is one of those that are written out nowhere here,
+ *  where some are.) */
+export type Kind = "absent" | "null" | "string" | "number" | "boolean" | "array" | "object" | "other" | "undefined" | "function" | "bigint" | "symbol" | Written;
+const isWritten = (k: Kind): k is Written => k.startsWith("=");
+const kindOf = (k: Written): Kind => (k.startsWith("=str") ? "string" : k.startsWith("=num") ? "number" : "boolean");
+/** `type: "add"` as the program has it: of which kind it is, and which one. */
+export const valueOf = (k: Written): [kind: "str" | "num" | "bool", value: string] => { const at = k.indexOf(":"); return [k.slice(1, at) as "str", k.slice(at + 1)]; };
+/** The name that something does not have where what stands under k is not that. (No program has such a name.) */
+export const toldBy = (k: string, w: Written): string => `\ue002${k}${w}`;
 const ALL: readonly Kind[] = ["absent", "null", "string", "number", "boolean", "array", "object", "other"];
 /** What stands under a name in what somebody hands over may be more than a text of JSON can say. (`undefined`: it is there, and undefined.) */
 export const OF_ANY: readonly Kind[] = [...ALL, "undefined", "function", "bigint", "symbol"];
 const NOTHING: ReadonlySet<Kind> = new Set(["null", "absent", "undefined"]);
 /** What one variable is asked, or what stands there: for which kinds, by an `===` (1) or by its opposite (2), and what is asked of its parts, and
- *  of its elements. `also`: what others ask who are given it, each by itself. */
-export interface Looked { readonly kinds: Map<Kind, number>; readonly parts: Map<string, Looked>; each?: Looked; readonly also: Set<Looked> }
-const nothing = (): Looked => ({ kinds: new Map(), parts: new Map(), also: new Set() });
+ *  of its elements. `also`: what others ask who are given it, each by itself. `cases`: what is asked of it only where that stands under the name,
+ *  `x.type === "add" && typeof x.n === "number"`. */
+export interface Looked { readonly kinds: Map<Kind, number>; readonly parts: Map<string, Looked>; each?: Looked; readonly also: Set<Looked>; readonly cases: Map<string, Map<Written, Looked>> }
+const nothing = (): Looked => ({ kinds: new Map(), parts: new Map(), also: new Set(), cases: new Map() });
 const EQUAL = 1, UNEQUAL = 2;
 const note = (l: Looked, k: Kind, how: number): void => { l.kinds.set(k, (l.kinds.get(k) ?? 0) | how); };
 const part = (l: Looked, k: string): Looked => { let p = l.parts.get(k); if (!p) l.parts.set(k, p = nothing()); return p; };
-/** It, and all that are given it. */
-function everyone(ls: readonly Looked[]): Looked[] { const all = new Set(ls); for (const l of all) for (const x of l.also) all.add(x); return [...all]; }
+const inCase = (l: Looked, k: string, w: Written): Looked => { let by = l.cases.get(k); if (!by) l.cases.set(k, by = new Map()); let c = by.get(w); if (!c) by.set(w, c = nothing()); return c; };
+const casesOf = (l: Looked): Looked[] => [...l.cases.values()].flatMap((by) => [...by.values()]);
+/** It, and all that are given it. (`cases`: and what is asked in one of them.) */
+function everyone(ls: readonly Looked[], cases = false): Looked[] { const all = new Set(ls); for (const l of all) for (const x of [...l.also, ...(cases ? casesOf(l) : [])]) all.add(x); return [...all]; }
 
 /** What stands under a name where it is as the program wants it, if that is asked for anything. A test for null or undefined counts as one that lets
  *  it pass where it goes the same way as the one for the kind: `x === null || typeof x === "string"`, `x !== null && typeof x !== "string"`. */
 function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
-  const all = everyone([p]), kinds = new Map<Kind, number>();
+  const all = everyone([p], true), kinds = new Map<Kind, number>();
   for (const l of all) for (const [k, how] of l.kinds) kinds.set(k, (kinds.get(k) ?? 0) | how);
   const parts = deep < DEEP && all.some((l) => [...l.parts.values()].some((x) => fits(x, of, deep + 1)));
   if (!kinds.size && !parts) return undefined;
@@ -43,19 +55,38 @@ export const DEEP = 3;
  *  under which something is not. (Of a few names it is said together which are and which are not: a test may want one or another. Where all that comes to more than MOST, the last
  *  who look are left out.) */
 export function ways(sites: readonly Looked[], deep = 0, of = ALL): Way[] {
-  let all: Way[] = [new Map()];
-  const told = new Set<string>();
-  for (const { parts } of everyone(sites)) {
-    const wanted = [...parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = new Set([...fits(p, of, deep + 1) ?? []].filter((x) => of.includes(x))); return s.size ? [[k, s]] : []; }), text = JSON.stringify(wanted.map(([k, s]) => [k, [...s].sort()]).sort());
-    if (!wanted.length || told.has(text)) continue;
-    told.add(text);
-    const apart = wanted.map(([k, s]): Way[] => [new Map([[k, s]]), new Map([[k, new Set(of.filter((x) => !s.has(x)))]])]);
-    for (const more of [...(wanted.length <= FEW ? [apart.reduce(crossed)] : []), [new Map(wanted), ...apart.map(([, not]) => not!)]]) {
-      const next = crossed(all, more);
-      if (next.length <= MOST) { all = next; break; }
+  // (what is written out for a name counts for all who look there)
+  const out = new Map<string, Written[]>();
+  for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, writtenThere(sites, k));
+  const there = (k: string): Kind[] => { const ws = out.get(k)!, both = ws.some((w) => kindOf(w) === "boolean"); return [...of.filter((x) => x !== "boolean" || !both), ...ws]; };
+  const whole = (k: string, s: ReadonlySet<Kind>): Set<Kind> => new Set(there(k).filter((x) => s.has(x) || (isWritten(x) && s.has(kindOf(x)))));
+  // (in a case it is said already what stands under the name that makes it)
+  const told = (sites: readonly Looked[], said: readonly string[] = []): Way[] => {
+    let all: Way[] = [new Map()];
+    const before = new Set<string>();
+    for (const l of everyone(sites)) {
+      const wanted = [...l.parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = whole(k, fits(p, of, deep + 1) ?? new Set()); return s.size && !said.includes(k) ? [[k, s]] : []; }), text = JSON.stringify([wanted.map(([k, s]) => [k, [...s].sort()]).sort(), l.cases.size ? before.size : 0]);
+      if (!wanted.length || before.has(text)) continue;
+      before.add(text);
+      const not = wanted.map(([k, s]): Way => new Map([[k, new Set(there(k).filter((x) => !s.has(x)))]]));
+      const apart = wanted.map(([k, s], n): Way[] => {
+        const ws = [...s].filter(isWritten), rest = [...s].filter((x) => !isWritten(x));
+        return [...ws.flatMap((w) => { const c = l.cases.get(k)?.get(w), is: Way[] = [new Map([[k, new Set([w])]])]; return c ? crossed(is, told([c], [...said, k])) : is; }), ...(rest.length ? [new Map([[k, new Set(rest)]])] : []), not[n]!];
+      });
+      for (const more of [...(wanted.length <= FEW ? [apart.reduce(crossed)] : []), [new Map(wanted), ...not]]) {
+        const next = crossed(all, more);
+        if (next.length <= MOST) { all = next; break; }
+      }
     }
-  }
-  return all;
+    return all;
+  };
+  return told(sites);
+}
+/** What is written out in the program for what stands under the name. */
+export function writtenThere(sites: readonly Looked[], k: string): Written[] {
+  const all = new Set(everyone(under(sites, k), true).flatMap(({ kinds }) => [...kinds.keys()].filter(isWritten)));
+  if ([...all].some((w) => kindOf(w) === "boolean")) for (const x of ["=bool:true", "=bool:false"] as const) all.add(x);
+  return [...all];
 }
 /** As one of the first says and as one of the others, where that can be. */
 function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
@@ -63,11 +94,11 @@ function crossed(all: readonly Way[], more: readonly Way[]): Way[] {
     .filter((w) => [...w.values()].every((s) => s.size));
 }
 /** What is looked for in what stands under the name, by whom ever. */
-export function under(sites: readonly Looked[], k: string): Looked[] { return everyone(sites).flatMap(({ parts }) => parts.get(k) ?? []); }
+export function under(sites: readonly Looked[], k: string): Looked[] { return everyone(sites, true).flatMap(({ parts }) => parts.get(k) ?? []); }
 /** What is looked for in the elements of any of the lists that are in there. */
 export function inLists(sites: readonly Looked[]): Looked[] {
   const all = new Set(sites), out: Looked[] = [];
-  for (const l of all) { for (const x of [...l.also, ...l.parts.values(), ...(l.each ? [l.each] : [])]) all.add(x); if (l.each) out.push(l.each); }
+  for (const l of all) { for (const x of [...l.also, ...casesOf(l), ...l.parts.values(), ...(l.each ? [l.each] : [])]) all.add(x); if (l.each) out.push(l.each); }
   return out;
 }
 
@@ -82,6 +113,63 @@ function comparedWith(e: ts.Expression): { other: ts.Expression; how: number } |
   e = outer(e);
   const up = e.parent, how = ts.isBinaryExpression(up) ? strict(up.operatorToken.kind) : undefined;
   return how === undefined ? undefined : { other: inner((up as ts.BinaryExpression).left === e ? (up as ts.BinaryExpression).right : (up as ts.BinaryExpression).left), how };
+}
+/** The text, the number or the truth value that is written out there. */
+function writtenOut(e: ts.Expression): Written | undefined {
+  return ts.isStringLiteralLike(e) ? (e.text.isWellFormed() ? `=str:${e.text}` : undefined) : ts.isNumericLiteral(e) ? `=num:${Number(e.text)}` : e.kind === K.TrueKeyword ? "=bool:true" : e.kind === K.FalseKeyword ? "=bool:false" : undefined;
+}
+/** Under the name stands one of these, or none of them. */
+interface Case { k: string; ws: readonly Written[]; not?: boolean }
+/** The names by which the expression tells of something. */
+function named(e: ts.Expression): string | undefined {
+  e = inner(e);
+  if (ts.isIdentifier(e)) return e.text;
+  const of = ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? named(e.expression) : undefined, k = ts.isPropertyAccessExpression(e) ? e.name.text : ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) ? e.argumentExpression.text : undefined;
+  return of !== undefined && k !== undefined ? `${of}.${k}` : undefined;
+}
+/** What the condition says of a property of `of`, where it has come out so: `x.type === "add"`. */
+function saysOf(c: ts.Expression, truth: boolean, of: string): Case[] {
+  c = inner(c);
+  if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return saysOf(c.operand, !truth, of);
+  if (!ts.isBinaryExpression(c)) return [];
+  const o = c.operatorToken.kind, how = strict(o);
+  if (o === K.AmpersandAmpersandToken || o === K.BarBarToken) {
+    const a = saysOf(c.left, truth, of), b = saysOf(c.right, truth, of);
+    // (where one of the two says enough, what both tell of is one of all that they say)
+    return (o === K.AmpersandAmpersandToken) === truth ? [...a, ...b] : a.flatMap((x) => b.filter((y) => y.k === x.k && !x.not && !y.not).map((y) => ({ k: x.k, ws: [...x.ws, ...y.ws] })));
+  }
+  return how === undefined ? [] : [...caseOf(c.left, c.right, of), ...caseOf(c.right, c.left, of)].map((x) => ({ ...x, not: (how === EQUAL) !== truth }));
+}
+function caseOf(a: ts.Expression, b: ts.Expression, of: string): Case[] {
+  const w = writtenOut(inner(b)), at = w ? named(a) : undefined;
+  return w && at?.startsWith(`${of}.`) && !at.slice(of.length + 1).includes(".") ? [{ k: at.slice(of.length + 1), ws: [w] }] : [];
+}
+const ends = (s: ts.Statement): boolean => ts.isReturnStatement(s) || ts.isThrowStatement(s) || ts.isBreakOrContinueStatement(s) || (ts.isBlock(s) && s.statements.length > 0 && ends(s.statements.at(-1)!));
+/** The clause, and those that go on into it. */
+function fallingInto(c: ts.CaseOrDefaultClause): ts.CaseOrDefaultClause[] {
+  const all = c.parent.clauses, before = all[all.indexOf(c) - 1];
+  return before && !(before.statements.length && ends(before.statements.at(-1)!)) ? [...fallingInto(before), c] : [c];
+}
+/** What has been found to stand under names of the thing that the expression tells of, where the expression is: the outermost test first. */
+function casesAround(e: ts.Expression): [k: string, ws: readonly Written[]][] {
+  const of = named(e), out: Case[][] = [];
+  if (of === undefined) return [];
+  for (let n: ts.Node = e, up = n.parent; up && !ts.isFunctionLike(n); n = up, up = up.parent) {
+    if (ts.isBinaryExpression(up) && up.right === n) { const o = up.operatorToken.kind; if (o === K.AmpersandAmpersandToken || o === K.BarBarToken) out.push(saysOf(up.left, o === K.AmpersandAmpersandToken, of)); }
+    else if (ts.isConditionalExpression(up) && n !== up.condition) out.push(saysOf(up.condition, n === up.whenTrue, of));
+    else if (ts.isIfStatement(up) && n !== up.expression) out.push(saysOf(up.expression, n === up.thenStatement, of));
+    else if (ts.isCaseClause(up) && n !== up.expression) {
+      const by = up.parent.parent.expression, all = fallingInto(up).map((c) => (ts.isCaseClause(c) ? caseOf(by, c.expression, of) : []));
+      if (all.every((x) => x.length)) out.push([{ k: all[0]![0]!.k, ws: all.flatMap(([x]) => x!.ws) }]);
+    }
+    else if (ts.isBlock(up) || ts.isSourceFile(up)) out.push(up.statements.slice(0, up.statements.indexOf(n as ts.Statement)).flatMap((s) => (ts.isIfStatement(s) && !s.elseStatement && ends(s.thenStatement) ? saysOf(s.expression, false, of) : [])));
+  }
+  const found = new Map<string, readonly Written[]>();
+  for (const { k, ws, not } of out.reverse().flat()) {
+    const had = found.get(k), left = had?.filter((w) => ws.includes(w) !== (not ?? false)) ?? (not ? [] : ws);
+    if (left.length) found.set(k, left);
+  }
+  return [...found];
 }
 type Makes = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration;
 const makes = (n: ts.Node | undefined): n is Makes => n !== undefined && (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n));
@@ -121,6 +209,21 @@ export class Looks {
     visit(this.file);
     return { names, elements };
   }
+  /** The value as it is written out somewhere to be compared with what stands under the name, if it is. */
+  written(k: string, value: string | number | boolean): Written | undefined {
+    if (!this.told) {
+      const all = this.told = new Set<string>(), visit = (n: ts.Node): void => {
+        const at = (a: ts.Expression, b: ts.Expression): void => { const w = writtenOut(inner(b)), x = w ? inner(a) : undefined, k = x && (ts.isPropertyAccessExpression(x) ? x.name.text : ts.isElementAccessExpression(x) && ts.isStringLiteralLike(x.argumentExpression) ? x.argumentExpression.text : undefined); if (k !== undefined) all.add(toldBy(k, w!)); };
+        if (ts.isBinaryExpression(n) && strict(n.operatorToken.kind)) { at(n.left, n.right); at(n.right, n.left); }
+        if (ts.isSwitchStatement(n)) for (const c of n.caseBlock.clauses) if (ts.isCaseClause(c)) at(n.expression, c.expression);
+        ts.forEachChild(n, visit);
+      };
+      visit(this.file);
+    }
+    const w: Written = `=${typeof value === "string" ? "str" : typeof value === "number" ? "num" : "bool"}:${value}`;
+    return this.told.has(toldBy(k, w)) ? w : undefined;
+  }
+  private told: Set<string> | undefined;
   /** In what all calls of methods by that name give. */
   ofAll(name: string): Looked[] { return this.callsOf(name).filter((c) => ts.isPropertyAccessExpression(c.expression)).map((c) => this.of(c)); }
 
@@ -139,6 +242,11 @@ export class Looks {
   /** The expression gives the value that `l` is about: what is asked of it there? */
   private see(e: ts.Expression, l: Looked): void {
     e = outer(e);
+    let ls = [l];
+    for (const [k, ws] of casesAround(e)) ls = ls.flatMap((l) => ws.map((w) => inCase(l, k, w)));
+    for (const l of ls) this.seeThere(e, l);
+  }
+  private seeThere(e: ts.Expression, l: Looked): void {
     const up = e.parent;
     if (ts.isTypeOfExpression(up)) {
       const c = comparedWith(up), whole = outer(up).parent;
@@ -150,14 +258,15 @@ export class Looks {
         const nullish = o === K.EqualsEqualsToken || o === K.ExclamationEqualsToken, none = ts.isIdentifier(c.other) && c.other.text === "undefined";
         if (c.other.kind === K.NullKeyword || (nullish && none)) note(l, "null", c.how);
         if (none || (nullish && c.other.kind === K.NullKeyword)) for (const k of ["absent", "undefined"] as const) note(l, k, c.how);
-        if (ts.isStringLiteralLike(c.other)) note(l, "string", c.how);
-        if (ts.isNumericLiteral(c.other)) note(l, "number", c.how);
-        if (c.other.kind === K.TrueKeyword || c.other.kind === K.FalseKeyword) note(l, "boolean", c.how);
+        const w = writtenOut(c.other);
+        if (w) note(l, w, c.how);
       }
       const key = inner(up.left);
       // (`"k" in x`: it is not absent)
       if (o === K.InKeyword && up.right === e && ts.isStringLiteralLike(key)) note(part(l, key.text), "absent", ts.isPrefixUnaryExpression(outer(up).parent) ? EQUAL : UNEQUAL);
       if (o === K.EqualsToken && up.right === e && ts.isIdentifier(up.left)) this.given(this.checker.getSymbolAtLocation(up.left)?.valueDeclaration, l);
+    } else if (ts.isSwitchStatement(up) && up.expression === e) {
+      for (const { expression: x } of up.caseBlock.clauses.filter(ts.isCaseClause)) { const w = writtenOut(inner(x)); if (w) note(l, w, EQUAL); }
     } else if ((ts.isPropertyAccessExpression(up) || ts.isElementAccessExpression(up)) && up.expression === e) {
       const k = ts.isPropertyAccessExpression(up) ? up.name.text : ts.isStringLiteralLike(up.argumentExpression) ? up.argumentExpression.text : undefined, by = up.parent;
       if (k === undefined) this.see(up, l.each ??= nothing());

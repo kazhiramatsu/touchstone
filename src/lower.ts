@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, a
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { DEEP, Looks, OF_ANY, under, ways as waysOf, type Kind, type Looked } from "./looks.ts";
+import { DEEP, Looks, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenThere, type Kind, type Looked } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -2268,8 +2268,13 @@ class Lowering {
   private asParts(d: number, v: number, parts: number, n: ts.Node): void {
     const test = (of: number, t: Test, truth: boolean, to = this.temp(n)): number => { this.emit(["assume", to, of, t, truth], n); return to; }, its = this.temp(n);
     test(v, ["made", "outside"], false, d);
-    const theirs = test(v, ["made", "outside"], true), strange = test(test(theirs, ["made", "typed"], false), ["made", "shared"], false);
-    for (const m of ["typed", "shared"] as const) test(theirs, ["made", m], true, d);
+    const theirs = test(v, ["made", "outside"], true), strange = test(test(theirs, ["made", "typed"], false), ["made", "shared"], false), typed = test(theirs, ["made", "typed"], true);
+    // (one that was told apart by what is looked for somewhere else may come back. A type that tells of more is one of those that tell of less)
+    const { all, some } = this.toldBefore(parts), rest = test(typed, ["isa", all], false);
+    test(typed, ["isa", all], true, d);
+    test(rest, ["isa", some], true, strange);
+    test(rest, ["isa", some], false, d);
+    test(theirs, ["made", "shared"], true, d);
     this.emit(["typed", its, parts], n);
     test(its, ["there", strange], true, d);
   }
@@ -2287,6 +2292,17 @@ class Lowering {
     if (at === undefined) this.whateverAt.set(lists, at = this.types.push(["union", []]) - 1);
     return at;
   }
+  /** The types of `objectsOfAny` that say something: of all that these are told apart by, and of not all of it. */
+  private readonly toldBeforeAt = new Map<number, { all: number; some: number }>();
+  private toldBefore(parts: number): { all: number; some: number } {
+    let at = this.toldBeforeAt.get(parts);
+    if (!at) this.toldBeforeAt.set(parts, at = { all: this.types.push(["union", []]) - 1, some: this.types.push(["union", []]) - 1 });
+    return at;
+  }
+  private namesLooked(id: number): string[] {
+    const t = this.types[id]!;
+    return t[0] === "obj" ? t[1].flatMap(([k]) => (k === "call" || /^[\ue001\ue002]/.test(k) ? [] : [k])) : t[0] === "union" || t[0] === "inter" ? t[1].flatMap((u) => this.namesLooked(u)) : [];
+  }
   private anyFunction(): number { return this.internTy(["fn", 0, [], 0, 0]); }
   /** The objects that there may be, first the one where all is as it is looked for, as `objectsApart` makes them for JSON. (What can be called is not among them, or there is nothing
    *  else: `called`.) */
@@ -2301,12 +2317,15 @@ class Lowering {
     // (what looks into its own parts, and into the parts of those, does so without an end)
     const all = deep < DEEP ? waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call")) : [];
     if (all.length < 2) return [as([])];
-    return all.map((way) => as([...way].map(([k, kinds]): [string, boolean, number] => {
+    // (a type has no way to say that a text is any but this one)
+    const out = new Map([...new Set(all.flatMap((way) => [...way.keys()]))].map((k) => [k, writtenThere(sites, k)]));
+    const besides = (way: ReadonlyMap<string, ReadonlySet<Kind>>): [string, boolean, number][] => [...way].flatMap(([k, kinds]) => out.get(k)!.filter((w) => !kinds.has(w)).map((w): [string, boolean, number] => [toldBy(k, w), true, never]));
+    return all.map((way) => as([...besides(way), ...[...way].map(([k, kinds]): [string, boolean, number] => {
       this.searched.names.add(k);
       let its = below.get(k);
       if (!its) { const here = under(sites, k), arrays = here.some((l) => l.kinds.has("array")); below.set(k, its = this.objectsOfAny(here, deep + 1, arrays)); }
       return [k, kinds.has("absent"), this.anyOf([...kinds].flatMap((kind) => this.typesOf(kind, its)))];
-    })));
+    })]));
   }
   private anyOf(ids: number[]): number { return ids.length === 1 ? ids[0]! : ids.length ? this.internTy(["union", ids]) : this.internTy(["never"], "never"); }
   private typesOf(kind: Kind, objects: readonly number[]): number[] {
@@ -2323,6 +2342,7 @@ class Lowering {
       case "array": return [this.listOfAny ??= this.internTy(["arr", 0])];
       case "object": return [objects[0]!];
       case "other": return objects.length > 1 ? objects.slice(1) : [...objects];
+      default: { const [is, value] = valueOf(kind); return [this.internTy(["lit", is, value], is === "str" ? JSON.stringify(value) : value)]; }
     }
   }
   private readonly contracts = new Map<number, number>();
@@ -3076,6 +3096,11 @@ class Lowering {
     this.write(["assume", d, all.hidden, ["there", none], true], node);
   }
   private sayApart(): void {
+    for (const [parts, { all, some }] of this.toldBeforeAt) {
+      const here = new Set(this.namesLooked(parts)), these = this.types[parts]!, own = new Set(these[0] === "union" ? these[1] : [parts]), telling = [...this.searched.types].filter((id) => this.namesLooked(id).length > 0);
+      const whole = (id: number): boolean => { const ks = this.namesLooked(id); return own.has(id) || [...here].every((k) => ks.includes(k)); };
+      this.types[all] = ["union", telling.filter(whole)]; this.types[some] = ["union", telling.filter((id) => !whole(id))];
+    }
     for (const [lists, at] of this.whateverAt) this.types[at] = ["union", [...this.searched.types].filter((id) => { const t = this.types[id]!; return !lists || t[0] === "obj" && t[1].some(([k]) => k === WHATEVER); })];
     if (!this.apartFrom.size && !this.ofBigints.size) return;
     const all = [...new Set([...this.thingsOfTheirs(), ...this.typesOfTheirs()])], types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program);
@@ -5901,7 +5926,10 @@ class Lowering {
     if (!is || (is.maybe && !there)) return there ? this.linksOf(a, out) : out;
     const e = c !== undefined ? this.constantAt(c, v) : this.asking ? undefined : this.written(v);
     // (the getter of a tag may store another object where this one has been read)
-    if (e !== undefined) this.andAbove(out.set(is.q, [[{ test: ["tag", is.k, e], truth, from: this.readAt(a), ...inTest(is) }]]), is.q, a);
+    // (what callers hand over is one of those that may have that there: `toldBy`. A copy of one says nothing by such a name)
+    const tag = { test: ["tag", is.k, e!] as Test, truth, from: this.readAt(a), ...inTest(is) }, and = (test: Test, truth: boolean): typeof tag => ({ ...tag, test, truth });
+    const w = truth && this.libraryMode && c !== undefined && saysNothing(this.checker, this.typeOf(a)) ? this.finding.written(is.k, c) : undefined;
+    if (e !== undefined) this.andAbove(out.set(is.q, w ? [[tag, and(["made", "typed"], false)], [tag, and(["has", toldBy(is.k, w)], true)]] : [[tag]]), is.q, a);
     return there ? this.linksOf(a, out) : out;
   }
   /** What is known of `x.a` says something of the `x` as well: it is one that has that there. (Only of an x whose type tells nothing: where
