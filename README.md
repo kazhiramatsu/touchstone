@@ -143,8 +143,8 @@ are read and stored, classes are extended, and the functions that are handed in 
 The proof then rests on a few things more, and the report says so: that whoever calls it keeps to its types, that they put nothing in
 place of a method that an object has, that nobody hands over, or gives back, one object under two types that do not agree, that what
 they hand over neither changes nor calls back by being read or made a text, that it has itself what its type says, and does not inherit it
-(`{ ...o }` would leave that out), that it is no function where the type tells of none, and that a `Map` or a `Promise` is one of the
-library's own. Where something
+(`{ ...o }` would leave that out), that it is no function, no array and nothing of the library's where the type tells of none (`{ a: number }` is none), and that
+a `Map` or a `Promise` is one of the library's own. Where something
 stays open, the module may give them a thing that is not of its type, and they may hand that on: what is proved holds until then.
 (An array that is a `string[]` here and a `(string | number)[]` there may hold a number after any call, and TypeScript finds
 nothing wrong with it. Nor does it with a getter that gives undefined every other time.)

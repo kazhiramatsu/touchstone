@@ -1871,6 +1871,15 @@ or of another class of the library's (`mayBeOne`): an object with a `size` may b
 TypeScript, so what comes by that type is an instance or not. Those who call are no code of which nobody knows anything, whatever methods what
 they hand over has: until 2026-12-29 one such method wrongly took all this away from the whole module.
 
+**Nor is an object an array, or something of the library's, where its type tells of none** (2026-12-29, `isApart`). For an `x: Point | number[]` of theirs
+`Array.isArray(x) ? x.length : x.x` was open, for TypeScript takes an array with an `x` for a `Point`, and so was `log(e: unknown)` with its `e instanceof Error`
+in a module that hands a `Point` back. That nobody does so is promised now, and the report says it. A type tells of one by a single name that both have, if the
+same may stand under it (a `sort: string` is no array's), for a class of somebody else's below `Map` has more than a map. A `name` or a `length` beside other names
+does not count, as so much has these. `Record<string, number>` tells of none either; `Record<string, unknown>`, `{}`, `object` and `{ toString(): string }` say nothing.
+The test in the certificate (`isa`) asks for a subtype, and a `{ status: number; message: string }` is one of `{ status: number }`: what may be one all the same is
+let through by a second test. And what the module itself has given out as a `{ code: number }`, though it is an error, they give back as that: this is
+remembered by the types of what goes out (`heldBy`).
+
 **`Record<string, unknown>`** (2026-12-29, `subTyFrom` in `kernel/Touchstone/Tables.lean`). An index signature with `unknown` or `any` behind it says of an object only that
 it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
 `o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.
