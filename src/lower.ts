@@ -5993,7 +5993,11 @@ class Lowering {
     const entry = truth && ts.isCallExpression(c) ? this.entryOf(c, HAS, "has") : undefined;
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, this.everyOne(c, out)) : out; }
-    if (ts.isConditionalExpression(c)) return this.eitherOf(this.bothOf(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), this.bothOf(this.facts(c.condition, false), this.facts(c.whenFalse, truth)), c);
+    if (ts.isConditionalExpression(c)) {
+      // (`a ? b : false` is not true but by way of b)
+      const [yes, no] = [c.whenTrue, c.whenFalse].map((e, i) => (this.truthOf(e) === !truth ? undefined : this.bothOf(this.facts(c.condition, i === 0), this.facts(e, truth))));
+      return yes && no ? this.eitherOf(yes, no, c) : yes ?? no ?? new Map();
+    }
     if (ts.isIdentifier(c)) return both(one(c, ["truthy"], truth), this.saidBy(c, truth));
     if (!ts.isBinaryExpression(c) || stores(c.operatorToken.kind)) return one(c, ["truthy"], truth);
     const op = c.operatorToken.kind;
@@ -7355,6 +7359,11 @@ class Lowering {
       t: this.narrowEnvByFacts(after, this.facts(e, true), [e], split, 0, 2),
       f: this.narrowEnvByFacts(after, this.facts(e, false), [e], split, 1, 2),
     };
+  }
+  /** (nothing goes on from `false` where the condition holds) */
+  private neverSo(e: ts.Expression, { t, f }: { t: FlowEnv | null; f: FlowEnv | null }): { t: FlowEnv | null; f: FlowEnv | null } {
+    const is = this.truthOf(e);
+    return { t: is === false ? null : t, f: is === true ? null : f };
   }
   /** Allocates deferred loop-header phi places for local variables in `entry` modified inside `loopNode`
    *  (property mutations inside the loop are invalidated by `settle()`). */
@@ -10804,14 +10813,14 @@ class Lowering {
           const r = this.condSplit(c.whenTrue);
           this.emit(["copy", d, this.guarded(r.val, c.whenTrue)], c.whenTrue);
           tEnv = this.flowLive && this.flow ? this.flow : null;
-          tSplit = { t: r.t, f: r.f };
+          tSplit = this.neverSo(c.whenTrue, r);
         }, [c.whenTrue], this.boundsOf(c.condition, true, [c.condition], [c.whenTrue]));
         if (cond.f) { this.flow = this.addFlowSkip(cond.f, c.whenTrue); this.flowLive = true; } else { this.flow = savedFlow ? this.cloneEnv(savedFlow) : undefined; this.flowLive = false; }
         this.under(this.facts(c.condition, false), [c.condition], [c.whenFalse], () => {
           const r = this.condSplit(c.whenFalse);
           this.emit(["copy", d, this.guarded(r.val, c.whenFalse)], c.whenFalse);
           fEnv = this.flowLive && this.flow ? this.flow : null;
-          fSplit = { t: r.t, f: r.f };
+          fSplit = this.neverSo(c.whenFalse, r);
         }, [c.whenFalse], this.boundsOf(c.condition, false, [c.condition], [c.whenFalse]));
         this.flowLive = savedLive;
         if (savedFlow && savedLive) {

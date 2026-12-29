@@ -3967,7 +3967,7 @@ MUTANTS = [
     ('what is asked of the parts counts as if it were asked of the thing', L, '=> !(t[0] === "tag" && this.stoodBy.has(t[2])) &&', '=> !(t[0] === "tag" && t[1] !== "") &&'),
     ('what `||` leaves open of a part makes two ways of the thing', L, 'this.eitherOf(l, this.bothOf(this.facts(c.left, !truth), r), c);', 'either(l, this.bothOf(this.facts(c.left, !truth), r));'),
     ('what an `if` in a guard leaves open of a part makes two ways of the thing', L, '(l && r ? this.eitherOf(l, r, ss[0]!) : l ?? r)', '(l && r ? either(l, r) : l ?? r)'),
-    ('what `?:` leaves open of a part makes two ways of the thing', L, 'return this.eitherOf(this.bothOf(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), this.bothOf(this.facts(c.condition, false), this.facts(c.whenFalse, truth)), c);', 'return either(this.bothOf(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), this.bothOf(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));'),
+    ('what `?:` leaves open of a part makes two ways of the thing', L, 'return yes && no ? this.eitherOf(yes, no, c) :', 'return yes && no ? either(yes, no) :'),
     ('what is found besides by one of two is found by both', L, 'if (!same(x, y) ||', 'if ('),
     ('two parts that go together are told by themselves', L, 'same(l.get(q)!, r.get(q)!, true)).length > 1) continue;', 'same(l.get(q)!, r.get(q)!, true)).length > 2) continue;'),
     ('a loop in a guard ends what is known of it', L, '        if (mayAnswer(s, truth)) back = or(back, on);\n', '        return { back: new Map(), on: new Map() };\n'),
@@ -4044,6 +4044,10 @@ MUTANTS = [
     ('the last is there without a question', L, 'const parent = k !== undefined ? this.minBound(arr, from, k) : undefined;', 'const parent = k !== undefined ? this.minBound(arr, from, k - 1) : undefined;'),
     ('an index that is made more before it is read is the same one', L, 'const step = ts.isPostfixUnaryExpression(idx) && idx.operator', 'const step = (ts.isPostfixUnaryExpression(idx) || ts.isPrefixUnaryExpression(idx)) && idx.operator'),
     ('what is not 0 is one of the indices', L, 'this.constantOf(e.left) === -1 ? e.right : this.constantOf(e.right) === -1 ?', 'this.constantOf(e.left) === 0 ? e.right : this.constantOf(e.right) === 0 ?'),
+    ('`a ? b : false` fails by way of b alone', L, '(this.truthOf(e) === !truth ? undefined : this.bothOf(', '(this.truthOf(e) !== undefined ? undefined : this.bothOf('),
+    ('`a ? b : false` tells the same as `a ? b : true`', L, 'this.truthOf(e) === !truth ? undefined', 'this.truthOf(e) === truth ? undefined'),
+    ('the way of `false` goes on where the condition fails, and is forgotten', L, 'return { t: is === false ? null : t, f: is === true ? null : f };', 'return { t: is === false ? null : t, f: is !== undefined ? null : f };'),
+    ('the way of `true` goes on where the condition holds, and is forgotten', L, 'return { t: is === false ? null : t, f: is === true ? null : f };', 'return { t: is !== undefined ? null : t, f: is === true ? null : f };'),
 ]
 
 
