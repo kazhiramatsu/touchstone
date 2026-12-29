@@ -670,6 +670,8 @@ const assignEndOf = (target: ts.Node): ts.Node => {
 const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind);
 /** The name under which the effects tell that a variable has been assigned: no property has one like it. */
 const keptName = (q: number): string => `\ue001${q}`;
+/** The name of a part of an `ArrRef` that is the element of a list which a variable says: by the place of the variable. */
+const STEP = "\ue001step ", isStep = (name: string): boolean => name.startsWith(STEP), stepOf = (name: string): number => +name.slice(STEP.length);
 /** `x[k]`, where k is a variable that is never assigned again, stands for a property as well: under the name of that variable, which no property has. */
 const BY = "\ue001by ", isBy = (name: string): boolean => name.startsWith(BY);
 /** So does what a map has for a key, `m.get(k)`: under one name for what a test has said of that value, under the other for that the map has the key at
@@ -7545,6 +7547,12 @@ class Lowering {
 
   // ----- array bounds-checked indexing -----
 
+  /** `holds`, of everything that says which list it is: the variable that it begins with, and those that say which element of a list is meant. */
+  private holdsAll(arr: ArrRef, tests: readonly ts.Node[], region: readonly ts.Node[]): number | undefined {
+    let until = this.holds(arr.base, tests, region);
+    for (const name of arr.names) if (isStep(name)) { const u = this.holds(stepOf(name), tests, region); until = until === undefined || u === undefined ? undefined : Math.min(until, u); }
+    return until;
+  }
   /** Plain variable or `this` place without side-effecting property reads. */
   private plainPlace(e: ts.Expression): number | undefined {
     e = this.nonNullUnwrap(e);
@@ -7560,18 +7568,31 @@ class Lowering {
       return base === undefined ? undefined : { base, names: [], key: `${base}` };
     }
     if (ts.isOptionalChain(e)) return undefined;
-    const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : this.named(e.argumentExpression);
+    const name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : this.named(e.argumentExpression) ?? this.stepName(e.argumentExpression);
     if (name === undefined || name === "__proto__" || this.looseAccessors.has(name) || this.everywhere.has(name) || this.libraryPath(e) !== undefined) return undefined;
     const of = this.arrRefOf(e.expression);
     return of && of.names.length < 8 ? { base: of.base, names: [...of.names, name], key: `${of.key}.${JSON.stringify(name)}` } : undefined;
   }
+  /** The element of a list that a variable says, for as long as it says the same (`holdsAll`). */
+  private stepName(k: ts.Expression): string | undefined {
+    const q = this.looseAccessors.size || this.proxies || this.relinks || !(this.typeOf(k).flags & ts.TypeFlags.NumberLike) || bare(k).kind === K.ThisKeyword ? undefined : this.plainPlace(k);
+    return q === undefined ? undefined : `${STEP}${q}`;
+  }
+  /** Reads a part of an `ArrRef` by its name. */
+  private partRead(to: number, of: number, name: string, e: ts.Node): void { this.emit(isStep(name) ? ["index", to, of, stepOf(name)] : ["get", to, of, name], e); }
   /** What else may be found as the list of a bound, where a property on the way to it may give another thing each time that it is read. */
   private otherLists(list: ts.Expression, arr: ArrRef, e: ts.Node): number[] {
-    const out: number[] = [], along = (q: number, names: readonly string[]): number => names.reduce((q, name) => { const to = this.temp(e); this.emit(["get", to, q, name], e); return to; }, q);
+    const out: number[] = [], along = (q: number, names: readonly string[]): number => names.reduce((q, name) => { const to = this.temp(e); this.partRead(to, q, name, e); return to; }, q);
     for (let n = arr.names.length - 1; n >= 0; n--) {
       const of = (this.nonNullUnwrap(list) as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
       const at = this.valueOf.get(of) ?? along(this.read(arr.base, e), arr.names.slice(0, n));
-      for (const u of this.unsteady(at, arr.names[n]!, e)) out.push(along(u, arr.names.slice(n)));
+      if (isStep(arr.names[n]!)) {
+        // (where the variable has a name in it a store under that name counts, of which nobody asks. What comes from outside is anything at all)
+        const odd = this.temp(e), to = this.temp(e);
+        this.emit(["assume", odd, this.read(stepOf(arr.names[n]!), e), ["typeof", "number"], false], e);
+        this.emit(["index", to, at, odd], e);
+        out.push(along(to, arr.names.slice(n + 1)));
+      } else for (const u of this.unsteady(at, arr.names[n]!, e)) out.push(along(u, arr.names.slice(n)));
       list = of;
     }
     return out;
@@ -7648,6 +7669,7 @@ class Lowering {
     for (let u = this.nonNullUnwrap(arrExpr); ts.isPropertyAccessExpression(u) || ts.isElementAccessExpression(u); u = this.nonNullUnwrap(u.expression)) {
       const prop = ts.isPropertyAccessExpression(u) ? this.nameOf(u.name) : this.named(u.argumentExpression);
       if (prop !== undefined) gs.push(this.unsteadyGuard(fn, u.expression, prop, node));
+      else if (ts.isElementAccessExpression(u)) gs.push(this.nonNumGuard(fn, u.argumentExpression, node));
     }
     return gs;
   }
@@ -8025,7 +8047,7 @@ class Lowering {
     if (!scope) return [];
     const nonNegs = this.computeNonNegInts(scope), out: Bound[] = [];
     const addLt = (arr: ArrRef, from: number, info: { idx: number; offset: number; offsetVar?: number; deps: number[]; guards?: readonly Guard[]; needsProtoSafe?: boolean }, parent?: Bound): void => {
-      const au = this.holds(arr.base, tests, region);
+      const au = this.holdsAll(arr, tests, region);
       if (au === undefined) return;
       const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
       let idxUntil = Infinity;
@@ -8034,7 +8056,7 @@ class Lowering {
     };
     const addMin = (arr: ArrRef, from: number, min: number, parent?: Bound): void => {
       if (min < 1) return;
-      const au = this.holds(arr.base, tests, region);
+      const au = this.holdsAll(arr, tests, region);
       if (au !== undefined) out.push({ arr, arrUntil: parent ? Math.min(parent.arrUntil, au) : au, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "minLen", min } });
     };
     const addVarMin = (u: number, from: number, min: number, requireNonNeg = false): void => {
@@ -8042,7 +8064,7 @@ class Lowering {
       for (const parent of this.bounds) {
         if (parent.mayBeNaN || parent.spec.kind !== "le" || parent.spec.varPlace !== u || !parent.spec.isInt || !this.boundLive(parent, from)) continue;
         if (requireNonNeg && !parent.spec.nonNeg) continue;
-        const au = this.holds(parent.arr.base, tests, region);
+        const au = this.holdsAll(parent.arr, tests, region);
         if (au === undefined) continue;
         const arrUntil = Math.min(parent.arrUntil, au);
         out.push({ arr: parent.arr, arrUntil, from, tests, region, parent, spec: { kind: "minLen", min } });
@@ -8069,12 +8091,12 @@ class Lowering {
       for (const parent of this.bounds) {
         const { spec } = parent;
         if (parent.mayBeNaN || !(spec.kind === "le" && spec.isInt && spec.varPlace === q || spec.kind === "decLt" && spec.varPlace === q) || !this.boundLive(parent, e.end)) continue;
-        const au = this.holds(parent.arr.base, tests, region);
+        const au = this.holdsAll(parent.arr, tests, region);
         if (au !== undefined) out.push({ arr: parent.arr, arrUntil: Math.min(parent.arrUntil, au), from: e.end, tests, region, parent, spec: { kind: "lt", idx: q!, offset: 0, idxUntil: until } });
       }
     };
     const addWriteLe = (arr: ArrRef, from: number, q: number, parent?: Bound): void => {
-      const au = this.holds(arr.base, tests, region), iu = this.holds(q, tests, region);
+      const au = this.holdsAll(arr, tests, region), iu = this.holds(q, tests, region);
       if (au === undefined || iu === undefined) return;
       const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
       out.push({ arr, arrUntil, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "writeLe", idx: q, idxUntil: iu } });
@@ -8082,7 +8104,7 @@ class Lowering {
     const addLenLe = (smaller: { arr: ArrRef; recv: ts.Expression; at: ts.Node }, larger: { arr: ArrRef; recv: ts.Expression; at: ts.Node }): void => {
       if (smaller.arr.key === larger.arr.key) return;
       const gs = this.realArrayGuards(this.fn, smaller.recv, smaller.at, undefined, true);
-      const au = this.holds(larger.arr.base, tests, region), ou = this.holds(smaller.arr.base, tests, region);
+      const au = this.holdsAll(larger.arr, tests, region), ou = this.holdsAll(smaller.arr, tests, region);
       if (gs && au !== undefined && ou !== undefined) {
         out.push({ arr: larger.arr, arrUntil: au, from: Math.max(smaller.at.end, larger.at.end), tests, region, guards: gs, noGrow: {}, spec: { kind: "lenLe", other: smaller.arr, otherUntil: ou } });
       }
@@ -8149,7 +8171,7 @@ class Lowering {
             if (k !== undefined) { addMin(len.arr, len.at.end, k); return; }
             const info = this.parseNonNegIndex(smaller, nonNegs);
             if (info && info.offset === 0 && info.offsetVar === undefined) {
-              const au = this.holds(len.arr.base, tests, region), vu = this.holds(info.idx, tests, region);
+              const au = this.holdsAll(len.arr, tests, region), vu = this.holds(info.idx, tests, region);
               if (au !== undefined && vu !== undefined) out.push({ arr: len.arr, arrUntil: au, from: len.at.end, tests, region, ...(info.guards.length ? { guards: info.guards } : {}), ...(info.needsProtoSafe ? { needsProtoSafe: true } : {}), spec: { kind: "le", varPlace: info.idx, varUntil: vu, isInt: true, nonNeg: true } });
               return;
             }
@@ -8292,7 +8314,7 @@ class Lowering {
             calls.push({ call: sl.call, recv: sl.recv });
           }
           if (ok && src) {
-            const au = this.holds(src.base, tests, region);
+            const au = this.holdsAll(src, tests, region);
             const guards: Guard[] = [];
             let guardsOk = true;
             for (const c of calls) {
@@ -8315,7 +8337,7 @@ class Lowering {
         const initSub = ts.isBinaryExpression(init) && init.operatorToken.kind === K.MinusToken ? { len: this.parseLenOf(init.left), u: this.plainPlace(init.left), leftEnd: init.left.end, k: this.parseConstNonNegInt(init.right) } : undefined;
         if (allDec && initSub && initSub.k !== undefined && initSub.k >= 1) {
           if (initSub.len) {
-            const au = this.holds(initSub.len.arr.base, tests, region);
+            const au = this.holdsAll(initSub.len.arr, tests, region);
             if (au !== undefined) this.bounds.push({ arr: initSub.len.arr, arrUntil: au, from: initSub.len.at.end, tests, region, spec: { kind: "decLt", varPlace, varUntil: Infinity, by: initSub.k } });
             continue;
           }
@@ -8323,7 +8345,7 @@ class Lowering {
             for (const parent of this.bounds) {
               if (parent.mayBeNaN || !this.boundLive(parent, initSub.leftEnd)) continue;
               if (((parent.spec.kind === "le" && parent.spec.isInt) || parent.spec.kind === "decLt") && parent.spec.varPlace === initSub.u || (parent.spec.kind === "lt" && parent.spec.idx === initSub.u && parent.spec.offsetVar === undefined)) {
-                const au = this.holds(parent.arr.base, tests, region);
+                const au = this.holdsAll(parent.arr, tests, region);
                 if (au !== undefined) this.bounds.push({ arr: parent.arr, arrUntil: Math.min(parent.arrUntil, au), from: init.end, tests, region, parent, spec: { kind: "decLt", varPlace, varUntil: Infinity } });
               }
             }
@@ -8339,7 +8361,7 @@ class Lowering {
             return rd !== undefined && rd.pos >= d.end && region.some((reg) => inside(rd, reg)) && this.isDecVarFor(rd, initLen.arr.key, scope);
           });
           if (allLe) {
-            const au = this.holds(initLen.arr.base, tests, region);
+            const au = this.holdsAll(initLen.arr, tests, region);
             if (au !== undefined) this.bounds.push({ arr: initLen.arr, arrUntil: au, from: initLen.at.end, tests, region, spec: { kind: "le", varPlace, varUntil: Infinity, isInt: true } });
             continue;
           }
@@ -8348,14 +8370,14 @@ class Lowering {
       const varUntil = this.holds(varPlace, tests, region);
       if (varUntil === undefined) continue;
       const addLe = (arr: ArrRef, from: number, parent?: Bound, isInt?: true, nonNeg?: true): void => {
-        const au = this.holds(arr.base, tests, region);
+        const au = this.holdsAll(arr, tests, region);
         if (au === undefined) return;
         const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
         this.bounds.push({ arr, arrUntil, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "le", varPlace, varUntil, ...(isInt ? { isInt: true } : {}), ...(nonNeg ? { nonNeg: true } : {}) } });
       };
       /** `v = arr.length - k`: below the length, and one of the array's own indices if it is known to have so many. */
       const addDecLt = (arr: ArrRef, from: number, k?: number): void => {
-        const au = this.holds(arr.base, tests, region);
+        const au = this.holdsAll(arr, tests, region);
         if (au === undefined) return;
         this.bounds.push({ arr, arrUntil: au, from, tests, region, spec: { kind: "decLt", varPlace, varUntil, ...(k !== undefined ? { by: k } : {}), ...(k === 1 ? { low: true } : {}) } });
         const parent = k !== undefined ? this.minBound(arr, from, k) : undefined;
@@ -8412,7 +8434,7 @@ class Lowering {
       const seek = this.parseMethodCall(init, ["indexOf", "lastIndexOf", "findIndex", "findLastIndex"]);
       if (seek) {
         const gs = this.realArrayGuards(this.fn, seek.recv, seek.call, seek.name);
-        const au = this.holds(seek.arr.base, tests, region);
+        const au = this.holdsAll(seek.arr, tests, region);
         if (gs && au !== undefined) {
           this.bounds.push({ arr: seek.arr, arrUntil: au, from: seek.call.pos, tests: [seek.call, ...tests], region, guards: gs, spec: { kind: "decLt", varPlace, varUntil, low: true } });
         }
@@ -8437,7 +8459,7 @@ class Lowering {
     const arr: ArrRef = { base: made, names: [], key: `${made}` };
     /** (what is done to the other one behind `from` counts, also by what is called meanwhile) */
     const as = (src: ArrRef, guards: readonly Guard[] | undefined, from: number, making: ts.Node, both: boolean): void => {
-      const srcUntil = this.holds(src.base, tests, region);
+      const srcUntil = this.holdsAll(src, tests, region);
       if (!guards || srcUntil === undefined) return;
       const here = { from, tests: [making, ...tests], region, guards };
       if (both) this.bounds.push({ arr: src, arrUntil: srcUntil, ...here, noGrow: { making, ...(src.names.length ? {} : { skipDst: src.base }) }, spec: { kind: "lenLe", other: arr, otherUntil: until } });
@@ -8481,7 +8503,7 @@ class Lowering {
   private indexGiven(by: { call: ts.CallExpression; arr: ArrRef; recv: ts.Expression; name: string }, at: ts.Node, test: ts.Node, region: readonly ts.Node[], fn: number): Bound[] {
     const idx = this.variables.get(at as ts.Declaration), idxUntil = idx === undefined ? undefined : this.holds(idx, [test], region);
     // (the variable has the same list in it all the time. So has a property: whatever is stored under its name in any round counts, and nothing runs before the first)
-    if (idxUntil === undefined || this.holds(by.arr.base, [test], region) !== Infinity) return [];
+    if (idxUntil === undefined || this.holdsAll(by.arr, [test], region) !== Infinity) return [];
     if (by.arr.names.length && !by.call.arguments.slice(1).every((a) => ts.isIdentifier(a) || ts.isLiteralExpression(a) || a.kind === K.ThisKeyword || ts.isArrayLiteralExpression(a) && !a.elements.length)) return [];
     const gs = this.realArrayGuards(fn, by.recv, by.call, by.name);
     if (!gs) return [];
@@ -8508,12 +8530,12 @@ class Lowering {
   private filledForEach(f: ts.ForOfStatement, rest: readonly ts.Statement[]): void {
     if (f.awaitModifier || [...this.ways(f.statement).keys()].some((k) => k.startsWith("break"))) return;
     const by = this.parseMethodCall(f.expression, ["keys", "values", "entries"]), recv = by ? by.recv : f.expression, src = by ? by.arr : this.arrRefOf(recv);
-    const srcUntil = src && this.holds(src.base, [f], rest);
+    const srcUntil = src && this.holdsAll(src, [f], rest);
     if (srcUntil === undefined) return;
     for (const s of ts.isBlock(f.statement) ? f.statement.statements : [f.statement]) {
       const push = ts.isExpressionStatement(s) ? this.parseMethodCall(s.expression, ["push"]) : undefined;
       if (push && push.arr.key !== src!.key && push.call.arguments.some((a) => !ts.isSpreadElement(a))) {
-        const { arr, call } = push, gs = this.realArrayGuards(this.fn, push.recv, call, "push"), other = this.realArrayGuards(this.fn, recv, f.expression, by?.name), until = this.holds(arr.base, [f], rest);
+        const { arr, call } = push, gs = this.realArrayGuards(this.fn, push.recv, call, "push"), other = this.realArrayGuards(this.fn, recv, f.expression, by?.name), until = this.holdsAll(arr, [f], rest);
         if (gs && other && until !== undefined) {
           // (nothing is taken out of the one since the loop began, and nothing put into the other, which has to be the one that is gone through)
           this.bounds.push({ arr, arrUntil: until, from: f.expression.end, tests: [f], region: rest, guards: [...gs, ...other], noGrow: arr.names.length ? {} : { skipDst: arr.base }, spec: { kind: "lenLe", other: src!, otherUntil: srcUntil } });
@@ -8573,12 +8595,12 @@ class Lowering {
         if (!startParent) continue;
       }
       const arrGuards = this.realArrayGuards(this.fn, recv, call, "push");
-      const au = this.holds(arr.base, [f], rest);
+      const au = this.holdsAll(arr, [f], rest);
       if (!arrGuards || au === undefined) continue;
       if (limitLen) {
         if (limitLen.arr.key === arr.key) continue;
         const otherGuards = this.realArrayGuards(this.fn, limitLen.recv, limitLen.at);
-        const ou = this.holds(limitLen.arr.base, [f], rest);
+        const ou = this.holdsAll(limitLen.arr, [f], rest);
         if (!otherGuards || ou === undefined) continue;
         // Shrink of `arr` checked from `f.pos`; growth of `other` checked from `f.end`.
         const loopGuardBound: Bound = { arr, arrUntil: startParent ? Math.min(startParent.arrUntil, au) : au, from: f.pos, tests: [f], region: rest, ...(startParent ? { parent: startParent } : {}), guards: [...arrGuards, ...otherGuards], spec: { kind: "minLen", min: 0 } };
@@ -9388,7 +9410,12 @@ class Lowering {
       }
       // (the length is the array's own: what is done to another one says nothing of it. The property that it stands in is looked at by its name)
       const arrays = new Map<string, Pick<ArrRef, "base" | "names">>();
-      for (const b of chain) for (const r of [b.arr, ...(b.spec.kind === "copyOf" ? [b.spec.src] : []), ...(b.spec.kind === "lenLe" ? [b.spec.other] : [])]) arrays.set(r.key, r);
+      // (and where a variable says which element of a list it is, what is done to that list counts, by an index as well)
+      let steps = false;
+      for (const b of chain) for (const r of [b.arr, ...(b.spec.kind === "copyOf" ? [b.spec.src] : []), ...(b.spec.kind === "lenLe" ? [b.spec.other] : [])]) {
+        arrays.set(r.key, r);
+        r.names.forEach((name, n) => { if (isStep(name)) { steps = true; arrays.set(`${r.key} ${n}`, { base: r.base, names: r.names.slice(0, n) }); } });
+      }
       for (const e of this.effects(fn)) {
         if (changed) break;
         if (selfSet !== undefined && e.selfSet === selfSet) continue;
@@ -9407,14 +9434,14 @@ class Lowering {
           const g = same && by ? this.andGuard(by, same) : same ?? by;
           if (g) guards.add(g()); else changed = true;
         };
-        if (all.names.includes("length")) touches();
+        if (all.names.includes("length") || steps && all.names.includes(INDEX)) touches();
         // (and what a text names may be the property that the array stands in)
         if (all.texts.length && all.elems?.length !== 0) {
           const one = all.elems && this.linksStay() ? this.sameArray(fn, at, all.elems, [...arrays.values()].flatMap((a) => [a, ...a.names.flatMap((k, n) => (isSpelled(k) ? [{ base: a.base, names: a.names.slice(0, n) }] : []))])) : undefined;
           for (const t of all.texts) guards.add((one ? this.andGuard(t, one) : t)());
           if (one && this.unmade.has("prototype")) for (const t of all.texts) guards.add(this.andGuard(t, this.protoGuardFn)());
         }
-        for (const gn of all.guardedNames) if (gn.name === "length") touches(gn.guard); else if (props.includes(gn.name)) guards.add(gn.guard());
+        for (const gn of all.guardedNames) if (gn.name === "length" || steps && gn.name === INDEX) touches(gn.guard); else if (props.includes(gn.name)) guards.add(gn.guard());
         for (const w of all.writes) {
           if (w.name !== "length" && !props.includes(w.name)) continue;
           if (w.freshInFn && w.fn !== fn) {
@@ -10226,7 +10253,7 @@ class Lowering {
           g = this.temp(at);
           for (const { base, names = [] } of arrays) {
             let q = base;
-            for (const name of names) { const of = q; this.emit(["get", q = this.temp(at), of, name], at); }
+            for (const name of names) { const of = q; this.partRead(q = this.temp(at), of, name, at); }
             this.emit(["assume", g, q, ["same", any!], true], at);
           }
         });

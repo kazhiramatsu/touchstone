@@ -2080,6 +2080,10 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         What the function `f` puts into `xs` meanwhile counts; that the new list is filled does not (`putsIntoNew`). `new Array(n)` is an error where `n` is no whole
         number, and `Array.from` drops a part: `i < n` may then be one too many. With `n + 1` that is one more than is needed, but `n` itself is no index:
         `1e-17 + 1` is 1. `ofAlike` holds this to random functions.
+        The list may also be what another one has under a variable (2026-12-30, `stepName`): `grid[y][x]` under `x < grid[y].length`. Then y has to stay the same as
+        `grid` does (`holdsAll`), and whatever is stored under an index of that list, taken out of it or put elsewhere in it (`reverse`, `sort`) counts as if the inner
+        one had been cut, for another may stand there. Where y may be a name, a store under any name could count, so it has to be a number. In a program with
+        proxies that nobody follows, or whose accessors may have any name, nothing is known here. `ofNested` holds this to random functions.
      3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
         variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.a.b`
         (up to eight names, through casts and `!`), none of its names may have a loose or global accessor, a store under any of them in between
@@ -2697,7 +2701,7 @@ less precise shows there.
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
 | `tests/born.ts` | classes whose constructors hand `this` about, and such that do something with themselves while they are made | which fields an instance lacks when some code first sees it, and which the class |
-| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.`; indices less a number, those that the library hands over, and lists that are as long as another one | what stands at the place |
+| `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.`; indices less a number, those that the library hands over, and lists that are as long as another one or stand in one | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
