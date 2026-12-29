@@ -15,7 +15,7 @@ import { LESS, OF_THE_WEB, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, a
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { Looks, OF_ANY, under, ways as waysOf, type Kind, type Looked } from "./looks.ts";
+import { DEEP, Looks, OF_ANY, under, ways as waysOf, type Kind, type Looked } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -2242,11 +2242,42 @@ class Lowering {
    *  that a test tells one from another. Undefined where it looks for nothing. */
   private partsOfAny(p: ts.Symbol, t: ts.Type): number | undefined {
     const d = p.valueDeclaration;
-    if (this.touched || !(t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
-    const sites = [(this.finder ??= new Looks(this.checker, this.file)).ofParameter(d)], objects = this.objectsOfAny(sites, 0, false);
-    if (objects.length < 2) return undefined;
-    const functions = this.objectsOfAny(sites, 0, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; });
-    return this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...functions, ...objects]], this.checker.typeToString(t));
+    if (!this.isTold(t) || !d || !ts.isParameter(d) || d.dotDotDotToken || d.getSourceFile() !== this.file) return undefined;
+    const parts = this.partsBy([this.finding.ofVariable(d)]);
+    return parts && this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...parts]], this.checker.typeToString(t));
+  }
+  private get finding(): Looks { return this.finder ??= new Looks(this.checker, this.file); }
+  private isTold(t: ts.Type): boolean { return this.libraryMode && !this.touched && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0; }
+  /** The functions and the objects that there may be. */
+  private partsBy(sites: readonly Looked[]): number[] | undefined {
+    const objects = this.objectsOfAny(sites, 0, false);
+    return objects.length < 2 ? undefined : [...this.objectsOfAny(sites, 0, false, true).map((o) => { const f = this.internTy(["inter", [this.anyFunction(), o]]); this.searched.types.add(f); return f; }), ...objects];
+  }
+  /** The same for what comes from outside in any other way: where it is read under a name or as an element, by all that the module looks for in what stands
+   *  there, and else by what it looks for in what the expression or the variable has. */
+  private partsRead?: { names: ReadonlyMap<string, number>; elements: number | undefined };
+  private partsOfRead(i: Instr): number | undefined {
+    if (!this.libraryMode || this.touched || this.entering || (i[0] !== "get" && i[0] !== "index" && i[0] !== "elem")) return undefined;
+    if (!this.partsRead) {
+      const { names, elements } = this.finding.everywhere(), as = (sites: readonly Looked[]): number | undefined => { const parts = this.partsBy(sites); return parts && this.internTy(["union", parts]); };
+      this.partsRead = { names: new Map([...names].flatMap(([k, sites]) => { const parts = as(sites); return parts === undefined ? [] : [[k, parts]]; })), elements: as(elements) };
+    }
+    return i[0] === "get" ? this.partsRead.names.get(i[3]) : this.partsRead.elements;
+  }
+  /** Gives d what stands at v, and in place of something from outside of which nobody knows anything one of the parts. */
+  private asParts(d: number, v: number, parts: number, n: ts.Node): void {
+    const test = (of: number, t: Test, truth: boolean, to = this.temp(n)): number => { this.emit(["assume", to, of, t, truth], n); return to; }, its = this.temp(n);
+    test(v, ["made", "outside"], false, d);
+    const theirs = test(v, ["made", "outside"], true), strange = test(test(theirs, ["made", "typed"], false), ["made", "shared"], false);
+    for (const m of ["typed", "shared"] as const) test(theirs, ["made", m], true, d);
+    this.emit(["typed", its, parts], n);
+    test(its, ["there", strange], true, d);
+  }
+  private lookedApart(v: number, t: ts.Type, looked: () => Looked, n: ts.Node, d?: number): number {
+    const parts = this.isTold(t) ? this.partsBy([looked()]) : undefined;
+    if (parts === undefined) return v;
+    this.asParts(d ??= this.temp(n), v, this.internTy(["union", parts]), n);
+    return d;
   }
   private listOfAny?: number;
   /** The types of `objectsOfAny`: all, or those that may be arrays. */
@@ -2267,7 +2298,8 @@ class Lowering {
       this.searched.types.add(d);
       return d;
     };
-    const all = waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call"));
+    // (what looks into its own parts, and into the parts of those, does so without an end)
+    const all = deep < DEEP ? waysOf(sites, deep, OF_ANY).filter((way) => !way.has("call")) : [];
     if (all.length < 2) return [as([])];
     return all.map((way) => as([...way].map(([k, kinds]): [string, boolean, number] => {
       this.searched.names.add(k);
@@ -3175,6 +3207,11 @@ class Lowering {
   /** Is it being written what those do that call the module? */
   private entering = false;
   private emit(i: Instr, node: ts.Node): void {
+    const parts = this.partsOfRead(i);
+    if (parts !== undefined) { const v = this.temp(node), d = i[1]; this.emitAll([i[0], v, ...i.slice(2)] as unknown as Instr, node); this.asParts(d as number, v, parts, node); }
+    else this.emitAll(i, node);
+  }
+  private emitAll(i: Instr, node: ts.Node): void {
     if (!this.follows || this.beside) { this.emitted(i, node); return; }
     this.beside = true;
     try { this.emitted(this.followed.beside(i, node), node); } finally { this.beside = false; }
@@ -9634,7 +9671,8 @@ class Lowering {
   private expr(e: ts.Expression): number {
     this.take(e);
     const before = this.flow && this.flowLive && mayBeLeftOut(e) ? this.cloneEnv(this.flow) : undefined;
-    const v = this.value(e), q = this.libraryMode && this.mayBeGiven(e) ? this.remade(v, this.typeOf(e), e) : v;
+    const v = this.value(e), given = this.libraryMode && this.mayBeGiven(e) ? this.remade(v, this.typeOf(e), e) : v;
+    const q = ts.isCallExpression(e) || ts.isAwaitExpression(e) ? this.lookedApart(given, this.typeOf(e), () => this.finding.of(e), e) : given;
     this.valueOf.set(e, q);
     for (const { to, from, ks } of (ts.isCallExpression(e) && this.assigning.get(e)) || []) this.keepsNames(to, this.valueOf.get(from) ?? this.undef(from), ks, e);
     // (what it assigns is assigned only where it runs)
@@ -12416,6 +12454,7 @@ class Lowering {
         } else this.emit(["copy", q, fn.rest], p);
       }
       else if (p.initializer) { const raw = this.temp(p); fn.params.push(raw); this.emit(["assume", q, raw, ["typeof", "undefined"], false], p); }
+      else if (this.isTold(this.typeOf(p))) { const raw = this.temp(p); fn.params.push(this.lookedApart(raw, this.typeOf(p), () => this.finding.ofVariable(p), p, q) === raw ? q : raw); }
       else fn.params.push(q);
       given.push([p, q]);
       this.bind(p, q);
@@ -13808,6 +13847,7 @@ class Lowering {
       if (s) {
         const q = this.variable(s), of = n.parent;
         if (!hoist && (ts.isBindingElement(of) || ts.isVariableDeclaration(of) && ts.isForOfStatement(of.parent.parent))) v = this.remade(v, this.typeOf(n), n);
+        if (!hoist && (ts.isBindingElement(of) || ts.isVariableDeclaration(of))) v = this.lookedApart(v, this.typeOf(n), () => this.finding.ofVariable(of), n);
         this.emit(["copy", q, v], at);          // (a name that is missing is an error of the parser's)
         if (!hoist) this.flowWriteLocal(q, v, at, true);
       }

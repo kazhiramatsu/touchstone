@@ -588,7 +588,7 @@ ${Array.from({ length: 2 + r.below(2) }, () => `((): void => { ${way()} })();`).
 }
 /** What `JSON.parse` gives out of one of a few texts, and what is asked of the parts of that, there or in functions that are handed it. (`handed`: and of what
  *  whoever calls the module hands over.) */
-function ofParsed(r: Random, name: string, site: (e: string) => string, _from?: number, handed = false): string {
+function ofParsed(r: Random, name: string, site: (e: string) => string, _from?: number, handed?: { type: string; gets: (x: string) => string }): string {
   const pick = picks(r), k = (): string => pick("a", "a", "b"), part = (deep = 0): string => pick('"s"', '"s"', "1", "true", "null", "[]", '["s", 1]', '["s"]', ...(deep ? [] : [() => whole(1), () => whole(1), () => `[${whole(1)}, ${part(1)}]`]));
   const whole = (deep = 0): string => `{ ${["a", "b", "c"].flatMap((k) => (r.below(4) ? [`"${k}": ${k === "a" && !r.below(2) ? '"s"' : part(deep)}`] : [])).join(", ")} }`;
   const texts = Array.from({ length: 8 }, () => JSON.stringify(r.below(5) ? whole() : r.below(2) ? `[${whole(1)}, ${part(1)}]` : part()));
@@ -604,7 +604,7 @@ function ofParsed(r: Random, name: string, site: (e: string) => string, _from?: 
     () => `try { must${name}(${v}); ${asks(v)} } catch { ${asks(v)} }`, () => `if (${test(v)}) { ${change(v)} ${asks(v)} } else ${asks(v)}`, () => `if (typeof ${v}?.a !== "string") return; ${change(v)} ${asks(v)}`, () => { const x = place(v); return `if (${is(x)}) { ${change(v)} ${site(x)} }`; }, () => { const x = place(v); return `{ const z = ${x}; ${change(v)} if (${is("z")}) ${site("z")} }`; },
     ...(deep ? [] : [() => `for (const z of ${pick(v, `${v}.a`, `[${v}, j()]`)}) { ${pick("", "if (!z) continue;")} ${one("z", 1)} }`, () => `for (const z of (${pick(v, `${v}.a`)} as any[]).filter((e: any) => ${good("e")})) ${asks("z")}`, () => { const x = place(v); return `if (Array.isArray(${x})) for (const z of ${x}) if (is${name}(z)) ${asks("z")}`; }]));
   const must = pick(() => `if (${pick("!", "", "!")}(${good("e")})) throw 1;`, () => `if (typeof e !== "object" || e === null) throw 1; const o = e as Record<string, unknown>; ${pick("", "e.a = 1;", "delete e.b;")} if (typeof o.a !== "string") throw 2; ${pick("", "e.b = 1;")}`, () => `if (!is${name}(e)) throw 1; ${pick("", "e.a = e.b;", `spoil${name}(e);`)}`);
-  return `${handed ? "export " : ""}function ${name}(p: any, q: any): void { "use strict"; const j = (): any => ${handed ? "(c() ? p : q)" : `JSON.parse([${texts.join(", ")}][(Math.random() * ${texts.length}) | 0]!)`}, is${name} = (e: any): boolean => ${good("e")}; let v = ${handed ? "p" : "j()"}; const w = ${handed ? "q" : "v"}, u: any = ${handed ? "j()" : `JSON.parse(JSON.stringify(${pick("v", "j()", "[v, j()]")}))`};
+  return `${handed ? "export " : ""}function ${name}(p: ${handed?.type ?? "any"}, q: ${handed?.type ?? "any"}): void { "use strict"; const j = (): any => ${handed ? `(c() ? ${handed.gets("p")} : ${handed.gets("q")})` : `JSON.parse([${texts.join(", ")}][(Math.random() * ${texts.length}) | 0]!)`}, is${name} = (e: any): boolean => ${good("e")}; let v = ${handed ? handed.gets("p") : "j()"}; const w = ${handed ? handed.gets("q") : "v"}, u: any = ${handed ? "j()" : `JSON.parse(JSON.stringify(${pick("v", "j()", "[v, j()]")}))`};
 function spoil${name}(e: any): void { ${pick("", "e.a = 1;", "delete e.a;", "if (c()) e.a = null;", 'e.b = "t";')} }
 function must${name}(e: any): asserts e { ${must} }
 ${Array.from({ length: 3 + r.below(3) }, () => `try { ((): void => { ${one(pick("v", "v", "u", "w"))} })(); } catch { }`).join("\n")} }${handed ? "" : `\n${name}(v(), v());`}`;
@@ -617,25 +617,44 @@ function thing(r: Random, deep = 0): unknown {
   for (const k of ["a", "b", "c"]) if (r.below(5)) o[k] = some();
   return o;
 }
-/** What is wrong with the answers for modules that look into what they are handed as `any`, each called with such things, now and then with one of them twice. */
+/** How a module gets at it: the type of a parameter, what it does with that, and what is handed over so that this gives x. */
+const HANDS: readonly { type: string; gets: (x: string) => string; of: (x: unknown, y: unknown) => unknown }[] = [
+  { type: "any", gets: (x) => x, of: (x) => x },
+  { type: "any[]", gets: (x) => `${x}[0]`, of: (x, y) => [x, y] },
+  { type: "any[]", gets: (x) => `((): any => { for (const z of ${x}) if (c()) return z; return 1; })()`, of: (x, y) => [y, x] },
+  { type: "any[]", gets: (x) => `(([, z]: any[]) => z)(${x})`, of: (x, y) => [y, x] },
+  { type: "any[]", gets: (x) => `${x}.find((z: any) => z !== null)`, of: (x) => [x] },
+  { type: "{ d: any }", gets: (x) => `${x}.d`, of: (d) => ({ d }) },
+  { type: "{ d: any }", gets: (x) => `(({ d }: { d: any }) => d)(${x})`, of: (d) => ({ d }) },
+  { type: "() => any", gets: (x) => `${x}()`, of: (x, y) => { let n = 0; return () => (n++ % 2 ? y : x); } },
+  { type: "() => void", gets: (x) => `((): any => { try { ${x}(); } catch (z) { return z; } })()`, of: (x) => () => { throw x; } },
+  { type: "(f: (z: any) => void) => void", gets: (x) => `((): any => { let got: any; ${x}((z) => { got = z; }); return got; })()`, of: (x) => (f: (z: unknown) => void) => { f(x); } },
+  { type: "Map<string, any>", gets: (x) => `${x}.get("k")`, of: (x) => new Map([["k", x]]) },
+  { type: "Record<string, any>", gets: (x) => `${x}["k"]`, of: (k) => ({ k }) },
+  { type: "Set<any>", gets: (x) => `[...${x}][0]`, of: (x) => new Set([x]) },
+];
+/** What is wrong with the answers for modules that look into what they are handed as `any`, each called with such things, now and then with one of them twice, or with one that the module
+ *  has made. */
 export function wrongHanded(from = 1, many = 60): string[] {
   const r = new Random(from), wrong: string[] = [];
   let proved = 0, all = 0;
   for (let k = 0; k < many; k++) {
     let sites = 0;
-    const text = `const c = (): boolean => Math.random() < 0.5;\n${ofParsed(r, "f", (e) => `{ const q${sites++}: string = ${e}; }`, from, true)}`, { program, source } = load("handed.ts", text), result = checkSource(program, source, Infinity, { library: true });
+    const how = HANDS[k % HANDS.length]!;
+    const text = `const c = (): boolean => Math.random() < 0.5;\nexport const make = (): any => (c() ? { a: "s", b: 1 } : c() ? { a: 1 } : ["s"]);\n${ofParsed(r, "f", (e) => `{ const q${sites++}: string = ${e}; }`, from, how)}`, { program, source } = load("handed.ts", text), result = checkSource(program, source, Infinity, { library: true });
     if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${text}`); continue; }
     const says = new Map(result.goals.filter((g) => ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)).map((g) => [Number(g.place.name.slice(1)), g.verdict])), got = new Map<number, unknown>(), reached = new Set<number>();
-    const js = ts.transpile(text.replace("export function", "function"), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "is($1, $2);");
-    new Function("Math", "is", "run", `${js}\nrun(f);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (typeof x !== "string") got.set(k, x); }, (f: (p: unknown, q: unknown) => void) => {
-      for (let n = 0; n < 400; n++) { const p = thing(r); try { f(p, r.below(3) ? thing(r) : p); } catch { } }
+    const js = ts.transpile(text.replaceAll("export ", ""), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "is($1, $2);");
+    new Function("Math", "is", "run", `${js}\nrun(f, make);`)({ min: Math.min, random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (typeof x !== "string") got.set(k, x); }, (f: (p: unknown, q: unknown) => void, make: () => unknown) => {
+      const one = (): unknown => (r.below(5) ? thing(r) : make());
+      for (let n = 0; n < 400; n++) { const p = one(), q = r.below(3) ? one() : p; try { f(how.of(p, q), how.of(q, one())); } catch { } }
     });
     for (const at of reached) if (says.get(at) === "unreached") wrong.push(`q${at} is said never to be reached:\n${text}`); else if (got.has(at)) { if (says.get(at) !== "open") wrong.push(`q${at} is ${says.get(at)}, and has got ${typeof got.get(at)}:\n${text}`); } else { all++; if (says.get(at) !== "open") proved++; }
   }
   if (from === 1 && many === 60 && (proved !== HANDED[0] || all !== HANDED[1])) wrong.push(`${proved} of ${all} are proved, not ${HANDED.join(" of ")}`);
   return wrong;
 }
-const HANDED = [31, 76];
+const HANDED = [22, 77];
 const PROVED = { settled: [66, 171], values: [72, 122], indices: [51, 135], texts: [37, 179], calls: [60, 234], objects: [104, 140], near: [114, 243], order: [35, 190], deep: [77, 153], lengths: [141, 228], held: [47, 116], sent: [108, 125], others: [291, 328], past: [30, 116], keys: [245, 395], owned: [72, 173], maps: [26, 91], hidden: [232, 344], swapped: [77, 110], answers: [131, 153], chosen: [79, 99], truths: [83, 92], taken: [47, 96], parsed: [93, 103] }, MANY = { settled: 60, values: 100, indices: 120, texts: 120, calls: 100, objects: 60, near: 120, order: 100, deep: 50, lengths: 100, held: 100, sent: 100, others: 60, past: 60, keys: 60, owned: 60, maps: 60, hidden: 60, swapped: 60, answers: 150, chosen: 100, truths: 100, taken: 160, parsed: 100 }, OF = { settled: ofSettled, values: ofValues, indices: ofIndices, texts: ofTexts, calls: ofCalls, objects: ofObjects, near: ofNear, order: ofOrder, deep: ofDeep, lengths: ofLengths, held: ofHeld, sent: ofSent, others: ofOthers, past: ofPast, keys: ofKeys, owned: ofOwned, maps: ofMaps, hidden: ofHidden, swapped: ofSwapped, answers: ofAnswers, chosen: ofChosen, truths: ofTruths, taken: ofTaken, parsed: ofParsed };
 /** Those in which a text is asked for, and no A. */
 const TEXTS: ReadonlySet<string> = new Set(["texts", "truths", "parsed"]);

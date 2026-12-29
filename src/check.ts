@@ -272,11 +272,12 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   const symbol = (v: AVal): boolean => v[0] === "prim" && v[1] === "sym", told = heard === "stored" || namedBy.stored.some((q) => holds(proof, q, symbol)) ? "stored" : heard ?? (namedBy.read.some((q) => holds(proof, q, symbol)) ? "read" : undefined);
   // (what callers hand over by such a type and what is made here for it are one thing, though they are two here. What is internal has a name that no program has)
   const made_ = new Set(handedOver.flatMap((q) => proof.at(q).map(({ value: v }) => JSON.stringify(v)))), ofTheLibrary = (v: AVal): boolean => made_.has(JSON.stringify(v)) || (v[0] === "typed" && isRemade(p, v[1]));
-  const marks = (i: Instr): boolean => !byCallers.has(i) && (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? !i[2].startsWith("\ue001") : i[0] !== "putElem") && holds(proof, i[0] === "relink" ? i[1] : putsOn(i), ofTheLibrary);
+  const seen = (i: Instr): boolean => !byCallers.has(i) && (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? !i[2].startsWith("\ue001") : i[0] !== "putElem");
+  const marks = (i: Instr): boolean => seen(i) && holds(proof, i[0] === "relink" ? i[1] : putsOn(i), ofTheLibrary);
   const named = marked || (made_.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some(marks)));
   // (one thing may be handed over twice, and looked at for other names each time: these are two here)
   const whatever = (v: AVal): boolean => (v[0] === "typed" ? searched.types.has(v[1]) || searched.turned.has(v[1]) : v[0] === "outside" || ofTheLibrary(v));
-  const touch = (i: Instr): boolean => !byCallers.has(i) && i[0] !== "putElem" && holds(proof, i[0] === "delete" ? i[1] : putsOn(i), whatever);
+  const touch = (i: Instr): boolean => seen(i) && holds(proof, i[0] === "delete" ? i[1] : putsOn(i), whatever);
   // (and what it runs of its own may put something on it)
   const runs = (i: Instr): boolean => (i[0] === "call" || (i[0] === "callm" && !objectMembers.has(i[3]))) && !byCallers.has(i) && holds(proof, i[2], (v) => v[0] === "typed" && searched.types.has(v[1]));
   const touches = touched || (searched.types.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));

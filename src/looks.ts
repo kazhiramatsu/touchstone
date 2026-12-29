@@ -100,8 +100,27 @@ export class Looks {
   constructor(checker: ts.TypeChecker, file: ts.SourceFile) { this.checker = checker; this.file = file; }
   /** What is looked for in what this gives. */
   of(e: ts.Expression): Looked { const l = nothing(); this.see(e, l); return l; }
-  /** In what is handed over for the parameter. */
-  ofParameter(d: ts.ParameterDeclaration): Looked { const l = nothing(); this.given(d, l); return l; }
+  /** In what comes to stand in the variable or the parameter. */
+  ofVariable(d: ts.Declaration): Looked { const l = nothing(); this.given(d, l); return l; }
+  /** In all that is read under a name, and in the elements that are read by an index or that a method hands on, where their types say nothing of them.
+   *  (What a loop or a pattern of a list reads comes to stand in a variable.) */
+  everywhere(): { names: ReadonlyMap<string, readonly Looked[]>; elements: readonly Looked[] } {
+    const names = new Map<string, Looked[]>(), elements: Looked[] = [];
+    const vague = (n: ts.Node): boolean => (this.checker.getTypeAtLocation(n).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+    const under = (k: string, l: Looked): void => { const all = names.get(k); if (all) all.push(l); else names.set(k, [l]); };
+    const visit = (n: ts.Node): void => {
+      if (ts.isPropertyAccessExpression(n)) { if (vague(n)) under(n.name.text, this.of(n)); }
+      else if (ts.isElementAccessExpression(n)) { if (vague(n)) { const k = n.argumentExpression; if (ts.isStringLiteralLike(k)) under(k.text, this.of(n)); else elements.push(this.of(n)); } }
+      else if (ts.isBindingElement(n)) {
+        const k = n.propertyName ?? n.name;
+        if (ts.isObjectBindingPattern(n.parent) && !n.dotDotDotToken && vague(n.name) && (ts.isIdentifier(k) || ts.isStringLiteralLike(k))) under(k.text, this.ofVariable(n));
+      }
+      else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && EACH.test(n.expression.name.text)) { const p = n.arguments[0] && this.handedEach(n.arguments[0]); if (p && vague(p.name)) elements.push(this.ofVariable(p)); }
+      ts.forEachChild(n, visit);
+    };
+    visit(this.file);
+    return { names, elements };
+  }
   /** In what all calls of methods by that name give. */
   ofAll(name: string): Looked[] { return this.callsOf(name).filter((c) => ts.isPropertyAccessExpression(c.expression)).map((c) => this.of(c)); }
 
@@ -161,9 +180,10 @@ export class Looks {
     }
   }
   /** The function is handed each element of the list. */
-  private givenEach(f: ts.Expression, l: Looked): void {
+  private givenEach(f: ts.Expression, l: Looked): void { const p = this.handedEach(f); if (p) this.given(p, l.each ??= nothing()); }
+  private handedEach(f: ts.Expression): ts.ParameterDeclaration | undefined {
     const e = inner(f), s = ts.isIdentifier(e) ? this.checker.getSymbolAtLocation(e) : undefined, by = s?.valueDeclaration, d = by && ts.isVariableDeclaration(by) && by.initializer ? inner(by.initializer) : by ?? e;
-    if (makes(d)) this.given(d.parameters[0], l.each ??= nothing());
+    return makes(d) ? d.parameters[0] : undefined;
   }
   /** The value comes to stand in the variable or the parameter. */
   private given(d: ts.Declaration | undefined, l: Looked): void {

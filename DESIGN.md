@@ -2398,7 +2398,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - The `Record<"name", unknown>` that TypeScript adds behind an `in` is not asked of the object, for that has been asked.
   - `wrongHanded` in `tests/narrowed.ts` hands random things to random modules, now and then one of them twice. `tests/callers.ts` puts the names that a file
     looks for into what it hands over as `any`.
-  - Elements of `unknown[]`, what a caller's function gives as `unknown` and a parameter of type `Record<string, unknown>` are not told apart yet.
+  - What comes in any other way is told apart where it is read (`asParts`): elements of `unknown[]`, what a caller's function gives, throws or hands to one of the module's, what
+    has been waited for, `o.data`, `m.get(k)`, `r["user"]` of a `Record<string, unknown>`. It is not known by a type but `outside`, "something from outside of which nobody knows
+    anything", beside whatever the module has made itself. In place of the `outside` stand the types, and the rest stays. What stands in a variable or a parameter is told apart by
+    what is asked of that, and so is what a call gives (`x = f()`); under a name (`names`) and for elements read by an index or by a method (`elements`, `xs.filter(isUser)`) by what is
+    looked for wherever the module reads one, for there is one type for all that is read under it (`everywhere` in `src/looks.ts`). What looks into its own parts (`depth(x.next)`) is followed as deep as `DEEP`.
+  - What the library keeps for itself in a thing of the callers' (a name that no program has) puts nothing on it: else each `await` of a caller's promise would.
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.
