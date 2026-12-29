@@ -1,10 +1,11 @@
 // How much of a large program is proved? tsc-ts is the compiler of TypeScript in TypeScript, of 180,000 lines.
 //
-//    node tests/large.ts DIR       (DIR holds the branch `touchstone` of https://github.com/kazhiramatsu/tsc-ts, as checks.yml has it)
+//    node tests/large.ts DIR [net]    (DIR holds the branch `touchstone` of https://github.com/kazhiramatsu/tsc-ts, as checks.yml has it)
 //
 // It says how many goals have which answer, and of which types those are that are proved in part, and of how many functions every call keeps
 // to the types of their parameters. What it had to say of that version is written in large.json: with less that is proved, more that is
-// open or fewer such functions, it fails. (That branch says more to the checker than tsc-ts
+// open or fewer such functions, it fails. With `net` it is large.net.json: there try.yml has put one `fetch` into the program, for what is known of the
+// library's classes is to cost a program that uses them nothing elsewhere. (That branch says more to the checker than tsc-ts
 // itself, in which for all its types so much comes together that there is no answer.)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,8 +14,8 @@ import { check, equipping, position, type GoalResult } from "../src/check.ts";
 import { premises } from "../src/premises.ts";
 import { asked, callsOf, causes, report } from "../src/report.ts";
 
-const root = process.argv[2];
-if (root === undefined) { console.error("node tests/large.ts DIR"); process.exit(2); }
+const [root, net] = process.argv.slice(2);
+if (root === undefined || (net !== undefined && net !== "net")) { console.error("node tests/large.ts DIR [net]"); process.exit(2); }
 // (its own main module begins threads, which are programs of their own: this one does without)
 const entry = join(root, "packages/tsc-ts/src/main.single.ts");
 
@@ -34,7 +35,7 @@ for (const { verdict, place } of r.goals) if (verdict === "in part") { const t =
 console.log("proved in part, by type:");
 for (const [t, n] of [...types].sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`${String(n).padStart(7)}  ${t.slice(0, 100)}`);
 
-const before = JSON.parse(readFileSync(new URL("large.json", import.meta.url), "utf8")) as Record<string, number>;
+const before = JSON.parse(readFileSync(new URL(net ? "large.net.json" : "large.json", import.meta.url), "utf8")) as Record<string, number>;
 console.log(`${r.goals.length} goals`);
 for (const v of VERDICTS) console.log(`${String(counts[v]).padStart(7)}  ${v}${before[v] === undefined ? "" : `  (${before[v]} before)`}`);
 const from = performance.now(), functions = premises(r), kept = (v: string): number => functions.filter((f) => f.verdict === v).length, others = functions.filter((f) => f.verdict === "open");
