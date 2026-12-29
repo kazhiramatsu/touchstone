@@ -766,6 +766,8 @@ const isSpecies = (path: string | undefined, e: ts.Node): boolean => path === "S
   (ts.isComputedPropertyName(e.parent) ? ts.isObjectLiteralExpression(e.parent.parent.parent) : ts.isCallExpression(e.parent) && e.parent.arguments[1] === e && /\bgetOwnPropertyDescriptor$/.test(e.parent.expression.getText()));
 const classDef = (name: string): LibraryClass | undefined => libraryClasses.get(name) ?? nodeClasses.get(name);
 const isKnownClass = (name: string | undefined): boolean => name !== undefined && (libraryClasses.has(name) || nodeClasses.has(name));
+/** Is it the name of an array of numbers, or of bigints? */
+const BIGINTS = ["BigInt64Array", "BigUint64Array"], isNumbers = (name: string): boolean => name === "Buffer" || NUMBERS.includes(name) || BIGINTS.includes(name);
 /** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
 const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && isKnownClass(path.slice(0, -".prototype".length));
 /** Is it one of the language's that is no class's here, to which nothing leads as if it came from outside? What stands under `prototype` in
@@ -1461,7 +1463,9 @@ class Lowering {
         (method ? above : made).set(t, d = this.temp(node));
         const kinds = this.remadeAs(t), buffer = kinds.length ? this.checker.getPropertyOfType(t, "buffer") : undefined;
         if (t.isUnion() && this.isRemade(t)) { for (const u of t.types) this.emit(["copy", d, theirs(u, node)], node); return; }
-        for (const k of kinds) this.plain.add(k);
+        // (what has no elements that are numbers is known by its type alone)
+        const others = t.getSymbol()?.name !== "ArrayBufferView" ? undefined : ["DataView", ...BIGINTS].flatMap((k) => this.checker.resolveName(k, undefined, ts.SymbolFlags.Interface, false) ?? []);
+        for (const k of others ? ["ArrayBufferView"] : kinds) this.plain.add(k);
         if (kinds.length && !buffer) {
           this.emit(["new", d, this.out(node).classOf(kinds[0] === "Promise" ? PROMISE : kinds[0]!), []], node);
           if (kinds[0] === "Promise") { const of = this.typeArgumentsOf(t)[0]!; this.emit(["set", d, VALUES, theirs(this.checker.getAwaitedType(of) ?? of, node)], node); }
@@ -1474,6 +1478,7 @@ class Lowering {
             const nums = makeNums(o, d, k, its);
             if (k === "Buffer") o.emit(["define", nums, SHARED_SLICE, this.constant("bool", "true", node)]);
           }
+          for (const s of others ?? []) this.emit(["copy", d, theirs(this.checker.getDeclaredTypeOfSymbol(s), node)], node);
           return;
         }
         // (a function of theirs is what its type says, and may have more than that tells of. What one gives that has type parameters of its own is
@@ -2794,15 +2799,21 @@ class Lowering {
     this.emit(["copy", all.from, other], node);
     for (const q of [all.as, all.own]) test(q, ["there", other], true, d);
   }
+  /** What an instance of the library's class is, as TypeScript takes it. */
+  private instancesBy(e: ts.Expression): ts.Type | undefined {
+    const its = this.typeOf(e).getProperty("prototype"), t = its && this.checker.getTypeOfSymbolAtLocation(its, e);
+    return t && !(t.flags & ts.TypeFlags.Any) ? t : this.typeOf(e).getConstructSignatures()[0]?.getReturnType();
+  }
   /** `["inst", q]` where the program itself has asked `x instanceof Map`, with the type that says so if that of `x` does not say what it is. */
-  private oneOfTheirs(q: number, lib: string, type: ts.Type | undefined): Test {
-    const by = `${q} ${type !== undefined}`;
+  private oneOfTheirs(q: number, libs: readonly string[], type: ts.Type | undefined): Test {
+    const by = `${q} ${libs.join()} ${type && this.lowerType(type)}`;
     let test = this.theirsBy.get(by);
-    if (!test) { this.theirsBy.set(by, test = ["inst", q]); this.typeSaid.set(test, { type, lib }); }
+    if (!test) { this.theirsBy.set(by, test = ["inst", q]); this.typeSaid.set(test, { type, libs }); }
     return test;
   }
   private readonly theirsBy = new Map<string, Test>();
-  private readonly typeSaid = new Map<Test, { type: ts.Type | undefined; lib?: string }>();
+  /** (`whole`: what the type says is there from then on, and what else may be one is told by other tests) */
+  private readonly typeSaid = new Map<Test, { type: ts.Type | undefined; libs?: readonly string[]; whole?: boolean }>();
   /** The types of which nothing is an instance of the class of the library's: arrays, functions, those of another class of it, and those that
    *  tell nothing of one; and those of which one may be, though each such thing is of one of the former as well. (Filled in at the end.) */
   private readonly apartFrom = new Map<string, { apart: number; also: number; hidden: number }>();
@@ -2811,7 +2822,7 @@ class Lowering {
   /** What callers handed over by a type goes to `d` where it may be one of these. (What the module itself has given them by a type that tells nothing of
    *  one, they may give back by that: `const k: { a: number } = new Mine()`, with a class below `Map`.) */
   private mayBeOne(d: number, s: number, libs: readonly string[], node: ts.Node): void {
-    const by = libs.join(" "), known = libs.every((l) => l === "Array" || libraryClasses.has(l));
+    const by = libs.join(" "), known = libs.every((l) => l === "Array" || isNumbers(l) || libraryClasses.has(l));
     let all = this.apartFrom.get(by);
     const left = this.temp(node);
     this.write(["assume", left, s, ["made", "typed"], true], node);
@@ -2824,13 +2835,17 @@ class Lowering {
     this.write(["assume", d, all.hidden, ["there", none], true], node);
   }
   private sayApart(): void {
-    if (!this.apartFrom.size) return;
+    if (!this.apartFrom.size && !this.ofBigints.size) return;
     const all = [...new Set([...this.thingsOfTheirs(), ...this.typesOfTheirs()])], types = new Tables({ classes: this.classes, shapes: this.shapes, types: this.types } as unknown as Program);
+    for (const [lib, slot] of this.ofBigints) {
+      const says = (id: number): boolean => { const t = this.types[id]!; return t[0] === "inter" ? t[1].some(says) : t[0] === "obj" && t[1].some(([k, , u]) => k === OF && this.types[u]![0] === "lit" && this.types[u]![2] === lib); };
+      this.types[slot] = ["union", all.filter(says)];
+    }
     for (const [by, { apart, also, hidden }] of this.apartFrom) {
       const libs = by.split(" "), none = new Set(all.filter((id) => this.isApart(id, libs))), some = all.filter((id) => !none.has(id) && !["any", "never", "union"].includes(this.types[id]![0]) && [...none].some((n) => types.subTy(id, n)));
       this.types[apart] = ["union", [...none]];
       this.types[also] = ["union", some];
-      const its = libs.flatMap((l): Test[] => { const c = l === "Array" ? undefined : this.libraryIds.get(l); return l === "Array" ? [["arr"]] : c === undefined ? [] : [["inst", this.classPlace(c, this.file)]]; });
+      const its = libs.flatMap((l): Test[] => { const c = l === "Array" ? undefined : this.libraryIds.get(l); return l === "Array" ? [["arr"]] : isNumbers(l) ? [["made", "numbers"]] : c === undefined ? [] : [["inst", this.classPlace(c, this.file)]]; });
       if (its.length) this.writing(0, () => { for (const [t, q] of this.heldBy) if (this.isApart(this.lowerType(t), libs)) for (const is of its) {
         const own = this.temp(this.file);
         this.write(["assume", own, q, ["made", "typed"], false], this.file);
@@ -2895,17 +2910,22 @@ class Lowering {
   }
   /** What stands at `s` is an array, or one of a class of the library's. What callers handed over as `unknown` or `any` is one of theirs from here on, with
    *  anything in it. (Not where there is code that nobody knows: nothing says of that what its arrays are.) */
-  private asTheirs(d: number, s: number, is: Test, type: ts.Type | undefined, lib: string | undefined, node: ts.Node): void {
+  private asTheirs(d: number, s: number, is: Test, { type, libs = ["Array"], whole }: { type: ts.Type | undefined; libs?: readonly string[]; whole?: boolean }, node: ts.Node): void {
     const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.write(["assume", to, of, t, truth], node); return to; };
     // (`outside` is what is known by its type as well)
     const strange = test(test(s, ["made", "outside"], true), ["made", "typed"], false);
+    const given = (type: ts.Type): number => {
+      if (this.isRemade(type)) return this.madeFor(type, node).all;
+      const one = this.temp(node);
+      this.write(["typed", one, this.contract(this.lowerType(type))], node);
+      return one;
+    };
+    if (type && whole) { test(given(type), ["there", strange], true, d); return; }
     const typed = this.temp(node);
-    this.mayBeOne(typed, s, [lib ?? "Array"], node);
+    this.mayBeOne(typed, s, libs, node);
     for (const own of [test(s, ["made", "outside"], false), typed]) test(own, is, true, d);
     if (type === undefined) { test(strange, is, true, d); return; }
-    const one = this.temp(node);
-    this.write(["typed", one, this.contract(this.lowerType(type))], node);
-    test(test(one, is, true), ["there", test(strange, is, true)], true, d);
+    test(test(given(type), is, true), ["there", test(strange, is, true)], true, d);
   }
   /** `any[]`, as `Array.isArray` says. */
   private get anyArray(): ts.Type {
@@ -2999,7 +3019,7 @@ class Lowering {
     }
     if (i[0] === "assume" && i[4] && this.libraryMode && !this.strangers) {
       const said = i[3] === LIST ? { type: this.anyArray } : i[3] === ARRAY ? { type: undefined } : this.typeSaid.get(i[3]);
-      if (said) { this.asTheirs(i[1], i[2], [...i[3]] as Test, said.type, said.lib, node); return; }
+      if (said) { this.asTheirs(i[1], i[2], [...i[3]] as Test, said, node); return; }
     }
     if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {
       const q = this.guarded(i[2], node);
@@ -3868,8 +3888,11 @@ class Lowering {
         const nums = this.madeTy("numbers"), buffer: [string, boolean, number][] = bufTy !== 0 ? [["buffer", false, bufTy]] : [];
         // (one of Node's `Buffer` is a `Uint8Array` too)
         const kinds = [n, ...(n === "Uint8Array" ? ["Buffer"] : [])].map((k) => this.internTy(["lit", "str", k], JSON.stringify(k)));
-        const as = (of: number[]): Ty => ["inter", [nums, this.internTy(["obj", [...buffer, [OF, false, this.unionTy(of)]], null])]];
-        return this.looseTy(t, ["union", [this.internTy(as([...kinds, outside])), outside]], as(kinds));
+        const as = (of: number[], parts: [string, boolean, number][] = []): Ty => ["inter", [nums, this.internTy(["obj", [...buffer, [OF, false, this.unionTy(of)], ...parts], null])]];
+        const id = this.looseTy(t, ["union", [this.internTy(as([...kinds, outside])), outside]], as(kinds)), num = this.internTy(["prim", "num"], "number");
+        // (what holds bigints is not made here: of one that callers hand over its type says what it has)
+        if (BIGINTS.includes(n)) this.looseBy.set(id, { ...this.looseBy.get(id)!, of: n, handed: this.internTy(as(kinds, ["length", "byteLength", "byteOffset", "BYTES_PER_ELEMENT"].map((k) => [k, false, num])), name) });
+        return id;
       }
       return this.looseTy(t, ["union", [outside]]);
     }
@@ -5270,6 +5293,9 @@ class Lowering {
     if (ts.isPrefixUnaryExpression(c) && c.operator === K.ExclamationToken) return this.facts(c.operand, !truth);
     const called = ts.isCallExpression(c) && c.arguments.length === 1 ? bare(c.expression) : undefined;
     if (called && this.libraryPath(called) === "Array.isArray") { const it = (c as ts.CallExpression).arguments[0]!; return one(it, saysNothing(this.checker, this.typeOf(it)) ? LIST : ARRAY, truth); }
+    const views = called && (c as ts.CallExpression), asks = called && this.libraryPath(called);
+    if (views && asks === "Buffer.isBuffer") return this.isNumbers(views.arguments[0]!, "Buffer", this.standIn("Buffer"), this.saidThere(views), c, truth, one);
+    if (views && asks === "ArrayBuffer.isView") return this.isView(views, truth, one);
     // (`k in x`, where a trap answers, is below)
     const by = truth && !this.askedIn.has(c) ? this.askedFor(c) : undefined;
     if (by) {
@@ -5294,17 +5320,14 @@ class Lowering {
     // (one with a `[Symbol.hasInstance]` says of anything what it likes)
     if (op === K.InstanceOfKeyword) {
       if (this.symbols.has(HAS_INSTANCE)) return new Map();
-      const lib = this.libraryPath(bare(c.right)) ?? "", numbers = NUMBERS.includes(lib) || lib === "Buffer", e = numbers || THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
+      const lib = this.libraryPath(bare(c.right)) ?? "", numbers = isNumbers(lib), e = numbers || THEIRS_ALONE.has(lib) && !(UNREAD.has(lib) && this.belowUnread.size) ? this.standIn(lib) : this.classAt(c.right);
       const by = ts.isIdentifier(bare(c.right)) ? this.symbol(bare(c.right) as ts.Identifier) : undefined, d = by && this.inProgram(by) ? key(by) : undefined;
       if (e !== undefined && d && ts.isClassLike(d) && !this.assigned.get(d)?.length) this.classOfPlace.set(e, d);
       if (lib === "Array" || lib === "Function" || lib === "Object") return this.isPlain(c, lib, truth, (t, as) => one(c.left, t, as));
       if (e === undefined) return new Map();
-      const its = truth && !numbers && lib ? this.typeOf(c.right).getProperty("prototype") : undefined, theirs = its && this.checker.getTypeOfSymbolAtLocation(its, c.right);
-      const is = one(c.left, theirs && !this.isRemade(theirs) ? this.oneOfTheirs(e, lib, saysNothing(this.checker, this.typeOf(c.left)) ? theirs : undefined) : ["inst", e], truth);
-      if (!numbers) return is;
-      // (an array of numbers says which kind it is, and keeps its prototype: there is no rule for giving it another)
-      const [first, ...more] = [lib, ...(lib === "Uint8Array" ? ["Buffer"] : [])].map((k) => one(c.left, ["tag", OF, this.constantAt(k, c)], truth));
-      return both(truth ? either(is, one(c.left, ["made", "numbers"], true)) : is, either(one(c.left, ["made", "numbers"], false), more.reduce(truth ? either : both, first!)));
+      const theirs = truth && lib ? this.instancesBy(c.right) : undefined;
+      if (numbers) return this.isNumbers(c.left, lib, e, theirs, c, truth, one);
+      return one(c.left, theirs && !(this.marked && this.isRemade(theirs)) ? this.oneOfTheirs(e, [lib], saysNothing(this.checker, this.typeOf(c.left)) ? theirs : undefined) : ["inst", e], truth);
     }
     // (`k in o`: for each of the names that a trap is most often told whether something there has it. Of any other nobody knows)
     const names = op === K.InKeyword ? this.askedIn.get(c) : undefined, asked = names && this.choice(c.left);
@@ -5562,6 +5585,35 @@ class Lowering {
     const s = ts.isIdentifier(bare(e)) ? this.symbol(bare(e) as ts.Identifier) : undefined, d = s && this.inProgram(s) ? key(s) : undefined, lib = this.libraryPath(bare(e));
     const q = d && ts.isClassDeclaration(d) && !this.assigned.get(d)?.length ? this.variable(s!) : isKnownClass(lib) ? this.libraryClass(lib!) : undefined;
     return q !== undefined && this.places[q]!.home === 0 ? q : undefined;
+  }
+  /** The types that say of what callers hand over that it is an array of bigints, which are not made here: no other test knows them for that. */
+  private readonly ofBigints = new Map<string, number>();
+  private noBigints(libs: readonly string[], x: ts.Expression, one: (e: ts.Expression, test: Test, truth: boolean) => Facts): Facts {
+    return libs.map((l) => { let slot = this.ofBigints.get(l); if (slot === undefined) this.ofBigints.set(l, slot = this.types.push(["union", []]) - 1); return one(x, ["isa", slot], false); }).reduce(both);
+  }
+  /** What a type guard says that something is. */
+  private saidThere(e: ts.CallExpression): ts.Type | undefined { const by = this.checker.getResolvedSignature(e); return by && this.checker.getTypePredicateOfSignature(by)?.type; }
+  /** `x instanceof Uint8Array` and the like, and `Buffer.isBuffer(x)`, which is the same. An array of numbers says which kind it is, and keeps its prototype: there is
+   *  no rule for giving it another. */
+  private isNumbers(x: ts.Expression, lib: string, by: number, said: ts.Type | undefined, node: ts.Node, truth: boolean, one: (e: ts.Expression, test: Test, truth: boolean) => Facts): Facts {
+    const is = one(x, truth ? this.oneOfTheirs(by, [lib], undefined) : ["inst", by], truth), [first, ...more] = [lib, ...(lib === "Uint8Array" ? ["Buffer"] : [])].map((k) => one(x, ["tag", OF, this.constantAt(k, node)], truth));
+    const all = both(truth ? either(is, one(x, ["made", "numbers"], true)) : is, either(one(x, ["made", "numbers"], false), more.reduce(truth ? either : both, first!)));
+    if (!truth && BIGINTS.includes(lib)) return both(all, this.noBigints([lib], x, one));
+    return truth && said && !this.marked ? this.orTheirs(all, x, by, [lib], said, one) : all;
+  }
+  /** `ArrayBuffer.isView(x)`: an array of numbers, or a `DataView`. (Whatever that inherits from meanwhile: where something may have another prototype than it had, no
+   *  test of a class tells the two apart.) */
+  private isView(e: ts.CallExpression, truth: boolean, one: (e: ts.Expression, test: Test, truth: boolean) => Facts): Facts {
+    const x = e.arguments[0]!, libs = ["DataView", "Uint8Array"], by = this.out(e).classOf("DataView"), said = this.saidThere(e);
+    const numbers = one(x, ["made", "numbers"], truth), view = one(x, truth ? this.oneOfTheirs(by, libs, undefined) : ["inst", by], truth);
+    return !truth ? both(both(numbers, view), this.noBigints(BIGINTS, x, one)) : said && !this.marked ? this.orTheirs(either(numbers, view), x, by, libs, said, one) : either(numbers, view);
+  }
+  /** What callers handed over as `unknown` or `any` is one of theirs of the type from here on. */
+  private orTheirs(all: Facts, x: ts.Expression, by: number, libs: readonly string[], said: ts.Type, one: (e: ts.Expression, test: Test, truth: boolean) => Facts): Facts {
+    if (!this.libraryMode || !saysNothing(this.checker, this.typeOf(x))) return all;
+    const test = this.oneOfTheirs(by, libs, said);
+    this.typeSaid.get(test)!.whole = true;
+    return either(both(all, either(one(x, ["made", "outside"], false), one(x, ["made", "typed"], true))), one(x, test, true));
   }
   /** `x instanceof Array`, `Function` and `Object`, which have no class in the rules: what every array, function and object inherits from. (Not so where the
    *  program gives something another prototype. The library's own `Array.prototype` is an array and `Function.prototype` a function, and they inherit from neither:
@@ -10955,13 +11007,19 @@ class Lowering {
    *  one go together: a promise, memory, or the kinds of array of numbers in it. (One of Node's `Buffer` is a `Uint8Array` too.) */
   private remadeAs(t: ts.Type): string[] {
     const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "";
-    return name === "Uint8Array" ? [name, "Buffer"] : /^((Shared)?ArrayBuffer|Buffer|Promise)$/.test(name) || NUMBERS.includes(name) ? [name] : [];
+    return name === "ArrayBufferView" ? [...NUMBERS, "Buffer"] : name === "Uint8Array" ? [name, "Buffer"] : /^((Shared)?ArrayBuffer|Buffer|Promise)$/.test(name) || NUMBERS.includes(name) ? [name] : [];
   }
   private isRemade(t: ts.Type): boolean { return t.isUnion() ? t.types.some((u) => this.isRemade(u)) : this.remadeAs(t).length > 0; }
   private readonly handedOver: { all: number; slot: number; type: ts.Type; node: ts.Node }[] = [];
   /** Is it where something first comes to that a caller has handed over in something else? (`bindName` has those that a pattern takes out.) */
   private mayBeGiven(e: ts.Expression): boolean {
     return ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isCallExpression(e) || ts.isAwaitExpression(e) || (ts.isIdentifier(e) && this.meaning(e)?.valueDeclaration?.kind === ts.SyntaxKind.Parameter);
+  }
+  /** What is made here for a type of which callers have something. */
+  private madeFor(type: ts.Type, node: ts.Node): { all: number; slot: number } {
+    let its = this.handedOver.find((h) => h.type === type);
+    if (!its) this.handedOver.push(its = { all: this.place("", "value", node, undefined, 0), slot: this.types.push(["any"]) - 1, type, node });
+    return its;
   }
   /** What stands there, with what is made here in place of each such thing that a caller has handed over in something else, or that a function of
    *  theirs gives. (One that came by another type than is written here stays as it is.) */
@@ -10974,8 +11032,7 @@ class Lowering {
     const sym = ts.isPropertyAccessExpression(e) ? this.checker.getPropertyOfType(this.checker.getApparentType(this.checker.getNonNullableType(this.typeOf(e.expression))), e.name.text) : undefined, declared = sym && this.checker.getTypeOfSymbol(sym);
     for (const type of new Set([t, ...(declared ? [declared] : [])].flatMap((u) => (u.isUnion() ? u.types : [u])))) {
       if (!this.isRemade(type)) continue;
-      let its = this.handedOver.find((h) => h.type === type);
-      if (!its) this.handedOver.push(its = { all: this.place("", "value", e, undefined, 0), slot: this.types.push(["any"]) - 1, type, node: e });
+      const its = this.madeFor(type, e);
       test(its.all, ["there", test(rest, ["isa", its.slot], true)], true, to);
       rest = test(rest, ["isa", its.slot], false);
     }

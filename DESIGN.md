@@ -1884,6 +1884,13 @@ remembered by the types of what goes out (`heldBy`).
 it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
 `o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.
 
+**`Buffer.isBuffer(x)`, `ArrayBuffer.isView(x)`, and memory and promises of theirs without a type** (2026-12-29, `isNumbers`, `isView`). The first is `x instanceof Buffer` in
+Node, and says so here now. The second is true of an array of numbers and of a `DataView`, whatever that inherits from: a test of a class lets all through here
+that may have another prototype by then, and so nothing is lost. What callers hand over as `unknown` and is found to be an `ArrayBuffer`, a `Promise` or an array of
+numbers is made here as if it had come by that type (`madeFor`), as the rules know no such thing by its type. `x instanceof Promise` of an `unknown` with an `x.then(…)` behind
+it left the whole module without an answer until then. An `ArrayBufferView` of theirs is one of each kind of array, a `DataView`, or an array of bigints. These alone are known
+by their type: it tells of their length, and of what is in them nothing.
+
 **`instanceof Array`, `Function` and `Object`** (2026-12-29, `isPlain`) said nothing until then, though `x instanceof Array` is what many programs ask. Every
 array, function and object inherits from these, so the first says what `Array.isArray` says, the second what `typeof` does, and what is one of the
 third is no text and no number. An object without a prototype is none, and nobody tells it from another here, so what is no instance of `Object` may still be an

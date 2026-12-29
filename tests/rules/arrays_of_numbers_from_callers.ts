@@ -1,5 +1,4 @@
-// open: 6:118, 25:14, 25:21, 25:66, 26:1, 26:1, 26:59
-// in part: 9:94
+// open: 5:118, 24:14, 24:21, 24:66, 25:1, 25:1, 25:59
 // as a library
 // What callers hand over as an array of numbers is one of the library's: its methods give what they give of any, and it is of the kind
 // that the type names. (One of Node's `Buffer` is a `Uint8Array` too, and shares its memory where another is copied.)
