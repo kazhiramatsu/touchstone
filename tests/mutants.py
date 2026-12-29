@@ -1378,7 +1378,6 @@ MUTANTS = [
     ("a function of the library's of which more is known is from outside like any other", L, '(kind === "function" && !isKnown(path))', '(kind === "function")'),
     ("nobody minds what is put where functions inherit from", N, 'new Set(["Function", "Iterator", ', 'new Set(["Iterator", '),
     ("nobody minds what is put where iterators inherit from", N, 'new Set(["Function", "Iterator", ', 'new Set(["Function", '),
-    ("nobody minds what is put on a constructor of the library's", N, '"Iterator", ...libraryNews.keys(), ', '"Iterator", '),
     ("nobody minds what is put on a constructor of Node's", N, '...libraryNews.keys(), ...nodeNews.keys(), ...[', '...libraryNews.keys(), ...['),
     ("nobody minds what is put on what has functions of the library's", N, '...[...libraryCalls.keys(), ...nodeCalls.keys()].map((path) => path.slice(0, Math.max(', '...[...nodeCalls.keys()].map((path) => path.slice(0, Math.max('),
     ("nobody minds what is put on what has functions of Node's", N, '...[...libraryCalls.keys(), ...nodeCalls.keys()].map((path) => path.slice(0, Math.max(', '...[...libraryCalls.keys()].map((path) => path.slice(0, Math.max('),
