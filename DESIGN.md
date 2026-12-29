@@ -1742,6 +1742,11 @@ Strangers store in the elements of a tuple as well, behind its named ones too, a
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the
 elements that its type names. (`pair.reverse()`, which TypeScript lets through, breaks that promise.)
+**Properties that the module deletes** (2026-12-29). `delete (x as any).a`, `delete x[k]` and `Reflect.deleteProperty(x, "a")` on something that a
+stranger has handed over were forgotten until then: `x.a` was wrongly "proved" to be what the type of `x` says, through a copy and a
+pattern too, and the stranger was not told that it is missing from then on. Whatever a type tells of can be `deleted` now (`readTypedLost`
+in the rules, `typedLost` in the kernel), and the place that holds the thing is asked for it. A property that may be missing by its type,
+as in `delete x.b` with `b?: string`, is as before: TypeScript lets nobody delete another without a cast.
 **Lists get shorter, and holes** (2026-12-28). A stranger who has got hold of an array takes things out of it as well: that was forgotten
 until then, and `if (kept.length > 0) { g(); return kept[0]!; }` wrongly "proved" where `kept` had been handed out. The random modules of
 `tests/theirs.ts` never took anything out, and never asked whether something was there; they do now. The other way round the module may

@@ -2814,8 +2814,8 @@ MUTANTS = [
     ('an object may lack what it was born with, to `in`', T, '      case "obj": return objectMembers.has(k) || (!truth && this.read(v, k) !== "born");', '      case "obj": return objectMembers.has(k) || !truth;'),
     ('an instance may lack a field that it was born with, to `in`', T, 'truth || isPrivate(k) : !truth && (isPrivate(k) || this.read(v, k) !== "born");', 'truth || isPrivate(k) : !truth;'),
     ('an array may lack an element that it was born with, to `in`', T, '      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || (!truth && this.read(v, k) !== "born");', '      case "arr": return arrayMembers.has(k) || objectMembers.has(k) || !truth;'),
-    ('the search does not ask `in` for what was deleted', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isShrunk(v)) || (truth'),
-    ('the search does not ask `in` for the elements of an array that is shorter now', P, '(this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth', 'this.isDeleted(v, t[1])) || (truth'),
+    ('the search does not ask `in` for what was deleted', P, '=== "born" ? this.isDeleted(v, t[1]) || this.isShrunk(v) :', '=== "born" ? this.isShrunk(v) :'),
+    ('the search does not ask `in` for the elements of an array that is shorter now', P, '=== "born" ? this.isDeleted(v, t[1]) || this.isShrunk(v) :', '=== "born" ? this.isDeleted(v, t[1]) :'),
     ('an instance has the private names of every evaluation of its class', T, '!truth && (isPrivate(k) || this.read(v, k) !== "born")', '!truth && this.read(v, k) !== "born"'),
     ('only what makes something chooses by what it is given', L, 'hasNew(f.body) || this.saysNothing(f as ts.FunctionLikeDeclaration)', 'hasNew(f.body)'),
     ('a trap of a proxy says what it gives', L, ' || (this.follows && isTrap(d));', ';'),
@@ -3697,6 +3697,10 @@ MUTANTS = [
     ('what is spread is taken for all that is given', N, 'more === undefined ? others.reduce((v, x) => where(o, v, x), given) : given]);', 'others.reduce((v, x) => where(o, v, x), given)]);'),
     ('asking for bytes calls nobody', N, '      later(o, f, [failed, one]);\n', ''),
     ('a class that is only declared tells nothing of what it has', L, ' || this.looseBy.get(u)?.all === id)', ')'),
+    ('what the module deletes of what somebody hands over is there all the same', P, 'this.markDeleted(v, i[2], true);', 'this.markDeleted(v, i[2]);'),
+    ('what somebody hands over has what the module has deleted', P, 'if (r.opt || (this.deletes && !isSharp(k) && this.isDeleted(v, k))) one(this.flat[0]!);', 'if (r.opt) one(this.flat[0]!);'),
+    ('a program that deletes something of what somebody hands over deletes nothing', P, 'this.deletes = p.fns.some((f) => f.code.some((i) => i[0] === "delete"));', 'this.deletes = false;'),
+    ("the certificate says nothing of what somebody's thing has lost", P, ', ...(v >= 0 && !isSharp(k) && isDel(v, k) && this.t.propRead(a[1], k).kind === "known" ? [["undef"] as AVal] : [])] : undefined;', '] : undefined;'),
 ]
 
 

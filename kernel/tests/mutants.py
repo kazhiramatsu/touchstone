@@ -472,6 +472,8 @@ MUTANTS = [
     ('anything is what the library makes', "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => true\n"),
     ('no array has a hole', "  | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty\n", "  | .sparse => !b\n"),
     ('only an array with a hole is one without', "  | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty\n", "  | .sparse => a.sort.isArr && !(c.deletedOf a).isEmpty\n"),
+    ("what is deleted of what somebody hands over is there all the same", " ++ typedLost p c a tid k)", ")"),
+    ("a delete of what somebody hands over need not be told", "(!a.sort.told || (c.deletedOf a).contains k", "((!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains k"),
 ]
 
 

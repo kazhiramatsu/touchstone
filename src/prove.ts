@@ -276,6 +276,8 @@ class Prover {
   /** What the program has made the prototype of a thing; that, with all that is found from there; and what a thing finds so,
    *  itself or by a prototype above it. (Only where the program does anything of the kind.) */
   private readonly relinks: boolean;
+  /** Does the program delete anything itself? Only then what somebody hands over loses something. */
+  private readonly deletes: boolean;
   /** Does the program give something an accessor under a name that is worked out, or (`tagged`) one that says how the
    *  library's `toString` calls it? */
   private readonly loose: boolean;
@@ -357,6 +359,7 @@ class Prover {
     this.ranges = p.types.filter((t): t is Extract<Ty, ["like", ...unknown[]]> => width(t) > 0).sort((a, b) => width(a) - width(b)).map((t) => ["prim", "num", ...t[1]] as unknown as AVal);
     this.flags = p.types.flatMap((t) => (t[0] === "like" && t[1][0]?.[0] && t[1][0][1] === "bits" && t[1][0][3] === 0 ? [~t[1][0][2]] : []));
     this.relinks = relinks || p.fns.some((f) => f.code.some((i) => i[0] === "relink"));
+    this.deletes = p.fns.some((f) => f.code.some((i) => i[0] === "delete"));
     this.loose = p.fns.some((f) => f.code.some((i) => i[0] === "accessorIndex"));
     this.tagged = this.loose || p.fns.some((f) => f.code.some((i) => i[0] === "getter" && i[2] === TO_STRING_TAG)) || p.classes.some((c) => c.members.some((m) => m[0] === TO_STRING_TAG && m[1] === "accessor"));
     this.builds = new Set(p.classes.flatMap((c) => [c.ctor, c.init]).filter((f) => f !== null));
@@ -629,7 +632,7 @@ class Prover {
             const giv = a[0] === "nums" && numsGiven(k) ? toV(ix.comes) : [];
             return [...ans, ...shared, ...giv];
           }
-          case "typedRead": return a[0] === "typed" ? [...typedReadVals(a[1], k), ...(v >= 0 ? toV(fieldOf(v, k)) : []), ...shared] : undefined;
+          case "typedRead": return a[0] === "typed" ? [...typedReadVals(a[1], k), ...(v >= 0 ? toV(fieldOf(v, k)) : []), ...shared, ...(v >= 0 && !isSharp(k) && isDel(v, k) && this.t.propRead(a[1], k).kind === "known" ? [["undef"] as AVal] : [])] : undefined;
           case "throws": return [];
           case "unknown": return undefined;
         }
@@ -1480,9 +1483,10 @@ class Prover {
     this.losing(v);
     return false;
   }
-  private markDeleted(v: number, k: string | null): void {
+  /** (`own`: the program deletes it itself. What else takes something away does so of what the program has made only.) */
+  private markDeleted(v: number, k: string | null, own = false): void {
     const a = this.vals[v]!;
-    if (!bag(a) && a[0] !== "arr") return;
+    if (!bag(a) && a[0] !== "arr" && !(own && a[0] === "typed")) return;
     let ds = this.deleted.get(v);
     if (!ds) this.deleted.set(v, (ds = new Set()));
     if (ds.has(null) || ds.has(k)) return;
@@ -1571,7 +1575,7 @@ class Prover {
         const r = this.t.propRead(a[1], k);
         switch (r.kind) {
           case "known": {
-            if (r.opt) one(this.flat[0]!);
+            if (r.opt || (this.deletes && !isSharp(k) && this.isDeleted(v, k))) one(this.flat[0]!);
             const { hasAny, vals } = this.t.inhabitOf(r.ty);
             if (hasAny) { this.outside.forEach(one); all(this.gone); all(this.keeps); }
             for (const w of vals) one(this.val(w));
@@ -1855,7 +1859,7 @@ class Prover {
     const a = this.vals[v]!;
     switch (t[0]) {
       case "inst": case "same": case "there": case "value": return false;
-      case "has": return this.t.mayHave(a, t[1], truth) || this.found(v).length > 0 || (!truth && this.t.read(a, t[1]) === "born" && (this.isDeleted(v, t[1]) || this.isShrunk(v))) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessible("getters", v, t[1]) || this.accessible("setters", v, t[1])));
+      case "has": return this.t.mayHave(a, t[1], truth) || this.found(v).length > 0 || (!truth && (this.t.read(a, t[1]) === "born" ? this.isDeleted(v, t[1]) || this.isShrunk(v) : this.t.read(a, t[1]) === "typedRead" && this.isDeleted(v, t[1]))) || (truth && ([...this.kept(v, t[1]), ...this.inherited(v, t[1])].some((h) => this.any(h)) || this.accessible("getters", v, t[1]) || this.accessible("setters", v, t[1])));
       case "arr": return this.t.mayArr(a, truth);
       case "sparse": return !truth || (a[0] === "arr" && this.isSparse(v));
       case "typeof": return this.t.mayTypeof(a, t[1], truth);
@@ -2045,7 +2049,7 @@ class Prover {
       } return;
       // (what a prototype has lost is looked for in the one above it, as if the program had made that one its prototype anew)
       case "delete": for (const v of this.fresh(this.to(i[1]))) {
-        this.markDeleted(v, i[2]);
+        this.markDeleted(v, i[2], true);
         const now = this.t.loss(this.vals[v]!, i[2]);
         if (now === "unknown") this.gap(`deleting a property of ${this.name(v)}`);
         else if (now !== "nothing") {

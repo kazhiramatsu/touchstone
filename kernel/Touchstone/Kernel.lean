@@ -588,6 +588,12 @@ def typedReadVals (p : Program) (c : Cert) (tid : TypeId) (k : Key) : List AVal 
   | .absent => [.undef]
   | .any => c.comes p
 
+/-- What a thing of whoever hands it over has lost, or may have. (What tells how long it is nobody can delete.) -/
+def typedLost (p : Program) (c : Cert) (a : AVal) (tid : TypeId) (k : Key) : List AVal :=
+  match propRead p tid k with
+  | .known _ _ => if !isSharp k && c.isDeleted a k then [.undef] else []
+  | _ => []
+
 def typedAnyReadVals (p : Program) (c : Cert) (tid : TypeId) (w : PKind) : List AVal :=
   match anyRead p tid w with
   | some ts => .undef :: ts.flatMap (inhabit p c)
@@ -645,7 +651,7 @@ def readSet (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List AVal) :
   | .plain => some (answer p c a ++ sharedOf p a k ++ givenTo p c a k)
   | .typedRead =>
       match a with
-      | .typed tid => some (typedReadVals p c tid k ++ c.fieldOf a k ++ sharedOf p a k)
+      | .typed tid => some (typedReadVals p c tid k ++ c.fieldOf a k ++ sharedOf p a k ++ typedLost p c a tid k)
       | _ => none
   | .throws => some []
   | .unknown => none
@@ -1061,7 +1067,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
         | .arr => mayArr p w.sort b
         | .inst q => (c.seen p x q).any fun e => mayInst p w.sort e.sort b || !(found p c w).isEmpty ||
             w.sort.isOutside && (c.gone p).any (·.sort = e.sort)
-  | .has k => mayHave p a.sort k b || !(found p c a).isEmpty || (!b && readOf p a.sort k == .born && (c.isDeleted a k || c.isShrunk a)) ||
+  | .has k => mayHave p a.sort k b || !(found p c a).isEmpty || (!b && ((readOf p a.sort k == .born && (c.isDeleted a k || c.isShrunk a)) || (readOf p a.sort k == .typedRead && c.isDeleted a k))) ||
       (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
         (settersOf p c a k).isEmpty))
   | .arr => mayArr p a.sort b
@@ -1153,7 +1159,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | some (f, e) => p.makes f != .objects || (c.seen p x d).contains (.fn f e)
       | none => true
   | .delete o k => (c.seen p x o).all fun a =>
-      ((!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains k || (c.deletedOf a).contains none) &&
+      (!a.sort.told || (c.deletedOf a).contains k || (c.deletedOf a).contains none) &&
       match lossOf p a.sort k with
       | .nothing => true
       | .above q => (c.linksOf a).contains (match q with | some q => .proto q | none => .null)

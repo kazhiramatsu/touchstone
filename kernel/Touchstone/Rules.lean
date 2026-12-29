@@ -390,7 +390,8 @@ inductive May (p : Program) : Fact → Prop where
   | assumeHas {a n d s k b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
       May p (p.holds a s v) → mayHave p v.sort k b = true → May p (p.holds a d v)
   | assumeHasDeleted {a n d s k v q} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) false) →
-      May p (p.holds a s v) → May p (deleted v q) → (q = some k ∨ q = none) → readOf p v.sort k = .born → May p (p.holds a d v)
+      May p (p.holds a s v) → May p (deleted v q) → (q = some k ∨ q = none) → readOf p v.sort k = .born ∨ readOf p v.sort k = .typedRead →
+      May p (p.holds a d v)
   | assumeHasShrunk {a n d s k v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) false) →
       May p (p.holds a s v) → May p (shrunk v) → readOf p v.sort k = .born → May p (p.holds a d v)
   | assumeHasOwn {a n d s k v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
@@ -497,8 +498,9 @@ inductive May (p : Program) : Fact → Prop where
   -- a born property that may have been deleted (or escaped) may read undefined or fall back to its prototypes;
   -- an array that may have been made sparse (deleted, escaped, or assigned by index/non-zero length) may iterate undefined holes;
   -- an array that may have been shrunk (`pop`, `shift`, `splice`, `.length = 0`) loses its initial-length guarantee without becoming sparse
+  /-- (what somebody hands over loses it as well, whatever its type says) -/
   | deleteOwn {a n o k v} : May p (runs a) → p.instr a.fn n = some (.delete o k) → May p (p.holds a o v) →
-      v.sort.bag = true ∨ v.sort.isArr = true → May p (deleted v k)
+      v.sort.told = true → May p (deleted v k)
   /-- (a property that was there has no value any more, but for one that a getter given with it gives) -/
   | deleteSetter {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.setter o k s false) → May p (p.holds a o v) →
       v.sort.bag = true → May p (deleted v (some k))
@@ -531,6 +533,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → May p (deleted v none)
   | readDeleted {o d k} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .born →
       May p (read o k .undef)
+  | readTypedLost {tid i d k opt pt} : isSharp k = false → May p (deleted (.typed tid i) d) → (d = some k ∨ d = none) →
+      readOf p (.typed tid) k = .typedRead → propRead p tid k = .known opt pt → May p (read (.typed tid i) k .undef)
   | readShrunk {o k} : isSharp k = false → May p (shrunk o) → readOf p o.sort k = .born → May p (read o k .undef)
   | readDeletedMember {o d k} : isSharp k = false → May p (deleted o d) → (d = some k ∨ d = none) → readOf p o.sort k = .member →
       May p (read o k .undef)

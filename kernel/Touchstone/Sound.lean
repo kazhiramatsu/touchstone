@@ -906,7 +906,7 @@ def Covered (p : Program) (c : Cert) : Fact → Prop
   | gone v => In c (c.outs p) v
   | given q v => In c (c.outsAt p q) v
   | comes v => In c (c.comes p) v
-  | deleted o k => (o.sort.bag = true ∨ o.sort.isArr = true) ∧
+  | deleted o k => o.sort.told = true ∧
       ((c.deletedOf (c.name o)).contains k = true ∨ (c.deletedOf (c.name o)).contains none = true)
   | shrunk o => o.sort.isArr = true ∧
       (c.isShrunk (c.name o) = true ∨ (c.deletedOf (c.name o)).contains none = true)
@@ -1148,6 +1148,13 @@ theorem all_found (hl : linksOk p c = true) {a b d : AVal} (h : b ∈ found p c 
 
 theorem bag_ne_prim {v : Value} (h : v.sort.bag = true) : ∀ q, v ≠ .prim q := by
   intro q hq; subst hq; simp [Value.sort, VSort.bag] at h
+
+theorem told_ne_prim {v : Value} (h : v.sort.told = true) : ∀ q, v ≠ .prim q := by
+  intro q hq; subst hq; simp [Value.sort, VSort.told, VSort.bag, VSort.isArr, VSort.isTyped] at h
+
+theorem bag_told {s : VSort} (h : s.bag = true) : s.told = true := by simp [VSort.told, h]
+
+theorem arr_told {s : VSort} (h : s.isArr = true) : s.told = true := by simp [VSort.told, h]
 
 theorem bag_not_outside {s : VSort} (h : s.bag = true) : s.isOutside = false := by
   cases s <;> cases h <;> rfl
@@ -2921,7 +2928,20 @@ theorem read_typed {tid : TypeId} {w : PKind} {k : Key} (hw : maySpell w k = tru
   subst hS
   have hs : sharedOf p (.typed tid) k = [] := by simp [sharedOf, sharedAt, AVal.sort, hr, hk.2]
   rw [hs, List.append_nil] at hb
-  exact (List.mem_append.mp hb).imp (typedRead_sub_anyRead hw b) id
+  rcases List.mem_append.mp hb with hb | hb
+  · exact (List.mem_append.mp hb).imp (typedRead_sub_anyRead hw b) id
+  · -- (under a name that nobody knows there may be nothing as it is)
+    left
+    unfold typedLost at hb
+    split at hb
+    · split at hb
+      · rw [List.mem_singleton.mp hb]
+        unfold typedAnyReadVals
+        split
+        · exact List.mem_cons_self
+        · exact List.mem_append_left _ (List.mem_append_left _ (by simp [foreignVals, flatVals]))
+      · cases hb
+    · cases hb
 
 /-- And an array that, or one of its elements. -/
 theorem read_arr {a : AVal} {k : Key} (ha : a.sort.isArr = true) (hk : Followed k) :
@@ -3950,7 +3970,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | assumeHasDeleted _ hin _ _ hk hr ihr ihs ihd =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     have hdel := deleted_isDeleted ihd hk
-    rw [← hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hnb.name (told_ne_prim ihd.1)] at hdel
     rw [← hnb.sort] at hr
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     simp [mayPass, hr, hdel]
@@ -4016,7 +4036,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | assumeSparse _ hin _ ha _ ihr ihs ihd =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     have hne : c.deletedOf b ≠ [] := by
-      rw [hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)]
+      rw [hnb.name (told_ne_prim ihd.1)]
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
@@ -4222,7 +4242,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     subst ha
     simp only [readSet, AVal.sort, hr, typedReadVals, hp, Option.some.injEq] at hS
     subst hS
-    exact (((inhabit_val hm hmv).right _).left _).left _
+    exact ((((inhabit_val hm hmv).right _).left _).left _).left _
   | readTypedKnownAny hr hp ha _ ihc =>
     refine fun a hn => read_lift fun S hS => ?_
     have ha' := hn.name (by simp)
@@ -4230,7 +4250,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     subst ha'
     simp only [readSet, AVal.sort, hr, typedReadVals, hp, Option.some.injEq] at hS
     subst hS
-    exact (((inhabit_any ha ihc).right _).left _).left _
+    exact ((((inhabit_any ha ihc).right _).left _).left _).left _
   | readTypedNum hr hp hv =>
     refine fun a hn => read_lift fun S hS => ?_
     have ha := hn.name (by simp)
@@ -4264,7 +4284,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     subst ha
     simp only [readSet, AVal.sort, hr, typedReadVals, hp, Option.some.injEq] at hS
     subst hS
-    exact (ihc.left _).left _
+    exact ((ihc.left _).left _).left _
   | readShared hs hv =>
     refine fun a hn => read_lift fun S hS => ?_
     rw [← hn.sort] at hs
@@ -4310,11 +4330,9 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have h := (this b hb).1
-    rw [hnb.sort, hnb.name (hbag.elim bag_ne_prim arr_ne_prim)] at h
-    rcases h with (⟨hb1, hb2⟩ | h) | h
-    · rcases hbag with hbag | harr
-      · rw [hbag] at hb1; cases hb1
-      · rw [harr] at hb2; cases hb2
+    rw [hnb.sort, hnb.name (told_ne_prim hbag)] at h
+    rcases h with (h | h) | h
+    · rw [hbag] at h; cases h
     · exact ⟨hbag, Or.inl h⟩
     · exact ⟨hbag, Or.inr h⟩
   | deleteSetter _ hin _ hbag ihr iho =>
@@ -4328,8 +4346,8 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hnb.sort, hbag, hnb.name (bag_ne_prim hbag)] at h1
     rcases h1 with (h1 | h1) | h1
     · cases h1
-    · exact ⟨Or.inl hbag, Or.inl h1⟩
-    · exact ⟨Or.inl hbag, Or.inr h1⟩
+    · exact ⟨bag_told hbag, Or.inl h1⟩
+    · exact ⟨bag_told hbag, Or.inr h1⟩
   | deleteAccessorIndex _ hin _ hbag ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
@@ -4339,7 +4357,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rcases h with (h | h) | h
     · cases h
     · cases h
-    · exact ⟨Or.inl hbag, Or.inr h⟩
+    · exact ⟨bag_told hbag, Or.inr h⟩
   | deleteGone _ hbag ihv =>
     obtain ⟨b, hb, hnb⟩ := ihv.2
     have hb : b ∈ c.gone p := by simpa [Cert.ctx, Cert.gone] using hb
@@ -4350,7 +4368,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · rcases hbag with hbag | harr
       · rw [hbag] at hb1; cases hb1
       · rw [harr] at hb2; cases hb2
-    · exact ⟨hbag, Or.inr h⟩
+    · exact ⟨hbag.elim bag_told arr_told, Or.inr h⟩
   | shrinkArr _ hin _ ha ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
@@ -4409,7 +4427,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       · cases hq; exact hne0 hvq
       · cases hq
     simp only [hwn0, Bool.false_eq_true, ite_false] at hw'
-    exact ⟨Or.inr ha, Or.inr hw'⟩
+    exact ⟨arr_told ha, Or.inr hw'⟩
   | @deleteArrSet _ _ _ k _ _ _ hin _ ha hne ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4425,7 +4443,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp [storeOf, names_kept hne]
     rw [hst] at h2
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h2
-    exact ⟨Or.inr ha, Or.inr (h2.2.resolve_left (by simp [hbs, hne]))⟩
+    exact ⟨arr_told ha, Or.inr (h2.2.resolve_left (by simp [hbs, hne]))⟩
   | deleteArrSetIndexElem _ hin _ _ ha hel hneed hno ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4444,7 +4462,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       · obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hit
         rw [arrHit_some hnb hnj hk] at hno; cases hno
       · exact hd
-    exact ⟨Or.inr ha, Or.inr hd⟩
+    exact ⟨arr_told ha, Or.inr hd⟩
   | deleteArrSetIndexShrunk _ hin _ _ ha hel hneed _ ihr iho ihi ihsh =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4465,7 +4483,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
         · rw [hns] at hsh; cases hsh
         · exact hsh
       · exact hd
-    exact ⟨Or.inr ha, Or.inr hd⟩
+    exact ⟨arr_told ha, Or.inr hd⟩
   | @deleteArrSetIndexKey _ _ _ _ _ _ _ _ _ k _ hin _ _ ha hkey hsp hk ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4487,10 +4505,10 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       rcases h3 with (h3 | h3) | h3
       · rw [ha] at h3; cases h3
       · rcases hk with hk | hk <;> simp [hk] at h3
-      · exact ⟨Or.inr ha, Or.inr h3⟩
+      · exact ⟨arr_told ha, Or.inr h3⟩
     · cases hs : b.sort <;> rw [hs] at hbs <;> simp [VSort.isArr] at hbs
       simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h2
-      exact ⟨Or.inr ha, Or.inr h2.2⟩
+      exact ⟨arr_told ha, Or.inr h2.2⟩
   | @deleteArrDefine _ _ _ k _ v len sh _ hin _ ha hne hnbel ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -4505,7 +4523,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     dsimp only [Covered]
     have ha' : v.sort.isArr = true := by rw [ha]; rfl
     rw [← hnb.name (arr_ne_prim ha')]
-    exact ⟨Or.inr ha', Or.inr h2⟩
+    exact ⟨arr_told ha', Or.inr h2⟩
   | deleteArrDefineIndex _ hin _ _ ha ihr iho ihi =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
@@ -4516,15 +4534,24 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     dsimp only [Covered]
     rw [← hnb.name (arr_ne_prim ha)]
     simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact ⟨Or.inr ha, Or.inr (h.2.resolve_left (by simp [hbs]))⟩
+    exact ⟨arr_told ha, Or.inr (h.2.resolve_left (by simp [hbs]))⟩
   | readDeleted hs _ hk hr ihd =>
     refine fun a hn => read_lift fun S hS => ?_
     have hdel := deleted_isDeleted ihd hk
-    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hn.name (told_ne_prim ihd.1)] at hdel
     rw [← hn.sort] at hr
     simp only [readSet, hr, hs, hdel, Bool.not_false, Bool.true_and, Bool.true_or, ite_true, Option.some.injEq] at hS
     subst hS
     exact ⟨.undef, List.mem_cons_self, names_undef⟩
+  | readTypedLost hs _ hk hr hp ihd =>
+    refine fun a hn => read_lift fun S hS => ?_
+    have hdel := deleted_isDeleted ihd hk
+    have ha := hn.name (by simp)
+    simp only [Cert.name] at ha hdel
+    subst ha
+    simp only [readSet, AVal.sort, hr, typedLost, hp, hs, hdel, Bool.not_false, Bool.and_self, ite_true, Option.some.injEq] at hS
+    subst hS
+    exact ⟨.undef, by simp, names_undef⟩
   | @readShrunk _ k hs _ hr ihsh =>
     refine fun a hn => read_lift fun S hS => ?_
     have hcond : (c.isDeleted a k || c.isShrunk a) = true := by
@@ -4540,7 +4567,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | @readDeletedMember _ _ k hs _ hk hr ihd =>
     refine fun a hn => read_lift fun S hS => ?_
     have hdel := deleted_isDeleted ihd hk
-    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hn.name (told_ne_prim ihd.1)] at hdel
     have hmd : memberDeleted p c a k = true := by simp [memberDeleted, hs, hdel]
     rw [← hn.sort] at hr
     simp only [readSet, hr, hmd, ite_true, Option.some.injEq] at hS
@@ -4577,9 +4604,9 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | @readDeletedInherited o d q r j k v hs _ hk ho hr hro _ ihd ihf =>
     refine fun a hn => read_lift fun S hS => ?_
     have hdel := deleted_isDeleted ihd hk
-    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hn.name (told_ne_prim ihd.1)] at hdel
     have hb := held_inherited (p := p) ho hr ihf.2
-    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hb
+    rw [← hn.name (told_ne_prim ihd.1)] at hb
     rw [← hn.sort] at hro
     simp only [readSet, hro, hs, hdel, Bool.not_false, Bool.true_and, Bool.true_or, ite_true, Option.some.injEq] at hS
     subst hS
@@ -4588,7 +4615,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | readDeletedFound _ _ hk _ hr _ ihd ihf ihread =>
     intro a hn
     have hdel := deleted_isDeleted ihd hk
-    rw [← hn.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hn.name (told_ne_prim ihd.1)] at hdel
     obtain ⟨b, hb, hnb⟩ := finds_name hn ihf
     exact read_found hlk hb (by simp [mayInherit, hn.sort, hr, hdel]) (ihread b hnb)
   -- accessors
@@ -5123,7 +5150,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     dsimp only at h
     simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     have hdel := deleted_isDeleted ihd hk
-    rw [← hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)] at hdel
+    rw [← hnb.name (told_ne_prim ihd.1)] at hdel
     cases hh : b.arrHit j with
     | none =>
       simp only [hh, Bool.true_eq_false, false_or] at h
@@ -5190,7 +5217,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       cases hs : v.sort <;> rw [hs] at ha <;> simp [VSort.isArr] at ha; rfl
     rw [hel] at h
     have hne : (c.deletedOf b).isEmpty = false := by
-      rw [List.isEmpty_eq_false_iff, hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)]
+      rw [List.isEmpty_eq_false_iff, hnb.name (told_ne_prim ihd.1)]
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
     dsimp only at h
@@ -5613,7 +5640,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hnb.sort, hx] at h
     simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
     have hne : c.deletedOf b ≠ [] := by
-      rw [hnb.name (ihd.1.elim bag_ne_prim arr_ne_prim)]
+      rw [hnb.name (told_ne_prim ihd.1)]
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
     exact put ihr (contains_in (h.1.resolve_left hne) names_undef)
@@ -5768,7 +5795,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [hnu.sort, hx] at h
     simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
     have hne : c.deletedOf u ≠ [] := by
-      rw [hnu.name (ihd.1.elim bag_ne_prim arr_ne_prim)]
+      rw [hnu.name (told_ne_prim ihd.1)]
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
     refine ⟨Or.inr (Or.inl ⟨hv, names_kept (names_index _)⟩), ?_⟩
