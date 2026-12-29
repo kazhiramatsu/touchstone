@@ -1903,7 +1903,9 @@ Node, and says so here now. The second is true of an array of numbers and of a `
 that may have another prototype by then, and so nothing is lost. What callers hand over as `unknown` and is found to be an `ArrayBuffer`, a `Promise` or an array of
 numbers is made here as if it had come by that type (`madeFor`), as the rules know no such thing by its type. `x instanceof Promise` of an `unknown` with an `x.then(…)` behind
 it left the whole module without an answer until then. An `ArrayBufferView` of theirs is one of each kind of array, a `DataView`, or an array of bigints. These alone are known
-by their type: it tells of their length, and of what is in them nothing.
+by their type: it tells of their length, and of what is in them nothing. (2026-12-30: bytes that the module had given out by a type that
+tells nothing of them, `{ readonly own?: unknown }`, and that came back by it, were wrongly left out of `x instanceof Uint8Array` until then: they
+were asked whether they are instances of a class that only stands for theirs. A fault that no test saw any more gave it away.)
 
 **`instanceof Array`, `Function` and `Object`** (2026-12-29, `isPlain`) said nothing until then, though `x instanceof Array` is what many programs ask. Every
 array, function and object inherits from these, so the first says what `Array.isArray` says, the second what `typeof` does, and what is one of the

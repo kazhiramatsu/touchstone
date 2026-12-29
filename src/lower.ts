@@ -3231,6 +3231,8 @@ class Lowering {
     const typed = this.temp(node);
     this.mayBeOne(typed, s, libs, node);
     for (const own of [test(s, ["made", "outside"], false), typed]) test(own, is, true, d);
+    // (the class is one that stands for these, and an array of numbers that the module has made is no instance of that)
+    if (libs.some(isNumbers)) test(typed, ["made", "numbers"], true, d);
     if (type === undefined) { test(strange, is, true, d); return; }
     test(test(given(type), is, true), ["there", test(strange, is, true)], true, d);
   }
@@ -5950,8 +5952,8 @@ class Lowering {
    *  TypeScript knows more, `x.a.k` tells it nothing of the x either.) */
   private andAbove(out: Facts, q: number, n: ts.Node): void {
     const [b, k] = this.partOfPlace.get(q) ?? [], d = this.declaredAt.get(this.pathOf.get(q)?.base ?? q);
-    // (`x[k].c`, and what a map has for a key: that is no name of the x's. And a getter would be asked for it once more)
-    if (b === undefined || out.has(b) || this.accessors.has(k!) || this.variablesBy.has(k!) || isEntry(k!) || !d || !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d) || !saysNothing(this.checker, this.typeOf((d as ts.VariableDeclaration).name))) return;
+    // (`x[k].c`, and what a map has for a key: that is no name of the x's)
+    if (b === undefined || out.has(b) || this.variablesBy.has(k!) || isEntry(k!) || !d || !ts.isIdentifier((d as ts.NamedDeclaration).name ?? d) || !saysNothing(this.checker, this.typeOf((d as ts.VariableDeclaration).name))) return;
     const there = this.temp(n), paths = out.get(q)!;
     // (what stood there when it was read. By now another may stand there: `x.a.kind === (x.a = b, 1)`)
     this.lets(there, this.everStands(q, n), paths, n);
