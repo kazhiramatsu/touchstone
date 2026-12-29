@@ -2235,7 +2235,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - An abstract accessor runs nothing. `JSON.stringify` gives undefined only for undefined, a function and a symbol, where there is a `toJSON`, and with a function that is asked for each value.
   - What the library says more exactly now, each of which had fed a pool with undefined or with anything: what a spread hands to `push`, `unshift`, `concat`, `splice`
     and `toSpliced` is put there one by one, and where there is none nothing is; `Array.from` gives undefined only for a hole and of what has a `length` and no
-    iterator; `split` by a pattern that is written there without a group gives texts alone; such a pattern, an `ArrayBuffer` and a `SharedArrayBuffer` are objects;
+    iterator; `split` by a pattern that is written there without a group gives texts alone, and `split` alone, at a text that is not empty or at a pattern that finds
+    nothing in `""`, one of them at least: `[0]`, `[parts.length - 1]`, `pop()`, `shift()`, `at(0)` and `at(-1)` are there; such a pattern, an `ArrayBuffer` and a `SharedArrayBuffer` are objects;
     `ConcatArray<T>` is an array. An abstract accessor is no field that somebody would have to fill, and of a branded text (`string & { __brand: "path" }`), which
     nothing can be, it is asked that it is a text: that is proved in part.
   - Four more ways in which a store between a test and a read was wrongly left out, found on the same day by the random snippets and by `ofOrder` in `tests/narrowed.ts`:

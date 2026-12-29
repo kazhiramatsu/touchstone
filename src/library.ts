@@ -2502,9 +2502,11 @@ export const replaceAny = (o: Out, s: number, [what, by]: number[], d: number, i
 };
 /** What the match has under any number, as it stands there. */
 const at = (o: Out, match: number): number => { const x = o.temp(); o.emit(["index", x, match, prim(o, "num")]); return x; };
-/** `split`: between the parts stands what the groups have found, or undefined. */
-export const splitAny = (o: Out, s: number, args: number[], d: number, of: PatternInfo = UNKNOWN_PATTERN): void => {
-  const [what] = args, r = listOf(o, prim(o, "str"));
+/** `split`: between the parts stands what the groups have found, or undefined. (`some`: there is one at least.) */
+export const splitAny = (o: Out, s: number, args: number[], d: number, of: PatternInfo = UNKNOWN_PATTERN, some = false): void => {
+  const [what] = args, r = o.temp();
+  o.emit(some ? ["arr", r, 1] : ["arr", r]);
+  o.emit(["putElem", r, prim(o, "str")]);
   o.emit(["copy", d, r]);
   coerce(o, args.slice(1, 2));
   if (what === undefined) return;

@@ -6627,7 +6627,8 @@ class Lowering {
     return gs;
   }
   /** Lazy guard inhabited if `expr` may hold a non-number value. */
-  private nonNumGuard(fn: number, expr: ts.Expression, node: ts.Node): Guard {
+  private nonNumGuard(fn: number, expr: ts.Expression, node: ts.Node): Guard { return this.notGuard(fn, expr, ["typeof", "number"], node); }
+  private notGuard(fn: number, expr: ts.Expression, is: Test, node: ts.Node): Guard {
     let g: number | undefined;
     return () => {
       if (g === undefined) {
@@ -6635,7 +6636,7 @@ class Lowering {
         if (q === undefined) return -1;
         this.writing(fn, () => {
           const bad = this.temp(node);
-          this.emit(["assume", bad, q, ["typeof", "number"], false], node);
+          this.emit(["assume", bad, q, is, false], node);
           g = bad;
         });
       }
@@ -7321,6 +7322,8 @@ class Lowering {
         let len = 0;
         for (const el of init.elements) { if (ts.isSpreadElement(el)) break; len++; }
         if (len > 0) this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, spec: { kind: "minLen", min: len } });
+      } else if (ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) && init.expression.name.text === "split" && this.findsOne(init)) {
+        this.bounds.push({ arr: { base: varPlace, key: `${varPlace}` }, arrUntil: varUntil, from: init.end, tests, region, guards: [this.notGuard(this.fn, init.expression.expression, ["typeof", "string"], init)], spec: { kind: "minLen", min: 1 } });
       } else if (ts.isCallExpression(init) && this.libraryPath(bare(init.expression)) === "Math.min" && !init.arguments.some(ts.isSpreadElement)) {
         for (const arg of init.arguments) addFromArg(arg, false);
       } else {
@@ -11129,12 +11132,21 @@ class Lowering {
             if (k === "split" && each.length && freshArg && freshArg.groups === freshArg.sure.size) each[0] = this.prim("str", e);
             if ((k === "replace" || k === "replaceAll") && freshArg && test[1] === "string") replaceAny(this.out(e), a, each.map(there), r, freshArg);
             else if (its && k === "replace") replaceAny(this.out(e), a, each.map(there), r, undefined, its);
-            else if (its && k === "split") splitAny(this.out(e), a, each.map(there), r, its);
+            else if (k === "split") splitAny(this.out(e), a, each.map(there), r, its, ts.isCallExpression(e) && this.findsOne(e));
             else method(this.out(e), a, each.map(there), r);
           }
           // (its result apart: what the library makes for the method it goes on writing to)
           if (test[0] === "arr") ownly(this.out(e), a, k!, args, d);
-          this.emit(["copy", d, there(r)], e);
+          const parted = test[0] === "arr" && (k === "pop" || k === "shift" || (k === "at" && by && /^(-1|0)$/.test(by.getText()))) ? this.partedAt(of.expression) : undefined;
+          if (parted === undefined) this.emit(["copy", d, there(r)], e);
+          else {
+            // (there is a first part, and a last one, where it was a text that has been split)
+            const part = this.temp(e), other = this.temp(e);
+            this.emit(["assume", part, r, ["typeof", "undefined"], false], e);
+            this.emit(["copy", d, there(part)], e);
+            this.emit(["assume", other, parted, ["typeof", "string"], false], e);
+            this.emit(["copy", d, where(this.out(e), there(r), other)], e);
+          }
         }); else { const at = this.givenHere(e, d, a, k!, args); this.emitCall(["callm", d, at, k!, ...args], e); }
         this.emit(["assume", rest, o, test, false], e);
         o = rest;
@@ -11258,6 +11270,22 @@ class Lowering {
     const b = bare(e), s = ts.isIdentifier(b) ? this.symbol(b) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
     if (!d || !ts.isVariableDeclaration(d) || !d.initializer || !ts.isIdentifier(d.name) || !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) || ts.isForOfStatement(d.parent.parent)) return undefined;
     return ["flags", ...FLAGS].some((k) => this.accessors.has(k)) ? undefined : this.freshPatternInfo(d.initializer);
+  }
+  /** Does this `split` give one part at least, if it is that of a text? It does but where the text is empty and what it is split at is found in
+   *  that: `"".split("")`. (What pattern a variable has is not asked: somebody may have put something on that.) */
+  private findsOne(e: ts.CallExpression): boolean {
+    const [at, ...more] = e.arguments;
+    if (at === undefined || more.length || ts.isSpreadElement(at)) return !e.arguments.length;
+    const by = bare(at), s = ts.isIdentifier(by) ? this.symbol(by) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+    const x = d && ts.isVariableDeclaration(d) && d.initializer && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const ? bare(d.initializer) : by;
+    if (ts.isStringLiteralLike(x)) return x.text !== "";
+    if (!ts.isRegularExpressionLiteral(by)) return false;
+    try { return !new RegExp(...literalRegexParts(by)).test(""); } catch { return false; }
+  }
+  /** What has been split there, if the expression is a `split` that gives one part at least: its place. */
+  private partedAt(e: ts.Expression): number | undefined {
+    const c = this.nonNullUnwrap(e), of = ts.isCallExpression(c) ? this.nonNullUnwrap(c.expression) : undefined;
+    return of && ts.isPropertyAccessExpression(of) && of.name.text === "split" && this.findsOne(c as ts.CallExpression) ? this.valueOf.get(of.expression) : undefined;
   }
   /** Pattern info when `e` constructs a brand-new built-in `RegExp` inline (a regex literal or `new RegExp(...)`).
    *  Returns undefined for variables or `RegExp(...)` calls without `new` (which can return an existing object with own `.exec`). */
