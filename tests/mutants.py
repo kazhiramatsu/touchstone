@@ -3712,6 +3712,7 @@ MUTANTS = [
     ('an answer that is read changes whatever a variable names', L, '].map((k) => TELLS + k);', '];'),
     ('what a table is read by first is told apart from nothing', L, 'const q = n === names.length - 1 && of !== undefined ? of : n === 0 ? base : undefined;', 'const q = n === names.length - 1 && of !== undefined ? of : undefined;'),
     ('what stands in the first table of two is what stands in the second', L, 'const q = n === names.length - 1 && of !== undefined ? of : n === 0 ? base : undefined;', 'const q = of ?? base;'),
+    ('a hash of a list of arguments is never a text', N, 'if (args[2] === undefined || more !== undefined) o.emit(["prim", d, "str"]); if (args[2] !== undefined)', 'if (args[2] === undefined) o.emit(["prim", d, "str"]); if (args[2] !== undefined)'),
 ]
 
 

@@ -565,7 +565,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
       const none = o.temp(); o.emit(["undef", none]); o.emit(["copy", d, where(o, none, f)]);
       return true;
     }])),
-    hash: (o, args, d) => { data(o, args); if (args[2] === undefined) o.emit(["prim", d, "str"]); else { const options = o.temp(); o.emit(["assume", options, args[2], ["typeof", "object"], true]); encoded(o, d, args[2]); o.emit(["copy", d, where(o, prim(o, "str"), options)]); } return true; },
+    hash: (o, args, d, _said, more) => { data(o, args); if (args[2] === undefined || more !== undefined) o.emit(["prim", d, "str"]); if (args[2] !== undefined) { const options = o.temp(); o.emit(["assume", options, args[2], ["typeof", "object"], true]); encoded(o, d, args[2]); o.emit(["copy", d, where(o, prim(o, "str"), options)]); } return true; },
   }),
   ["crypto.randomUUID", asks("str")], ...of("crypto", { getRandomValues: filled }), ...of("node:crypto", { getRandomValues: filled }),
   ...of("node:zlib", { ...all(asks("numbers"), "gzipSync", "gunzipSync", "unzipSync", "deflateSync", "inflateSync", "deflateRawSync", "inflateRawSync", "brotliCompressSync", "brotliDecompressSync"), crc32: asks("num") }),

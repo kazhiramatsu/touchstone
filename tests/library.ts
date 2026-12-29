@@ -291,6 +291,12 @@ const NODES: Record<string, string[][]> = {
   "process.chdir": [['"/"']], "process.emitWarning": [['"a"']], "process.kill": [["process.pid", "0"]], setImmediate: [["F", "1"]], clearImmediate: [["undefined"]], "process.on": [['"nothing"', "F"]], "process.once": [['"nothing"', "F"]], "process.addListener": [['"nothing"', "F"]], "process.nextTick": [["F", "K"], ["G"]], "process.umask": [["18"]], "process.exit": [["0"]],
   "Buffer.byteLength": [['"a"', '"utf8"'], ["new Uint8Array(2)"]], "Buffer.compare": [["new Uint8Array(2)", "new Uint8Array(1)"]], "Buffer.isEncoding": [['"utf8"']], "Buffer.concat": [["[new Uint8Array(2)]"]], "Buffer.isBuffer": [["K"], ["Buffer.alloc(1)"]], "Buffer.alloc": [["1"], ["2", '"a"']], "Buffer.allocUnsafe": [["1"]],
   "Buffer.from": [['"a"', '"utf8"'], ["[K, 1]"], ["new ArrayBuffer(8)", "2"], ["new Uint8Array(2)"]],
+  createHash: [['"sha256"'], ['"shake128"', "ASKED(outputLength: 8)"]], createHmac: [['"sha256"', '"k"'], ['"sha256"', "new Uint8Array(2)"]], hash: [['"sha1"', '"a"'], ['"sha1"', '"a"', '"buffer"'], ['"sha1"', '"a"', 'ASKED(outputEncoding: "buffer")']],
+  pbkdf2Sync: [['"p"', '"s"', "1", "8", '"sha256"']], scryptSync: [['"p"', '"s"', "8", "ASKED(N: 2)"]], randomUUID: [[], ["ASKED(disableEntropyCache: true)"]], timingSafeEqual: [["new Uint8Array(2)", "new Uint8Array(2)"]], getHashes: [[]],
+  randomBytes: [["4"], ["4", "F"]], randomInt: [["4"], ["1", "4"], ["4", "F"], ["1", "4", "F"]], getRandomValues: [["new Uint8Array(4)"]], "crypto.getRandomValues": [["new Uint8Array(4)"]], "crypto.randomUUID": [[]],
+  gzipSync: [['"a"', "ASKED(level: 1)"]], gunzipSync: [['gzipSync("a")']], unzipSync: [['gzipSync("a")']], deflateSync: [['"a"']], inflateSync: [['deflateSync("a")']], deflateRawSync: [['"a"']], inflateRawSync: [['deflateRawSync("a")']],
+  brotliCompressSync: [['"a"']], brotliDecompressSync: [['brotliCompressSync("a")']], crc32: [['"a"'], ['"a"', "1"]],
+  isDeepStrictEqual: [["K", "K"], ["[1]", "[1]"]], format: [['"%s"', "K"], ["K"], []], inspect: [["K"], ["K", "ASKED(depth: 1)"]], stripVTControlCharacters: [['"a"']],
 };
 /** What is not run here: it ends the process by a signal, or stands in a package that Node does not have. */
 const UNRUN = /^process\.(abort|reallyExit)$|^@|^garnet:/;

@@ -837,6 +837,7 @@
  "a handler may be a proxy": "rules/followed_no_further_a_handler_behind_another.ts",
  "a hasOwnProperty of theirs is the library's": "rules/functions_that_callers_get_by_name.ts",
  "a hash is one whatever it is called for": "rules/a_hash_with_a_method_of_its_own",
+ "a hash of a list of arguments is never a text": "rules/what_node_is_given_by_a_list",
  "a header pair already holds texts": "rules/header_entries.ts",
  "a header record already holds texts": "rules/header_entries.ts",
  "a helper has no `arguments`": "rules/born_stowing_adversarial.ts",
