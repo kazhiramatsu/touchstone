@@ -1941,6 +1941,11 @@ methods anything, for they are none that a type of the program's tells of. Now e
 for. Where the name is worked out, or the method has type parameters of its own, no more is asked than that nothing stands there. An array has
 its methods from the library as long as the program puts nothing in place of one (`given` in `src/check.ts`), and nobody looks for them then.
 What an array's methods give has methods in turn, without an end: from the second array on nothing may stand there.
+Of a kind of thing that only callers make (a `Date` in a module that says nowhere `new Date`) what the program puts there was asked nowhere until 2026-12-30,
+and `(d as any).getTime = () => "x"` was "proved". Every function has `call`, `apply` and `bind` as well: nothing may stand there, where the program names
+them. Not asked: what it stores there by a name that is worked out, and what `Object.defineProperty(f, "name", ...)` makes of a function's `name` and `length`.
+What callers have handed over may not be given something else to inherit from (`Object.setPrototypeOf(m, { get: () => "x" })`): nothing would be
+left of what its type says, and they read it by that.
 
 Some methods are called without a name: `String(x)`, `x + ""`, `JSON.stringify(x)` and `await x` take what has any type. So whatever they
 get is asked for its `toString`, `toLocaleString`, `valueOf`, `[Symbol.toPrimitive]`, `toJSON` and `then`, where the program has written one. The first two have to give a

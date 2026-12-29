@@ -1731,43 +1731,44 @@ class Lowering {
       const args = this.checker.isTupleType(t) || this.checker.isArrayType(t) || this.isDefaultLibOnly(t.getSymbol()) ? this.typeArgumentsOf(t) : [], name = t.getSymbol()?.name ?? "";
       const text = (node === this.file ? this.checker.typeToString(t) : this.textOf(ts.getNameOfDeclaration(node as ts.Declaration) ?? node)).slice(0, 60);
       /** What the program has put on a thing of the library's, or a class of its own below the library's has, stands before what the library has there: on
-       *  one of its own (`its`), and on one of theirs (`kept`). Of an interface no more is asked than that it is one, and an array of numbers has been asked
-       *  for whole. */
-      const placed = ({ its, kept, made }: { its: number; kept: number; made?: undefined } | { made: number; its?: undefined; kept?: undefined }, name: string): void => {
-        const one = its !== undefined, array = this.checker.isArrayLikeType(t);
-        if (!one && /^(PromiseLike|(Async)?Itera(tor|ble))$/.test(name) || this.checker.getPropertyOfType(t, "buffer")) return;
+       *  one of its own (`its`), and on one of theirs (`kept`). Of an interface (`made`) no more is asked than that it is one, and an array of numbers has
+       *  been asked for whole. */
+      const placed = ({ its, kept, made }: { its: number; kept: number; made?: undefined } | { made: number; its?: undefined; kept: number }, name: string, t: ts.Type, which?: RegExp): void => {
+        const one = its !== undefined, array = this.checker.isArrayLikeType(t), plain = array || which !== undefined, gone = !one && /^(PromiseLike|(Async)?Itera(tor|ble))$/.test(name);
+        if (this.checker.getPropertyOfType(t, "buffer")) return;
         let methods: number | undefined;
         for (const p of this.checker.getPropertiesOfType(t)) {
           const k = this.lowerPropName(p), pt = this.checker.getTypeOfSymbolAtLocation(p, node);
-          if (k === undefined || namesElement(k) || k === "length" && array) continue;
+          if (k === undefined || namesElement(k) || k === "length" && array || which && !which.test(k)) continue;
           const sigs = this.checker.getNonNullableType(pt).getCallSignatures(), many = sigs.some((g) => g.typeParameters);
           // (each of those: a place for those that have something there, and one for what that is)
-          // (of an array only what it has itself is asked, and of one of theirs nothing by a name that was worked out: its elements would come as well)
-          const by = array ? undefined : this.having(one ? its : made, k, node), theirs = one ? this.having(kept, k, node, "put") : undefined, put: [on: number, what: number][] = [];
-          const own = array ? this.having(one ? its : made, k, node, "put") : undefined;
+          // (of an array and of a function only what it has itself is asked, and of one of theirs nothing by a name that was worked out: its elements would come as well)
+          const by = plain || gone ? undefined : this.having(one ? its : made, k, node), theirs = this.having(kept, k, node, "put"), put: [on: number, what: number][] = [];
+          const own = plain && one ? this.having(its, k, node, "put") : undefined;
           if (own !== undefined) { const f = d(); this.emit(["own", f, own, k], node); put.push([own, f]); }
           if (one && by !== undefined && many) { const f = d(); this.emit(["own", f, its, k], node); put.push([its, f]); }
-          if (one && this.putsElse && (by === undefined || !many) && own === undefined) for (const on of array ? [its] : [its, kept]) { const f = d(); this.emit(["own", f, on, k], node); put.push([on, f]); }
-          if (theirs !== undefined && (array || !this.putsElse)) { const f = d(); this.emit(["own", f, theirs, k], node); put.push([theirs, f]); }
+          if (this.putsElse && !which && (by === undefined || !many) && own === undefined) for (const on of !one ? [kept] : array ? [its] : [its, kept]) { const f = d(); this.emit(["own", f, on, k], node); put.push([on, f]); }
+          if (theirs !== undefined && (plain || !this.putsElse)) { const f = d(); this.emit(["own", f, theirs, k], node); put.push([theirs, f]); }
           const v = d();
           if (by !== undefined) this.emit(["get", v, by, k], node);
           // (nobody follows a method that stands there by a name that was worked out, or that gives this or that by a type parameter of its own)
           const named = by !== undefined || theirs !== undefined || own !== undefined, goal = sigs.length && (!named || many) ? this.internTy(["never"], "never") : this.goalOf(pt);
-          if (one && goal !== undefined && (named || put.length)) {
+          const there = one && by !== undefined ? by : undefined;
+          if (goal !== undefined && (there !== undefined || put.length)) {
             const to = !named && sigs.length ? methods ??= asked(`${text}: a method that is put there`, node, goal) : asked(`${text}: ${p.name.startsWith("__@") ? `[Symbol.${p.name.slice(3).replace(/@.*/, "")}]` : `.${p.name}`}`, node, goal);
-            for (const q of [...put.map(([, f]) => f), ...(by === undefined ? [] : [v])]) this.emit(["copy", to, q], node);
+            for (const q of [...put.map(([, f]) => f), ...(there === undefined ? [] : [v])]) this.emit(["copy", to, q], node);
           }
           // (it is called all the same, and what it gives is no more than what has gone wrong there)
-          if (one && sigs.length && (!named || many)) for (const sig of sigs) for (const [on, f] of [...put, ...(by === undefined ? [] : [[by, v] as const])]) {
+          if (sigs.length && (!named || many)) for (const sig of sigs) for (const [on, f] of [...put, ...(there === undefined ? [] : [[there, v] as const])]) {
             const { args, more } = makeSigArgs(sig, node);
-            this.emit(["call", d(), only(only(only(f, ["typeof", "function"]), ["made", "outside"], false), ["made", "library"], false), on, args, ...with_(more)], node);
+            this.emit(["call", d(), only(only(f, ["typeof", "function"]), ["made", "outside"], false), on, args, ...with_(more)], node);
           }
           if (!named || one && many) continue;
           if (!sigs.length) for (const q of [...put.map(([, f]) => f), ...(by === undefined ? [] : [v])]) hand(q, pt, node);
           // (the `map` of an iterator gives another with a `map`, of a type that has been nowhere before)
           for (const sig of sigs) {
             if (by !== undefined) called(sig, node, (r, args, more) => ["callm", r, by, k, args, ...with_(more)], many);
-            for (const [on, f] of put) called(sig, node, (r, args, more) => ["call", r, f, on, args, ...with_(more)], many);
+            if (!many) for (const [on, f] of put) called(sig, node, (r, args, more) => ["call", r, f, on, args, ...with_(more)]);
           }
         }
       };
@@ -1776,7 +1777,7 @@ class Lowering {
       const lists = (): void => {
         if (!this.replaces) return;
         const its = only(ours, ["arr"]), kept = only(has, ["arr"]), names = this.checker.getPropertiesOfType(t).flatMap((p) => { const k = this.lowerPropName(p); return k === undefined || namesElement(k) || k === "length" ? [] : [k]; });
-        if (listed++ === 0 && names.filter((k) => this.puttings.has(k)).length < 9) placed({ its, kept }, name);
+        if (listed++ === 0 && names.filter((k) => this.puttings.has(k)).length < 9) placed({ its, kept }, name, t);
         else for (const k of names) {
           const f = d(), put = this.having(kept, k, node, "put");
           for (const on of put === undefined ? [its] : [its, put]) this.emit(["own", f, on, k], node);
@@ -1785,6 +1786,11 @@ class Lowering {
         listed--;
       };
       let unknown: number | undefined;
+      // (every function is called by these as well: `f.call(null)`)
+      if (t.getCallSignatures().length && ["call", "apply", "bind"].some((k) => this.puttings.has(k))) {
+        const s = this.checker.resolveName("CallableFunction", undefined, ts.SymbolFlags.Type, false);
+        if (s) placed({ its: ours, kept: has }, "Function", this.checker.getDeclaredTypeOfSymbol(s), /^(call|apply|bind)$/);
+      }
       // (a store leaves no hole in front of it where there is something already)
       const put = (k: string, v: number): void => {
         const none: Test = ["prop", k, ["typeof", "undefined"]], i = this.constant("num", k, node);
@@ -1846,7 +1852,7 @@ class Lowering {
         // (callers make some of their own, which another function may keep and this one give back: these have to be there already)
         const from = (INSTANCES[name] ?? [name]).filter((k) => classDef(k)).map((k) => (["Map", "Set", "Promise"].includes(k) ? o.classOf(k) : this.libraryPlaces.get(k))).filter((c) => c !== undefined);
         for (const c of from) { this.emit(["assume", its, made, ["inst", c], true], node); this.emit(["assume", kept, has, ["inst", c], true], node); }
-        placed(from.length ? { its, kept } : { made }, name);
+        placed(from.length ? { its, kept } : { made, kept: has }, name, t);
         if (!from.length) return;
         under.forEach(([k, what], i) => {
           if (!args[i]) return;
@@ -3907,6 +3913,13 @@ class Lowering {
       this.emit(["assume", theirs, o, ["made", "outside"], true], n);
       this.emit(["assume", given, theirs, ["made", "shared"], false], n);
       this.emit(["set", given, ABOVE, s], n);
+      // (of what whoever calls has handed over nothing is left that its type says when it inherits from something else)
+      if (this.libraryMode && !this.entering) {
+        const typed = this.temp(n), changed = this.place(`${this.textOf(n)}: what whoever calls has handed over`, "answer", n, this.internTy(["never"], "never"));
+        this.places[changed]!.quiet = true;
+        this.emit(["assume", typed, o, ["made", "typed"], true], n);
+        this.emit(["copy", changed, typed], n);
+      }
       this.emit(["assume", mine, o, ["made", "outside"], false], n);
       this.emit(["assume", mine, o, ["made", "shared"], true], n);
       // (back to that of all objects: what is found then is what a new object finds, and nobody may put more on that one)

@@ -1728,7 +1728,7 @@ MUTANTS = [
     ('GONE sentinel starts with U+E001 so escaped arrays miss putNamed', L, 'const GONE = " \\ue001gone";', 'const GONE = "\\ue001gone";'),
     ('isIndexBelow treats length itself as in bounds', T, 'export const isIndexBelow = (k: string, len: number): boolean => isIndex(k) && Number(k) < len;', 'export const isIndexBelow = (k: string, len: number): boolean => isIndex(k) && Number(k) <= len;'),
     ('arrHit ignores array initial length', T, 'export const arrHit = (a: AVal, j: AVal): string | undefined => (a[0] === "arr" && j[0] === "const" && j[1] === "num" && isIndexBelow(j[2], a[2] ?? 0) ? j[2] : undefined);', 'export const arrHit = (a: AVal, j: AVal): string | undefined => (a[0] === "arr" && j[0] === "const" && j[1] === "num" && isIndex(j[2]) ? j[2] : undefined);'),
-    ('prover born read ignores shrunk array', P, '        } else if (a[0] === "arr" && this.isShrunk(v)) {\n          one(this.flat[0]!);\n        }', ''),
+    ('prover born read ignores shrunk array', P, ' else if (a[0] === "arr" && this.isShrunk(v)) {\n          one(this.flat[0]!);\n        }', ''),
     ('prover length store marks shrunk instead of sparse for non-zero', P, '              if (b[0] === "const" && b[1] === "num" && b[2] === "0") this.markShrunk(v);\n              else this.markDeleted(v, null);', '              this.markShrunk(v);'),
     ('prover define on array ignores out-of-bounds index', P, '          if (a[0] === "arr" && namesElement(i[2]) && !isIndexBelow(i[2], a[2] ?? 0)) this.markDeleted(v, null);\n', ''),
     ('prover bounds-checked index ignores sparse array', P, '              needUndef = !((a[0] === "const" || a[0] === "prim") && a[1] === "num") || this.isSparse(v);', '              needUndef = !((a[0] === "const" || a[0] === "prim") && a[1] === "num");'),
@@ -3368,8 +3368,8 @@ MUTANTS = [
     ('what makes a text or a number of what callers have calls nothing', L, 'if (below !== undefined) this.emit(["callm", gives, below, k, args], this.file);', 'if (below !== undefined) this.emit(["undef", gives], this.file);'),
     ('what is put in place of `toString` is called by nobody outside', L, 'this.emit(["own", f, put, k], this.file); this.emit(["call", gives, f, put, args], this.file);', 'this.emit(["own", f, put, k], this.file);'),
     ('nobody asks what the `toString` of what callers have gives', L, 'if (k === "toString" || k === "toLocaleString") this.emit(["copy", asked(', 'if (k === "toLocaleString") this.emit(["copy", asked('),
-    ("callers call no method of a class below the library's", L, '        placed(from.length ? { its, kept } : { made }, name);\n', ''),
-    ("what is put on a caller's map is theirs all the same", L, 'placed(from.length ? { its, kept } : { made }, name)', 'placed(from.length ? { its, kept: its } : { made }, name)'),
+    ("callers call no method of a class below the library's", L, '        placed(from.length ? { its, kept } : { made, kept: has }, name, t);\n', ''),
+    ("what is put on a caller's map is theirs all the same", L, 'placed(from.length ? { its, kept } : { made, kept: has }, name, t)', 'placed(from.length ? { its, kept: its } : { made, kept: has }, name, t)'),
     ('a list that callers get has the methods of every list', L, '        if (!this.replaces) return;\n        const its = only(ours, ["arr"])', '        if (this.replaces) return;\n        const its = only(ours, ["arr"])'),
     ("what is put in place of a method of a caller's list is not seen", C, 'v[0] === "arr" || v[0] === "typed" && isArray(p, v[1]) || through', 'v[0] === "arr" || through'),
     ("a method of a caller's list is the library's, whatever is put there", L, 'theirs(this.out(e), a, each, r); ownly(this.out(e), a, k!, args, d);', 'theirs(this.out(e), a, each, r);'),
@@ -3430,9 +3430,8 @@ MUTANTS = [
     ('what has a `byteLength` is no array of numbers', L, 'libs.every((l) => l === "Array" || isNumbers(l) || libraryClasses.has(l));', 'libs.every((l) => l === "Array" || libraryClasses.has(l));'),
     ('what has the names of an array of numbers is no view', L, 'libs = ["DataView", "Uint8Array"], by', 'libs = ["DataView"], by'),
     ('the `prototype` of a constructor says any', L, 'return t && !(t.flags & ts.TypeFlags.Any) ? t :', 'return t ? t :'),
-    ('nobody calls a method of which nobody follows what it gives', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && !named) for (const sig of sigs)'),
-    ('nobody calls what stands there by a name that was worked out', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && many) for (const sig of sigs)'),
-    ('what the library calls there is asked too', L, 'only(only(only(f, ["typeof", "function"]), ["made", "outside"], false), ["made", "library"], false), on, args', 'only(f, ["typeof", "function"]), on, args'),
+    ('nobody calls a method of which nobody follows what it gives', L, 'if (sigs.length && (!named || many)) for (const sig of sigs)', 'if (sigs.length && !named) for (const sig of sigs)'),
+    ('nobody calls what stands there by a name that was worked out', L, 'if (sigs.length && (!named || many)) for (const sig of sigs)', 'if (sigs.length && many) for (const sig of sigs)'),
     ('a union that is given out is not told apart', L, 'const told = this.toldApart(t, node), at', 'const told = undefined as ReturnType<Lowering["toldApart"]>, at'),
     ('a type of a union has only the first of the constants that it tells of', L, 'return [its.map((v) => [test(k, v), true] as const)];', 'return [its.slice(0, 1).map((v) => [test(k, v), true] as const)];'),
     ('what is not there tells nothing apart', L, 'const none = things.flatMap((w) => at(w, k)?.every(unit) ? at(w, k)! : [])', 'const none = things.flatMap((w): ts.Type[] => at(w, k)?.every(unit) ? [] : [])'),
@@ -3567,7 +3566,7 @@ MUTANTS = [
     ('a file stands below nothing', B, '["File", { above: "Blob", tagged', '["File", { tagged'),
     ('a copy of a file is one of bytes alone', B, '"SharedArrayBuffer", "File", "Blob"];', '"SharedArrayBuffer", "Blob", "File"];'),
     ('a class is made again while the one above it is written', L, '    if (meanwhile !== undefined) return meanwhile;\n', ''),
-    ('a response has other headers each time', B, '["headers", [0, (o, self, _args, d) => o.emit(["own", d, self, HEADS])]]', '["headers", anew("Headers")]'),
+    ('a response has other headers each time', B, '["headers", [0, (o, self, _args, d) => o.emit(["own", d, self, HEADS])]]', '["headers", [0, (o, _self, _args, d) => o.emit(["copy", d, newOne(o, "Headers")])]]'),
     ('a response always has a body', B, '["body", [0, (o, _self, _args, d) => { opaque(o, d); o.emit(["null", d]); }]]', '["body", [0, (o, _self, _args, d) => { opaque(o, d); }]]'),
     ('a response never has a body', B, '["body", [0, (o, _self, _args, d) => { opaque(o, d); o.emit(["null", d]); }]]', '["body", [0, (o, _self, _args, d) => { o.emit(["null", d]); }]]'),
     ('one may read a body and it stays unused', L, '...(id("Response") !== undefined ? ["bodyUsed"] : [])]', '...[]]'),
@@ -4048,6 +4047,12 @@ MUTANTS = [
     ('`a ? b : false` tells the same as `a ? b : true`', L, 'this.truthOf(e) === !truth ? undefined', 'this.truthOf(e) === truth ? undefined'),
     ('the way of `false` goes on where the condition fails, and is forgotten', L, 'return { t: is === false ? null : t, f: is === true ? null : f };', 'return { t: is === false ? null : t, f: is !== undefined ? null : f };'),
     ('the way of `true` goes on where the condition holds, and is forgotten', L, 'return { t: is === false ? null : t, f: is === true ? null : f };', 'return { t: is !== undefined ? null : t, f: is === true ? null : f };'),
+    ('what is put on a thing of theirs is asked only of what the module makes as well', L, 'theirs = this.having(kept, k, node, "put"), put', 'theirs = one ? this.having(kept, k, node, "put") : undefined, put'),
+    ('what is put on a thing of theirs has to be nothing else than a method', L, 'if (goal !== undefined && (there !== undefined || put.length)) {', 'if (goal !== undefined && (there !== undefined || put.length && sigs.length)) {'),
+    ('what theirs is given to inherit from changes nothing', L, 'this.emit(["assume", typed, o, ["made", "typed"], true], n);', 'this.emit(["assume", typed, o, ["made", "numbers"], true], n);'),
+    ('what the module makes itself has to inherit from what it was made of', L, '        this.emit(["assume", typed, o, ["made", "typed"], true], n);\n', '        this.emit(["copy", typed, o], n);\n'),
+    ('nobody calls a function by its `bind`', L, '/^(call|apply|bind)$/', '/^(call|apply)$/'),
+    ('what has been put anywhere may stand for the `call` of a function', L, 'plain = array || which !== undefined', 'plain = array'),
 ]
 
 
@@ -4120,9 +4125,12 @@ def seen_by(work, name):
             run = answer(work, "tests/run.ts", "--first", "--kept")
         if run.returncode:
             first = re.search(r"^first: (.*)$", run.stdout, re.M)
-            if first:
-                hints[name] = first[1]
-            return f"{first[1] if first else 'tests/run.ts'}{' under Node' if 'under Node' in run.stdout else ''}", None
+            # (a checker that does not even start, or has no end, is no answer to what the fault does)
+            if not first:
+                print(f"the tests do not come to a first failure: {name}\n{(run.stderr or run.stdout)[-600:]}", flush=True)
+                return None, None
+            hints[name] = first[1]
+            return f"{first[1]}{' under Node' if 'under Node' in run.stdout else ''}", None
         return ("the places of tests/forms.ts", None) if fails(work, "tests/forms.ts", "plain") else (None, None)
     for grammar in ("flow", "names", "data", "classes", "returned", "based", "mixed", "anew", "keys", "narrow", "asked", "born", "flags", "yields", "awaits", "streams", "called", "linked", "made", "shown", "worked", "decorated", "titled", "handed"):
         if fails(work, *(command := ("tests/snippets/run.mjs", grammar, "60" if grammar == "handed" else "8"))):
