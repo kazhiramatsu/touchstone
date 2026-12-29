@@ -199,10 +199,6 @@ export class Looks {
     const visit = (n: ts.Node): void => {
       if (ts.isPropertyAccessExpression(n)) { if (vague(n)) under(n.name.text, this.of(n)); }
       else if (ts.isElementAccessExpression(n)) { if (vague(n)) { const k = n.argumentExpression; if (ts.isStringLiteralLike(k)) under(k.text, this.of(n)); else elements.push(this.of(n)); } }
-      else if (ts.isBindingElement(n)) {
-        const k = n.propertyName ?? n.name;
-        if (ts.isObjectBindingPattern(n.parent) && !n.dotDotDotToken && vague(n.name) && (ts.isIdentifier(k) || ts.isStringLiteralLike(k))) under(k.text, this.ofVariable(n));
-      }
       else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && EACH.test(n.expression.name.text)) { const p = n.arguments[0] && this.handedEach(n.arguments[0]); if (p && vague(p.name)) elements.push(this.ofVariable(p)); }
       ts.forEachChild(n, visit);
     };
