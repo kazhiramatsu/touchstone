@@ -37,6 +37,8 @@ export interface Place {
   numbers?: Numbers;
   /** Is it said only where something comes there? */
   quiet?: true;
+  /** Of an `x!`: does JavaScript throw there by itself where x is undefined or null? (`throwsThere`) */
+  throws?: true;
 }
 /** The members of an enum, what is put together of flags (the bits that these have), and the numbers from one to another. */
 export interface Numbers { members: readonly string[]; flags: readonly number[]; ranges: readonly (readonly [first: number, last: number])[]; undef: boolean; null: boolean }
@@ -721,6 +723,16 @@ export function canTestNonNull(e: ts.NonNullExpression): boolean {
   if (ts.isNewExpression(p) && p.expression === up) return false;
   return true;
 }
+/** Does JavaScript throw by itself where `x!` gives undefined or null, so that it gets no further? It does where something is read from it, stored in it
+ *  or deleted from it, and where it is gone through or taken apart. (An index, and what is stored, are worked out before that: `x![f()] = g()`. The
+ *  program's own calls are what the rules follow in any order, so nothing is taken for granted of them that a throw at `x!` would have to hold up.) */
+export function throwsThere(e: ts.NonNullExpression): boolean {
+  let up: ts.Expression = e;
+  while (ts.isParenthesizedExpression(up.parent) || ts.isNonNullExpression(up.parent)) up = up.parent;
+  const p = up.parent;
+  if (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p) || ts.isForOfStatement(p)) return p.expression === up;
+  return ts.isSpreadElement(p) || (ts.isVariableDeclaration(p) && !ts.isIdentifier(p.name));
+}
 /** The expression in them. */
 export const bare = (e: ts.Expression): ts.Expression => { while (isAround(e)) e = e.expression; return e; };
 /** Split a regular expression literal `/source/flags` into its source and flags strings. */
@@ -806,7 +818,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`touched`: it puts something on what a caller hands over as `unknown`, which may be handed over twice.) */
 /** (`addresses`: a type of another file tells of a URL, which the program itself never names.) */
 /** (`retold`: for these names of what does not stand in objects out of JSON it puts that there.) */
-export interface Meant { touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+/** (`mayThrow`: `x!.k` throws where x is undefined or null, which is what JavaScript does. With `tested` that is so as well.) */
+export interface Meant { mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
@@ -924,6 +937,7 @@ class Lowering {
   private readonly handed = new Map<number, { by: ts.Node; q: number }>();
   private readonly argumentsAt = new Map<ts.Node, ts.Node>();
   private readonly tested: boolean;
+  private readonly mayThrow: boolean;
   private readonly allApart: boolean;
   private nonNullId: number | undefined;
   private readonly neverReturnsCache = new Map<ts.FunctionDeclaration, boolean>();
@@ -1283,7 +1297,7 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, mayThrow = tested, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), bases = new Map(), common = new Set() }: Meant) {
     this.touched = touched;
     this.retold = retold;
     this.addresses = addresses;
@@ -1292,6 +1306,7 @@ class Lowering {
     this.everywhere = common;
     this.program = program;
     this.tested = tested;
+    this.mayThrow = mayThrow;
     this.allApart = allApart;
     this.libraryMode = library;
     this.onlyClasses = classes;
@@ -10543,8 +10558,11 @@ class Lowering {
       case K.NonNullExpression: {
         const nn = e as ts.NonNullExpression, s = this.expr(nn.expression);
         if (this.lastCond && this.lastCond.node === nn.expression) this.lastCond.node = e;
-        if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;
+        if (!this.mayThrow || this.onlyClasses || !canTestNonNull(nn)) return s;
+        const byItself = throwsThere(nn);
+        if (!byItself && !this.tested) return s;
         const q = this.place(this.textOf(e), "nonnull", e, this.nonNullGoal());
+        if (byItself) this.places[q] = { ...this.places[q]!, throws: true };
         this.emit(["copy", q, s], e);
         const nu = this.temp(e), d = this.temp(e);
         this.emit(["assume", nu, q, ["typeof", "undefined"], false], e);

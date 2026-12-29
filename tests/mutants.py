@@ -526,7 +526,7 @@ MUTANTS = [
     # casts that are tests
     ("a cast that is a test lets its classes' likes through", L, 'if (of && ts.isClassLike(of)) this.classOfPlace.set(by, of); this.emit(["assume", d, q, ["inst", by], true], e); }\n    if (ty', 'if (of && ts.isClassLike(of)) this.classOfPlace.set(by, of); this.emit(["copy", d, q], e); }\n    if (ty'),
     ('what a generic function gives is no test', L, 'const d = this.heldThere(c, this.call(c)), goal = this.tested ?', 'const d = this.heldThere(c, this.call(c)), goal = false ?'),
-    ("a cast that may throw is proved", C, "verdict: past.length || back.length ? \"open\" : \"tested\"", "verdict: past.length || back.length ? \"open\" : \"proved\""),
+    ('a cast that may throw is proved', C, 'verdict: past.length || back.length ? "open" : places[id]!.throws ? "throws" : "tested"', 'verdict: past.length || back.length ? "open" : places[id]!.throws ? "throws" : "proved"'),
     ("the process has its arguments under one name", L, "if (this.processBy.size > 1) this.emit", "if (this.processBy.size > 2) this.emit"),
     ("a class has no name that is worked out", L, 'if ((k ?? "name") === "name") this.staticName = true; if', 'if (k === "name") this.staticName = true; if'),
     # and in what the library and Node do with what they are given
@@ -852,7 +852,7 @@ MUTANTS = [
     ("a call with no caller is one of the first instruction's", P, "k = [x, n === null ? 0 : n + 1, f, e, whole];", "k = [x, n ?? 0, f, e, whole];"),
     ("the kernel is not sent what is left over", K, "i < part.length; i += SOME", "i + SOME <= part.length; i += SOME"),
     # objects that are given another prototype
-    ("a cast that a changed prototype passes is taken for a test", C, 'cls ? none.filter((s) => proof.seems(s.value, cls)) : none', 'cls ? [] : none'),
+    ('a cast that a changed prototype passes is taken for a test', C, 'isTest(places[id]!, p) ? none.filter((s) => proof.seems(s.value, cls)) : none', 'isTest(places[id]!, p) ? [] : none'),
     ("it is not said of an instance that it inherits from something else", C, "typeof else_ === \"object\" ? `", "typeof else_ === \"string\" ? `"),
     ("a symbol of the library's is told by the name that it has here", C, "if (name === k) return `kept in [Symbol.${symbol}]`;", "void [name, symbol];"),
     ("what stands under a number is told by the name that it has here", C, 'k === NUMBERED ? "kept under a number or a symbol" : ', ""),
@@ -1766,7 +1766,7 @@ MUTANTS = [
     ("`(x | 1) === x` says that x is no whole number where it is false", L, "e.operatorToken.kind === K.BarToken && this.constantOf(e.right) === 0 && ts.isIdentifier(bare(e.left))", "e.operatorToken.kind === K.BarToken && ts.isIdentifier(bare(e.left))"),
     ("`(x | 0) === x` says nothing", L, 'return said(cut(l, r) ? r : l, ["whole"], same === truth, false);', "return undefined;"),
     ("a number that only fits an enum's least type passes for one that needs no test", C, "exact = (ns && lowered.whole.get(tid)) ?? tid;", "exact = tid;"),
-    ("what a test for an enum stops is told as open", C, "(nonNull || ns ? [] : cls ?", "(nonNull ? [] : cls ?"),
+    ('what a test for an enum stops is told as open', C, 'past = nonNull || ns ? [] :', 'past = nonNull ? [] :'),
     ("the recorder lets a part through a test for flags", O, '((v | 0) === v && (cs[i].startsWith("& ") ?', '((cs[i].startsWith("& ") ?'),
     ('the recorder lets any bit through a test for flags', O, '(v & +cs[i].slice(2)) === 0 ||', 'true ||'),
     ("the recorder lets no member through a test for an enum", O, 'if (cs[i] === "= " + v || ', "if ("),
@@ -1811,9 +1811,9 @@ MUTANTS = [
     ('emitFallthrough skips unmatched discriminant guard', L, '      this.emit(["assume", ret, this.undef(body), ["there", rest], true], body);', '      void rest;'),
     ('returnsArrayParam does not split array-returning helper', L, ' || this.returnsArrayParam(d) || (this.follows', ' || (this.follows'),
     # non-null assertions under --tested-casts
-    ('non-null assertion tested without --tested-casts', L, 'if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (this.onlyClasses || !canTestNonNull(nn)) return s;'),
-    ('non-null assertion tested under --classes', L, 'if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (!this.tested || !canTestNonNull(nn)) return s;'),
-    ('non-null assertion skips canTestNonNull guard', L, 'if (!this.tested || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (!this.tested || this.onlyClasses) return s;'),
+    ('non-null assertion tested without --tested-casts', L, '        if (!byItself && !this.tested) return s;\n', ''),
+    ('non-null assertion tested under --classes', L, 'if (!this.mayThrow || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (!this.mayThrow || !canTestNonNull(nn)) return s;'),
+    ('non-null assertion skips canTestNonNull guard', L, 'if (!this.mayThrow || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (!this.mayThrow || this.onlyClasses) return s;'),
     ('non-null assertion does not filter undefined', L, 'this.emit(["assume", nu, q, ["typeof", "undefined"], false], e);', 'this.emit(["copy", nu, q], e);'),
     ('non-null assertion does not filter null', L, 'this.emit(["assume", d, nu, ["same", this.nullVal(e)], false], e);', 'this.emit(["copy", d, nu], e);'),
     ('canTestNonNull allows non-null before optional chain', L, '  if (ts.isOptionalChain(p) && p.expression === up) return false;\n', ''),
@@ -1827,7 +1827,7 @@ MUTANTS = [
     ('write allows non-null helper name collision', W, '        f = `${$}isNonNull`;\n        while ([...tests.values()].includes(f)) f += "_";', '        f = `${$}isNonNull`;'),
     ('write omits non-null test helper', W, '    if (place.kind === "nonnull") {', '    if (false && place.kind === "nonnull") {'),
     ('isTest omits nonnull places', C, 'p.kind === "nonnull" || ((p.kind === "claim" || p.kind === "given")', '((p.kind === "claim" || p.kind === "given")'),
-    ('check treats nonnull stray as open instead of tested', C, '(nonNull || ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none)', '(nonNull ? none : ns ? [] : cls ? none.filter((s) => proof.seems(s.value, cls)) : none)'),
+    ('check treats nonnull stray as open instead of tested', C, 'past = nonNull || ns ? [] :', 'past = ns ? [] :'),
     # born fields after stowing `this` and in exhaustive if/else branches
     # in-bounds array writes (0 <= i <= xs.length)
     ('prover bounds-checked setIndex ignores inBounds false', P, 'if ((!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) &&', 'if (!((a[0] === "const" || a[0] === "prim") && a[1] === "num") &&'),
@@ -3984,6 +3984,25 @@ MUTANTS = [
     ('the same test of a part of a part is another one each time', L, 'return found && by !== undefined &&', 'return false && by !== undefined &&'),
     ('what a test says of a part is said of the thing besides', L, 'if (test[0] === "prop") return test[1] === k && knownIn([[{ ...t, test: test[2] }]]);', 'if (test[0] === "prop") return false;'),
     ('only the mark of all that is known of a part goes with it', L, '(marks.includes(mark) || knownIn(mark.paths))', 'marks.includes(mark)'),
+    ('what may throw by itself is told without a word', L, 'if (!this.mayThrow || this.onlyClasses || !canTestNonNull(nn)) return s;', 'if (this.onlyClasses || !canTestNonNull(nn)) return s;'),
+    ('a test is asked for where JavaScript throws by itself', C, 'verdict: past.length || back.length ? "open" : places[id]!.throws ? "throws" : "tested"', 'verdict: past.length || back.length ? "open" : "tested"'),
+    ('whoever is handed `x!` throws by itself', L, '  return ts.isSpreadElement(p) || (ts.isVariableDeclaration(p) && !ts.isIdentifier(p.name));', '  return true;'),
+    ('a variable that is given `x!` throws by itself', L, '(ts.isVariableDeclaration(p) && !ts.isIdentifier(p.name));\n}\n/** The expression in them. */', 'ts.isVariableDeclaration(p);\n}\n/** The expression in them. */'),
+    ('what spreads nothing is not known to throw', L, 'return ts.isSpreadElement(p) || (ts.isVariableDeclaration(p) &&', 'return (ts.isVariableDeclaration(p) &&'),
+    ('an index that is undefined throws by itself', L, '|| ts.isForOfStatement(p)) return p.expression === up;', '|| ts.isForOfStatement(p)) return true;'),
+    ('a loop over nothing is not known to throw', L, 'ts.isElementAccessExpression(p) || ts.isForOfStatement(p)) return p.expression === up;', 'ts.isElementAccessExpression(p)) return p.expression === up;'),
+    ('`x![k]` is not known to throw', L, 'if (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p) || ts.isForOfStatement(p)) return', 'if (ts.isPropertyAccessExpression(p) || ts.isForOfStatement(p)) return'),
+    ('of `(x!).k` nobody sees that it throws', L, 'while (ts.isParenthesizedExpression(up.parent) || ts.isNonNullExpression(up.parent)) up = up.parent;\n  const p = up.parent;\n  if (ts.isProperty', 'while (ts.isNonNullExpression(up.parent)) up = up.parent;\n  const p = up.parent;\n  if (ts.isProperty'),
+    ('of `x!!.k` nobody sees that it throws', L, 'while (ts.isParenthesizedExpression(up.parent) || ts.isNonNullExpression(up.parent)) up = up.parent;\n  const p = up.parent;\n  if (ts.isProperty', 'while (ts.isParenthesizedExpression(up.parent)) up = up.parent;\n  const p = up.parent;\n  if (ts.isProperty'),
+    ('casts are tests, and `x!.k` does not throw', L, 'mayThrow = tested, allApart', 'mayThrow = false, allApart'),
+    ('a run has a test where JavaScript throws by itself', O, 'return p.throws ? [] : [[p.node, ["!"]]];', 'return [[p.node, ["!"]]];'),
+    ('undefined is not expected where `x!.k` throws', O, 'if (p.throws) for (let n = p.node; ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n); n = n.parent) place("value", n, q);', 'void [q, p];'),
+    ('of `x!!.k` the outer one says what a run sees', O, '[...l.places.entries()].reverse()) if (p.throws)', 'l.places.entries()) if (p.throws)'),
+    ('undefined is not expected around `x!` where it throws', O, 'if (p.throws) for (let n = p.node; ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n); n = n.parent) place("value", n, q);', 'if (p.throws) place("value", p.node, q);'),
+    ('what is written is asked without what JavaScript does by itself', M, '{ ...meant, tested: false, mayThrow: true }', '{ ...meant, tested: false, mayThrow: false }'),
+    ('--may-throw does nothing', M, 'mayThrow: flags.has("--tested-casts") || flags.has("--may-throw")', 'mayThrow: flags.has("--tested-casts")'),
+    ('--first and --may-throw together', M, '(flags.has("--tested-casts") || flags.has("--may-throw")) ||', 'flags.has("--tested-casts") ||'),
+    ('the report does not say where it may throw', 'src/report.ts', 'if (throwing.length) out.push(', 'if (false) out.push('),
 ]
 
 

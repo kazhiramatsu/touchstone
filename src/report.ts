@@ -43,8 +43,8 @@ export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
 export function report(name: string, r: Result): string {
   if (r.status === "cannot tell") return [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
     ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])].join("\n");
-  const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
-  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}`];
+  const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), throwing = r.goals.filter((g) => g.verdict === "throws"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
+  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
   for (const { goal: g, rest } of groups) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
@@ -54,7 +54,9 @@ export function report(name: string, r: Result): string {
     if (g.others) out.push(`      and ${g.others} more`);
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
   }
-  if (tests.length) out.push("", "  to be tested:", ...tests.map((g) => `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}, and can be ${g.strays.slice(0, 4).map((s) => s.name).join(", ")}${g.strays.length > 4 ? ", ..." : ""}`));
+  const listed = (gs: readonly GoalResult[]): string[] => gs.map((g) => `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}, and can be ${g.strays.slice(0, 4).map((s) => s.name).join(", ")}${g.strays.length > 4 ? ", ..." : ""}`);
+  if (tests.length) out.push("", "  to be tested:", ...listed(tests));
+  if (throwing.length) out.push("", "  may throw, as JavaScript does by itself where there is nothing:", ...listed(throwing));
   if (part.length) {
     // (by the types: there are few of them)
     const by = new Map<string, GoalResult[]>();

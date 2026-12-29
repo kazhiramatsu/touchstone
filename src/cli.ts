@@ -25,6 +25,8 @@ const USAGE = `touchstone check FILE...     what each typed place in the program
   --json                     the same as JSON: a list with an entry for each file
   --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, a generic function throws where it
                              gives one for its T, and \`x!\` throws undefined and null. It says which of them have to be tested
+  --may-throw                \`x!.k\` throws where x is undefined or null, as JavaScript does by itself: says where that can be, and counts it
+                             as no open goal (--tested-casts does so too)
   --write=OUT                with --tested-casts: writes the program, as one file, with those tests in it
 touchstone premises FILE...  for each function: does every call hand over what the types of its parameters say, and if not, which do not.
                              This is what a proof about the function takes for granted (--library, --project=PATH, --json)
@@ -95,10 +97,10 @@ function told(r: Result, o: Observation): void {
 function write(held: { r?: Result }, to: string, path: string, meant: Meant, options: LoadOptions | undefined): number {
   const made = tested(held.r!);
   delete held.r;
-  const no = typeof made === "string" ? made : worse(made.was, check(path, Infinity, { ...meant, tested: false }, { ...options, text: made.text }), made.how);
+  const no = typeof made === "string" ? made : worse(made.was, check(path, Infinity, { ...meant, tested: false, mayThrow: true }, { ...options, text: made.text }), made.how);
   if (typeof made === "string" || no !== undefined) { console.log(`  not written: ${to}${typeof made === "string" ? made : `\n    a fault of touchstone: ${no}`}`); return 3; }
   writeFileSync(to, made.text);
-  console.log(`  written with ${made.tests} ${made.tests === 1 ? "test" : "tests"}: ${to}\n    checked again as it stands: without them it is the program, and with them nothing is open that was not`);
+  console.log(`  written with ${made.tests} ${made.tests === 1 ? "test" : "tests"}: ${to}\n    checked again as it stands (--may-throw): without them it is the program, and with them nothing is open that was not`);
   return 0;
 }
 /** The text with its tests, and what the answer for it is held against; or why there is none. */
@@ -138,7 +140,7 @@ function checked(f: string, flags: Set<string>, out: unknown[], { says, none } =
   const path = resolve(f);
   const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const meant = { tested: flags.has("--tested-casts"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
+    const meant = { tested: flags.has("--tested-casts"), mayThrow: flags.has("--tested-casts") || flags.has("--may-throw"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
     const held: { r?: Result } = { r: check(path, Infinity, meant, options) }, status = says(path, held.r!, flags, out), to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length);
     return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {
@@ -156,10 +158,10 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--library", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
+  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--may-throw", "--library", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
   const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
   const projects = [...flags].filter((f) => f.startsWith(PROJECT));
-  if (flags.has("--first") && flags.has("--tested-casts") || to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
+  if (flags.has("--first") && (flags.has("--tested-casts") || flags.has("--may-throw")) || to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   const functions = command === "premises" || command === "calls";
   if (functions && [...flags].some((f) => f !== "--json" && f !== "--library" && !f.startsWith(PROJECT))) return usage();

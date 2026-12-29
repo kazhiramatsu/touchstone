@@ -46,7 +46,7 @@ const FIRST = /^\/\/ first: (.*)$/m;
 /** The answer for the program with its tests written down, and the casts that are without one. */
 function written(t: Result): { result: Result; without: Written["without"]; text: string; not: string | undefined } | undefined {
   if (!t.goals.some((g) => g.verdict === "tested")) return undefined;
-  const { text, tests, without, names } = write(t), { program, source } = load("written.ts", text), result = checkSource(program, source), how = undone(t.file, source, names);
+  const { text, tests, without, names } = write(t), { program, source } = load("written.ts", text), result = checkSource(program, source, Infinity, { mayThrow: true }), how = undone(t.file, source, names);
   // (where a cast is without a test, what follows from it may be open)
   const not = how.why ?? (how.tests !== tests ? `${how.tests} tests, not ${tests}` : without.length ? undefined : worse(sum(t), result, how));
   return { result, without, text, not };
@@ -81,11 +81,15 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };
   const wrong = t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined && !fields(g.place.goal!)) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !open.has(key(t, g)))).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
-  const is = `${of("tested")}${of("open") && `; open: ${of("open")}`}${of("in part") && `; in part: ${of("in part")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
+  const is = `${of("tested")}${of("throws") && `; throws: ${of("throws")}`}${of("open") && `; open: ${of("open")}`}${of("in part") && `; in part: ${of("in part")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
   if (seen?.failed) return [...wrong, `with its casts as tests it does not run: ${seen.failed}`];
   for (const m of seen ? compare(t, seen).slice(0, 5) : []) wrong.push(`with its casts as tests ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   if (seen?.changed) wrong.push("with its casts as tests it does something else though none throws");
+  // (with nothing taken for a test but what JavaScript does by itself it is the program as it stands that runs)
+  const plain = t.goals.some((g) => g.verdict === "throws") ? checkSource(program, source, Infinity, { mayThrow: true }) : undefined;
+  if (plain?.fault || plain?.status === "cannot tell") wrong.push(`where \`x!.k\` may throw it cannot tell: ${plain.fault ?? plain.gaps[0]!.why}`);
+  else for (const m of plain && run && !run.seen.failed ? compare(plain, run.seen).slice(0, 5) : []) wrong.push(`where \`x!.k\` may throw ${m.where} (${m.at}) was ${m.seen} under Node, which the certificate does not have`);
   // what is written down says by itself what the option has said of it: nothing is open there that was not (the test itself is
   // left out of the name of what is cast, and what comes of it is what the call was to give)
   const opens = (x: Result): string[] => x.goals.flatMap((g) => (g.verdict === "open" ? [`${/^\$+is\w+\(/.test(g.place.name) && g.place.kind === "answer" ? "given" : g.place.kind} ${g.place.name.replace(/\s*\?\?\s*\$+isNonNull_*\(\)/g, "").replace(/\$+is\w+(?=\()/g, "").replace(/[()]/g, "")}`] : []));

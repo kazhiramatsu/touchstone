@@ -714,6 +714,14 @@ under `--classes`) each testable `x!` throws a `TypeError` where x is null or un
   goal of an enum is otherwise content with a number: `Number(text) as Kind` was proved in part and is now tested, and what comes
   after it is proved. `--write` has it as `x === 0 || x === 1` and `typeof x === "number" && (x | 0) === x && (x & ~F) === 0` (of a large
   enum `x >= first && x <= last` at the end); for that the lowering reads `(x | 0) === x` as what it says of x.
+- **Where JavaScript throws by itself there is no test** (2026-12-30). At `x!.k`, `x![k]`, `for (... of x!)`, `...x!` and `const { k } = x!` a value that is not there
+  gets no further (`throwsThere` in `src/lower.ts`), so a test would only do the same a moment earlier. The lowering is the same as with a test, which is
+  what the kernel sees; the verdict is `throws` and not `tested`, `--write` puts nothing there, and the recorder puts no test into the run either: undefined
+  is seen at `x!` itself, and nowhere behind it. What stands between the two runs before the throw (`x![f()] = g()`). That spoils nothing: the kernel's
+  rules follow every instruction of a function that runs, in whatever order, and what a `catch` finds in a variable is all that is stored in it before and after.
+  It is a verdict of its own because it promises less than a proof does: no value goes wrong, but the program may end there. A compiler may not
+  take from it that x is there. `--may-throw` (`Meant.mayThrow`) asks for this alone, with no cast taken for a test, and is what a written text is asked
+  with; without either option `x!.k` is open as before. In the source of tsc-ts 874 of the 4,013 `!` have one of these forms.
 - **That makes large programs possible.** A cast lets everything through, so one that cannot be shown to hold spoils all that
   comes after it, also where no value ever comes that should not: in tsc-ts everything came together until there was no
   room. With the tests the search ends by itself after ten seconds.

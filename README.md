@@ -174,12 +174,23 @@ for flags, where it has some of the bits that are no flags, and not all. The exi
 `--write` puts those tests into the program: `x as A` becomes `$isA(x) as A`, `$isA` gives back what it is given or
 throws, and a tested `x!` becomes `(x ?? $isNonNull())!`, where `$isNonNull` throws the engine's `TypeError` without
 evaluating `x` twice or losing `this` on `a!.m()`. What it writes is one file of TypeScript, whatever modules the program has, and what was said of it holds of that
-file without an option.
+file without a cast being taken for a test.
+
+`x!.name` needs no test: where x is undefined or null JavaScript throws there by itself, and so it does at `x![i]`, `for (... of x!)`, `[...x!]` and
+`const { a } = x!`. Nothing wrong gets any further then, but it is an error all the same, so these places have a list of their own:
+
+```
+  may throw, as JavaScript does by itself where there is nothing:
+  2:39  the assertion `m.get(k)!` has to be non-null, and can be undefined
+```
+
+`return x!` hands x on, so that one is tested. `check --may-throw` asks this of a program without tests: what may throw by itself is told, and is no open
+goal; every other cast and `x!` has to hold. A compiler that goes by the answer has to keep what it does itself about undefined at the places in that list.
 
 Nobody has to believe that either. Before the file is written, two things are asked of its text: that it is the program, letter
 for letter and read in the same way, once the tests are taken out, each of which stands around a whole expression and gives back
-what it is given or throws; and that the same check, run again on the text without `--tested-casts`, finds nothing open that was
-not open before. If one of them does not hold, nothing is written, and the exit status is 3. The second check takes about as
+what it is given or throws; and that the same check, run again on the text with `--may-throw` and without `--tested-casts`, finds nothing
+open that was not open before. If one of them does not hold, nothing is written, and the exit status is 3. The second check takes about as
 long as the first, and no more memory. Neither says that the file does what you want where a test throws: that is a
 `TypeError` which the program did not have.
 
@@ -199,7 +210,7 @@ git clone https://github.com/kazhiramatsu/touchstone && cd touchstone
 npm install
 npm run kernel                           # builds kernel/.lake/build/bin/touchstone-kernel and checks the proof
 
-node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs, --tested-casts and --first see above
+node src/cli.ts check FILE...            # --observe compares with Node, --json gives a list for programs, --tested-casts, --may-throw and --first see above
                                          # --classes and --library too
                                          # (of a program of several modules: the one that Node is started with)
 node src/cli.ts info FILE:LINE:COL       # what can stand there

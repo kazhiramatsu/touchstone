@@ -4,8 +4,8 @@
 //  - Nothing else has changed. The tests are looked for in the text as TypeScript reads it, and without them it is the program's
 //    own, letter for letter, and is read the same way. Each test stands around a whole expression of the program, where its value alone is asked for, and
 //    each function that has been added gives back what it is given, or throws.
-//  - The tests are enough. The text is checked again as any program is, with nothing taken for a test, and no goal has come out
-//    worse than the answer had it.
+//  - The tests are enough. The text is checked again as any program is, with nothing taken for a test but what JavaScript does by itself
+//    (`x!.k` throws where x is undefined), and no goal has come out worse than the answer had it.
 //
 // What a test costs is a look at the value: `x instanceof A`, or `x ?? ...`.
 import ts from "typescript";
@@ -17,7 +17,7 @@ const K = ts.SyntaxKind;
 /** What has to be known of an answer to compare another with it, by the places of the goals: the answer itself takes much memory. */
 export type Kept = ReadonlyMap<string, number>;
 /** How much of a goal is left open. (What is tested throws there, and in what is written it is proved.) */
-const RANK: Record<GoalResult["verdict"], number> = { proved: 0, unreached: 0, tested: 0, "in part": 1, open: 2 };
+const RANK: Record<GoalResult["verdict"], number> = { proved: 0, unreached: 0, tested: 0, throws: 0, "in part": 1, open: 2 };
 const span = (from: number, to: number): string => `${from} ${to}`;
 const note = (worst: Map<string, number>, k: string, rank: number): void => { if (rank > (worst.get(k) ?? -1)) worst.set(k, rank); };
 /** (The call of a test stands for what it is given: a goal of that has another kind there. So each goal counts for its place as

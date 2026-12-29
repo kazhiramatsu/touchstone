@@ -252,7 +252,10 @@ piece("tables of whole numbers", () => {
     [["check", "--observe", "commands/where_it_is/entry.ts"], 3, /as the modules.*did something else: a fault of touchstone/],
     // (what a generator was handed, and what its `yield*` passed on as it was, is said so)
     [["check", "commands/told_of_generators.ts"], 1, /handed to the generator 5:37[^]*it can be what a generator function gives[^]*it can be B\n +made 10:74, returned 10:58, passed on by `yield\*` 11:14\n/],
-    [["check", "--write=out.ts", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=out.ts", closed, open], 2, /Exit status/],
+    // (`x!.k` throws by itself where there is no x: that is said, and is no open goal. `return x!` hands it on)
+    [["check", "commands/may_be_nothing.ts"], 1, /2 open from 2 causes/], [["check", "--may-throw", "--observe", "commands/may_be_nothing.ts"], 1, /, 1 open from 1 cause, and 1 may throw\n[^]*may throw, as JavaScript does by itself where there is nothing:\n +2:55  the assertion `m.get\(k\)!` has to be non-null, and can be undefined\n +under Node: \d+ values seen, all of them expected/],
+    [["check", "--tested-casts", "commands/may_be_nothing.ts"], 0, /proved, if 1 is tested as the program runs, and 1 may throw\n/], [["check", "--first", "--may-throw", closed], 2, /Exit status/],
+    [["check", "--write=out.ts", closed], 2, /Exit status/], [["check", "--may-throw", "--write=out.ts", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=", closed], 2, /Exit status/], [["check", "--tested-casts", "--write=out.ts", closed, open], 2, /Exit status/],
     [["check"], 2, /Exit status/], [["check", "--nonsense", closed], 2, /Exit status/], [["nonsense", closed], 2, /Exit status/],
   ];
   const run = (args: string[], env: Record<string, string> = {}): { status: number | null; text: string; out: string } => {
@@ -295,8 +298,10 @@ piece("tables of whole numbers", () => {
     const toNN = join(dir, "nonnull.ts");
     const nnWrite = run(["check", "--tested-casts", `--write=${toNN}`, "commands/with_a_nonnull.ts"]);
     if (nnWrite.status !== 0 || !/written with \d+ tests?: /.test(nnWrite.text) || !existsSync(toNN)) fail(at, `with_a_nonnull.ts: exit status ${nnWrite.status}; it prints ${JSON.stringify(nnWrite.text.slice(-300))}`);
-    const nnAgain = run(["check", toNN]), nnNode = spawnSync(process.execPath, ["--no-warnings", toNN], { encoding: "utf8" });
-    if (nnAgain.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?\n$/.test(nnAgain.text)) fail(at, `written nonnull is not proved: ${nnAgain.text.slice(0, 300)}`);
+    // (where JavaScript throws by itself there is no test, and without `--may-throw` that is open)
+    if (!/console\.log\(\(box\?\.inner\)!\.c\);/.test(readFileSync(toNN, "utf8")) || run(["check", toNN]).status !== 1) fail(at, "with_a_nonnull.ts: a test stands where JavaScript throws by itself");
+    const nnAgain = run(["check", "--may-throw", toNN]), nnNode = spawnSync(process.execPath, ["--no-warnings", toNN], { encoding: "utf8" });
+    if (nnAgain.status !== 0 || !/goals, \d+ proved(, \d+ never reached)?, and 1 may throw\n/.test(nnAgain.text)) fail(at, `written nonnull is not proved: ${nnAgain.text.slice(0, 300)}`);
     if (nnNode.stdout !== "ok 1\nok t:ok\nundef true 2\nnull true 3\nchain undefined\nparen-chain true\nasi 1\n") fail(at, `written nonnull does something else: ${nnNode.stdout}${nnNode.stderr}`);
     rmSync(dir, { recursive: true, force: true });
   });

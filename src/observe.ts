@@ -554,7 +554,7 @@ function testsOf({ lowered: l }: Result): Map<ts.Node, string[]> {
   const names = new Map([...l.classOf].map(([n, c]): [number, string] => [c, where(n)]));
   for (const [c, of] of l.copies) names.set(c, names.get(of)!);
   return new Map(l.places.flatMap((p): [ts.Node, string[]][] => {
-    if (p.kind === "nonnull") return [[p.node, ["!"]]];
+    if (p.kind === "nonnull") return p.throws ? [] : [[p.node, ["!"]]];
     if (p.numbers) return [[p.node, [...p.numbers.members.map((k) => `= ${k}`), ...p.numbers.flags.map((f) => `& ${~f}`), ...p.numbers.ranges.map((r) => `[ ${r.join(" ")}`), ...(p.numbers.undef ? ["undefined"] : []), ...(p.numbers.null ? ["null"] : [])]]];
     const cs = (p.kind === "claim" || p.kind === "given") && p.goal !== undefined ? classGoals(l.program, p.goal) : undefined;
     if (!cs) return [];
@@ -710,6 +710,9 @@ export function compare(r: Result, seen: Recording): Miss[] {
     place("this", n, l.thisOf.get(n) ?? fn.self);
   }
   for (const [q, p] of l.places.entries()) if (p.kind === "parameter") place("parameter", p.node, q);
+  // (nothing is put there that tests `x!` where JavaScript throws by itself: so undefined is seen there before it does, and around it. Of `x!!`
+  //  the inner one says what stands there)
+  for (const [q, p] of [...l.places.entries()].reverse()) if (p.throws) for (let n = p.node; ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n); n = n.parent) place("value", n, q);
   // (a text is spelled as the certificate has it)
   const spelled = (v: Sight): Sight => (v[0] === "const" ? ["const", v[1], spell(v[2])] : v);
   const made = new Map<Where, ts.Node>();

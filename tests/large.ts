@@ -28,7 +28,7 @@ const { meets, puts, equips, owns, strays, marked } = r.lowered;
 console.log(`taken into account: ${Object.entries({ meets, puts, equips, owns, strays, marked }).flatMap(([k, v]) => (v ? [k] : [])).join(", ")}`);
 for (const { f, n } of equipping(r.lowered.program, r.proof).slice(0, 12)) console.log(`  put on something from outside: ${position(r.lowered.at[f]![n]!)}`);
 
-const VERDICTS: GoalResult["verdict"][] = ["proved", "in part", "open", "tested", "unreached"];
+const VERDICTS: GoalResult["verdict"][] = ["proved", "in part", "open", "tested", "throws", "unreached"];
 const counts = Object.fromEntries(VERDICTS.map((v) => [v, r.goals.filter((g) => g.verdict === v).length]));
 const types = new Map<string, number>();
 for (const { verdict, place } of r.goals) if (verdict === "in part") { const t = r.lowered.typeNames.get(place.goal!) ?? "?"; types.set(t, (types.get(t) ?? 0) + 1); }
@@ -38,6 +38,9 @@ for (const [t, n] of [...types].sort((a, b) => b[1] - a[1]).slice(0, 40)) consol
 const before = JSON.parse(readFileSync(new URL(net ? "large.net.json" : "large.json", import.meta.url), "utf8")) as Record<string, number>;
 console.log(`${r.goals.length} goals`);
 for (const v of VERDICTS) console.log(`${String(counts[v]).padStart(7)}  ${v}${before[v] === undefined ? "" : `  (${before[v]} before)`}`);
+const kinds = new Map<string, number>();
+for (const { verdict, place: { kind } } of r.goals) if (verdict === "tested") kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+console.log(`to be tested: ${[...kinds].map(([k, n]) => `${n} ${k}`).join(", ")}`);
 const from = performance.now(), functions = premises(r), kept = (v: string): number => functions.filter((f) => f.verdict === v).length, others = functions.filter((f) => f.verdict === "open");
 console.log(`${functions.length} functions, whose types all calls keep to in ${kept("holds")}, and not in ${kept("open")}; ${kept("unreached")} are never called  (${Math.round((performance.now() - from) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB)`);
 const broken = new Map<string, number>();
