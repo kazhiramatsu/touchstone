@@ -1607,6 +1607,11 @@ class Lowering {
             const to = !named && sigs.length ? methods ??= asked(`${text}: a method that is put there`, node, goal) : asked(`${text}: ${p.name.startsWith("__@") ? `[Symbol.${p.name.slice(3).replace(/@.*/, "")}]` : `.${p.name}`}`, node, goal);
             for (const q of [...put.map(([, f]) => f), ...(by === undefined ? [] : [v])]) this.emit(["copy", to, q], node);
           }
+          // (it is called all the same, and what it gives is no more than what has gone wrong there)
+          if (one && sigs.length && (!named || many)) for (const sig of sigs) for (const [on, f] of [...put, ...(by === undefined ? [] : [[by, v] as const])]) {
+            const { args, more } = makeSigArgs(sig, node);
+            this.emit(["call", d(), only(only(only(f, ["typeof", "function"]), ["made", "outside"], false), ["made", "library"], false), on, args, ...with_(more)], node);
+          }
           if (!named || one && many) continue;
           if (!sigs.length) for (const q of [...put.map(([, f]) => f), ...(by === undefined ? [] : [v])]) hand(q, pt, node);
           // (the `map` of an iterator gives another with a `map`, of a type that has been nowhere before)

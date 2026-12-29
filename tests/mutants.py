@@ -3430,6 +3430,9 @@ MUTANTS = [
     ('a class that is only declared is none of the library', L, 'if (only) return this.isApart(this.internTy(this.buildObjTy(only)), libs, fuel - 1);', 'if (only) return true;'),
     ('a class that is only declared may be any of the library', L, 'if (only) return this.isApart(this.internTy(this.buildObjTy(only)), libs, fuel - 1);', 'if (only) return false;'),
     ('the name of a class of the library tells nothing of theirs', L, 'if (names) return names.every(other);', 'if (names) return false;'),
+    ('nobody calls a method of which nobody follows what it gives', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && !named) for (const sig of sigs)'),
+    ('nobody calls what stands there by a name that was worked out', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && many) for (const sig of sigs)'),
+    ('what the library calls there is asked too', L, 'only(only(only(f, ["typeof", "function"]), ["made", "outside"], false), ["made", "library"], false), on, args', 'only(f, ["typeof", "function"]), on, args'),
 ]
 
 
