@@ -7,5 +7,7 @@ const kept = new Map<string, number>(); kept.set("a", 1);
 function asked(o: Named): number { if (o.name === undefined) return 0; kept.get("x"); return o.name.length; }
 function cut(o: Named): number { if (o.name === undefined) return 0; const s = "abc".slice(1); return o.name.length + s.length; }
 function stored(o: Named): number { if (o.name === undefined) return 0; kept.set("x", 1); return o.name.length; }
-console.log(asked({ name: "a" }), asked({}), cut({ name: "a" }), cut({}), stored({ name: "a" }), stored({})); const later: Named = { name: "b" }; later.name = undefined; console.log(asked(later));
+const some: any = kept.size < 9 ? kept : kept.size < 10 ? [1] : { a: 1 };
+function loose(o: Named): number { if (o.name === undefined) return 0; some.get("x"); return o.name.length; }
+console.log(loose({ name: "a" }), loose({}), asked({ name: "a" }), asked({}), cut({ name: "a" }), cut({}), stored({ name: "a" }), stored({})); const later: Named = { name: "b" }; later.name = undefined; console.log(asked(later), loose(later));
 export {};

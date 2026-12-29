@@ -1668,6 +1668,7 @@
  "an array of numbers of theirs is made for nobody": "rules/what_memory_of_callers_may_be.ts",
  "an array of numbers takes the source of `set` without asking for a number": "rules/array_conversions.ts",
  "an array or a function that something is put below does not go out": "rules/below_anything.ts",
+ "an array or an object that is written out may have any method that the library has": "rules/library_methods_between_a_test_and_a_read",
  "an array out of a text of JSON is empty": "rules/read_from_a_text.ts",
  "an array takes something under a symbol of the language's": "refused/names_that_arrays_have.ts",
  "an array takes the result of toLocaleString for a text": "rules/array_locales.ts",

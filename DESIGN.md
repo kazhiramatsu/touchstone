@@ -2360,7 +2360,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   at a call. `headers` and `signal` are objects that belong to theirs. A form gives back the files that the program has put into it. The reason
   why a signal was stopped is whatever the program has told any signal, and whoever waits for a response or a body may be thrown it. Who listens is
   called for the signal. A class below one of them, and the symbols that Node keeps on a `Blob` or a signal, have no rule. The body as a stream,
-  and the event, come from outside.
+  and the event, come from outside. A program that only mentions `fetch` has all of these classes, and loses nothing elsewhere by it: before a call
+  of `get` or `slice` can end what is known, its receiver may be neither an array nor an object that is written out, as those have no such method.
 - **Methods of what comes from outside (2026-12-29).** `x.on(...)`, `x.map(...)`, `x.postMessage(...)` of something from outside are taken for the
   library's (`outsideCalls`). Where the program itself puts something on such a thing under one of these names, or by a name that it works out, or gives
   it another prototype (`Meant.equips`), that may be the program's: before, `b.postMessage = () => 5; const n: undefined = b.postMessage()` was

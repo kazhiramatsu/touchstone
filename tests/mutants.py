@@ -3475,8 +3475,8 @@ MUTANTS = [
     ('an object that is written out has nothing that makes it a text', L, '          for (const k of asked) this.besideAll(() => this.emit(["own", other, plain, k], node));\n', ''),
     ('no accessor makes an object a text', L, 'if (this.libraryMode || this.proxies || asked.some((k) => this.everywhere.has(k) || this.accessors.has(k)))', 'if (this.libraryMode || this.proxies || asked.some((k) => this.everywhere.has(k)))'),
     ("nobody asks for an object's kind", L, 'const asked = [...coercers, TO_STRING_TAG];', 'const asked = [...coercers];'),
-    ('any object that is written out may have a `toJSON`', L, '          if (!(i[3] in {})) kept.push([["made", "literal"], false]);\n', ''),
-    ('any array may have a `toJSON`', L, '          if (!(i[3] in [])) kept.push([["arr"], false]);\n', ''),
+    ('any object that is written out may have a `toJSON`', L, '          if (!(i[3] in {})) without.push([["made", "literal"], false]);\n', ''),
+    ('any array may have a `toJSON`', L, '          if (!(i[3] in [])) without.push([["arr"], false]);\n', ''),
     ('what an object has below it says how it becomes JSON', L, '!this.everywhere.has(i[3]) && this.protoSafe()) {\n          if (!(i[3] in {}))', '!this.everywhere.has(i[3])) {\n          if (!(i[3] in {}))'),
     ('a borrowed method leaves the size as it is', L, 'if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push(', 'if (COLLECTIONS.has(whose)) { if (false) all.push('),
     ('any borrowed method changes the size', L, 'if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push(', 'if (COLLECTIONS.has(whose)) { if (true) all.push('),
@@ -3611,6 +3611,7 @@ MUTANTS = [
     ('the names that are read by an index are kept in a place that nobody wrote', L, '    this.writing(0, () => this.emit(["assume", all, this.constant("bool", "true", this.file), ["typeof", "undefined"], true], this.file));\n', ''),
     ("another `prototype` may stand in place of that of the library's classes", L, 'const protoGuard: Guard[] = ofProgram && this', 'const protoGuard: Guard[] = this'),
     ("what a module's own name gives is not the global thing", L, '&& globalName(k) !== k ? globalName(k) : undefined; }', '&& globalName(k) !== k ? undefined : undefined; }'),
+    ('an array or an object that is written out may have any method that the library has', L, 'handled = [...kept, ...without, ...runs.map(', 'handled = [...kept, ...runs.map('),
 ]
 
 

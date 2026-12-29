@@ -8730,8 +8730,14 @@ class Lowering {
         // (whatever reads a body uses it: a method of the response, or one of what its body gives, which may have any name)
         const changed = [...(SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])];
         const ofProgram = this.methodDispatchFor(i[3], node, kept.length > 0), prog = ofProgram ?? (its.length ? { good: [], badSubs: [] } : undefined);
+        // (what every object and every array has not, one that the program writes out has only where that has put it: `toJSON`, which `JSON.stringify` asks for)
+        const without: [Test, boolean][] = [];
+        if (!i[3].startsWith("\ue001") && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe()) {
+          if (!(i[3] in {})) without.push([["made", "literal"], false]);
+          if (!(i[3] in [])) without.push([["arr"], false]);
+        }
         if (prog) {
-          const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
+          const runs = [...prog.good, ...its], handled = [...kept, ...without, ...runs.map((m) => inst(m.cls, false))];
           const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
           // (nobody puts another `prototype` in place of that of one of the library's classes)
           const protoGuard: Guard[] = ofProgram && this.unmade.has("prototype") ? [this.protoGuardFn] : [];
@@ -8742,11 +8748,7 @@ class Lowering {
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
         }
-        // (what every object and every array has not, one that the program writes out has only where that has put it: `toJSON`, which `JSON.stringify` asks for)
-        if (!i[3].startsWith("\ue001") && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe()) {
-          if (!(i[3] in {})) kept.push([["made", "literal"], false]);
-          if (!(i[3] in [])) kept.push([["arr"], false]);
-        }
+        kept.push(...without);
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: changed, writes: stored, guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
