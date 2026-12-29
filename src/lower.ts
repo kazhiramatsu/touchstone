@@ -79,6 +79,8 @@ export interface Lowered {
   unnamed: readonly string[];
   /** Nor for one of these one that is not the library's own, or that has more than its type tells of. */
   plain: readonly string[];
+  /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
+  halves: boolean;
   /** Was it asked for classes only? */
   onlyClasses: boolean;
   /** Does the program name `Proxy`? */
@@ -1332,7 +1334,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1510,13 +1512,28 @@ class Lowering {
     };
     // Whoever gets hold of something does with it what its type lets them: calls it, reads what is in it, and stores there. What they get
     // by that they have got hold of too. All that comes by one type is in one place, so there is an end to it.
-    const held = this.heldBy;
+    const held = this.heldBy, parted = new Map<ts.Type, number | undefined>(), partedOwn = new Map<ts.Type, number | undefined>();
     let listed = 0;
     /** What the program puts into things of theirs under a number, and under a symbol: which of them has it is not looked at. */
     const under = new Map<"number" | "symbol", number>(), putBy = (kind: "number" | "symbol", node: ts.Node): number => { let q = under.get(kind); if (q === undefined) { under.set(kind, q = this.temp(node)); this.emit(["copy", q, q], node); } return q; };
     const hand = (q: number, t: ts.Type, node: ts.Node): void => { this.emit(["copy", this.handedBack, q], node); goes(q, t, node); };
     const goes = (q: number, its: ts.Type, node: ts.Node, own?: true): void => {
       const t = first(its);
+      if (t.isUnion()) {
+        // (a `{ ok: true }` is never a `{ ok: false }` to them, whatever the other type would let them do with it)
+        const seen = own ? partedOwn : parted;
+        if (!seen.has(t)) this.writing(0, () => {
+          const told = this.toldApart(t, node), at = told && this.temp(node);
+          seen.set(t, at);
+          for (const [u, tests] of told ?? []) {
+            let of = at!;
+            for (const any of tests) { const to = this.temp(node); for (const [test, truth] of any) this.emit(["assume", to, of, test, truth], node); of = to; }
+            goes(of, u, node, own);
+          }
+        });
+        const at = seen.get(t);
+        if (at !== undefined) { this.emit(["copy", at, q], node); return; }
+      }
       if (t.isUnion() || t.isIntersection()) { for (const u of t.types) goes(q, u, node, own); return; }
       if (!(t.flags & ts.TypeFlags.Object)) { const c = t.flags & ts.TypeFlags.Instantiable ? this.checker.getBaseConstraintOfType(t) : undefined; if (c && c !== t) goes(q, c, node, own); return; }
       let at = held.get(t);
@@ -1768,7 +1785,7 @@ class Lowering {
           for (const sig of sigs) called(sig, node, (r, args, more) => (code === undefined ? ["callm", r, ours, k, args, ...with_(more)] : ["call", r, code, ours, args, ...with_(more)]));
         }
         // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
-        const constant = (by && ts.getCombinedModifierFlags(by) & ts.ModifierFlags.Readonly) || (by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) || p.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.EnumMember | ts.SymbolFlags.ValueModule);
+        const constant = this.isConstant(p, by);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
         if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node);
       }
@@ -1990,6 +2007,31 @@ class Lowering {
     this.emit([t[0] === "obj" ? "values" : "elem", v, q], n);
     this.emit(["assume", this.gone, v, ["made", "typed"], false], n);
   }
+  /** The types of a union, each with what tells its things from those of the others: a property of which it says that it is this constant, or none
+   *  that another has there. (One of the tests of each list has to hold.) */
+  private toldApart(t: ts.UnionType, node: ts.Node): Map<ts.Type, (readonly [Test, boolean])[][]> | undefined {
+    const T = ts.TypeFlags, at = (u: ts.Type, k: string): ts.Type[] | undefined => {
+      const p = u.flags & (T.Object | T.Intersection) ? this.checker.getPropertyOfType(u, k) : undefined, v = p && this.checker.getTypeOfSymbolAtLocation(p, node);
+      return v && (v.isUnion() ? v.types : [v]);
+    };
+    const unit = (v: ts.Type): boolean => (v.flags & (T.StringLiteral | T.NumberLiteral | T.BooleanLiteral | T.Null | T.Undefined)) !== 0;
+    const things = t.types.filter((u) => u.flags & (T.Object | T.Intersection)), names = new Set<string>();
+    if (things.length < 2) return undefined;
+    for (const u of things) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p) === p.name && at(u, p.name)!.every(unit)) names.add(p.name);
+    // (what every one of them says tells nothing)
+    const telling = [...names].filter((k) => things.some((u) => at(u, k)) && new Set(things.map((u) => at(u, k)?.map((v) => this.lowerType(v)).join())).size > 1).slice(0, 3);
+    if (!telling.length) return undefined;
+    if (things.some((u) => this.checker.getPropertiesOfType(u).some((p) => !this.isConstant(p)))) this.halves = true;
+    const test = (k: string, v: ts.Type): Test => v.flags & T.Undefined ? ["prop", k, ["typeof", "undefined"]] : ["tag", k, v.flags & T.Null ? this.nullVal(node) : v.flags & T.BooleanLiteral ? this.constant("bool", this.checker.typeToString(v), node)
+      : this.constant(v.flags & T.NumberLiteral ? "num" : "str", String((v as ts.LiteralType).value), node)];
+    return new Map(t.types.map((u) => [u, !things.includes(u) ? [] : telling.flatMap((k): (readonly [Test, boolean])[][] => {
+      const its = at(u, k);
+      if (!its) return [];
+      if (its.every(unit)) return [its.map((v) => [test(k, v), true] as const)];
+      const none = things.flatMap((w) => at(w, k)?.every(unit) ? at(w, k)! : []).filter((v) => v.flags & (T.Null | T.Undefined));
+      return its.some((v) => v.flags & (T.Any | T.Unknown | T.Instantiable)) ? [] : none.filter((v, i) => none.indexOf(v) === i && !its.includes(v)).map((v) => [[test(k, v), false] as const]);
+    })]));
+  }
   /** The types of the things among what callers hand over, and of those that are in there or that a function of theirs gives. */
   private thingsOfTheirs(): Set<number> {
     const met = new Set<number>(), things = new Set<number>(), work = this.fns.flatMap((f) => f.code.flatMap((i) => (i[0] === "typed" ? [i[2]] : [])));
@@ -2062,6 +2104,12 @@ class Lowering {
   private readonly lookedFor = new Set<string>();
   /** What callers hand over of the library's that is taken to be what the library has made. */
   private readonly plain = new Set<string>();
+  /** Did something have to be told apart by what it says that it is, which TypeScript lets them change? */
+  private halves = false;
+  private isConstant(p: ts.Symbol, by = p.valueDeclaration): boolean {
+    const S = ts.SymbolFlags;
+    return (by !== undefined && ((ts.getCombinedModifierFlags(by) & ts.ModifierFlags.Readonly) !== 0 || (ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) !== 0)) || (p.flags & (S.Function | S.Class | S.Enum | S.EnumMember | S.ValueModule)) !== 0;
+  }
   private readonly without = new Map<number, number | undefined>();
   private readonly asSaid = new Set<number>();
   /** The type with what is known besides of what a caller hands over (`lookedFor`), or undefined where there is nothing more to say. */

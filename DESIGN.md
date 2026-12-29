@@ -764,8 +764,7 @@ touchstone is for from here on; that every program of others gets an answer is n
   call is never said to keep to the types, unless the parameter is proved. When something is wrong at a parameter and no call has
   brought it there, that is a fault of touchstone and no answer.
 - **`this` is asked for as well**, where the function has a type for it.
-- **What in a value is not of the type is said** (`against`, 2026-12-29), here and in `check`: `its .ok can be false`. An exported function that gives back
-  `{ ok: true, value }` for a `Result<T>` is open because its caller may store `ok = false`, and the report named the object alone. The prover looks for it
+- **What in a value is not of the type is said** (`against`, 2026-12-29), here and in `check`: `its .ok can be false`. The report named the object alone before. The prover looks for it
   where the kernel has said no: down to the first thing that is wrong itself, not along what comes back to a value that is being asked for. Of a union it takes
   the member that has the fewest against it; where two of these speak of one name it says both values (`.ok can be true or false`). It is a
   help for reading, and no verdict hangs on it.
@@ -1896,6 +1895,12 @@ array, function and object inherits from these, so the first says what `Array.is
 third is no text and no number. An object without a prototype is none, and nobody tells it from another here, so what is no instance of `Object` may still be an
 object. Where the program gives something another prototype (`Object.create([])`), the test tells nothing. Of what callers hand over, an array of another
 realm's would be no instance: the report names `Array` among what has to be the library's own.
+
+**A thing of a union is of one of its types to whoever gets it** (2026-12-29, `toldApart`). An exported `ok(value): Result<T>` that gives `{ ok: true, value }` was open,
+as was every module that hands out something of a discriminated union: what callers store was worked out for each type of the union on its own, so the
+other one had them store `ok = false` and an `error` into this very object. Now each type gets of it what may be of that type, by up to three
+properties of which every type says that it is a constant, or is not there. A thing that may say two things counts as either. TypeScript has nothing against `r.ok = false` on
+a `Result<T>`, though it makes something of it that is no `Result<T>`: so the report says that nobody does, unless all that they get of unions is `readonly`.
 
 **What the program puts in place of a method of the library's** (2026-12-29, `placed` in `emitLibraryEntry`) is what whoever has the thing calls, and
 so are the methods that a class of the program's below one of the library's has. `make(): Map<string, number>` that gives an instance of

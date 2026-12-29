@@ -2536,7 +2536,7 @@ MUTANTS = [
     ('what goes around in circles is handed out again and again', U, '    if (handed.has(f)) return;\n', ''),
     ('what an entry assigns is not handed out', U, 'for (const sym of all ? [all] : checker', 'for (const sym of checker'),
     ('what the entry exports is known by its first declaration', U, '      if (name !== undefined) to.add(name);', '      if (name !== undefined && name === sym.name) to.add(name);'),
-    ('nobody puts anything into the variable of a namespace', L, '(by && ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const)', '(by && ts.isVariableDeclaration(by))'),
+    ('nobody puts anything into the variable of a namespace', L, '(ts.getCombinedNodeFlags(by) & ts.NodeFlags.Const) !== 0', 'ts.isVariableDeclaration(by)'),
     ('a namespace that is exported is handed to nobody', L, '!(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? []', '!ts.isModuleDeclaration(d)) ?? []'),
     ('an enum to which a namespace adds is handed to nobody', L, '|| but && all.every(ts.isEnumDeclaration)) return {};', '|| but && all.some(ts.isEnumDeclaration)) return {};'),
     ('an enum that is only asked for its members has to stand somewhere', L, '|| but && all.every(ts.isEnumDeclaration)) return {};', ') return {};'),
@@ -2648,7 +2648,7 @@ MUTANTS = [
     ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
     ('callers do not call what they find of several signatures', L, '          if (its !== undefined) this.emit(["get", its, ours, k], node);\n', ''),
     ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => d.getSourceFile() === this.file) === false', '!p.declarations?.some((d) => d.getSourceFile() === this.file)'),
-    ('what a type takes from another one it cannot be stored to', L, 'const constant = (by && ts.getCombinedModifierFlags(by)', 'const constant = !by || (ts.getCombinedModifierFlags(by)'),
+    ('what a type takes from another one it cannot be stored to', L, 'return (by !== undefined && ((ts.getCombinedModifierFlags(by)', 'return by === undefined || (by !== undefined && ((ts.getCombinedModifierFlags(by)'),
     ('where the checker stops `premises` says nothing of functions', M, 'none: { functions: [] }', 'none: { causes: 0, goals: [] }'),
     ('a bare name of another part of the namespace may be a variable outside', L, '!this.checker.resolveName(s.name, own.parent, ts.SymbolFlags.Value, false) && !put(this.file)', '!put(this.file)'),
     ('nobody puts on the global object what a part of a namespace asks for', L, 'own.parent, ts.SymbolFlags.Value, false) && !put(this.file)', 'own.parent, ts.SymbolFlags.Value, false)'),
@@ -3450,6 +3450,15 @@ MUTANTS = [
     ('nobody calls a method of which nobody follows what it gives', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && !named) for (const sig of sigs)'),
     ('nobody calls what stands there by a name that was worked out', L, 'if (one && sigs.length && (!named || many)) for (const sig of sigs)', 'if (one && sigs.length && many) for (const sig of sigs)'),
     ('what the library calls there is asked too', L, 'only(only(only(f, ["typeof", "function"]), ["made", "outside"], false), ["made", "library"], false), on, args', 'only(f, ["typeof", "function"]), on, args'),
+    ('a union that is given out is not told apart', L, 'const told = this.toldApart(t, node), at', 'const told = undefined as ReturnType<Lowering["toldApart"]>, at'),
+    ('a type of a union has only the first of the constants that it tells of', L, 'return [its.map((v) => [test(k, v), true] as const)];', 'return [its.slice(0, 1).map((v) => [test(k, v), true] as const)];'),
+    ('what is not there tells nothing apart', L, 'const none = things.flatMap((w) => at(w, k)?.every(unit) ? at(w, k)! : [])', 'const none = things.flatMap((w): ts.Type[] => at(w, k)?.every(unit) ? [] : [])'),
+    ('what may be null is told apart as if it were not', L, '.filter((v) => v.flags & (T.Null | T.Undefined));\n      return its.some', '.filter((v) => v.flags & T.Undefined);\n      return its.some'),
+    ('what lacks the name that tells a union apart is of none of its types', L, '      if (!its) return [];\n', '      if (!its) return [[]];\n'),
+    ('what tells a union apart is asked of the first type alone', L, 'for (const u of things) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p)', 'for (const u of things.slice(0, 1)) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p)'),
+    ('a union that is given out is told apart anew each time', L, 'if (!seen.has(t)) this.writing(0,', 'if (seen !== undefined) this.writing(0,'),
+    ('nobody is told that nothing may be stored into a union', L, 'halves: this.halves, onlyClasses', 'halves: false, onlyClasses'),
+    ('it is said of a union that it may be stored into though it is `readonly`', L, '.some((p) => !this.isConstant(p)))) this.halves = true;', '.length)) this.halves = true;'),
 ]
 
 
