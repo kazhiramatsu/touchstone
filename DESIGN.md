@@ -2068,6 +2068,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   uninitialized local `let x: T;` (never `var`, exported, generator, or `async`), `definitelyAssigned` checks syntactically that every
   control-flow path assigns `x` before any read or closure capture (ignoring TypeScript's `!` and definite-assignment checks) and omits
   the initial `undefined`. (A variable that nobody assigns at all keeps it.)
+  What stands in `new Promise((resolve) => { x = resolve; })` is done at once (2026-12-29, `stepsAtOnce`): so what `let resolve!: …` holds is never undefined behind it, nor are the
+  fields that a constructor stores in there. That goes as far as it does nothing but store what it is given, or a function: nobody hears of what
+  it throws, and what stands behind that is not done.
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.

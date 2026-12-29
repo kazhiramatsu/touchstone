@@ -12133,7 +12133,17 @@ class Lowering {
     const store = (st: Constructed, k: string | undefined, e: ts.Expression | undefined, defined: boolean): void => {
       if (k !== undefined && !defined) k = this.pairAlone(n, k) ?? k;
       if (k === undefined || (!defined && this.hasAccessor(n, k)) || this.isMethod(n, k)) st.whole = false;
-      if (e && st.whole && !this.harmless(e, stands(st))) if (this.onlyKeeps(e, stands(st), inside)) st.holding.add(k!); else st.whole = false;
+      const atOnce = e && this.stepsAtOnce(e), f = atOnce && bare((bare(e) as ts.NewExpression).arguments![0]!);
+      if (f && ts.isArrowFunction(f)) {
+        // (a private field that is not there yet throws)
+        const stops = atOnce!.some((x) => {
+          const to = x && bare(x.left), other = !to || !ts.isPropertyAccessExpression(to) || to.expression.kind !== K.ThisKeyword || defined && ts.isPrivateIdentifier(to.name);
+          if (!other) store(st, this.nameOf(to.name), x!.right, false);
+          return other;
+        });
+        if (stops && !this.harmless(f.body, stands(st))) st.whole = false;
+      }
+      else if (e && st.whole && !this.harmless(e, stands(st))) if (this.onlyKeeps(e, stands(st), inside)) st.holding.add(k!); else st.whole = false;
       if (st.whole) st.names.add(k!);
     };
     // (a parameter that is a property is there, and undefined, before the fields get their values)
@@ -13097,6 +13107,25 @@ class Lowering {
     }
   }
 
+  /** `new Promise((resolve, reject) => { a = resolve; b = reject; })`: a promise calls that at once. What is done in there, one after the other, and undefined for the
+   *  rest from where something else is done than to store what it is given, or a function: if that throws nobody hears of it, and what stands behind it is not done. */
+  private stepsAtOnce(e: ts.Expression): (ts.BinaryExpression | undefined)[] | undefined {
+    e = bare(e);
+    const f = ts.isNewExpression(e) && e.arguments?.length === 1 && this.libraryPath(e.expression) === "Promise" ? bare(e.arguments[0]!) : undefined;
+    if (!f || !(ts.isArrowFunction(f) || ts.isFunctionExpression(f)) || f.asteriskToken || !f.parameters.every((p) => ts.isIdentifier(p.name) && !p.initializer)) return undefined;
+    const given = new Set(f.parameters.map((p) => this.checker.getSymbolAtLocation(p.name))), out: (ts.BinaryExpression | undefined)[] = [];
+    const steps = (x: ts.Expression): boolean => {
+      x = bare(x);
+      if (!ts.isBinaryExpression(x)) return false;
+      if (x.operatorToken.kind === K.CommaToken) return steps(x.left) && steps(x.right);
+      const by = bare(x.right);
+      if (x.operatorToken.kind !== K.EqualsToken || !(ts.isArrowFunction(by) || ts.isFunctionExpression(by) || ts.isIdentifier(by) && given.has(this.symbol(by)))) return false;
+      out.push(x);
+      return true;
+    };
+    if (!(ts.isBlock(f.body) ? f.body.statements.every((t) => ts.isExpressionStatement(t) && steps(t.expression)) : steps(f.body))) out.push(undefined);
+    return out;
+  }
   /** Is the variable assigned, and has it got something wherever the program reads it? Where it has not, or something else than an assignment names
    *  it before (a function that reads it may be called at any time), what it holds first is undefined. */
   private definitelyAssigned(d: ts.VariableDeclaration, l: ts.VariableDeclarationList): boolean {
@@ -13109,15 +13138,28 @@ class Lowering {
     const at = scope.statements.indexOf(stmt), others = l.declarations.slice(l.declarations.indexOf(d) + 1);
     if (early(scope) || [...scope.statements.slice(0, at), ...others].some(names)) return false;
     let sure = true, some = false;
+    const handed = (e: ts.NewExpression): boolean => {
+      for (const x of this.stepsAtOnce(e) ?? []) {
+        const to = x && bare(x.left), s = to && ts.isIdentifier(to) ? this.symbol(to) : undefined, its = s?.valueDeclaration;
+        if (s === sym) return true;
+        // (one that stands above it has been declared by then)
+        if (!its || !ts.isVariableDeclaration(its) || !ts.isVariableDeclarationList(its.parent) || its.parent.parent.parent !== scope || its.end > e.pos) return false;
+      }
+      return false;
+    };
     /** Has it got something where `n` has been evaluated (and has come out as `truth`)? Undefined where it may have been read or handed over before. */
     const got = (n: ts.Node, truth?: boolean): boolean | undefined => {
       if (!names(n)) return false;
       const e = ts.isExpression(n) ? bare(n) : n;
       if (ts.isPrefixUnaryExpression(e) && e.operator === K.ExclamationToken) return got(e.operand, truth === undefined ? undefined : !truth);
       // (what is evaluated first there)
-      const lead = ts.isConditionalExpression(e) ? [e.condition] : ts.isCallExpression(e) ? [e.expression, ...(ts.isOptionalChain(e) ? [] : e.arguments)] :
-        ts.isTypeOfExpression(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) ? [e.expression] : [];
+      const lead: readonly ts.Node[] = ts.isConditionalExpression(e) ? [e.condition] : ts.isCallExpression(e) ? [e.expression, ...(ts.isOptionalChain(e) ? [] : e.arguments)] :
+        ts.isTypeOfExpression(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isAwaitExpression(e) ? [e.expression] :
+        ts.isVariableStatement(e) ? e.declarationList.declarations.flatMap((v) => (ts.isIdentifier(v.name) ? v.initializer ?? [] : [])) :
+        ts.isNewExpression(e) && !this.stepsAtOnce(e) ? [e.expression, ...(e.arguments ?? [])] : ts.isArrayLiteralExpression(e) ? e.elements :
+        ts.isObjectLiteralExpression(e) ? e.properties.flatMap((v): ts.Node[] => (ts.isPropertyAssignment(v) && !ts.isComputedPropertyName(v.name) ? [v.initializer] : [v])) : [];
       for (const x of lead) { const is = got(x); if (is !== false) return is; }
+      if (ts.isNewExpression(e)) return handed(e) || undefined;
       if (!ts.isBinaryExpression(e)) return undefined;
       const op = e.operatorToken.kind;
       if (op === K.EqualsToken && ts.isIdentifier(bare(e.left)) && names(e.left)) return names(e.right) ? undefined : true;

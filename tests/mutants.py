@@ -3461,6 +3461,22 @@ MUTANTS = [
     ('it is said of a union that it may be stored into though it is `readonly`', L, '.some((p) => !this.isConstant(p)))) this.halves = true;', '.length)) this.halves = true;'),
     ('the type of a generic class tells of no private name of its own', L, 'const by = raw.startsWith("__#") ?', 'const by = raw.startsWith("#") ?'),
     ('nothing is asked of what a private name holds', L, 'return by && ts.isPrivateIdentifier(by) ? this.privateName(by) : spell(p.name);', 'return by && ts.isPrivateIdentifier(by) ? undefined : spell(p.name);'),
+    ('nothing is known of what a promise calls at once', L, 'if (ts.isNewExpression(e)) return handed(e) || undefined;', ''),
+    ('nor of the fields that it stores', L, 'if (f && ts.isArrowFunction(f)) {', 'if (false && f && ts.isArrowFunction(f)) {'),
+    ('whatever is made is asked for what it calls at once', L, 'e.arguments?.length === 1 && this.libraryPath(e.expression) === "Promise" ?', 'e.arguments?.length === 1 ?'),
+    ('a generator runs when it is called', L, '|| f.asteriskToken || !f.parameters.every(', '|| !f.parameters.every('),
+    ('what a parameter gets by itself is worked out before anything is called', L, 'every((p) => ts.isIdentifier(p.name) && !p.initializer)) return undefined;\n    const given', 'every((p) => ts.isIdentifier(p.name))) return undefined;\n    const given'),
+    ('what a promise calls has nothing in it that throws', L, 'ts.isExpressionStatement(t) && steps(t.expression)) : steps(f.body))) out.push(undefined);', 'ts.isExpressionStatement(t) && (steps(t.expression) || true)) : steps(f.body))) out.push(undefined);'),
+    ('a variable that a promise stores into is there', L, 'its.parent.parent.parent !== scope || its.end > e.pos', 'its.parent.parent.parent !== scope'),
+    ('a variable is there while it gets what it is declared with', L, 'its.parent.parent.parent !== scope || its.end > e.pos', 'its.parent.parent.parent !== scope || its.pos > e.pos'),
+    ('what stands above it in an object is not asked for first', L, '(ts.isPropertyAssignment(v) && !ts.isComputedPropertyName(v.name) ? [v.initializer] : [v])', '(ts.isPropertyAssignment(v) && !ts.isComputedPropertyName(v.name) ? [v.initializer] : [])'),
+    ('an object is not looked into for what a promise calls', L, '(ts.isPropertyAssignment(v) && !ts.isComputedPropertyName(v.name) ? [v.initializer] : [v])', '[v]'),
+    ('nor an array', L, 'ts.isArrayLiteralExpression(e) ? e.elements :\n', 'ts.isArrayLiteralExpression(e) ? [] :\n'),
+    ('nor what is handed to a class', L, 'ts.isNewExpression(e) && !this.stepsAtOnce(e) ? [e.expression, ...(e.arguments ?? [])] :', ''),
+    ('a private field is there before its class has declared it', L, '|| defined && ts.isPrivateIdentifier(to.name);', ';'),
+    ('nobody asks where else a promise takes what is being made', L, 'if (stops && !this.harmless(f.body, stands(st))) st.whole = false;', ''),
+    ('a function has the `this` of what is around it', L, 'if (f && ts.isArrowFunction(f)) {', 'if (f) {'),
+    ('what is waited for may have been read before', L, '|| ts.isElementAccessExpression(e) || ts.isAwaitExpression(e) ? [e.expression] :\n        ts.isVariableStatement', '|| ts.isElementAccessExpression(e) ? [e.expression] :\n        ts.isVariableStatement'),
 ]
 
 
