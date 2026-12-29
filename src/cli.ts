@@ -9,7 +9,7 @@ import { keep, undone, worse, type Kept, type Undone } from "./confirm.ts";
 import { observe, type Observation } from "./observe.ts";
 import { calls } from "./calls.ts";
 import { premises } from "./premises.ts";
-import { asked, CALLS, callsOf, callsReport, json, premisesOf, premisesReport, report } from "./report.ts";
+import { asked, CALLS, callsOf, callsReport, checkOf, premisesOf, premisesReport, report } from "./report.ts";
 import { show } from "./show.ts";
 import { lower, type Meant } from "./lower.ts";
 import { withTests } from "./write.ts";
@@ -117,7 +117,7 @@ const stopped = (e: unknown): string => (e instanceof RangeError ? `the program 
 /** Prints the answer or adds it to `out`, with what the run under Node showed if that is asked for. Gives the exit status. */
 function shown(path: string, r: Result, flags: Set<string>, out: unknown[]): number {
   const o = flags.has("--observe") ? observe(r) : undefined;
-  if (flags.has("--json")) out.push({ ...json(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
+  if (flags.has("--json")) out.push({ ...checkOf(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
   else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
   return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0;
 }

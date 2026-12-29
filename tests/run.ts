@@ -232,6 +232,9 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "rules/what_guards_of_unknown_do_not_ask.ts"], 1, /it can be an external \{ \[key: string\]: any \}\n[^]*it can be an external \{ name: string; \[key: string\]: any \}\n/],
     [["check", "--library", "rules/written_out_and_nothing_else_known.ts"], 1, /it can be an external \{ type\?: null \| string /],
     [["check", "--json", "commands/what_speaks_against_it.ts"], 1, /"value": "the object made at 6:17",\s+"against": "\.at\.y can be \\"2\\""/],
+    // (what the answer is about, and what it takes for granted)
+    [["check", "--json", "commands/premises/entry.ts"], 1, /"format": "touchstone check 1"[^]*"at": "kept.ts:1:8"[^]*"library": false,\s+"tested": false,\s+"classes": false,\s+"files": \[\s+\{\s+"file": "kept.ts",\s+"bytes": 545,\s+"sha256": "bb6c3c6260b89bb68627f30fbd532377e3b8ce5c39dc7bd06f277b42dd3d4185"/],
+    [["check", "--json", "--library", "commands/premises/kept.ts"], 1, /"library": true,\s+"tested": false/], [["check", "--json", "--tested-casts", "--classes", "commands/with_a_cast/entry.ts"], 0, /"library": false,\s+"tested": true,\s+"classes": true/],
     [["check", "--library", "commands/exact/never.ts"], 1, /never\.ts: \d+ goals, \d+ proved, 1 never reached, 1 open from 1 cause\n\n +2:92 /],
     [["check", "commands/exact/entry.ts"], 1, /2:7 [^\n]+\n[^\n]+\n +its \.b can be "x"\n/], [["premises", "commands/premises/against.ts"], 1, /3:1\n +`p` has to be P, and can be the object made at 3:6, whose \.at\.x can be "1": made 3:6\n/], [["premises", "--json", "commands/premises/against.ts"], 1, /"value": "the object made at 3:6",\s+"against": "\.at\.x can be \\"1\\"",\s+"route"/],
     // (from where each function is called, by the expression there or by what the library does with it)

@@ -85,6 +85,19 @@ at any other place nothing is called but what is listed for it, and the library.
 | `calls`, `unknown` | the place (`at`), and `how` it is called there: by the expression itself (`call`, `new`, `super`, and `get` and `set` for accessors), or by the `library`. Then `by` is the function of the library's, `receiver` what that is a method of, and `arguments` as which of the arguments written there the function can stand, from 0; `by` and `receiver` are `null` where there is none or it is not known |
 | a place | `file`, and its bytes in UTF-8 from `start`, the first in the file being 0, up to but not including `end`; `line` and `column` count from 1, as an editor does |
 
+## For a compiler
+
+A compiler that reads a field by its class's layout has to know that the object is an instance of that class. `check --json` says of every place whether it is: a type that
+names a class of the program is asked for by that class, and another one with the same fields is none. There is one entry for each file that was asked for:
+
+| | |
+|---|---|
+| `format` | `touchstone check 1`, with another number when what a reader goes by has changed |
+| `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why |
+| `library`, `tested`, `classes`, `first` | whether `--library`, `--tested-casts`, `--classes` or `--first` was asked for: the answer holds as long as callers keep to their types, or of the program with its tests in it, or of classes alone, or as far as the first wrong value |
+| `files` | the modules of the program: `file`, seen from the first one's folder, and the `bytes` and the `sha256` of what stands on the disk |
+| `goals` | of each where it stands (`at`, up to `to`): line and column from 1, with the file in front where there are several; its `kind`, as `parameter`, `variable`, `this`, and `receiver` for the object of `name`; what it `asks` for; and the `verdict` |
+
 ## What it answers
 
 | | |

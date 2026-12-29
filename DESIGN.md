@@ -217,6 +217,10 @@ who do not know of each other.
 
 ## What garnet will do with it
 
+(Tried on 2026-12-30: garnet's exporter reads `check --json`, holds the digests of `files` against what it compiles, and believes the class of a parameter and of the object of a
+resolved call only where the goal there is proved. Then all nine programs under its `tests/open_cases/typed_receivers/` print what V8 prints, of which four did not before. The rest of this
+section is from before that.)
+
 Facts for each place, by its position in the source. A proved parameter or `this` is read by its layout without a test;
 one that is not proved is tested and falls back to the property's name. That closes garnet's open cases (`tests/open`
 here) and costs nothing where the proof holds. Or it tests the casts that are listed under `--tested-casts` ("Casts that are

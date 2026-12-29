@@ -4017,6 +4017,10 @@ MUTANTS = [
     ('a part of JSON stays while what it is a part of is stored', L, 'since = further(this.justRead(base), ...names, k), all', 'since = further(this.justRead(base), k), all'),
     ('of what is filtered out of JSON it is known too late what it is', L, '[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);\n', '[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : (this.elementsOf.delete(x), this.answersOf(f, [x], true, c)), d = this.temp(c);\n    this.elementsOf.set(x, (by as ts.PropertyAccessExpression).expression);\n'),
     ("an object of the program's is none that callers hand over", T, '(isLiteral(a) && isMade(b) || isMade(a) && isLiteral(b))', '(isLiteral(a) && (isMade(b) || b[0] === "typed") || (isMade(a) || a[0] === "typed") && isLiteral(b))'),
+    ('a tool is not told that callers are taken to keep to their types', 'src/report.ts', '...json(path, r), library: r.lowered.promised,', '...json(path, r), library: false,'),
+    ('a tool is not told that the program has to test its casts', 'src/report.ts', 'tested: r.lowered.tested, classes:', 'tested: false, classes:'),
+    ('a tool is not told that only classes were asked for', 'src/report.ts', 'classes: r.lowered.onlyClasses, files:', 'classes: false, files:'),
+    ('a tool is not told of which files the answer is', 'src/report.ts', 'files: new Files(r).list() }; }\n/** (With', 'files: [] }; }\n/** (With'),
 ]
 
 

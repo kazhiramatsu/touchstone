@@ -79,6 +79,11 @@ function entry(path: string, r: Result): object {
       strays: g.strays.map((s) => ({ value: s.name, ...(s.against && { against: s.against }), route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }
 
+/** The same for a tool that goes by it: with what the answer is about, and what it takes for granted of the program (`tested`: that it tests its casts) and of whoever calls it. */
+export function checkOf(path: string, r: Result): object { return { format: CHECK, ...json(path, r), library: r.lowered.promised, tested: r.lowered.tested, classes: r.lowered.onlyClasses, files: new Files(r).list() }; }
+/** (With another number where what a reader of an earlier one goes by is no longer so.) */
+export const CHECK = "touchstone check 1";
+
 /** The functions of a program, each with the calls that do not keep to its types. */
 export function premisesReport(name: string, r: Result, all: readonly Premise[]): string {
   const holds = all.filter((p) => p.verdict === "holds"), open = all.filter((p) => p.verdict === "open"), never = all.filter((p) => p.verdict === "unreached"), list = (ps: readonly Premise[]): string => ps.map((p) => `\`${p.name}\` ${p.at}`).join(", ");
