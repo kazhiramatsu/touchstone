@@ -9092,14 +9092,8 @@ class Lowering {
         // (whatever reads a body uses it: a method of the response, or one of what its body gives, which may have any name)
         const changed = [...(searches ? ["search", "href"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])].map((k) => TELLS + k);
         const prog = ofProgram ?? (its.length ? { good: [], badSubs: [] } : undefined);
-        // (what every object and every array has not, one that the program writes out has only where that has put it: `toJSON`, which `JSON.stringify` asks for)
-        const without: [Test, boolean][] = [];
-        if (!i[3].startsWith("\ue001") && plainly) {
-          if (!(i[3] in {})) without.push([["made", "literal"], false]);
-          if (!(i[3] in [])) without.push([["arr"], false]);
-        }
         if (prog) {
-          const runs = [...prog.good, ...its], handled = [...kept, ...without, ...runs.map((m) => inst(m.cls, false))];
+          const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
           const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
           // (nobody puts another `prototype` in place of that of one of the library's classes)
           const protoGuard: Guard[] = ofProgram && this.unmade.has("prototype") ? [this.protoGuardFn] : [];
@@ -9110,7 +9104,7 @@ class Lowering {
             guards: [guard(i[2], ...found, ...handled), own(i[2], i[3]), ...given, ...badGuards, ...protoGuard],
           });
         }
-        const steps = kept.length ? [helper, generator] : []; kept.push(...without);
+        const steps = kept.length ? [helper, generator] : [];
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
         return is({ names: changed, writes: stored, guards: [guard(i[2], ...found, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...given, ...steps.flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))]))] });
@@ -12494,8 +12488,7 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    // (what it does at its end it does where the last brace stands: an async generator waits there once more)
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body.getLastToken(this.file)!); } else if (!later && !returns(body)) this.resultless.add(ret); }
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body); } else if (!later && !returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;

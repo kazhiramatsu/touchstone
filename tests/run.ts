@@ -221,7 +221,7 @@ piece("tables of whole numbers", () => {
     [["check", "commands/what_speaks_against_it.ts"], 1, /10:7 [^\n]+\n[^\n]+\n +its \.last\.v can be undefined\n[^]*16:7 [^\n]+\n[^\n]+\n +its \.n can be "a"\n[^]*6:7 [^\n]+\n[^\n]+\n +its \.at\.y can be "2"\n[^]*7:7 [^\n]+\n[^\n]+\n +its \.tags\[\.\.\.\] can be 1\n[^]*8:7 [^\n]+\n[^\n]+\n +its \.name can be undefined\n[^]*9:7 [^\n]+\n[^\n]+\n +its \["a b"\]\.y can be null\n/],
     [["check", "commands/what_speaks_against_it.ts"], 1, /13:7 [^\n]+\n[^\n]+\n +its \[1\] can be undefined\n[^]*13:45 [^\n]+\n[^\n]+\n +its \[1\] can be "a"\n[^]*13:79 [^\n]+\n[^\n]+\n +its \[\.\.\.\] can be 2\n[^]*14:7 [^\n]+\n[^\n]+\n +its \.value can be "x"\n[^]*14:55 [^\n]+\n[^\n]+\n +its \.ok can be false\n/],
     [["check", "commands/what_speaks_against_it.ts"], 1, /16:64 [^\n]+\n[^\n]+\n +its \.n comes from a getter that never gives anything\n[^]*18:7 [^\n]+\n[^\n]+\n +its \[Symbol\.iterator\] can be "x"\n[^]*18:112 [^\n]+\n[^\n]+\n +its \.x can be undefined\n[^]*18:141 [^\n]+\n +it can be "a"\n +made[^]*19:7 [^\n]+\n[^\n]+\n +its \.a can be 5\n/],
-    [["check", "--library", "rules/not_told_apart_by_a_name.ts"], 1, /nor as one type of a union something with a name that only another of them has: `a`[,;]/],
+    [["check", "--library", "rules/not_told_apart_by_a_name.ts"], 1, /nor as one type of a union something with a name that only another of them has: `a`;/],
     [["check", "--library", "rules/listeners_of_what_callers_hand_over.ts"], 0, /nor for one of these one that is not the library's own, or that has more than its type tells of: `Server`[,;]/],
     [["check", "--library", "commands/unions_that_nobody_can_change.ts"], 0, /says it has \(a copy would not have that\);\n +they only look/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /would not have that\),\n +and stores nothing into a thing of one type of a union that only another of them allows;\n/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /3:1 [^\n]+\n[^\n]+\n +its \.ok can be true or false\n[^]*as long as/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /5:45 [^\n]+\n[^\n]+\n +its \[\.\.\.\] can be a number\n[^]*6:1 [^\n]+\n +it can be an external any\[\]\n +its \[\.\.\.\] can be something from outside the program\n/],
     [["check", "--library", "commands/what_is_looked_for.ts"], 1, /would not have that\),\n +nor hands over, gives back or throws as `unknown` or `any`, by itself or in something else, where\n +`name` or `tags` is looked for, something that is changed afterwards or that has one of the module's own things in it;\n +they only look/],
@@ -319,6 +319,8 @@ const made = await shared(pieces.length, (k): Made => {
 for (const m of made) { for (const w of m.met ?? []) met.add(w); if (m.line) lines.push(m.line); }
 wrong = [];
 if (!names) refusals(met);
+// (tests/mutants.py names the test that has seen a fault: one that is not there would see none, and all the others are asked then)
+for (const n of names ?? []) if (!pieces.some(([name]) => name === n)) fail(n, "there is no test of this name");
 say(wrong);
 if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 forget();

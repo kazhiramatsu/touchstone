@@ -1,4 +1,4 @@
-// in part: 22:75
+// in part: 26:75, 26:105
 export {};
 // What is waited for, or handed out, has been read by then: only what stands behind it finds what others have done meanwhile.
 class Tree {
@@ -14,9 +14,13 @@ class Once {
   async *all(): AsyncGenerator<number> { if (this.xs) yield* this.xs; }
   async *last(): AsyncGenerator<number, number> { if (this.xs) return this.xs.length; return 0; }
 }
-const t = new Tree(2), o = new Once();
+class Later implements PromiseLike<number> {
+  then<A = number, B = never>(f?: ((n: number) => A | PromiseLike<A>) | null, _g?: ((e: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { held.box = null; return Promise.resolve(1).then(f as (n: number) => A); }
+}
+class Held { box: { later: Later } | null = { later: new Later() }; async *last(): AsyncGenerator<number, number> { if (this.box) return this.box.later; return 0; } }
+const t = new Tree(2), o = new Once(), held = new Held();
 t.left = new Tree(1); t.right = new Tree(3);
 console.log([...t].length, [...t.trees()].length);
 o.get().then((x) => o.get().then((y) => { o.p = null; console.log(x + y); }));
 o.size().then((n) => console.log(n));
-(async () => { for await (const x of o.all()) console.log(x); console.log((await o.last().next()).done); o.xs = null; })();
+(async () => { for await (const x of o.all()) console.log(x); console.log((await o.last().next()).done, (await held.last().next()).done); o.xs = null; })();
