@@ -1,5 +1,4 @@
-// open: 9:81, 10:70, 11:68, 12:80, 13:134, 14:111, 14:123, 15:87, 15:87, 15:105, 16:151, 17:9, 17:88, 17:108, 17:120, 18:90, 19:107, 19:107, 19:128, 20:143, 21:73, 21:93, 21:105
-// in part: 21:9, 21:73, 21:105
+// open: 8:81, 9:70, 10:68, 11:80, 12:134, 13:111, 13:123, 14:87, 14:87, 14:105, 15:151, 16:9, 16:88, 16:108, 16:120, 17:90, 18:107, 18:107, 18:128, 19:143, 20:9, 20:73, 20:93, 20:105, 20:105
 // One of its methods may be the program's: that says what it likes, and another thing each time.
 const say = (x: unknown): void => { console.log(typeof x); };
 class Gives extends Map<string, number> { get(_: string): any { return undefined; } }

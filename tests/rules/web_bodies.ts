@@ -1,5 +1,6 @@
-// open: 9:7, 14:7, 14:18, 17:7, 19:61, 21:13, 21:42, 22:13, 22:20, 23:59, 24:65
+// open: 10:7, 15:7, 15:18, 18:7, 20:61, 22:13, 22:42, 23:13, 23:20, 24:59, 25:65
 // A request copies its headers. A JSON body runs the program before any bytes are kept.
+// in part: 6:7, 7:7, 7:87, 8:7, 8:29, 9:1, 9:24, 9:50, 10:19, 11:21, 11:39, 11:63, 12:7, 13:1, 14:7, 14:20, 15:18, 16:26, 17:7, 18:23, 19:19, 19:53, 20:13, 20:38, 21:7, 22:20, 22:49, 22:81, 22:88, 23:20, 27:13, 28:7
 class A { a = 1; }
 class B { toJSON() { return { text: "ok" }; } }
 const ac = new AbortController(), url = "https://example.invalid/";
@@ -26,4 +27,3 @@ const send = Response.json;
 console.log(send(new B()).status, file instanceof Blob, form instanceof FormData);
 const HeaderClass = Headers;
 console.log(headers instanceof HeaderClass);
-// in part: 5:7, 6:7, 6:87, 7:7, 7:29, 8:1, 8:24, 8:50, 9:19, 10:21, 10:39, 10:63, 11:7, 12:1, 13:7, 13:20, 14:18, 15:26, 15:38, 16:7, 17:23, 18:19, 18:53, 19:13, 19:38, 20:7, 21:20, 21:49, 21:81, 21:88, 22:20, 26:13, 27:7

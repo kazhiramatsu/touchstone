@@ -11,7 +11,7 @@ import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, object
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { LESS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { LESS, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
 import { MODULES, NODE, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -302,7 +302,7 @@ interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
 const OF_THE_SAME: ReadonlySet<string> = new Set(["filter", "sort", "reverse", "slice", "toSorted", "toReversed"]);
 const ONE_BY_ONE: ReadonlySet<string> = new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "flatMap"]);
 /** The library's classes of which every instance is something from outside here: none has a rule, and none may be extended but `String` (`UNREAD`). */
-const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "URL", "URLSearchParams", "Blob", "File", "Headers", "Request", "Response", "FormData", "AbortController", "AbortSignal", "WeakRef", "FinalizationRegistry"]);
+const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "Blob", "File", "Headers", "Request", "Response", "FormData", "AbortController", "AbortSignal", "WeakRef", "FinalizationRegistry"]);
 /** Under which a class that another may extend says which one it is, where that is one of several. */
 const IS = "\ue001is";
 /** What of the library's a class may extend though nobody has read it: its constructor gives back the instance, which has nothing
@@ -354,6 +354,10 @@ class Names {
 const SIZED = new Set(["set", "add", "delete", "clear"]);
 /** The methods of a pattern that ask nothing of the program but by what they are given. */
 const PATTERNS_OWN = new Set(["exec", "test"]);
+/** The library's classes of which nothing is known here once a class of the program's is below them. */
+const UNBELOW: ReadonlySet<string> = new Set(["RegExp", "ArrayBuffer", "SharedArrayBuffer", "URL", "URLSearchParams"]);
+/** What changes what is searched for in an address, and with it the address. */
+const SEARCHES = new Set(["append", "set", "delete", "sort"]);
 /** Those that call nothing, with an iterator's. */
 const KEEPING = new Set(["get", "set", "has", "add", "delete", "clear", "keys", "values", "entries", ITERATOR, "next", "return"]);
 
@@ -815,7 +819,7 @@ interface Gave { f: number; none: number }
 type Stands = (e: ts.Node) => Growing | null | undefined;
 
 /** The library's classes that make what is of the type, where that has a name of its own. */
-const INSTANCES: Readonly<Record<string, string[]>> = { ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] };
+const INSTANCES: Readonly<Record<string, string[]>> = { ReadonlyMap: ["Map"], ReadonlySet: ["Set"], Generator: [GENERATOR], AsyncGenerator: [ASYNC_GENERATOR], IterableIterator: [EACH, HELPER, GENERATOR], IteratorObject: [EACH, HELPER, GENERATOR], ArrayIterator: [EACH], MapIterator: [EACH], URLSearchParamsIterator: [EACH], SetIterator: [EACH], RegExpStringIterator: [EACH] };
 class Lowering {
   private checker: ts.TypeChecker;
   private readonly program: ts.Program;
@@ -2454,6 +2458,7 @@ class Lowering {
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(create|groupBy)$/.test(n.text)) this.bares = true;
       // (what a view stands on has a class that nobody has to name)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "buffer") this.libraryNames.add("ArrayBuffer");
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(URL(SearchParams)?|searchParams|pathToFileURL)$/.test(n.text)) for (const k of ["URL", "URLSearchParams"]) this.libraryNames.add(k);
       if (ts.isIdentifier(n)) {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)
@@ -3754,6 +3759,8 @@ class Lowering {
     const files = new Set(ds.map((d) => d.getSourceFile().fileName));
     if ((s.name === "Stats" || s.name === "Dirent") && [...files].every((f) => f.endsWith("/@types/node/fs.d.ts"))) return `node:fs.${s.name}`;
     if (s.name === "ChildProcess" && [...files].every((f) => f.endsWith("/@types/node/child_process.d.ts"))) return "node:child_process.ChildProcess";
+    // (those of the module are the global ones)
+    if ((s.name === "URL" || s.name === "URLSearchParams") && [...files].every((f) => f.endsWith("/@types/node/url.d.ts"))) return s.name;
     return undefined;
   }
   /** The names that the type of an argument tells of, those that need not be there too, but for what the library's things have, and those that
@@ -3935,7 +3942,7 @@ class Lowering {
     }
     if (n === "RegExpIndicesArray") return this.regExpIndicesTy(t);
     if (n === "RegExpExecArray" || n === "RegExpMatchArray") return this.regExpMatchTy(t, n === "RegExpExecArray");
-    if (/^(RegExp|Buffer|URL|URLSearchParams|.*Array)$/.test(n)) {
+    if (/^(RegExp|Buffer|.*Array)$/.test(n)) {
       if (n.endsWith("Array") || n === "Buffer") {
         const bp = this.checker.getPropertyOfType(t, "buffer");
         const bufTy = bp ? this.lowerType(this.checker.getTypeOfSymbolAtLocation(bp, this.file)) : 0;
@@ -8400,6 +8407,32 @@ class Lowering {
       this.emit(["assume", those, o, ["same", this.stackGiven], true], node);
       return [s, those];
     };
+    /** A URL among these: it makes a text of what is stored under the name of one of its parts, and its other parts change with that one. */
+    const addressed = (o: number): Guard => {
+      let g: number | undefined;
+      return () => { if (g === undefined) this.writing(f, () => { this.emit(["assume", g = this.temp(node), o, ["inst", this.libraryClass("URL")], true], node); }); return g!; };
+    };
+    const guardAddress = (o: number, val: number): Guard[] => {
+      if (!this.libraryNames.has("URL")) return [];
+      const urls = addressed(o);
+      let g: number | undefined;
+      return [() => {
+        if (g === undefined) {
+          const its = urls();
+          this.writing(f, () => {
+            let s = val;
+            for (const [test, truth] of object) { const d = this.temp(node); this.emit(["assume", d, s, test, truth], node); s = d; }
+            this.emit(["assume", g = this.temp(node), s, ["there", its], true], node);
+          });
+        }
+        return g!;
+      }];
+    };
+    const otherParts = (o: number, k: string): WriteSite[] => {
+      if (!URL_PARTS.includes(k) || !this.libraryNames.has("URL")) return [];
+      const edgeGuard = addressed(o);
+      return URL_PARTS.filter((q) => q !== k).map((q) => ({ ...writeSite(o, q), edgeGuard }));
+    };
     /** Value coercion guard for `setIndex`: only TypedArrays (`made numbers`) coerce stored values when the index is a number. */
     const guardNums = (o: number, val: number): Guard => {
       let g: number | undefined;
@@ -8520,7 +8553,7 @@ class Lowering {
       case "update": return is({ writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });
       case "set": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
-        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [INDEX] : [], writes: [writeSite(i[1], i[2])], elems: [{ fn: f, q: i[1] }], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
+        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [INDEX] : [], writes: [writeSite(i[1], i[2]), ...otherParts(i[1], i[2])], elems: [{ fn: f, q: i[1] }], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : URL_PARTS.includes(i[2]) ? guardAddress(i[1], i[3]) : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
       }
       case "setIndex": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
@@ -8611,7 +8644,12 @@ class Lowering {
               }
             }
           }
-          if ((lib === "Date" || lib === "RegExp") && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
+          // (each is made a text, and an address that has nothing put on it gives its own)
+          if (lib === "URL" && i[4] === undefined) {
+            const its: [Test, boolean][] = this.protoSafe() && !["toString", TO_PRIMITIVE].some((k) => this.looseAccessors.has(k) || this.everywhere.has(k)) ? [[["inst", i[2]], false]] : [];
+            return is({ guards: i[3].flatMap((a) => [guard(a, ...object, ...its), ...(its.length ? [own(a, "toString"), own(a, TO_PRIMITIVE)] : [])]) });
+          }
+          if ((lib === "Date" || lib === "RegExp" || lib === "URLSearchParams") && i[4] === undefined) return i[3].length ? is({ guards: i[3].map((a) => guard(a, ...object)) }) : undefined;
           if (ERRORS.includes(lib) && !OF_ERRORS.has(lib) && i[4] === undefined) {
             if (i[3].length === 0) return undefined;
             if (i[3].length === 1) return is({ guards: [coerces(i[3][0]!)] });
@@ -8634,9 +8672,12 @@ class Lowering {
         // (the next step of an array's iterator can run its getters, or those of what it has been borrowed for)
         const stored = i[3] === "delete" || i[3] === "clear" ? [writeSite(i[2], LESS)] : i[3] === "set" ? [writeSite(i[2], VALUES)] : [];
         const kept = KEEPING.has(i[3]) ? ["Map", "Set", "WeakMap", "WeakSet", ...(this.borrowedArrays || numbered ? [] : [EACH])].flatMap((k) => { const c = id(k); return c === undefined || this.classes.some((x, n) => x.parent === c && n !== helper && n !== generator) ? [] : [inst(c, false)]; }) : [];
-        // (what a pattern does by its own methods is written out, and it has none below it)
-        const pattern = PATTERNS_OWN.has(i[3]) && !this.looseAccessors.has(i[3]) && !this.everywhere.has(i[3]) && this.protoSafe() ? id("RegExp") : undefined;
-        const its = pattern === undefined ? [] : this.classes[pattern]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls: pattern, fn: m[2] }] : []));
+        // (what a pattern does by its own methods is written out, and what an address does, and they have none below them)
+        const its = this.looseAccessors.has(i[3]) || this.everywhere.has(i[3]) || !this.protoSafe() ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), "URL", "URLSearchParams"].flatMap((k) => {
+          const cls = id(k);
+          return cls === undefined ? [] : this.classes[cls]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls, fn: m[2] }] : []));
+        });
+        const changed = SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : [];
         const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);
         if (prog) {
           const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
@@ -8644,7 +8685,7 @@ class Lowering {
           const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
           const args = i[4], hasMore = i[5] !== undefined;
           return is({
-            names: SIZED.has(i[3]) ? ["size"] : [], writes: stored,
+            names: changed, writes: stored,
             calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
             guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],
           });
@@ -8656,7 +8697,7 @@ class Lowering {
         }
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
-        return is({ names: SIZED.has(i[3]) ? ["size"] : [], writes: stored, guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
+        return is({ names: changed, writes: stored, guards: [guard(i[2], ...object, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])] });
       }
       default: return is({ any: true });
     }
@@ -8843,7 +8884,7 @@ class Lowering {
         for (const eff of this.effects(f)) {
           if (eff.any) return true;
           for (const k of eff.names) nameSet.add(k);
-          if (eff.writes) for (const w of eff.writes) if (!w.freshInFn || w.freshGuards?.length) addWrite(w);
+          if (eff.writes) for (const w of eff.writes) if (!w.freshInFn || w.freshGuards?.length) addWrite(w.edgeGuard ? { ...w, edgeGuard: () => this.shared(f, w.edgeGuard!) } : w);
           const { names: more } = this.accessed(eff);
           for (const k of more) nameSet.add(k);
           touched.by(eff, more, true);
@@ -12420,7 +12461,7 @@ class Lowering {
               only.push(one);
               continue;
             }
-            if (by === PROMISE || by === "RegExp" || by === "ArrayBuffer" || by === "SharedArrayBuffer" || nodeClasses.has(by)) { this.refuse(t.expression, `a class below ${by}`); continue; }
+            if (by === PROMISE || UNBELOW.has(by) || nodeClasses.has(by)) { this.refuse(t.expression, `a class below ${by}`); continue; }
             if (this.basedOn(by) === undefined) this.libraryClass(by);
             parents.push(this.basedOn(by) ?? this.libraryIds.get(by)!);
             const one = bases.every((k) => k === by || k === FUNCTION) ? own : this.temp(t);
@@ -12449,7 +12490,7 @@ class Lowering {
         }
         // (what a promise's methods give is made by the constructor that the promise has, and its `then` may be another's)
         if (lib === PROMISE) { this.refuse(t.expression, "a class below Promise"); continue; }
-        if (lib === "RegExp" || lib === "ArrayBuffer" || lib === "SharedArrayBuffer") { this.refuse(t.expression, `a class below ${lib}`); continue; }
+        if (lib !== undefined && UNBELOW.has(lib)) { this.refuse(t.expression, `a class below ${lib}`); continue; }
         if (lib !== undefined && nodeClasses.has(lib)) { this.refuse(t.expression, `a class below ${lib}`); continue; }
         // (the first of the circle would have to be there before it is made: where nothing else stands there nobody ever makes one)
         if (this.isBelow(p, id)) {

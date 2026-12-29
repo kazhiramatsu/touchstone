@@ -13,7 +13,7 @@ Reflect.set(Function.prototype, "k", new B());
 (Symbol.prototype as any).__defineGetter__("k", () => new B());
 (RegExp.prototype as any).exec = null;
 // (what stands under `prototype` in one that Node has and of which something is known here is not like any other from outside)
-const other: any = URL.prototype;
+const other: any = Headers.prototype;
 console.log(other.k);
 RegExp.prototype.test("a");
 String.prototype.big();

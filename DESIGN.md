@@ -2296,7 +2296,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - A function that is given to `replace` is told the match, its groups, where it stands, the whole text and, if a group has a name, the groups by their names.
   - `RegExpExecArray`, `RegExpMatchArray` and `RegExpIndicesArray` say `string` of every element, which is more than is so: a value with a group that found nothing is
     proved in part, and what is read from it is asked where it is read.
-- **Instances of the library's classes without a rule** (`THEIRS_ALONE`: `String`, `Number`, `BigInt`, `URL`, `Headers`, `AbortController` and more). The program
+- **Instances of the library's classes without a rule** (`THEIRS_ALONE`: `String`, `Number`, `BigInt`, `Headers`, `AbortController` and more). The program
   makes none of its own things an instance of one, so after `x instanceof String` only something from outside is left, or what inherits from there. An empty class stands
   for each (`standIn`). `new` of one gives an object, whatever else is known of it, and `Object(x)` gives an object back as it is, a wrapper for any other value, and a
   new object for null and undefined.
@@ -2339,6 +2339,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
 - **What puts something on one of the library's functions.** A thing of Node's that is known by its type (`process.stderr`) is none of the program's, and as long as nothing of
   the program's has got out, a call for it puts nothing anywhere (`theirs` in `src/check.ts`). Before, `process.stderr.write("text")` made every function of the library's one
   that may carry anything.
+- **`URL` and `URLSearchParams` (2026-12-29).** Each part of an address is a text, and a store into one makes a text of what is stored
+  (`guardAddress`) and changes the others (`otherParts`): `u.href = ...` ends what was known of `u.hash`. `searchParams` is one object that belongs to
+  the address (`SEARCHED`), and `append`, `set`, `delete` and `sort` change `size`, `search` and `href` (`SEARCHES`); of whose search it is
+  nothing is asked, so they count for every address. Where the library is given an address it reads its parts and does not keep it
+  (`addressed`): `existsSync(u)` leaves `u` what it was. The classes of `node:url` are the global ones. A class below one of them has no rule.
 - **`TypedArray` / `DataView` `.buffer` and `BufferSource` types (`ArrayBuffer`, `SharedArrayBuffer`, sited `nums`).**
   - `ArrayBuffer` and `SharedArrayBuffer` are modeled as `libraryClasses` (refusing subclasses via `extends`, and refusing `slice()` on buffers with an own `constructor` or relinked prototype via `ownConstructor` because `slice` consults `Symbol.species`), with `slice`, `resize`, `grow`, `transfer`, and `transferToFixedLength`.
   - `AVal.nums` carries an allocation site (`["nums", site]`) with a born `"buffer"` field and an own `"parent"` field (`readOf .nums "buffer" = .born`, `readOf .nums "parent" = .own`, `storeOf .nums "parent" = .field`, `definesOn .nums k = (k = "buffer" || k = "parent" || k = "\uE001slice")`), verified by `proved_sound` in `kernel/Touchstone/Sound.lean`. Escaping a `nums` value escapes its non-plain `.buffer` and `.parent` (`goneOut`), `getAny` includes own fields on `nums`, `storeAny` flows computed string/bool stores into `"parent"`, and `Object.defineProperty` on `"buffer"` mirrors into `"parent"` while `"parent"` writes directly so Node's `Buffer.prototype.parent` getter (`return this.buffer`) and plain TypedArray `.parent` properties remain sound.

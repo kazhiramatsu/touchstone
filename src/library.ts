@@ -325,8 +325,10 @@ export const PRINTED = ["href"], UNCAUGHT = ["name", "stack", "message"], OF_AN_
 /** What a pattern is asked for its flags by, and what the class keeps of the last match. */
 export const FLAGS = ["hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky"];
 const LEGACY = ["input", "$_", "lastMatch", "$&", "lastParen", "$+", "leftContext", "$`", "rightContext", "$'", ...Array.from({ length: 9 }, (_, i) => `$${i + 1}`)];
+/** What can be stored in a URL: each becomes a text. */
+export const URL_PARTS = ["href", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"];
 /** What Node shows of an object of these classes besides what it has itself. */
-export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["RegExp", ["source", "flags"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]]];
+export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["RegExp", ["source", "flags"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]], ["URL", [...URL_PARTS, "origin", "searchParams"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
  *  its name, which may be the program's. `hidden`: it shows what stands on the prototypes too. */
@@ -529,13 +531,23 @@ function programs(o: Out, vs: number): number {
  *  code from outside's then. */
 export function data(o: Out, vs: readonly number[]): void {
   if (!vs.length) return;
-  const all = reached(o, vs, true), rest = o.temp(), others = o.temp();
+  const all = reached(o, vs, true), its = addressed(o, all), rest = o.temp(), others = o.temp();
   // (what an object inherits is read as what it has itself is)
-  if (o.relinks) o.emit(["index", all, all, prim(o, "str")]);
-  o.emit(["assume", rest, all, ["made", "literal"], false]);
+  if (o.relinks) o.emit(["index", all, its, prim(o, "str")]);
+  o.emit(["assume", rest, its, ["made", "literal"], false]);
   o.emit(["assume", others, rest, ["arr"], false]);
   const mine = programs(o, others);
   o.emit(["lib", o.temp(), vs.map((v) => where(o, v, mine))]);
+}
+/** What of this is no URL, and no list of what is searched for in one: such a thing the library asks for its parts, which are texts, and does not
+ *  keep. (What the program has put on it stands among all that can be reached from there.) */
+function addressed(o: Out, vs: number): number {
+  for (const k of ["URL", "URLSearchParams"]) if (o.names(k)) {
+    const rest = o.temp();
+    o.emit(["assume", rest, vs, ["inst", o.classOf(k)], false]);
+    vs = rest;
+  }
+  return vs;
 }
 /** What goes to another thread is cloned: that reads all of it, and of an error in it the stack, be it its class's. (For its
  *  name and its message it has been asked since it was made.) */
@@ -1192,18 +1204,19 @@ const webObject: LibraryCall = (o, args, d) => {
   opaque(o, d);
   return true;
 };
-/** Headers takes a record or an iterable of pairs. Both the names and the values become texts.
+/** `new Headers(from)` and `new URLSearchParams(from)` take a record or an iterable of pairs. Both the names and the values become texts.
  *  Neither the pairs nor the objects that gave the texts are kept. */
+function pairsOfTexts(o: Out, from: number, name: string): void {
+  // (Node reads what a function of the program's has, its prototype among them, and turns that into texts)
+  const f = o.temp(), mine = o.temp();
+  o.emit(["assume", f, from, ["typeof", "function"], true]);
+  o.emit(["assume", mine, f, ["made", "outside"], false]);
+  refusedWhere(o, mine, `a function given to ${name}, which reads what it has`);
+  o.emit(["coerce", owned(o, from)]);
+  o.emit(["coerce", iterate(o, iterate(o, from))]);
+}
 const headers: LibraryCall = (o, [from], d) => {
-  if (from !== undefined) {
-    // (Node reads what a function of the program's has, its prototype among them, and turns that into texts)
-    const f = o.temp(), mine = o.temp();
-    o.emit(["assume", f, from, ["typeof", "function"], true]);
-    o.emit(["assume", mine, f, ["made", "outside"], false]);
-    refusedWhere(o, mine, "a function given to Headers, which reads what it has");
-    o.emit(["coerce", owned(o, from)]);
-    o.emit(["coerce", iterate(o, iterate(o, from))]);
-  }
+  if (from !== undefined) pairsOfTexts(o, from, "Headers");
   opaque(o, d);
   return true;
 };
@@ -1291,6 +1304,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "Number.isInteger": isIt, "Number.isSafeInteger": isIt, "Number.isNaN": isIt, "Number.isFinite": isIt, "Object.is": isIt, "Array.isArray": isIt, "ArrayBuffer.isView": isIt,
   "RegExp.escape": toString,
   "String.fromCharCode": toString, "String.fromCodePoint": toString,
+  "URL.canParse": (o, args, d) => { coerce(o, args); o.emit(["prim", d, "bool"]); return true; },
+  "URL.parse": (o, args, d) => { coerce(o, args); o.emit(["new", d, o.classOf("URL"), []]); o.emit(["null", d]); return true; },
+  "URL.createObjectURL": (o, args, d) => { data(o, args); o.emit(["prim", d, "str"]); return true; },
+  "URL.revokeObjectURL": (o, args, d) => { coerce(o, args); o.emit(["undef", d]); return true; },
   "Date.now": clock, "performance.now": clock, "Proxy.revocable": proxied,
   "JSON.parse": (o, [text, by], d, [said]) => {
     if (text !== undefined) o.emit(["coerce", text]);
@@ -1610,7 +1627,7 @@ function kindAnew(o: Out, a: number): number {
 /** `new X(...)` of the library's, besides its classes. */
 export const libraryNews = new Map<string, LibraryCall>(Object.entries({
   Array: array, Object: asObject, Proxy: proxied,
-  Blob: webObject, Headers: headers, Request: webObject, Response: webObject, URLSearchParams: webObject, File: webObject, FormData: webObject, AbortController: webObject,
+  Blob: webObject, Headers: headers, Request: webObject, Response: webObject, File: webObject, FormData: webObject, AbortController: webObject,
   String: wrapped(true), Number: wrapped(true), Boolean: wrapped(false),
   // (from a number, from what can be iterated or has elements under their indices, or over a buffer; primitives only undergo ToIndex)
   ...Object.fromEntries(NUMBERS.map((k): [string, LibraryCall] => [k, (o, [from, ...args], d) => {
@@ -2580,7 +2597,7 @@ export interface LibraryClass { above?: string; fields?: LibraryFunction; ctor?:
 export const MADE_ALONE: ReadonlyMap<string, string | undefined> = new Map<string, string | undefined>([...[...ERRORS, "Date", ...STACKS].map((k) => [k, undefined] as const), ["Map", "set"], ["WeakMap", "set"], ["Set", "add"], ["WeakSet", "add"]]);
 
 /** The properties that hold all the keys and all the values. (No text of a program has U+E001 in it.) */
-export const KEYS = "\ue001keys", VALUES = "\ue001values", LESS = "\ue001less", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice", OF = "\ue001of";
+export const KEYS = "\ue001keys", VALUES = "\ue001values", LESS = "\ue001less", BUFFER = "\ue001buffer", SHARED_SLICE = "\ue001slice", OF = "\ue001of", SEARCHED = "\ue001searched";
 /** Behind such a name: that undefined has been stored there. */
 export const STORED = " is undefined";
 /** The class of what `m.values()` gives, and that of what its `map` or `filter` gives. (They have no names that a program
@@ -2795,6 +2812,29 @@ export const libraryClasses = new Map<string, LibraryClass>([
   ["TextDecoder", { tagged: true, ctor: [2, (o, _self, [label, options]) => { o.emit(["coerce", label!]); data(o, [options!]); }], getters: [["encoding", gives("str")], ["fatal", gives("bool")], ["ignoreBOM", gives("bool")]], methods: [
     [["decode"], [2, (o, _self, [_input, options], d) => { data(o, [options!]); o.emit(["prim", d, "str"]); }]],
   ] }],
+  // (what stands in it is one text of Node's. What is searched for is always the same object, which Node makes when somebody asks for it)
+  ["URL", { tagged: true, outside: true, born: [SEARCHED], statics: ["canParse", "parse", "createObjectURL", "revokeObjectURL"],
+    fields: [0, (o, self) => { const s = o.temp(); o.emit(["new", s, o.classOf("URLSearchParams"), []]); has(o, self, SEARCHED, s); }],
+    ctor: [2, (o, _self, args) => coerce(o, args)],
+    getters: [...URL_PARTS.map((k): [string, LibraryFunction, LibraryFunction] => [k, gives("str"), [1, (o, _self, args) => coerce(o, args)]]), ["origin", gives("str")],
+      ["searchParams", [0, (o, self, _args, d) => o.emit(["own", d, self, SEARCHED])]]],
+    methods: [[["toString"], gives("str")], [["toJSON"], gives("str")]] }],
+  ["URLSearchParams", { tagged: true, outside: true, getters: sized, ctor: [1, (o, _self, [from]) => pairsOfTexts(o, from!, "URLSearchParams")], methods: [
+    ...["append", "set", "delete"].map((k): [string[], LibraryFunction] => [[k], [2, (o, _self, args, d) => { coerce(o, args); o.emit(["undef", d]); }]]),
+    [["get"], [1, (o, _self, args, d) => { coerce(o, args); o.emit(["prim", d, "str"]); o.emit(["null", d]); }]],
+    [["getAll"], [1, (o, _self, args, d) => { coerce(o, args); o.emit(["copy", d, listOf(o, prim(o, "str"))]); }]],
+    [["has"], [2, (o, _self, args, d) => { coerce(o, args); o.emit(["prim", d, "bool"]); }]],
+    [["sort"], nothing], [["toString"], gives("str")],
+    [["forEach"], [2, (o, self, [f, t], d) => {
+      const g = o.temp(), other = o.temp();
+      o.emit(["assume", g, f!, ["typeof", "function"], true]);
+      o.emit(["call", o.temp(), g, t!, [prim(o, "str"), prim(o, "str"), self]]);
+      // (what is no function the error is asked about that Node throws)
+      o.emit(["assume", other, f!, ["typeof", "function"], false]);
+      o.emit(["lib", o.temp(), [other]]);
+      o.emit(["undef", d]);
+    }]],
+    [["keys"], each((o) => prim(o, "str"))], [["values"], each((o) => prim(o, "str"))], [["entries", ITERATOR], each((o) => pair(o, prim(o, "str"), prim(o, "str")))]] }],
   ["WeakMap", { tagged: true, ctor: keeps("set", entry), methods: mapped }],
   ["WeakSet", { tagged: true, ctor: keeps("add", (_o, x) => [x]), methods: held }],
   // (the executor runs at once, with the functions that settle the promise: they are made for it. Every promise is made
@@ -2922,7 +2962,7 @@ borrow("Headers", "get", (o, _a, [key], d) => { coerce(o, [key]); o.emit(["prim"
 // (the operations on collections ask for their internal slots, even on a subclass that
 //  replaces a method. In particular a store on a collection from outside still has no rule.
 //  A promise can choose another constructor or call another `then`, so is left out)
-for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer", "TextEncoder", "TextDecoder"]) {
+for (const name of ["Map", "Set", "WeakMap", "WeakSet", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer", "TextEncoder", "TextDecoder", "URL", "URLSearchParams"]) {
   for (const [keys, [count, body]] of libraryClasses.get(name)!.methods) {
     for (const k of keys) borrow(name, k, (o, a, args, d) => {
       const self = o.temp();

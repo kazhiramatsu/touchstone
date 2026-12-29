@@ -185,7 +185,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     };
     // (what the library has once for all of a program is not just something from outside: what is put there others find. And a function of
     //  the library's that is known may have been given something as one from outside)
-    const own = ["Buffer", "Function", "URL", "Math", "numbers.prototype", "Object.getPrototypeOf(numbers)", "Object.getPrototypeOf(numbers.prototype)", "Object.getPrototypeOf([])", "Object.getPrototypeOf({ })"];
+    const own = ["Buffer", "Function", "Reflect", "Math", "numbers.prototype", "Object.getPrototypeOf(numbers)", "Object.getPrototypeOf(numbers.prototype)", "Object.getPrototypeOf([])", "Object.getPrototypeOf({ })"];
     const shared = told(`const numbers: any = Uint8Array;\nvoid [${own.join(", ")}];\n`, (v) => [v[0] === "shared" ? ["outside"] : v]);
     const known = ["Map.prototype.get", "Object.keys", "Object.assign", "parseInt"], put = told(`const xs: any = [1]; xs.pop.held = 1;\nvoid [${known.join(", ")}];\n`, (v) => (v[0] === "outside" ? [] : [v]));
     const without = (all: string[], seen: string[], was: string): string[] => all.filter((e) => !seen.some((m) => m.startsWith(`\`${e}\` was ${was}`)));

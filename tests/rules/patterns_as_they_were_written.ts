@@ -24,6 +24,6 @@ const s1: string[] = "a,b".split(sp); log(s1); const s2: string[] = "a,b;c".spli
   const n: any = own.exec("x"); { const x: string = n[1]; log(x); }
   "a".replace(re, (q: string, a: string) => { log(q, a); return ""; });
   const o = "a".match(re); if (o) { const x: string = o[1]; log(x); }
-  (new URL("a:b") as any).keeps?.({ re });
+  (new AbortController() as any).keeps?.({ re });
   const p = re.exec("a"); if (p) { const x: string = p[1]; log(x); }
 }

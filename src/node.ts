@@ -511,7 +511,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
     ...all(asks("num"), "availableParallelism", "totalmem", "freemem", "uptime"), ...all(asks("str"), "homedir", "tmpdir", "platform", "arch", "hostname", "type", "release"),
     ...all(asks("outside"), "cpus", "loadavg"),
   }),
-  ...of("node:url", { fileURLToPath: asks("str"), pathToFileURL: asks("outside") }),
+  ...of("node:url", { fileURLToPath: asks("str"), pathToFileURL: (o, args, d) => { data(o, args); o.emit(["new", d, o.classOf("URL"), []]); return true; } }),
   // (there is no output where it goes somewhere else)
   ...of("node:child_process", {
     spawnSync: spawnSyncCall,
@@ -569,7 +569,6 @@ export const nodeCalls = new Map<string, LibraryCall>([
 ]);
 
 export const nodeNews = new Map<string, LibraryCall>([
-  ["URL", asks("outside")],
   // (the data of a thread are cloned, and the rest of its options is read)
   ["node:worker_threads.Worker", (o, [file, options, ...rest], d) => {
     if (options !== undefined && o.relinks) data(o, [options]);      // (which may inherit some of them)
@@ -636,5 +635,5 @@ for (const path of [...libraryCalls.keys(), ...nodeCalls.keys()]) {
 /** The path of a function that has two, which is one function all the same. */
 export const oneName = (path: string): string => names.get(path) ?? path;
 /** What a module exports that is a global too: there it has its rules. */
-const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|set\w+|clear\w+)$)/;
+const GLOBAL = /^node:(?:(process)$|process\.(.*)$|(?:buffer|perf_hooks|timers|url)\.(Buffer|performance|URL|URLSearchParams|set\w+|clear\w+)$)/;
 export const globalName = (path: string): string => { const m = GLOBAL.exec(path); return m ? m[1] ?? (m[2] ? `process.${m[2]}` : m[3]!) : path; };

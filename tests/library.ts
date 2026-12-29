@@ -107,6 +107,7 @@ const receivers: Record<string, string> = {
   Array: "[K, K]", Object: "K", String: '"abc"', Number: "3", Boolean: "true", BigInt: "4n", Symbol: 'Symbol("s")',
   DataView: "new DataView(new ArrayBuffer(32))", Date: "new Date(0)", TextEncoder: "new TextEncoder()", TextDecoder: "new TextDecoder()",
   Headers: "new Headers()", RegExp: "/a(b)?/g", Map: "new Map([[K, K]])", Set: "new Set([K])", WeakMap: "new WeakMap([[K, K]])", WeakSet: "new WeakSet([K])",
+  URL: 'new URL("a://b/c?d=1")', URLSearchParams: 'new URLSearchParams("a=1&b=2")',
 };
 for (const name of new Set([...borrowed.keys()].map((p) => p.split(".")[0]!))) program(`borrowed from ${name}`, (m) => {
   for (const path of borrowed.keys()) {
@@ -163,7 +164,7 @@ for (const f of outsideCalls.keys()) program(`${f} of something from outside`, (
   else for (const as of f === "sort" ? [["F"], ["G"], []] : [["F"], ["G", "K"], ["F", "K"]]) m.line(`const xs: any = JSON.parse('[1, "a", { "b": [2] }]'), r: any = xs.${f}(${filled(m, as)}); console.log(typeof r, r === xs); ${through("r")}`);
 });
 for (const [name, { ctor, methods }] of libraryClasses) {
-  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "DataView" ? "new DataView(new ArrayBuffer(32))" : name === "ArrayBuffer" ? "new ArrayBuffer(32, { maxByteLength: 64 })" : name === "SharedArrayBuffer" ? "new SharedArrayBuffer(32, { maxByteLength: 64 })" : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
+  const pairs = ctor && /Map/.test(name), full = (m: Maker): string => (name === "DataView" ? "new DataView(new ArrayBuffer(32))" : name === "ArrayBuffer" ? "new ArrayBuffer(32, { maxByteLength: 64 })" : name === "SharedArrayBuffer" ? "new SharedArrayBuffer(32, { maxByteLength: 64 })" : /^URL/.test(name) ? receivers[name]! : /^(Date|Text)/.test(name) ? `new ${name}()` : `new ${name}(${m.args([pairs ? "[[K, K], [K, K]]" : "[K, K]"])})`);
   // (a generator is made by a function of the program: one that is handed things and yields them, one that yields what is in
   //  an array and in another generator, and one that catches what it is thrown and yields that)
   const generators = ["const v = yield K; console.log(v); try { yield K; } finally { yield K; } return K;", "yield* [K, K]; const r = yield* (function* () { yield K; return K; })(); yield r; return K;",
@@ -193,6 +194,16 @@ for (const [name, { ctor, methods }] of libraryClasses) {
       m.line(`const c = new ${name}(${args}); console.log(c instanceof ${name}, c.byteLength, c.maxByteLength);`);
   });
   else if (name === "Date") program("new Date", (m) => { for (const as of [["K"], ["K", "K", "K", "K", "K", "K", "K"], ["0"], ['"1970-01-01"'], [], ["new Date(0)"]]) m.line(`const d: any = new Date(${(m.args(as))} as any); console.log(d instanceof Date, d.constructor === Date); console.log(typeof String(d), typeof +d, typeof (d - 1)); console.log(JSON.stringify({ d }).length > 0);`.replace("new Date( as any)", "new Date()")); });
+  else if (name === "URL") program("new URL", (m) => {
+    const parts = ["href", "origin", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"];
+    for (const as of [["K"], ['"a://b"', "K"], ['"/x"', '"a://b"'], ['"a://b?c=1"', "undefined"], ["new URL(\"a://b\")"]]) for (const args of ways(m, as)) m.line(`const u: any = new URL(${args}); console.log(u instanceof URL, u.constructor === URL, ${parts.map((k) => `u.${k}`).join(", ")}, u.searchParams === u.searchParams, u.searchParams.size); console.log(u, String(u), JSON.stringify([u]), Object.keys(u));`);
+    for (const k of parts) m.line(`const u: any = new URL("a://b/c?d=1"); u.${k} = ${m.object()}; console.log(u.${k}, u.href, u.searchParams.get("d"));`);
+    m.line(`const u: any = new URL("a://b/c?d=1"); u.other = ${m.object()}; for (const k in u) console.log(k, typeof u[k]); u.searchParams = 1;`);
+  });
+  else if (name === "URLSearchParams") program("new URLSearchParams", (m) => {
+    for (const from of ["", "null", "undefined", ...(functions ? [] : ["K"]), '"a=1"', "5", "[[K, K]]", '[["a", "b"], ["a", "c"]]', "[K]", "{ a: K }", "{ get x() { return K; } }", "new Map([[K, K]])", 'new URLSearchParams("a=1")', "[[K, K]].values()", "{ [Symbol.iterator]: () => [[K, K]].values() }", 'new URL("a:b?c=d").searchParams'])
+      m.line(`const p: any = new URLSearchParams(${m.args([from])}${from ? " as any" : ""}); console.log(p instanceof URLSearchParams, p.constructor === URLSearchParams, p.size, String(p), p.get("a"), p.getAll("a"), Object.keys(p)); console.log(p, JSON.stringify([p])); ${through("p")} for (const k in p) console.log(k, typeof p[k]);`);
+  });
   else if (/^Text/.test(name)) program(`new ${name}`, (m) => { for (const as of name === "TextDecoder" ? [[], ['"utf-8"'], ['"utf-8"', "ASKED(fatal: true)"], ["K"]] : [[]]) m.line(`const c: any = new ${name}(${filled(m, as)}); console.log(c instanceof ${name}, c.encoding, c.fatal);`); });
   else if (name !== EACH && name !== HELPER && name !== GENERATOR && name !== ASYNC_GENERATOR) program(`new ${name}`, (m) => {
     const one = pairs ? "[K, K]" : "K";
@@ -205,7 +216,6 @@ for (const [name, { ctor, methods }] of libraryClasses) {
 }
 for (const c of libraryNews.keys()) if (/Array$/.test(c)) program(`new ${c}`, (m) => { for (const as of [...ITERABLES.map((as) => as.slice(0, 1)), [], ["new ArrayBuffer(16)", "K", "K"], ["new SharedArrayBuffer(16)", "8"]]) m.line(`const r: any = new ${c}(${filled(m, as)} as any); console.log(typeof r, r.length, r[0]); r[0] = ${m.object()}; ${through("r")}`.replace("( as any)", "()")); });
 else if (c === "File") program("new File", (m) => m.line('console.log(new File(["x"], "x", { get type() { return "text/plain"; } }).size);'));
-else if (c === "URLSearchParams") program("new URLSearchParams", (m) => m.line('console.log(new URLSearchParams({ get x() { return "x"; } }).get("x"));'));
 else if (c === "AbortController" || c === "FormData") program(`new ${c}`, (m) => m.line(`console.log(typeof new ${c}());`));
 else if (["Blob", "Headers", "Request", "Response"].includes(c)) program(`new ${c}`, (m) => {
   const args = c === "Blob" ? ['["a", new Uint8Array(2)]', 'ASKED(type: "text/plain")'] : c === "Headers" ? ['ASKED(name: "text")'] : c === "Request" ? ['"https://example.invalid/"'] : ["new Uint8Array(3)"];

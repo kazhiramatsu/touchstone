@@ -103,6 +103,7 @@ function value(t, depth = 0) {
         case "Iterator": case "IterableIterator": case "Generator": return some(() => value(s[2][0], depth + 1))[Symbol.iterator]();
         case "Promise": case "PromiseLike": { const v = value(s[2][0], depth + 1); return chance(0.8) ? Promise.resolve(v) : Promise.reject(pick([v, new Error("no")])); }
         case "Date": return new Date(below(1e9)); case "RegExp": return /a/; case "ArrayBuffer": case "SharedArrayBuffer": return new globalThis[name](4);
+        case "URL": return new URL(["https://a.example/", "https://a.example:81/b?c=1&c=2#d", "file:///a"][below(3)]); case "URLSearchParams": return new URLSearchParams(["", "a=1", "a=1&a=2&b="][below(3)]);
         case "Error": case "TypeError": case "RangeError": return new globalThis[name]("no");
         // (one of Node's `Buffer` is a `Uint8Array` too)
         case "Buffer": return Buffer.from("word".slice(below(5)));

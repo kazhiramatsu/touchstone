@@ -22,7 +22,7 @@ type Sig = { params: number[]; rest?: number; least: number; ret: number; any: b
 type Said = ["any"] | ["never"] | ["prim", string] | ["lit", string | number | boolean] | ["big", string] | ["union", number[]] | ["inter", number[]] | ["arr", number] | ["tuple", number[], number | null, number] | ["lib", string, number[]]
   | { props: [name: string, optional: boolean, of: number, method: boolean, writable: boolean][]; index: number | null; sigs: Sig[]; makes: Sig[]; cls: string | null; own: boolean };
 
-const LIB = new Set(["Map", "Set", "ReadonlyMap", "ReadonlySet", "Promise", "PromiseLike", "Date", "RegExp", "Error", "TypeError", "RangeError", "WeakMap", "WeakSet", "ArrayBuffer", "SharedArrayBuffer", "Buffer", ...NUMBERS, "Iterable", "Iterator", "IterableIterator", "Generator", "Number", "String", "Boolean", "Symbol", "BigInt", "Function", "Object"]);
+const LIB = new Set(["Map", "Set", "ReadonlyMap", "ReadonlySet", "Promise", "PromiseLike", "Date", "RegExp", "Error", "TypeError", "RangeError", "WeakMap", "WeakSet", "ArrayBuffer", "SharedArrayBuffer", "URL", "URLSearchParams", "Buffer", ...NUMBERS, "Iterable", "Iterator", "IterableIterator", "Generator", "Number", "String", "Boolean", "Symbol", "BigInt", "Function", "Object"]);
 const F = ts.TypeFlags;
 class Table {
   readonly all: Said[] = [["any"]];
@@ -64,7 +64,7 @@ class Table {
     }
     if (this.checker.isArrayType(t)) return ["arr", this.of(this.checker.getTypeArguments(t as ts.TypeReference)[0]!)];
     const s = t.getSymbol(), d = s?.declarations?.[0];
-    if (s && d && this.program.isSourceFileDefaultLibrary(d.getSourceFile()) && !(s.flags & ts.SymbolFlags.TypeLiteral)) return LIB.has(s.name) ? ["lib", s.name, s.name === "Function" || s.name === "Object" ? [] : this.checker.getTypeArguments(t as ts.TypeReference).map((u) => this.of(u))] : ["any"];
+    if (s && d && (this.program.isSourceFileDefaultLibrary(d.getSourceFile()) || d.getSourceFile().fileName.includes("/@types/node/")) && !(s.flags & ts.SymbolFlags.TypeLiteral)) return LIB.has(s.name) ? ["lib", s.name, s.name === "Function" || s.name === "Object" ? [] : this.checker.getTypeArguments(t as ts.TypeReference).map((u) => this.of(u))] : ["any"];
     if (d && d.getSourceFile() !== this.source) return ["any"];
     const cls = d && ts.isClassLike(d) && t.isClassOrInterface() || (d && ts.isClassLike(d) && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) ? s! : undefined;
     const hidden = (p: ts.Symbol): boolean => String(p.escapedName).startsWith("__#") || (p.declarations ?? []).some((x) => ts.getCombinedModifierFlags(x) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected));

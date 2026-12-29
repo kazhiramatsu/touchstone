@@ -159,10 +159,11 @@ piece("what Node asks", () => {
   // (a pattern asks itself for each of its flags when it is asked for `flags`)
   // (and of an instance of a class below one of the library's it asks for what that has itself as well. What puts something
   //  into a `Map` is asked for when it is made)
-  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }" };
+  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }", URL: '"http://a/"' };
   for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
     const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : STACKS.includes(name) ? PRINTED : [...SHOWN.find(([k]) => k === name)?.[1] ?? [], ...(name === "RegExp" ? FLAGS : [])];
-    if (is.join() !== [...own, ...symbols].sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
+    // (these two print themselves, and do not ask for what they are called)
+    if (is.join() !== [...own, ...symbols].filter((k) => k !== tag || !/^URL/.test(name)).sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
   }
   if (printed.join() !== [...PRINTED, ...symbols].sort().join()) fail("printing", `Node asks for ${printed.join(", ")}`);
   if (thrown.join() !== [...PRINTED, ...UNCAUGHT, tag].sort().join()) fail("what nobody catches", `Node asks for ${thrown.join(", ")}`);

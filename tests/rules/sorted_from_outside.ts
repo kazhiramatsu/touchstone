@@ -9,6 +9,5 @@ function pick(x: unknown): A | B {
   return new A();
 }
 
-const u = new URLSearchParams("b=1&a=2");
+const u: URLSearchParams = JSON.parse("null") ?? new URLSearchParams("b=1&a=2");
 use(pick(u.sort()) as A);
-// in part: 12:7, 13:10
