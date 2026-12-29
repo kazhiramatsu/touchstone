@@ -454,6 +454,18 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
       ...same("downstream Map and Set loops trace to upstream casts", [r.status, cs.length, r.goals.filter((g) => g.verdict === "open").length], ["open", 3, 9]),
     ];
   },
+  // (the same part asked for beside each of five others: what has been found so far is not to be written once more for each of the ways that led there)
+  "a part that is asked for again and again"() {
+    const either = `(typeof x.of?.s === "string" || typeof x.of?.s === "number")`, names = [..."abcde"];
+    const { program, source } = load("again.ts", `interface Named { of: { s: string | number }; ${names.map((k) => `${k}?: { n: number } | undefined;`).join(" ")} }
+const isNamed = (x: any): x is Named => typeof x === "object" && x !== null${names.map((k) => `\n  && (x.${k} === undefined ? ${either} : typeof x.${k}?.n === "number" && ${either})`).join("")};
+export const named = (x: unknown): Named | undefined => (isNamed(x) ? x : undefined);\n`);
+    const many = lower(program, source, { library: true }).program.fns.reduce((n, f) => n + f.code.length, 0);
+    return [
+      ...same("it is known in the end", checkSource(program, source, Infinity, { library: true }).status, "proved"),
+      ...(many < 19_000 ? [] : [`${many} instructions, where 19,000 are more than enough`]),
+    ];
+  },
   "library mode allows arbitrary numbers for numeric enums"() {
     const { program, source } = load("lib_enum.ts", `export enum E { A = 0, B = 1 }\nexport function f(x: E): string {\n  switch (x) {\n    case E.A: return "a";\n    case E.B: return "b";\n  }\n}\n`);
     const r = checkSource(program, source, Infinity, { library: true });

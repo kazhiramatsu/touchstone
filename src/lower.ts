@@ -162,6 +162,8 @@ export interface Lowered {
  *  asked here, but there, and a constant keeps the answer. `of`: it is one of what stands at that place, which is what the test is asked of. `made`: it
  *  is asked how the thing was made, which tells of that property of what the variable has as long as nothing has been stored there. */
 type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node; of?: number; made?: readonly [q: number, k: string, name: string] }[];
+/** What has been found of a part, k, of a thing that callers hand over, with the name that says so of the thing; and where that was asked. */
+interface Mark { k: string; paths: readonly Path[]; name: string; deep: number; at: (readonly [d: ts.Declaration | undefined, names: readonly string[]])[] }
 /** For a variable's place, the paths that lead here. A variable that is not in it may be anything. */
 type Facts = Map<number, Path[]>;
 /** The test of a thing, where a part of something is asked for it. */
@@ -184,6 +186,8 @@ const inTest = ({ given }: { given?: ts.Node | undefined }): { given?: ts.Node }
 const either = (l: Facts, r: Facts): Facts => new Map([...l].flatMap(([q, a]): [number, Path[]][] => { const b = r.get(q); return b ? [[q, [...a, ...b]]] : []; }));
 /** So many types at most are made of those by which callers' things are told apart, for what is found of their parts. */
 const MANY_KINDS = 1000;
+/** So many ways at most in which a part has been tested are gone through once more after later tests of the thing. */
+const REBASED = 32;
 /** So many names at most are asked for one by one, where the type does not say which there are. */
 const MANY_NAMES = 24;
 /** What an error has itself, and no copy of it: these are not counted. */
@@ -209,7 +213,9 @@ const crossing = (a: readonly Path[], b: readonly Path[]): Path[] | undefined =>
 const both = (l: Facts, r: Facts): Facts => {
   const out: Facts = new Map();
   for (const q of new Set([...l.keys(), ...r.keys()])) {
-    const a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], [long, short] = sizeOf(a) > sizeOf(b) ? [a, b] : [b, a], main = commonOf(long);
+    const a = l.get(q), b = r.get(q);
+    if (!a || !b) { out.set(q, (a ?? b)!); continue; }
+    const [long, short] = sizeOf(a) > sizeOf(b) ? [a, b] : [b, a], main = commonOf(long);
     out.set(q, crossing(a, b) ?? crossing(main, short) ?? crossing(main, commonOf(short)) ?? short);
   }
   return out;
@@ -866,6 +872,14 @@ const givesInside = (s: ts.Node): boolean => (ts.isReturnStatement(s) ? s.expres
 const namesWithin = (n: ts.ClassLikeDeclaration | ts.ClassElement, is: (e: ts.Identifier) => boolean): boolean => { const walk = (e: ts.Node): boolean => (ts.isIdentifier(e) ? e !== n.name && !ts.isPartOfTypeNode(e) && is(e) : ts.forEachChild(e, (c) => walk(c) || undefined) ?? false); return walk(n); };
 /** Is something assigned in it? */
 const storesInside = (s: ts.Node): boolean => (ts.isBinaryExpression(s) && s.operatorToken.kind === K.EqualsToken) || (!isFunction(s) && (ts.forEachChild(s, (c) => storesInside(c) || undefined) ?? false));
+/** Does it go on elsewhere than behind itself: is there a `break` or a `continue` in it for something around it, or one with a label? */
+const jumpsOut = (n: ts.Node, loop = false, any = false): boolean => (ts.isBreakStatement(n) ? n.label !== undefined || !any : ts.isContinueStatement(n) ? n.label !== undefined || !loop :
+  !isFunction(n) && !ts.isClassLike(n) && (ts.forEachChild(n, (c) => jumpsOut(c, loop || ts.isIterationStatement(n, false), any || ts.isIterationStatement(n, false) || ts.isSwitchStatement(n)) || undefined) ?? false));
+/** Does one of its `return`s give an answer that a condition may take so? */
+const mayAnswer = (n: ts.Node, truth: boolean | undefined): boolean => {
+  if (ts.isReturnStatement(n)) { const k = n.expression && bare(n.expression).kind; return truth === undefined || (truth ? k !== undefined && k !== K.FalseKeyword : k !== K.TrueKeyword); }
+  return !isFunction(n) && !ts.isClassLike(n) && (ts.forEachChild(n, (c) => mayAnswer(c, truth) || undefined) ?? false);
+};
 /** Can the statement leave the function before its end? */
 const leavesInside = (s: ts.Node): boolean => ts.isReturnStatement(s) || (!isFunction(s) && (ts.forEachChild(s, (c) => leavesInside(c) || undefined) ?? false));
 
@@ -2375,11 +2389,12 @@ class Lowering {
   private readonly askedBy = new Map<number, readonly Looked[]>();
   private isAskedBy(id: number, sites: readonly Looked[]): void { this.askedBy.set(id, [...new Set([...(this.askedBy.get(id) ?? []), ...sites])]); }
   /** What the program finds of what stands under `k` of a thing, by one of these paths. `name`: what those things say that they have not of which that is not so. */
-  private readonly marks = new Map<string, { k: string; paths: readonly Path[]; name: string; deep: number; at: (readonly [d: ts.Declaration | undefined, names: readonly string[]])[] }>();
+  private readonly marks = new Map<string, Mark>();
+  private readonly markBy = new Map<string, Mark>();
   private markOf({ b, k }: { b: number; k: string }, paths: readonly Path[]): string {
     const by = this.markedBy(k, paths), { base, names } = this.pathOf.get(b) ?? { base: b, names: [] };
     let mark = this.marks.get(by);
-    if (!mark) this.marks.set(by, mark = { k, paths, name: `\ue002 ${this.marks.size}`, deep: names.length, at: [] });
+    if (!mark) { this.marks.set(by, mark = { k, paths, name: `\ue002 ${this.marks.size}`, deep: names.length, at: [] }); this.markBy.set(mark.name, mark); }
     mark.at.push([this.declaredAt.get(base), names]);
     return mark.name;
   }
@@ -2396,9 +2411,10 @@ class Lowering {
     // (only what is asked for somewhere, and only of what gets as far as that: most say less than what has been found together, and what is none of those for
     //  another reason need not be told apart by this one)
     const by = new Map([...this.marks.values()].map((mark) => [mark.name, mark])), asked = new Map<string, ((id: number) => boolean)[]>();
+    const counts = this.counting();
     for (const { code, ret } of this.fns) {
       const from = new Map<number, Instr[]>(), to = new Map<number, (Instr | undefined)[]>([[ret, [undefined]]]), put = <T>(all: Map<number, T[]>, q: number, i: T): void => { const its = all.get(q); if (its) its.push(i); else all.set(q, [i]); };
-      for (const i of code) { const d = instrTarget(i); if (d !== undefined) put(from, d, i); for (const q of sources(i)) put(to, q, i); }
+      for (const i of code) { const d = instrTarget(i); if (d !== undefined) put(from, d, i); if (counts(i)) for (const q of sources(i)) put(to, q, i); }
       const passes = (id: number, i: Instr): boolean => i[0] !== "assume" || may(["typed", id], i[3], i[4]);
       // Does it come there? And is it read there, or what stands under `k` of it? (Whether anything is there at all is no question about what it is.)
       const gets = (id: number, q: number, seen: Set<number>): boolean => {
@@ -2411,7 +2427,7 @@ class Lowering {
         seen.add(q);
         return (to.get(q) ?? []).some((i) => !i || ((i[0] === "assume" || i[0] === "copy") && i[2] === q ? passes(id, i) && read(id, k, i[1], seen) : i[0] === "assume" ? i[3][0] !== "there" : !(i[0] === "get" || i[0] === "own") || i[3] === k));
       };
-      for (const i of code) if (i[0] === "assume" && i[3][0] === "has") {
+      for (const i of code) if (i[0] === "assume" && i[3][0] === "has" && counts(i)) {
         const mark = by.get(i[3][1]);
         if (mark) asked.set(mark.name, [...(asked.get(mark.name) ?? []), (id) => gets(id, i[2], new Set()) && read(id, mark.k, i[1], new Set())]);
       }
@@ -2437,6 +2453,18 @@ class Lowering {
         for (const f of [...this.searched.types]) { const u = this.types[f]!; if (u[0] === "inter" && u[1].includes(id)) this.types[f] = ["union", both.map((d) => add(["inter", u[1].map((x) => (x === id ? d : x))]))]; }
       }
     }
+  }
+  /** Does something come of what the instruction makes: does anybody ask for its type, or do anything with it? (What two tests have found is put together step by step, and the
+   *  steps between are written as well.) */
+  private counting(): (i: Instr) => boolean {
+    const by = new Map<number, Instr[]>(), read = new Set<number>(), todo: number[] = [], makes = (i: Instr): number | undefined => (i[0] === "assume" || i[0] === "copy" || i[0] === "get" ? i[1] : undefined);
+    const reads = (q: number): void => { if (!read.has(q)) { read.add(q); todo.push(q); } };
+    for (const { code, ret } of this.fns) {
+      reads(ret);
+      for (const i of code) { const d = makes(i); if (d === undefined) sources(i).forEach(reads); else { const its = by.get(d); if (its) its.push(i); else by.set(d, [i]); if (this.places[d]!.goal !== undefined) reads(d); } }
+    }
+    while (todo.length) for (const i of by.get(todo.pop()!) ?? []) sources(i).forEach(reads);
+    return (i) => { const d = makes(i); return d === undefined || read.has(d); };
   }
   private sayEvery(): void {
     if (!this.everyAt.size) return;
@@ -5937,14 +5965,14 @@ class Lowering {
     const entry = truth && ts.isCallExpression(c) ? this.entryOf(c, HAS, "has") : undefined;
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return has; }
     if (ts.isCallExpression(c)) { const out = this.told(c, truth) ?? new Map(); return truth ? this.linksOf(c, this.everyOne(c, out)) : out; }
-    if (ts.isConditionalExpression(c)) return either(both(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), both(this.facts(c.condition, false), this.facts(c.whenFalse, truth)));
+    if (ts.isConditionalExpression(c)) return this.eitherOf(this.bothOf(this.facts(c.condition, true), this.facts(c.whenTrue, truth)), this.bothOf(this.facts(c.condition, false), this.facts(c.whenFalse, truth)), c);
     if (ts.isIdentifier(c)) return both(one(c, ["truthy"], truth), this.saidBy(c, truth));
     if (!ts.isBinaryExpression(c) || stores(c.operatorToken.kind)) return one(c, ["truthy"], truth);
     const op = c.operatorToken.kind;
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) {
       // (what stands on the right is asked only where the left has come out so)
       const and = op === K.AmpersandAmpersandToken, l = this.facts(c.left, truth), r = this.facts(c.right, truth);
-      return and === truth ? this.bothOf(l, r) : either(l, this.bothOf(this.facts(c.left, !truth), r));
+      return and === truth ? this.bothOf(l, r) : this.eitherOf(l, this.bothOf(this.facts(c.left, !truth), r), c);
     }
     const number = this.number(c, truth);
     if (number) return number;
@@ -6264,16 +6292,61 @@ class Lowering {
   private bothOf(l: Facts, r: Facts): Facts {
     const out = both(l, r), deep = (q: number): number => this.pathOf.get(q)?.names.length ?? 0, parts = [...out.keys()].filter((q) => l.has(q) && r.has(q) && deep(q) > 0);
     for (let n = Math.max(0, ...parts.map(deep)); n > 0; n--) for (const q of parts.filter((q) => deep(q) === n)) {
-      const is = this.whoseIs(q), a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], all = out.get(q)!, known = is && out.get(is.b);
-      if (!known || !crossing(a, b)) continue;
-      // (what each of them has said of it need not be said any more)
-      const marks = [a, b].flatMap((ps) => this.marks.get(this.markedBy(is.k, ps))?.name ?? []), before = known.flat().flatMap(({ test }) => { const by = test[0] === "tag" && test[1] === is.k ? this.stoodBy.get(test[2]) : undefined; return by && (by.paths === a || by.paths === b) ? [by] : []; });
-      if (!before.length) continue;
-      const less = known.map((path) => path.filter(({ test: t }) => !(t[0] === "has" && marks.includes(t[1])) && !(t[0] === "tag" && before.includes(this.stoodBy.get(t[2])!)))), tag = this.stoodAs(q, is.k, all, before[0]!.n);
-      out.set(is.b, both(new Map([[is.b, less]]), new Map([[is.b, this.saidAbove(is, all).map((path) => [tag, ...path])]])).get(is.b)!);
+      const is = this.whoseIs(q), a = l.get(q) ?? [[]], b = r.get(q) ?? [[]], all = out.get(q)!, known = is && out.get(is.b), said = known && crossing(a, b) && this.saidBesides(known, is.k, [a, b]);
+      if (!is || !said?.n) continue;
+      out.set(is.b, both(new Map([[is.b, said.less]]), new Map([[is.b, this.saidAs(q, is, all, said.n)]])).get(is.b)!);
       if (deep(is.b) > 0 && !parts.includes(is.b)) parts.push(is.b);
     }
     return out;
+  }
+  /** What is known where one of the two holds. Where both of them ask for the same parts of a thing, say another thing of no more than one of these, and have found the same of the thing
+   *  besides, that is said once: what stands there is as one of the two has it. (`x.a === undefined || typeof x.a === "string"`: with one way for each of the two, ten such parts would
+   *  come to a thousand ways. What the left has asked was asked first, so what has stood there since then has done so since the right was asked too.) */
+  private eitherOf(l: Facts, r: Facts, n: ts.Node): Facts {
+    const out = either(l, r), deep = (q: number): number => this.pathOf.get(q)?.names.length ?? 0, parts = new Map<number, { q: number; k: string }[]>();
+    // (`found`: also by a test of its own of what stands under a name, which lets the same through)
+    const alike = (s: Path[number], t: Path[number], found: boolean): boolean => {
+      const [x, y] = [s, t].map(({ test }) => (test[0] === "tag" ? test[2] : test[0] === "same" ? test[1] : undefined)), a = x === undefined ? undefined : this.comparedTo.get(x), b = y === undefined ? undefined : this.comparedTo.get(y);
+      if (sameTest(s, t)) return true;
+      if (x === undefined || y === undefined || !sameTest({ ...s, test: ["truthy"] }, { ...t, test: ["truthy"] }) || s.test[0] !== t.test[0] || (s.test[0] === "tag" && s.test[1] !== t.test[1])) return false;
+      if (a || b) return JSON.stringify(a) === JSON.stringify(b);
+      const by = this.stoodBy.get(x), to = this.stoodBy.get(y);
+      return found && by !== undefined && to !== undefined && same(by.paths, to.paths, found);
+    };
+    const within = (a: readonly Path[], b: readonly Path[], found: boolean): boolean => a.every((p) => b.some((o) => o.length === p.length && p.every((s) => o.some((t) => alike(s, t, found)))));
+    // (each of the ways of the one is one of the other's, and the other way round: one that stands there twice leaves room for another)
+    const same = (a: readonly Path[], b: readonly Path[], found = false): boolean => within(a, b, found) && within(b, a, found);
+    for (const q of out.keys()) {
+      const is = deep(q) > 0 ? this.whoseIs(q) : undefined, its = is && parts.get(is.b);
+      if (its) its.push({ q, k: is.k }); else if (is && out.has(is.b)) parts.set(is.b, [{ q, k: is.k }]);
+    }
+    for (const [b, its] of [...parts].sort(([x], [y]) => deep(y) - deep(x))) {
+      const without = (of: Facts): Path[] => its.reduce((so, { q, k }) => this.saidBesides(so, k, [of.get(q)!]).less, [...of.get(b)!]);
+      const x = without(l), y = without(r);
+      if (!same(x, y) || its.filter(({ q }) => !same(l.get(q)!, r.get(q)!, true)).length > 1) continue;
+      out.set(b, its.reduce((so, { q, k }) => both(so, new Map([[b, this.saidAs(q, { b, k }, out.get(q)!, n)]])), new Map([[b, x]]) as Facts).get(b)!);
+    }
+    return out;
+  }
+  /** What the paths that have been found of a part say of the thing. */
+  private saidAs(q: number, is: { b: number; k: string }, paths: readonly Path[], n: ts.Node): Path[] { const tag = this.stoodAs(q, is.k, paths, n); return this.saidAbove(is, paths).map((path) => [tag, ...path]); }
+  /** What these paths say of a thing besides what stands under k of it being as one of `those` has it, and where it was that they said so. */
+  private saidBesides(known: readonly Path[], k: string, those: readonly (readonly Path[])[]): { less: Path[]; n: ts.Node | undefined } {
+    // (what is in each of the ways in which one of them has it)
+    const knownIn = (paths: readonly Path[]): boolean => those.some((ps) => ps === paths || ps.every((path) => paths.some((p) => p.every((t) => path.some((s) => sameTest(s, t))))));
+    const marks = those.map((ps) => this.marks.get(this.markedBy(k, ps)));
+    let n: ts.Node | undefined;
+    const says = (t: Path[number]): boolean => {
+      const { test } = t;
+      if (test[0] === "prop") return test[1] === k && knownIn([[{ ...t, test: test[2] }]]);
+      if (test[0] === "has") { const mark = this.markBy.get(test[1]); return mark?.k === k && (marks.includes(mark) || knownIn(mark.paths)); }
+      const by = test[0] === "tag" && test[1] === k ? this.stoodBy.get(test[2]) : undefined;
+      if (!by || !knownIn(by.paths)) return false;
+      n ??= by.n;
+      return true;
+    };
+    const less = known.map((path) => path.filter((t) => !says(t)));
+    return { less, n };
   }
   private constantAt(c: number | string | boolean, n: ts.Node): number {
     const k = `${this.fn} ${typeof c} ${c}`;
@@ -6534,26 +6607,40 @@ class Lowering {
   /** What is known where the statements of a function come to a `return` whose value is `truth`, as a condition takes it.
    *  Undefined: they never do. */
   private answers(ss: readonly ts.Statement[], truth: Outcome): Facts | undefined {
-    const or = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => (l && r ? either(l, r) : l ?? r), and = (l: Facts, r: Facts | undefined): Facts | undefined => r && this.bothOf(l, r);
-    for (const [i, s] of ss.entries()) {
-      const rest = ss.slice(i + 1);
-      if (this.asking!.left.steps-- < 0) return new Map();
-      if (ts.isReturnStatement(s)) return this.givenAs(s.expression, truth);
-      if (ts.isBlock(s)) return this.answers([...s.statements, ...rest], truth);
-      if (ts.isIfStatement(s)) return or(and(this.facts(s.expression, true), this.answers([s.thenStatement, ...rest], truth)), and(this.facts(s.expression, false), this.answers([...(s.elseStatement ? [s.elseStatement] : []), ...rest], truth)));
-      if (ts.isSwitchStatement(s)) {
+    const { back, on } = this.goesOn(ss, truth);
+    // (at its end a function gives undefined)
+    return truth ? back : back && on ? this.eitherOf(back, on, ss[0]!) : back ?? on;
+  }
+  /** The same where the statements have come to such a `return` (`back`), and where what is behind them runs (`on`). */
+  private goesOn(ss: readonly ts.Statement[], truth: Outcome): { back: Facts | undefined; on: Facts | undefined } {
+    const or = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => (l && r ? this.eitherOf(l, r, ss[0]!) : l ?? r), and = (l: Facts | undefined, r: Facts | undefined): Facts | undefined => l && r && this.bothOf(l, r);
+    let back: Facts | undefined, on: Facts | undefined = new Map();
+    const then = (r: { back: Facts | undefined; on: Facts | undefined }): void => { back = or(back, and(on, r.back)); on = and(on, r.on); };
+    for (const s of ss) {
+      if (!on) break;
+      if (this.asking!.left.steps-- < 0) return { back: new Map(), on: new Map() };
+      if (ts.isReturnStatement(s)) then({ back: this.givenAs(s.expression, truth), on: undefined });
+      else if (ts.isBlock(s)) then(this.goesOn(s.statements, truth));
+      else if (ts.isIfStatement(s)) {
+        const yes = this.facts(s.expression, true), a = this.goesOn([s.thenStatement], truth), no = this.facts(s.expression, false), b = this.goesOn(s.elseStatement ? [s.elseStatement] : [], truth);
+        then({ back: or(and(yes, a.back), and(no, b.back)), on: or(and(yes, a.on), and(no, b.on)) });
+      } else if (ts.isSwitchStatement(s)) {
         const clauses = s.caseBlock.clauses, cases = clauses.filter(ts.isCaseClause);
         // (from the clause on run the statements of those below it, up to a `return`: a `break` goes on behind)
-        const from = (i: number): Facts | undefined => { const own = clauses.slice(i).flatMap((c) => [...c.statements]), end = own.findIndex((x) => ts.isBreakStatement(x)); return this.answers([...(end < 0 ? own : own.slice(0, end)), ...rest], truth); };
+        const from = (i: number): { back: Facts | undefined; on: Facts | undefined } => { const own = clauses.slice(i).flatMap((c) => [...c.statements]), end = own.findIndex((x) => ts.isBreakStatement(x)); return this.goesOn(end < 0 ? own : own.slice(0, end), truth); };
         const none = cases.reduce<Facts>((l, c) => both(l, this.tag(s.expression, c.expression, false)), new Map()), other = clauses.findIndex(ts.isDefaultClause);
-        return clauses.reduce<Facts | undefined>((l, c, i) => (ts.isCaseClause(c) ? or(l, and(this.tag(s.expression, c.expression, true), from(i))) : l), and(none, other < 0 ? this.answers(rest, truth) : from(other)));
+        const each = [[none, other < 0 ? { back: undefined, on: new Map() as Facts } : from(other)] as const, ...clauses.flatMap((c, i) => (ts.isCaseClause(c) ? [[this.tag(s.expression, c.expression, true), from(i)] as const] : []))];
+        then({ back: each.reduce<Facts | undefined>((l, [is, r]) => or(l, and(is, r.back)), undefined), on: each.reduce<Facts | undefined>((l, [is, r]) => or(l, and(is, r.on)), undefined) });
+      } else if (ts.isThrowStatement(s)) on = undefined;
+      else if (ts.isExpressionStatement(s)) { const e = bare(s.expression); if (ts.isCallExpression(e)) on = and(on, this.told(e, undefined) ?? new Map()); }
+      else if (!ts.isVariableStatement(s)) {
+        // (a loop, or a `try`: nothing is said of what is asked in there, but what has been found before is so behind it, and where it comes back)
+        if (jumpsOut(s)) return { back: new Map(), on: new Map() };
+        if (mayAnswer(s, truth)) back = or(back, on);
       }
-      if (ts.isThrowStatement(s)) return undefined;
-      if (ts.isExpressionStatement(s)) { const e = bare(s.expression); if (ts.isCallExpression(e)) return and(this.told(e, undefined) ?? new Map(), this.answers(rest, truth)); continue; }
-      if (!ts.isVariableStatement(s)) return new Map();
-      for (const d of s.declarationList.declarations) if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && ts.isIdentifier(d.name) && d.initializer) this.asking!.given.set(d, { e: d.initializer, where: this.asking });
+      else for (const d of s.declarationList.declarations) if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && ts.isIdentifier(d.name) && d.initializer) this.asking!.given.set(d, { e: d.initializer, where: this.asking });
     }
-    return truth ? undefined : new Map();
+    return { back, on };
   }
   /** Is `d` a `for (let ...)` loop variable whose per-iteration binding is immutable inside `here` (a function or class
    *  element strictly inside the loop body, with every mutation to `d` happening directly in the loop's incrementor)? */
@@ -7179,7 +7266,9 @@ class Lowering {
     const leaves = (of: FlowEntry): readonly FlowLeaf[] => (of.kind === "leaf" ? [of] : of.leaves), own = leaves(known).flatMap((l) => l.guards.map((g) => g.tests[0]!)), first = Math.min(...own.map((n) => n.end));
     // (what has been found of another part says nothing of this one, and most of what is asked is of parts)
     const ofIt = ({ test: t }: Path[number]): boolean => !(t[0] === "tag" && this.stoodBy.has(t[2])) && t[0] !== "made" && !(t[0] === "has" && t[1].startsWith("\ue002"));
-    const again = (of: FlowEntry): FlowEntry => {
+    // (one of what stands above several stays one: with one for each of them there would be twice as many at every step)
+    const done = new Map<FlowEntry, FlowEntry>(), again = (of: FlowEntry): FlowEntry => { let as = done.get(of); if (!as) done.set(of, as = anew(of)); return as; };
+    const anew = (of: FlowEntry): FlowEntry => {
       if (of.kind === "union") { const all = of.leaves.map((l) => again(l) as FlowLeaf); return all.every((l, i) => l === of.leaves[i]) ? of : { kind: "union", leaves: all }; }
       const parent = of.parent && again(of.parent), g = of.guards.at(-1), at = flow.get(b);
       if (!g || (parent ? parent === of.parent : of.base !== q)) return of;
@@ -7188,9 +7277,13 @@ class Lowering {
       return { ...rest, ...(at ? { baseRef: at } : {}), ...(baseEntry && parent ? { baseEntry: parent } : {}), ...(parent ? { parent } : {}),
         guards: [...of.guards.slice(0, -1), g.stood ? { ...g, stood: this.stoodThere(q, env, g.propNode ?? g.tests[0]!) } : g] };
     };
-    const as = now.some((of) => of && leaves(of).every((l) => l.guards.some(({ tests: [n], paths }) => n!.pos >= first && !own.includes(n!) && paths.some((path) => path.some(ofIt))))) ? again(known) : known;
+    const asked = now.some((of) => of && leaves(of).every((l) => l.guards.some(({ tests: [n], paths }) => n!.pos >= first && !own.includes(n!) && paths.some((path) => path.some(ofIt)))));
+    let as = asked ? again(known) : known;
+    // (all that has been found of it so far is asked for once more: where that is much, it stays as it was found)
+    if (done.size > REBASED) { as = known; done.clear(); }
     this.sinceBy.set(known, [...(this.sinceBy.get(known) ?? []), { now, as }]);
-    if (as !== known) this.sinceBy.set(as, [{ now, as }]);
+    // (nor is what stands above it made once more, when that is read in turn)
+    for (const [of, made] of done) if (made !== of) this.sinceBy.set(made, [{ now, as: made }]);
     return as;
   }
   private readonly sinceBy = new WeakMap<FlowEntry, { now: readonly (FlowEntry | undefined)[]; as: FlowEntry }[]>();

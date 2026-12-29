@@ -2469,6 +2469,15 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
       where two tests hold together is cut to 400 paths (`PATHS`): beyond these a goal stays open.
     - A part that may be missing is told by `!("note" in x)` or `x.note === undefined` as well (`missing` in `src/looks.ts`). The same goes for the elements that `every`, `filter` and `find` are
       asked for, for `o.data` and for `this.data`. A list that `every` was asked of is told apart again where it is read out of a list or a property whose type says nothing of it.
+    - **Many parts in one guard.** Each `if (x.port !== undefined && typeof x.port !== "number") return false;` leaves open which of two the part is. That was two ways of all that followed, and
+      with eight such parts more than 400. Now it is said once of the thing, "what stands there is as one of the two has it", where the two sides differ in one part only and say the same besides
+      (`eitherOf`). What each says besides has to be the same both ways round: compared one way only, a side that says something twice took a third thing of the other's with it. Where they
+      differ in two parts, these go together and stay two ways: `(a is a number && b is) || (a is a text && b is)`.
+    - The answers of a function are found by going through its statements once (`goesOn`): what is known where they come back with that answer, and what is known behind them. Of what is asked in a
+      loop or a `try` nothing is said, but what was found before one holds behind it, and also where it comes back in there. A `break` out of anything but a loop or a `try` ends all that is known.
+    - Types are told apart only by what somebody reads in the end (`counting`), and not by each step in which it has been put together.
+    - What is asked of a part again after later tests of the thing (`askedSince`) goes back over all that has been found of the part. Each step is made once, and more than 32 of them (`REBASED`)
+      are left as they were: without that, five conditions on one part took 25 seconds.
     - Open are still: what `JSON.parse` gave and a library gives back under a declared type.
     - Which type is below which is kept once the types change no more (`settled` in `src/tables.ts`), but not what rests on an answer that is still being looked for. The report writes a
       deep type down to where 600 characters are enough (`shortTy`).
