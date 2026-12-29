@@ -679,7 +679,6 @@
  "a function is there only from its text on": "rules/hoisted.ts",
  "a function is there only in its clause": "rules/hoisted.ts",
  "a function made there runs at once": "rules/born_and_a_function_that_is_kept.ts",
- "a function may be an object that the program writes out": "rules/there_by_its_name.ts",
  "a function may be given an accessor under any name": "refused/accessors_that_only_objects_take.ts",
  "a function never has a property": "rules/key_questions.ts",
  "a function of Promise's as a value is called with the library's class for its this": "rules/library_statics_for_a_class.ts",

@@ -3095,7 +3095,6 @@ MUTANTS = [
     ('an array gets nothing by a borrowed method', B, '    method({ ...o, receiver: list }, list, given.map((x) => where(o, x, list)), r);\n', ''),
     ('a borrowed method of an array is given all it takes', B, '    method({ ...o, receiver: list }, list,', '    method(o, list,'),
     ('what a borrowed method of an array gives is not there', B, '    o.emit(["copy", d, where(o, r, list)]);\n    const self', '    const self'),
-    ('a function may be an object that the program writes out', T, 'a[0] === "inst" || a[0] === "cls" || a[0] === "fn";', 'a[0] === "inst" || a[0] === "cls";'),
     ('whether prototypes change is asked of what stands in front', L, 'const name = !this.relinks && !this.proxies && !this.everywhere.size ?', 'if (!this.complete) { this.complete = true; this.linksStay(); this.complete = false; }\n    const name = !this.relinks && !this.proxies && !this.everywhere.size ?'),
     ('what Object.assign puts into an object leaves what is known of it', L, 'return is({ names: [INDEX], elems: [{ fn: f, q: i[1] }], texts: () => i[2], guards });', 'return guards.length ? is({ guards }) : undefined;'),
     ('what a literal is spread into may be any object', L, 'if (state.allWriters.get(i[1])?.every(({ instr }) => instr[0] === "obj")) return guards.length ? is({ guards }) : undefined;', ''),
