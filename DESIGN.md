@@ -1675,6 +1675,11 @@ be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a progr
   class whose fields give it something under the name from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
   handler's trap is called, for the handler, with the target, the name and the proxy, as the language does it; where the handler has nothing there the
   same is done with the target, with the proxy for `this` of whatever runs; and for all else the instruction is what it was.
+- **An object that has a proxy under a name** passes a test of what stands there (`o.b instanceof B`, `typeof o.b === "function"`, `Array.isArray(o.b)`)
+  wherever the proxy itself does: `instanceof` asks a trap, and the other two ask what stands behind it. Until 2026-12-30 such an o was wrongly left out,
+  and what is done with it behind the test was said never to run. And `p[k]`, `p[k] = v` ask k for a text before any trap of p runs; that was missed
+  where k is an object with a method of its own for it, or a proxy itself. The random programs found the first, the second came with the
+  forms added for that.
 - **What a proxy keeps to is asked of its getters.** Where the kernel asks an object whether it keeps to a type, or how it becomes a text, it runs
   the object's getters. So a proxy is given one under each name that its type tells of, that of its target, and that of the place where it is put,
   and each asks the trap. Under a name that only other types in the program tell of it is given one that is not known: it is no answer to those.

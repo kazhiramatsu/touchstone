@@ -4057,6 +4057,11 @@ MUTANTS = [
     ('what has been an index is one whatever has been put there since', L, ' || pos > b.spec.idxUntil) continue;\n      const guards', ') continue;\n      const guards'),
     ('what has been an index came from the library, whatever else has been put there', L, 'this.eachBound(b, (cur) => { guards.push(...(cur.guards ?? [])); needs', 'this.eachBound(b, (cur) => { needs'),
     ('undefined in a map is forgotten where the program puts something on `Math`', L, '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (i[0] === "set" &&', '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (!this.everywhere.size && i[0] === "set" &&'),
+    ('what an object has under a name is no proxy, where a test asks of that', H, 'if (i[3][0] === "prop") {', 'if (false as boolean && i[3][0] === "prop") {'),
+    ('a proxy under a name is a function whatever stands behind it', H, 't[0] === "inst" ? p : this.test(n, p, ["there", this.test(n, this.behind(n, p), t, i[4])], true)', 'p'),
+    ('what is read of a proxy by a key that is an object asks that for no text', H, '    this.spell(n, k, p);\n', ''),
+    ('what is stored in a proxy under a key that is an object asks that for no text', H, '    this.spell(n, k, to === undefined ? p : o);\n', ''),
+    ('what is stored for a proxy under a key that is an object asks that for no text', H, 'to === undefined ? p : o);\n', 'p);\n'),
 ]
 
 

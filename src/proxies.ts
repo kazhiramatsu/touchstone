@@ -116,9 +116,12 @@ export class Proxies {
     });
   }
 
+  /** What stands between the brackets becomes a text where something is asked for it, before any trap runs. */
+  private spell(n: ts.Node, k: Key, of: number): void { if ("at" in k) this.host.emit(["coerce", this.test(n, k.at, ["there", of], true)], n); }
   /** What o gives under the name, for `to` where that is not o itself (`Reflect.get(o, k, to)`). */
   read(n: ts.Node, d: number, o: number, k: Key, to?: number): void {
     const { emit } = this.host, p = this.those(n, o), { gives, silent } = this.ask(n, p, "get", [this.key(n, k), to ?? p]);
+    this.spell(n, k, p);
     emit(["copy", d, gives], n);
     this.found(n, d, this.behind(n, silent), k, to ?? silent);
     if (to !== undefined) this.found(n, d, this.others(n, o), k, to);
@@ -178,6 +181,7 @@ export class Proxies {
   /** `o[k] = v`, for `to` where that is not o itself (`Reflect.set(o, k, v, to)`): a setter runs for that, and where there is none it gets the value. */
   write(n: ts.Node, o: number, k: Key, v: number, to?: number): void {
     const { emit, temp } = this.host, p = this.those(n, o), { silent } = this.ask(n, p, "set", [this.key(n, k), v, to ?? p]), t = temp(n), self = to ?? silent;
+    this.spell(n, k, to === undefined ? p : o);
     emit(["copy", t, this.behind(n, silent)], n);
     if (to !== undefined) emit(["copy", t, this.others(n, o)], n);
     emit(["call", temp(n), this.accessors(n, t, k, false), self, [v]], n);
@@ -259,7 +263,17 @@ export class Proxies {
         return but(2);
       }
       // (that it is an object it says itself)
-      case "assume": if (ASKING_IT.has(i[3][0]) && !(i[3][0] === "has" && i[3][1] === "toString")) emit(["copy", i[1], this.those(n, i[2])], n);
+      case "assume": if (ASKING_IT.has(i[3][0]) && !(i[3][0] === "has" && i[3][1] === "toString")) {
+          emit(["copy", i[1], this.those(n, i[2])], n);
+          // (and what an object has under a name may be a proxy, of which the same is so)
+          if (i[3][0] === "prop") {
+            const [, k, t] = i[3], x = temp(n);
+            if (t[0] === "truthy") return i;
+            emit(["get", x, i[2], k], n);
+            const p = this.those(n, x);
+            this.test(n, i[2], ["tag", k, t[0] === "inst" ? p : this.test(n, p, ["there", this.test(n, this.behind(n, p), t, i[4])], true)], true, i[1]);
+          }
+        }
         // (whether it is an array, and whether it can be called, is what the target says)
         else if (i[3][0] === "arr" || i[3][0] === "typeof") { const p = this.those(n, i[2]); this.test(n, p, ["there", this.test(n, this.behind(n, p), i[3], i[4])], true, i[1]); }
         return i;
