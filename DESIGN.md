@@ -2379,6 +2379,11 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   one comes to most types of the page. Where a goal asks for one of the page's the verdict stays "in part". These things have setters, and most of what they have is inherited: a copy
   of one (`{ ...req }`) has none of it for certain, and after `e.textContent = ""` everything that such a type says may be of more than one kind is asked for again. That a setter calls
   the program's own code back at once, as an element of the program's may, is what the report says callers do not hand over.
+- **`"a" in x` where callers hand over a union (2026-12-29, `partedIn` in `src/lower.ts`, `mayHave` in `Tables.lean`).** With `--library`, for `x: { a: string } | { b: number }` both
+  branches were open. That `"a" in x` is false says now that x is no `{ a: string }`: what gives something other than undefined is there. This is a rule of the kernel, and does not
+  hold of names of elements, of private names, or once the module has deleted the name. That it is true says that x is no `{ b: number }`, as TypeScript takes it, though such a thing
+  may have an `a` that its type does not tell of. That is asked of callers, and the report says for which names; only where the module asks `in` of a union of which some types have
+  the name and others have not. What a constant keeps (`K in x`) is a name like one that is written out.
 - **What a module looks for in what callers hand over (2026-12-29).** With `--library`, `export function nameOf(x: unknown) { return isUser(x) ? x.name : ""; }`
   was open for the same reason. A parameter of type `unknown` or `any` is given the types that together are everything (`partsOfAny` in `src/lower.ts`): the
   primitives, and for objects and for functions one type for each way in which one may be, by the names that the module looks for in it. The program's own

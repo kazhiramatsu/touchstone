@@ -78,6 +78,8 @@ export interface Lowered {
   promised: boolean;
   /** And that they hand over nothing with a method by one of these names that its type does not name. */
   unnamed: readonly string[];
+  /** by which names the module tells apart the types of a union that callers hand over: `"a" in x` */
+  parting: readonly string[];
   /** Nor for one of these one that is not the library's own, or that has more than its type tells of. */
   plain: readonly string[];
   /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
@@ -1370,7 +1372,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), plain: [...this.plain], searched: this.searched, touched: this.touched, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2168,7 +2170,7 @@ class Lowering {
   }
   /** What is handed over by somebody who keeps to the type: of the library's types all that is known of them, for what is only from
    *  outside keeps to nothing. */
-  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return this.handedAs(id) ?? (l?.whole ? l.all : this.unnamed(id)); }, this.contracts, true); }
+  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return this.handedAs(id) ?? (l?.whole ? l.all : this.unnamed(id) ?? this.partedIn(id)); }, this.contracts, true); }
   /** The names of the methods for which the library looks at whatever it is given: `then` where something is waited for. A caller hands over
    *  nothing with such a method that its type does not name. */
   private readonly lookedFor = new Set<string>();
@@ -2187,21 +2189,48 @@ class Lowering {
     if (!this.without.has(id)) this.without.set(id, this.lookedFor.size === 0 || this.asSaid.has(id) ? undefined : this.lacking(id));
     return this.without.get(id);
   }
-  private lacking(id: number): number | undefined {
+  /** Names that the module asks for with `in` where TypeScript tells the types of a union apart by that, and those by which callers have to keep to it. */
+  private readonly askedOf = new Set<string>();
+  private readonly parting = new Set<string>();
+  /** A union of which some have such a name and others do not: what callers hand over as one of the others has none, as TypeScript takes it. */
+  private partedIn(id: number): number | undefined {
+    const t = this.types[id]!, known = this.partedAs.get(id);
+    if (known !== undefined || t[0] !== "union" || !this.askedOf.size || this.asSaid.has(id)) return known;
+    const named = [...this.askedOf].filter((k) => t[1].some((u) => this.namesIt(u, k)));
+    const its = t[1].map((u) => { const none = named.filter((k) => !this.namesIt(u, k)); return none.length ? this.lacking(u, none) ?? u : u; });
+    if (its.every((u, n) => u === t[1][n])) return undefined;
+    for (const k of named) if (!t[1].every((u) => this.namesIt(u, k))) this.parting.add(k);
+    const d = this.types.push(["union", its]) - 1, name = this.typeNames.get(id);
+    this.asSaid.add(d);
+    this.madeOf.set(d, id);
+    this.partedAs.set(id, d);
+    if (name !== undefined) this.typeNames.set(d, name);
+    return d;
+  }
+  private readonly partedAs = new Map<number, number>();
+  private handedTy(u: number): Ty { const l = this.looseBy.get(u); return this.types[this.handedAs(u) ?? (l?.whole ? l.all : u)]!; }
+  private namesIt(u: number, k: string): boolean {
     // (a function has a `call`, and an `object` or a `{}` may be one)
-    const at = (u: number): Ty => { const l = this.looseBy.get(u); return this.types[this.handedAs(u) ?? (l?.whole ? l.all : u)]!; };
-    const names = (u: number, k: string): boolean => { const v = at(u); return k === "call" && (v[0] === "fn" || v[0] === "object" || (v[0] === "obj" && !v[1].length && v[2] === null)) ? true : v[0] === "obj" ? v[1].some(([name]) => name === k) : v[0] === "cls" ? v[2] !== undefined && names(v[2], k) : (v[0] === "inter" || v[0] === "union") && v[1].some((w) => names(w, k)); };
+    const v = this.handedTy(u);
+    return k === "call" && (v[0] === "fn" || v[0] === "object" || (v[0] === "obj" && !v[1].length && v[2] === null)) ? true : v[0] === "obj" ? v[1].some(([name]) => name === k) : v[0] === "cls" ? v[2] !== undefined && this.namesIt(v[2], k) : (v[0] === "inter" || v[0] === "union") && v[1].some((w) => this.namesIt(w, k));
+  }
+  private lacking(id: number, besides: readonly string[] = []): number | undefined {
     const as = (u: number, ty: Ty): number => { const d = this.types.push(ty) - 1, name = this.typeNames.get(u); this.asSaid.add(d); this.madeOf.set(d, u); if (name !== undefined) this.typeNames.set(d, name); return d; };
     // (of a part of one nothing is said: another part may have the method)
-    const part = (u: number): number => { const v = at(u); return as(u, v[0] === "cls" && v[2] !== undefined ? ["cls", v[1], part(v[2])] : v[0] === "inter" || v[0] === "union" ? [v[0], v[1].map(part)] : v); };
-    const none = [...this.lookedFor].filter((k) => !names(id, k)).map((k): [string, boolean, number] => [k, true, this.internTy(["never"], "never")]), t = this.types[id]!;
+    const part = (u: number): number => { const v = this.handedTy(u); return as(u, v[0] === "cls" && v[2] !== undefined ? ["cls", v[1], part(v[2])] : v[0] === "inter" || v[0] === "union" ? [v[0], v[1].map(part)] : v); };
+    const none = [...new Set([...this.lookedFor, ...besides])].filter((k) => !this.namesIt(id, k)).map((k): [string, boolean, number] => [k, true, this.internTy(["never"], "never")]), t = this.types[id]!;
     // (that says all there is to say of the names that are left out here: what is a function has a `call`)
     const rest = (): number => { const d = this.internTy(["obj", none, null]); this.asSaid.add(d); return d; };
     if (t[0] === "inter") return as(id, ["inter", [...t[1].map(part), ...(none.length ? [rest()] : [])]]);
     if (!none.length) return undefined;
     switch (t[0]) {
       case "obj": return as(id, ["obj", [...t[1], ...none], t[2]]);
-      case "cls": if (t[2] !== undefined) return undefined; break;            // (what its shape says is looked at for itself)
+      case "cls": {
+        if (t[2] === undefined) break;
+        // (what its shape says is looked at for itself)
+        const its = besides.length ? this.lacking(t[2], besides) : undefined;
+        return its === undefined ? undefined : as(id, ["cls", t[1], its]);
+      }
       case "arr": case "tuple": case "fn": case "object": break;
       default: return undefined;
     }
@@ -5561,7 +5590,7 @@ class Lowering {
     const by = truth && !this.askedIn.has(c) ? this.askedFor(c) : undefined;
     if (by) {
       // (a method of the name may say what it likes, and so may a proxy)
-      const k = by.own && (by.method || this.proxies) ? undefined : this.named(by.k), there = this.isThere(by, c), has = k === undefined ? new Map() : one(by.of, ["has", k], true);
+      const k = by.own && (by.method || this.proxies) ? undefined : this.named(by.k) ?? this.constantOf(by.k), there = this.isThere(by, c), has = typeof k !== "string" ? new Map() : one(by.of, ["has", k], true);
       return there ? both(has, there) : has;
     }
     const entry = truth && ts.isCallExpression(c) ? this.entryOf(c, HAS, "has") : undefined;
@@ -5596,7 +5625,7 @@ class Lowering {
       const out: Path[] = names.map(({ text, has, lacks }) => [{ test: ["same", text], truth: true }, { test: ["there", truth ? has : lacks], truth: true }]);
       return new Map([[asked, [...out, names.map(({ text }) => ({ test: ["same", text], truth: false }))]]]);
     }
-    if (op === K.InKeyword && (ts.isStringLiteralLike(c.left) || ts.isPrivateIdentifier(c.left))) { const k = this.nameOf(c.left); return k === undefined ? new Map() : one(c.right, ["has", k], truth); }
+    if (op === K.InKeyword) { const k = ts.isPrivateIdentifier(c.left) ? this.nameOf(c.left) : this.constantOf(c.left); return typeof k !== "string" ? new Map() : one(c.right, ["has", k], truth); }
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
       const l = bare(c.left), r = bare(c.right), [of, type] = ts.isTypeOfExpression(l) ? [l, r] : [r, l];
@@ -5680,6 +5709,8 @@ class Lowering {
       other = test(other, ["made", "typed"], false);
       if (method) { const by = this.temp(c); this.emit(["get", by, typed, "hasOwnProperty"], c); this.emit(["assume", other, typed, ["there", test(by, ["typeof", "function"], true)], true], c); }
     }
+    // (`"a" in x`: it is one of those that may have it)
+    if (!own && !isBy(name!)) other = test(other, ["has", name!], true);
     this.emit(["copy", there, this.got(other, name!, c)], c);
     if (!own) this.emit(["assume", there, all, ["typeof", "undefined"], false], c);
     // (a function that it has under that name itself says what it likes. An accessor of a literal's own is followed by no name)
@@ -11921,7 +11952,8 @@ class Lowering {
     if (op === K.InKeyword) {
       const k = ts.isPrivateIdentifier(e.left) ? undefined : this.expr(e.left);
       if (k === undefined) this.take(e.left); else this.coerce(k, e.left);
-      const o = this.lookedInto(e, this.expr(e.right));
+      const o = this.lookedInto(e, this.expr(e.right)), asked = this.libraryMode && k !== undefined ? this.constantOf(e.left) : undefined, of = typeof asked === "string" ? this.typeOf(e.right) : undefined;
+      if (of?.isUnion() && of.types.some((u) => u.getProperty(asked as string)) && !of.types.every((u) => u.getProperty(asked as string))) this.askedOf.add(asked as string);
       if (this.follows && k !== undefined) this.followed.ask(e, this.followed.those(e, o), "has", [this.followed.key(e, { at: k })]);
       if (this.follows && this.choice(e.left) !== undefined) this.besideAll(() => this.askedIn.set(e, this.followed.named(e, o)));
       return this.prim("bool", e);
