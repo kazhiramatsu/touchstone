@@ -41,6 +41,8 @@ export interface Out {
   front(idx: number): number;
   /** Of the element `x` what the function says yes to that the array's method is handed. */
   lets(x: number): number;
+  /** Something stands there if what this calls may make the array shorter meanwhile, or take the bytes away in which these numbers stand. */
+  cut(a: number): number;
   /** Is it called for an array which is asked for nothing but to `fill` all of it? */
   filled(): boolean;
   /** What the list hands over to the function that is the argument there. */
@@ -1194,7 +1196,9 @@ const clone: LibraryCall = (o, [from, options], d) => {
   if (from === undefined) { o.emit(["undef", d]); return true; }      // (Node throws)
   if (options !== undefined) {
     // (a list of buffers, or something from outside. Nothing else can be handed over for transfer, and Node throws)
-    o.emit(["lib", o.temp(), [flatten(o, read(o, options, "transfer"))]]);
+    const taken = flatten(o, read(o, options, "transfer"));
+    o.emit(["lib", o.temp(), [taken]]);
+    o.emit(["shrink", taken]);
   }
   const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
   // (a hole stays a hole, and what goes through the copy finds undefined there)
@@ -2057,8 +2061,12 @@ const callback = (o: ArrayOut, a: number, args: number[], x: number): number => 
   return r;
 };
 const answers = (k: PKind): ArrayCall => (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["prim", d, k]); };
+/** One of its elements, for a method that asks for each up to the length that there was in the beginning: what has gone meanwhile is undefined. (Most of
+ *  the methods of an array leave out what is not there any more, and those of an array of numbers do not.) */
+const inTurn = (o: Out, a: number): number => { const x = element(o, a); o.emit(["copy", x, where(o, undef(o), o.cut(a))]); return x; };
+const looksFor: ArrayCall = (o, a, args, d) => { callback(o, a, args, inTurn(o, a)); o.emit(["prim", d, "num"]); };
 const finds: ArrayCall = (o, a, args, d) => {
-  const x = element(o, a);
+  const x = inTurn(o, a);
   // (or nothing is found: an array of numbers has no undefined among its elements)
   o.emit(["undef", d]);
   callback(o, a, args, x);
@@ -2072,8 +2080,8 @@ const moving = (f: ArrayCall): ArrayCall => (o, a, args, d) => { moves(o, a); f(
 const shrinks = (f: ArrayCall): ArrayCall => (o, a, args, d) => { o.emit(["shrink", a]); f(o, a, args, d); };
 /** Compared with ===; only the start index becomes a number. (The elements are read all the same, and one may have a getter.) */
 const seeks = (k: PKind): ArrayCall => (o, a, args, d) => { coerce(o, args.slice(1)); if (o.accessors.size) element(o, a); o.emit(["prim", d, k]); };
-const folds: ArrayCall = (o, a, args, d) => {
-  const x = element(o, a);
+const foldsBy = (one: (o: Out, a: number) => number): ArrayCall => (o, a, args, d) => {
+  const x = one(o, a);
   o.emit(["copy", d, args[1] ?? x]);
   // (what a function as a value receives by its rest parameter may have no initial value)
   if (o.receiver !== undefined) o.emit(["copy", d, x]);
@@ -2081,6 +2089,7 @@ const folds: ArrayCall = (o, a, args, d) => {
   o.emit(["call", r, args[0] ?? undef(o), undef(o), [d, x, prim(o, "num"), o.receiver ?? a]]);
   o.emit(["copy", d, r]);
 };
+const folds = foldsBy(element), foldsAll = foldsBy(inTurn), saying: ArrayCall = (o, a, args, d) => { callback(o, a, args, inTurn(o, a)); o.emit(["prim", d, "bool"]); };
 const asks = (o: Out, a: number, args: number[]): void => {
   if (args[0] === undefined) { o.emit(["coerce", a]); return; }
   // (with undefined as comparator, elements are still coerced to strings; with a function comparator they are not)
@@ -2188,11 +2197,15 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
     const r = made(o);
     o.emit(["putElem", r, callback(o, a, args, element(o, a))]);
     o.emit(["putElem", r, where(o, undef(o), holey(o, r, a))]);
+    // (what is gone by the time that it is its turn leaves a hole, too)
+    const gone = o.cut(a);
+    o.emit(["delete", where(o, r, gone), null]);
+    o.emit(["putElem", r, where(o, undef(o), gone)]);
     o.emit(["copy", d, r]);
   },
   filter: (o, a, args, d) => { const r = made(o), x = element(o, a); callback(o, a, args, x); o.emit(["putElem", r, o.lets(x)]); o.emit(["copy", d, r]); },
   forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
-  some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
+  some: answers("bool"), every: answers("bool"), findIndex: looksFor, findLastIndex: looksFor,
   find: finds, findLast: finds,
   reduce: folds, reduceRight: folds,
   keys: (o, _a, _args, d) => through(o, prim(o, "num"), d), values: (o, a, _args, d) => through(o, element(o, a), d), [ITERATOR]: (o, a, _args, d) => through(o, element(o, a), d),
@@ -2286,12 +2299,12 @@ export const numberCalls = new Map<string, ArrayCall>(Object.entries({
   copyWithin: (o, a, args, d) => { coerce(o, args.slice(0, 3)); o.emit(["copy", d, a]); },
   toReversed: (o, a, _args, d) => { makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
   with: (o, a, args, d) => { coerce(o, args.slice(0, 2)); makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
-  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, element(o, a))]); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
-  filter: (o, a, args, d) => { callback(o, a, args, element(o, a)); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
-  forEach: (o, a, args, d) => { callback(o, a, args, element(o, a)); o.emit(["undef", d]); },
-  some: answers("bool"), every: answers("bool"), findIndex: answers("num"), findLastIndex: answers("num"),
+  map: (o, a, args, d) => { o.emit(["coerce", callback(o, a, args, inTurn(o, a))]); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
+  filter: (o, a, args, d) => { callback(o, a, args, inTurn(o, a)); const r = makeNums(o, d, kindOf(o, a), freshArrayBuffer(o, a)), mark = o.temp(); o.emit(["own", mark, a, SHARED_SLICE]); o.emit(["define", r, SHARED_SLICE, mark]); },
+  forEach: (o, a, args, d) => { callback(o, a, args, inTurn(o, a)); o.emit(["undef", d]); },
+  some: saying, every: saying, findIndex: looksFor, findLastIndex: looksFor,
   find: finds, findLast: finds,
-  reduce: folds, reduceRight: folds,
+  reduce: foldsAll, reduceRight: foldsAll,
   sort: (o, a, args, d) => { asks(o, a, args); o.emit(["copy", d, a]); },
   toSorted: (o, a, args, d) => { asks(o, a, args); makeNums(o, d, kindAnew(o, a), freshArrayBuffer(o, a)); },
 } satisfies Record<string, ArrayCall>));
@@ -2933,9 +2946,9 @@ export const libraryClasses = new Map<string, LibraryClass>([
     getters: [["byteLength", gives("num")], ["maxByteLength", gives("num")], ["resizable", gives("bool")], ["detached", gives("bool")]],
     methods: [
       [["slice"], [2, (o, self, args, d) => { coerce(o, args); ownConstructor(o, self, "a buffer"); read(o, self, "constructor"); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
-      [["resize"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["undef", d]); }]],
-      [["transfer"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
-      [["transferToFixedLength"], [1, (o, _self, [len], d) => { coerce(o, [len]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
+      [["resize"], [1, (o, self, [len], d) => { coerce(o, [len]); o.emit(["shrink", self]); o.emit(["undef", d]); }]],
+      [["transfer"], [1, (o, self, [len], d) => { coerce(o, [len]); o.emit(["shrink", self]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
+      [["transferToFixedLength"], [1, (o, self, [len], d) => { coerce(o, [len]); o.emit(["shrink", self]); o.emit(["copy", d, freshArrayBuffer(o)]); }]],
     ] }],
   ["SharedArrayBuffer", { tagged: true, outside: true,
     ctor: [2, (o, _self, [len, opts]) => { coerce(o, [len]); const obj = o.temp(); for (const t of ["object", "function"]) o.emit(["assume", obj, opts!, ["typeof", t], true]); coerce(o, [read(o, obj, "maxByteLength")]); }],

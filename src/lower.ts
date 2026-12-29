@@ -1046,6 +1046,8 @@ class Lowering {
   private bounds: Bound[] = [];
   /** Bounds-checked array reads to verify for intervening length/property mutations in `settle()`. */
   private readonly bounded: Bounded[] = [];
+  /** The arrays that the library goes through and calls the program meanwhile: something is to stand at `to` if that may make it shorter. */
+  private readonly cuts: { fn: number; at: ts.Node; of: number; to: number }[] = [];
   /** Bounds-checked array writes to verify for intervening length/property mutations in `settle()`. */
   private readonly boundedWrites: BoundedWrite[] = [];
   /** Bounds-checked array `.length = n` truncations to verify for intervening length/property mutations in `settle()`. */
@@ -3944,7 +3946,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), cut: (a) => { const to = this.temp(n); this.emit(["assume", to, a, ["typeof", "undefined"], true], n); this.cuts.push({ fn: this.fn, at: n, of: a, to }); return to; }, filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       waits: (i) => { const { code } = this.fns[this.fn]!, from = code.length; this.emit(i, n); for (const s of code.slice(from)) if (s[0] === "call") this.postponed.add(s); },
       looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
@@ -9129,6 +9131,48 @@ class Lowering {
         if (list !== of) this.emit(["assume", list, of, ["typeof", "string"], false], at);
         if (changed) { this.emit(["index", to, list, idx], at); return; }
         emitGuarded(to, at, guards, (d) => ["index", d, list, idx]);
+      });
+    }
+    // (what code from outside has got hold of has holes anyway, and callers have promised for what they hand over: so it is one that the program cuts somewhere)
+    const cutting: Touched = this.cuts.length ? this.fns.flatMap(({ code }, fn) => code.flatMap((i) => (i[0] === "shrink" || (i[0] === "set" && i[2] === "length") ? [{ fn, q: i[1] }] : []))) : [];
+    // (what a caller hands over may be what the module has given out before, but none that it keeps for itself)
+    interface Cut { own: number; theirs: number; out: number; ownOut: number; bytes: number }
+    let cut: Cut | undefined;
+    const cutAnywhere = (): Cut => {
+      if (cut) return cut;
+      const [any, own, theirs, out, ownOut, bytes] = [0, 1, 2, 3, 4, 5].map(() => this.place("", "value", this.file, undefined, 0)) as [number, number, number, number, number, number];
+      for (const { fn, q } of cutting) this.writing(fn, () => this.emit(["copy", any, q], this.places[q]!.node));
+      this.writing(0, () => {
+        const only = (d: number, q: number, ...tests: (readonly [Test, boolean])[]): void => {
+          for (const [t, truth] of tests) { const to = t === tests.at(-1)![0] ? d : this.temp(this.file); this.emit(["assume", to, q, t, truth], this.file); q = to; }
+        };
+        only(own, any, [["made", "typed"], false], [["arr"], true]);
+        only(bytes, any, [["arr"], false]);
+        if (!this.libraryMode) return;
+        only(theirs, any, [["made", "typed"], true]);
+        for (const q of [this.gone, this.back]) only(out, q, [["made", "typed"], false], [["made", "outside"], false], [["arr"], true]);
+        only(ownOut, own, [["same", out], true]);
+      });
+      return cut = { own, theirs, out, ownOut, bytes };
+    };
+    if (cutting.length) for (const { fn, at, of, to } of this.cuts) {
+      const { changed, guards } = checkBound(fn, at, { arr: { base: of, key: `${of}` }, arrUntil: Infinity, from: at.end, tests: [at], region: [], spec: { kind: "minLen", min: 0 } }, at);
+      if (!changed && !guards.size) continue;
+      const { own, theirs, out, ownOut, bytes } = cutAnywhere();
+      this.writing(fn, () => {
+        const same = changed ? to : this.temp(at);
+        const only = (d: number | undefined, q: number, t: Test, truth = true): number => { const to = d ?? this.temp(at); this.emit(["assume", to, q, t, truth], at); return to; };
+        const list = only(undefined, of, ["arr"]);
+        const [mine, given] = this.libraryMode ? [only(undefined, list, ["made", "typed"], false), only(undefined, list, ["made", "typed"])] : [list];
+        only(same, mine, ["same", own]);
+        if (given !== undefined) {
+          for (const q of [ownOut, theirs]) only(same, given, ["same", q]);
+          only(same, only(undefined, mine, ["same", out]), ["same", theirs]);
+        }
+        const its = this.temp(at);
+        this.emit(["get", its, only(undefined, of, ["made", "numbers"]), "buffer"], at);
+        only(same, its, ["same", bytes]);
+        if (!changed) for (const g of guards) only(to, same, ["there", g]);
       });
     }
     for (const { fn, at, target, of, idx, val, bound } of this.boundedWrites) {

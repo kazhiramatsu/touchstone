@@ -2076,6 +2076,17 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         `assume guarded of ["there", guard] true`). In `effect(setIndex)`, the value-coercion guard (`guardNums`) fires only when the
         receiver can be a TypedArray (`["made", "numbers"]`) and the stored value is an object.
 
+4. **What is made shorter while the library goes through it** (2026-12-30; until then what is said below to be undefined was wrongly proved to be
+   there). `find`, `findIndex`, `findLast` and `findLastIndex` ask for each element up to the length that there was in the beginning: what the function
+   they call has taken out meanwhile comes to it as `undefined`. `map` leaves a hole in what it gives. The other methods of an array leave out what is
+   gone. Those of an array of numbers never do: each of them hands over `undefined` once the bytes are gone (`resize`, `transfer`, `transferToFixedLength`,
+   or a `structuredClone` that takes them along).
+   - The kernel keeps no order, so it cannot say that a list was cut *meanwhile*. The lowering does (trusted): a model asks for `o.cut(list)`, and `settle()`
+     puts something there if an effect of the call may cut that very list: the same `checkBound` as for an index, with the call as the place where the bound
+     was asked and as the one where it is used. `resize` and its like are a `shrink` of the buffer, which the kernel passes over (a buffer is no array).
+   - In `--library` a list that a caller hands over may be one that the module has given out before, or one that the caller cuts through the module; and it is
+     none that the module keeps for itself. What a caller does to it without the module is one of the promises that the report names.
+
 ### Narrowing false opens for whole types
 
 Several lowering and kernel refinements remove common false `undefined` and mixed-array reports without trusting TypeScript types:
