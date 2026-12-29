@@ -3070,7 +3070,7 @@ class Lowering {
     const names = t[0] === "cls" ? this.instancesOf.find(([, cs]) => cs === t[1])?.[0] : undefined, other = (name: string): boolean => libraryClasses.has(name) && libs.every((l) => !above(l).includes(name) && !above(name).includes(l));
     if (names) return names.every(other);
     // (one that is only declared is what it has by that)
-    const only = t[0] === "cls" && !t[1].length ? [...this.tsTypeIds].find(([, u]) => u === id)?.[0] : undefined;
+    const only = t[0] === "cls" && !t[1].length ? [...this.tsTypeIds].find(([, u]) => u === id || this.looseBy.get(u)?.all === id)?.[0] : undefined;
     if (only) return this.isApart(this.internTy(this.buildObjTy(only)), libs, fuel - 1);
     if (t[0] === "cls") return t[1].length > 0 && t[1].every((c) => {
       const { name, library } = this.classes[c]!;
@@ -4546,7 +4546,13 @@ class Lowering {
     // Nominal classes declared in the program (or `declare class`)
     const own = this.classesOf(t);
     // (one of Node's of which nothing is written here may be whatever comes from there, and nothing that the program has made. What callers hand over is one)
-    if (own && !own.length && sym!.declarations!.every((d) => this.ofLibrary(d))) return this.looseTy(t, ["union", [this.internTy(["cls", []], this.checker.typeToString(t)), this.madeTy("outside")]], ["cls", []]);
+    if (own && !own.length && sym!.declarations!.every((d) => this.ofLibrary(d))) {
+      // (a type by itself, by which `isApart` finds what it has)
+      const cls = this.types.push(["cls", []]) - 1, id = this.looseTy(t, ["union", [cls, this.madeTy("outside")]]);
+      this.typeNames.set(cls, this.checker.typeToString(t));
+      this.looseBy.set(id, { all: cls, whole: true, name: this.checker.typeToString(t) });
+      return id;
+    }
     if (own) {
       const cs = [...new Set(own)].sort((a, b) => a - b);
       const slot = this.types.length;

@@ -3681,7 +3681,7 @@ MUTANTS = [
     ('a signal calls nobody', L, '...OF_THE_WEB.filter((k) => !k.startsWith("Abort")), "Date"', '...OF_THE_WEB, "Date"'),
     ('what the net has is asked of nobody', L, '(f.isDeclarationFile && /\\/@types\\/node\\//.test(f.fileName))', 'false'),
     ("one of Node's classes is none that anything is", L, 'if (own && !own.length && sym!.declarations!.every(', 'if (own && !own.length && !sym!.declarations!.every('),
-    ("what callers hand over under a class of Node's is anything from outside", L, 'this.madeTy("outside")]], ["cls", []]);', 'this.madeTy("outside")]]);'),
+    ("what callers hand over under a class of Node's is anything from outside", L, 'this.looseBy.set(id, { all: cls, whole: true, name: this.checker.typeToString(t) });', ''),
     ('a promise that somebody hears of is made in silence', L, 'if (lib === PROMISE && !this.strangers && i[4] === undefined) {', 'if (lib === PROMISE && i[4] === undefined) {'),
     ('two guards of one effect stay two', L, '      if (gs.length > 1) {', '      if (gs.length > 2) {'),
     ('the method of an array asks what it is given as bytes do', L, 'this.emit(["assume", b, i[2], ["made", "numbers"], true], node); return ["there", b];', 'this.emit(["assume", b, i[2], ["there", i[2]], true], node); return ["there", b];'),
@@ -3696,6 +3696,7 @@ MUTANTS = [
     ('bytes come back though they are given to a function', N, 'more === undefined ? others.reduce((v, x) => where(o, v, x), given) : given]);', 'given]);'),
     ('what is spread is taken for all that is given', N, 'more === undefined ? others.reduce((v, x) => where(o, v, x), given) : given]);', 'others.reduce((v, x) => where(o, v, x), given)]);'),
     ('asking for bytes calls nobody', N, '      later(o, f, [failed, one]);\n', ''),
+    ('a class that is only declared tells nothing of what it has', L, ' || this.looseBy.get(u)?.all === id)', ')'),
 ]
 
 

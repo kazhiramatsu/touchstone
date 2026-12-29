@@ -517,6 +517,7 @@
  "a class that is only declared asks for nothing": "rules/classes_that_are_not_there.ts",
  "a class that is only declared is none of the library": "rules/a_declared_class_below_one_of_the_library.ts",
  "a class that is only declared may be any of the library": "rules/what_tells_nothing_of_a_list.ts",
+ "a class that is only declared tells nothing of what it has": "rules/no_array_is_a_map",
  "a class that is several does not say which one it is": "rules/extends_a_function.ts",
  "a class that says itself what its instances are tells them apart": "rules/who_says_what_an_instance_is.ts",
  "a class value runs the constructor that its type names": "rules/asked_in_other_words.ts",
