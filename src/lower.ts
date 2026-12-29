@@ -3643,6 +3643,9 @@ class Lowering {
     }
     return q;
   }
+  /** The methods of the library's classes that are called for whatever `this` they get, by their names: what such a thing gives may be something else after
+   *  that (`Map.prototype.set.call(m, k, v)` and `m.size`). */
+  private readonly changing = new Map<number, string>();
   /** A function of the library's as a value is one that calls it with whatever it is given. (Not one that asks its `this`
    *  what to make.) */
   private libraryFunction(path: string): Exclude<Constant, string> | undefined {
@@ -3651,7 +3654,9 @@ class Lowering {
     // (these make what their `this` is: as values they may be called with a class of the program's for it)
     const call = /Array\.(from|of)$|^Promise\./.test(path) ? undefined : libraryCalls.get(path) ?? nodeCalls.get(path);
     if (!entry && !call) return undefined;
+    const [its] = path.split(".") as [string];
     return (o, d) => o.emit(["fn", d, this.libraryCode(entry?.name ?? path, 0, true, (into, fn) => {
+      if (entry && libraryClasses.has(its)) this.changing.set(this.fns.indexOf(fn), path);
       const [args, more] = this.oneByOne([[], fn.rest!], this.file, entry && path.startsWith("Array.") ? alike.get(path.slice(path.lastIndexOf(".") + 1)) : undefined);
       if (!this.inName(entry?.name ?? path, () => (entry ? (entry.method(into, fn.self, args, fn.ret), true) : call!(into, args, fn.ret, [], more)))) into.emit(["norule", `this use of ${path}`]);
     }, DOING_MORE.has(path) ? "nothing" : "library")]);
@@ -8305,9 +8310,17 @@ class Lowering {
       }
       for (const node of new Set([...asked.keys(), ...called])) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsTheirs(f, node, asked.get(node) ?? [], called.has(node)) });
       for (const [node, which] of rare) all.push({ node, any: false, names: [], guards: [], calls: [], rare: [...which] });
+      const method = this.changing.get(f), [whose = "", , k = ""] = method?.split(".") ?? [];
+      if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push({ node: this.file, any: false, names: ["size"], guards: [], calls: [] }); }
+      else if (method !== undefined) all.push({ node: this.file, any: false, names: [], guards: [this.objectsAt(f, this.fns[f]!.self)], calls: [] });
       for (const { node, name } of this.deletes.get(f) ?? []) all.push({ node, any: name === undefined, names: name === undefined ? [] : [name], guards: [], calls: [] });
     }
     return all;
+  }
+  /** The objects that stand there. */
+  private objectsAt(f: number, q: number): Guard {
+    let g: number | undefined;
+    return () => { if (g === undefined) this.writing(f, () => { this.emit(["assume", g = this.temp(this.file), q, ["has", "toString"], true], this.file); }); return g!; };
   }
   /** Something stands there where code from outside may run for what is asked at the node, and calls what the program has made. */
   private runsTheirs(f: number, node: ts.Node, asked: readonly LookedAt[], called: boolean): Guard {

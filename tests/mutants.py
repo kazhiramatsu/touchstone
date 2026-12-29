@@ -3495,6 +3495,9 @@ MUTANTS = [
     ('any object that is written out may have a `toJSON`', L, '          if (!(i[3] in {})) kept.push([["made", "literal"], false]);\n', ''),
     ('any array may have a `toJSON`', L, '          if (!(i[3] in [])) kept.push([["arr"], false]);\n', ''),
     ('what an object has below it says how it becomes JSON', L, '!this.everywhere.has(i[3]) && this.protoSafe()) {\n          if (!(i[3] in {}))', '!this.everywhere.has(i[3])) {\n          if (!(i[3] in {}))'),
+    ('a borrowed method leaves the size as it is', L, 'if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push(', 'if (COLLECTIONS.has(whose)) { if (false) all.push('),
+    ('any borrowed method changes the size', L, 'if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push(', 'if (COLLECTIONS.has(whose)) { if (true) all.push('),
+    ('a borrowed method of a buffer changes nothing', L, '      else if (method !== undefined) all.push({ node: this.file, any: false, names: [], guards: [this.objectsAt(f, this.fns[f]!.self)], calls: [] });\n', ''),
 ]
 
 

@@ -2084,6 +2084,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   prototypes have is not looked through, unless the program has put something there; and an object or array that the program writes out runs
   something only where it has something under one of the names that are asked for: `toString`, `valueOf`, `Symbol.toPrimitive`, `toJSON`, and an
   accessor for `Symbol.toStringTag`. In `--library` the last does not hold: a caller may have put it there.
+- **A method that is borrowed changes what it is called for (2026-12-29, `changing`).** `Map.prototype.set.call(m, k, v)`, `set.bind(m)` and
+  `xs.forEach(Set.prototype.add, s)` change `m.size` as `m.set(k, v)` does: the function that stands for the method says so itself, as whoever calls it
+  need not know what it is. Of the other classes any such call for an object ends what was known. (`m.size === 1` was wrongly taken to hold still.)
 - **Copy-on-write array helper splitting (`returnsArrayParam`).** In `leftOpen()`, functions that syntactically perform array operations
   on a parameter and directly return that parameter are split by call site (`"calls"`), preventing a caller that mutates the returned
   slice from polluting read-only arrays passed at other call sites without inspecting TypeScript types.
