@@ -196,6 +196,11 @@ function untilTrue(answer: (meant: Meant) => Result): Result {
   while (r.again) r = answer(r.again);
   return r;
 }
+/** Is it an array that a caller hands over, by its type? */
+function isArray(p: Program, tid: number): boolean {
+  const t = p.types[tid]!;
+  return t[0] === "arr" || t[0] === "tuple" || (t[0] === "inter" || t[0] === "union") && t[1].some((u) => isArray(p, u));
+}
 /** May what a caller hands over by the type be a function? (It is none where its type tells of none: so it is promised.) */
 function mayBeFunction(p: Program, tid: number): boolean {
   const t = p.types[tid]!, tells = (u: number): boolean => { const v = p.types[u]!; return v[0] === "fn" || (v[0] === "inter" && v[1].some(tells)); };
@@ -225,7 +230,7 @@ export function mistaken({ program: p, meets, puts, owns, proxies, extending, ba
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside" || (v[0] === "typed" && mayBeFunction(p, v[1]))) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
   const now = { meets: out, puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
-    owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(proof, i, through)?.is === "member")) };
+    owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(p, proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));
   for (const [d, c] of copies) numbers.get(c)!.push(d);
@@ -316,7 +321,7 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   const took = (): boolean => (taken ??= takesReceiving(file) || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => got(i, at[f]![n]!))));
   const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), isOutside) && !saidByName.has(node) && took())) && handed());
   return lost.concat(spelledAnew(p, at, proof), running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
-    const put = given(proof, i, through, told);
+    const put = given(p, proof, i, through, told);
     return [...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
 }
@@ -373,8 +378,8 @@ type Given = { is: "member" | "symbol"; k?: string } | undefined;
 /** Does the program give an array something in place of what every array has? "member": in place of a method, or under a text of which
  *  nobody knows more. "symbol": under one of the language's symbols, by which whoever goes through the array would ask for it,
  *  or one that may be such (`told`). */
-function given(proof: Proof, i: Instr, through: boolean, told = false): Given {
-  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr" || through && isOutside(v))) return undefined;
+function given(p: Program, proof: Proof, i: Instr, through: boolean, told = false): Given {
+  if (i[0] !== "set" && i[0] !== "define" && i[0] !== "setIndex" && i[0] !== "defineIndex" || !holds(proof, i[1], (v) => v[0] === "arr" || v[0] === "typed" && isArray(p, v[1]) || through && isOutside(v))) return undefined;
   // (what is stored as an array's `constructor` the kernel refuses, but not behind a proxy. What Node shows an array by, it is shown by: `showThemselves` in lower.ts)
   const under = (k: string): Given => { const is = through && k === "constructor" ? "symbol" : k === CUSTOM ? undefined : asksArrays(k); return is && { is, k }; };
   // (above an array there may be nothing)

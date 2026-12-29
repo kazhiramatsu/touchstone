@@ -1859,11 +1859,30 @@ methods run, which nobody else may be able to call. As everywhere, a class that 
 `Symbol.hasInstance`, tell nothing. They keep to the class: an object with `Circle.prototype` above it that no constructor has made is
 for the types a Circle that lacks its fields, and whoever hands that over breaks the promise.
 
-**`Array.isArray` of what has no type** (2026-12-29, `asList`). What a caller hands over as `unknown`, `any` or a type parameter is something from outside, and
+**`Array.isArray` of what has no type** (2026-12-29, `asTheirs`). What a caller hands over as `unknown`, `any` or a type parameter is something from outside, and
 stayed that after `Array.isArray(x)`: `x.map(…)` "has to be any[]". `deepClone`, `flatten`, `isEqual` and all that goes through values of which it knows nothing
 were open for it. It is one of their arrays from there on, with anything in it, so what is promised of these holds of it: nothing stands in place of a method. What
 comes as something known by its type, or was made by the module, stays that. It is one object by two names in the certificate, and `===` may hold of the two. This is not
 done where the program has code that nobody knows, for that has promised nothing.
+
+`x instanceof Map`, `Date`, `RegExp`, `Error` and the others of the library's say the same of what has no type: from there on it is one of theirs, known by the
+members that the library declares, and with anything in it. What they handed over by a type of its own stays that, and is let through unless it is an array, a function
+or of another class of the library's (`mayBeOne`): an object with a `size` may be a map. An object that only looks like an `Error` is one to
+TypeScript, so what comes by that type is an instance or not. Those who call are no code of which nobody knows anything, whatever methods what
+they hand over has: until 2026-12-29 one such method wrongly took all this away from the whole module.
+
+**What the program puts in place of a method of the library's** (2026-12-29, `placed` in `emitLibraryEntry`) is what whoever has the thing calls, and
+so are the methods that a class of the program's below one of the library's has. `make(): Map<string, number>` that gives an instance of
+`class Wrong extends Map`, a list whose `join` the program has replaced, and `xs.join = () => 5` for an `xs` of theirs were wrongly "proved": nobody asked these
+methods anything, for they are none that a type of the program's tells of. Now each of them is called as the library declares it, and what it gives is asked
+for. Where the name is worked out, or the method has type parameters of its own, no more is asked than that nothing stands there. An array has
+its methods from the library as long as the program puts nothing in place of one (`given` in `src/check.ts`), and nobody looks for them then.
+What an array's methods give has methods in turn, without an end: from the second array on nothing may stand there.
+
+Some methods are called without a name: `String(x)`, `x + ""`, `JSON.stringify(x)` and `await x` take what has any type. So whatever they
+get is asked for its `toString`, `toLocaleString`, `valueOf`, `[Symbol.toPrimitive]`, `toJSON` and `then`, where the program has written one. The first two have to give a
+text, as the type of every object says. Not followed: what `await` gives for a thing whose `then` its type does not tell of, and one of these that is stored under a
+name that is worked out.
 
 **How far a verdict goes with strangers.** All that crosses to them has to be asked for, or they hand on a thing that is not of its type and
 nobody has said so. Where one of these goals is open that may happen, and the report says so: what is proved holds until something

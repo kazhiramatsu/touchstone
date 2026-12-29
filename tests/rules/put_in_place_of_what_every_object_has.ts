@@ -1,4 +1,4 @@
-// open: 5:7, 5:38, 5:64, 5:103, 7:1, 7:1, 8:1, 8:1, 11:87
+// open: 4:1, 5:7, 5:38, 5:64, 5:103, 7:1, 7:1, 8:1, 8:1, 11:87
 // as a library
 // What the program itself has put there answers when they hand it back.
 type L = { a: string };

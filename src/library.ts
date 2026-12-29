@@ -1326,11 +1326,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     const none = o.temp(), nothing = o.temp(), textless = (q: number): void => { for (const t of ["undefined", "symbol"]) o.emit(["assume", none, q, ["typeof", t], true]); o.emit(["copy", none, functionsOf(o, q)]); };
     if (v === undefined || by !== undefined) o.emit(["undef", none]);
     else {
-      const asked = o.temp(), calls = o.temp(), json = o.temp();
+      const calls = o.temp(), json = o.temp();
       textless(v);
-      o.emit(["get", asked, v, "toJSON"]);
-      o.emit(["assume", calls, asked, ["typeof", "function"], true]);
-      o.emit(["callm", json, where(o, v, calls), "toJSON", [prim(o, "str")]]);
+      o.emit(["assume", calls, v, ["prop", "toJSON", ["typeof", "function"]], true]);
+      o.emit(["callm", json, calls, "toJSON", [prim(o, "str")]]);
       textless(json);
     }
     o.emit(["undef", nothing]);
