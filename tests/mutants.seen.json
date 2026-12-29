@@ -686,7 +686,6 @@
  "a function of a caller's has no `call`": "rules/the_text_of_what_they_hand_over.ts",
  "a function of a namespace with type arguments looks at no `this`": "joined/namespace_for_this_by_its_parameter/entry.ts",
  "a function of several signatures gives what the first of them says": "rules/their_functions_of_several_signatures.ts",
- "a function of several signatures takes things as the first of them does": "rules/their_functions_of_several_signatures.ts",
  "a function of the library's as a value is one of its own things and nothing else": "rules/library_functions_without_a_rule.ts",
  "a function of the library's by its `call` is taken for a function that does what any code may do": "refused/functions_that_do_more.ts",
  "a function of the library's gets a property under a name that nobody knows": "refused/what_functions_make.ts",

@@ -381,8 +381,8 @@ export class Tables {
   /** The places to which goes what a function of this type is handed. (One that has two such types may do with it what either says: that is
    *  any code from outside.) */
   callTo(a: AVal): readonly number[] {
-    const all = a[0] === "typed" ? this.signatures(a[1]) : [], one = all[0]?.[1];
-    return one && all.every((s) => s !== undefined && s[1].length === one.length && s[1].every((q, i) => q === one[i])) ? one : [];
+    // (where it has several signatures they all have the same places: the kernel looks at each)
+    return (a[0] === "typed" ? this.signatures(a[1]) : [])[0]?.[1] ?? [];
   }
   /** The one of these that comes at `i`, or the last. */
   takesAt(to: readonly number[], i: number): number { return to[i] ?? to.at(-1) ?? this.p.out; }

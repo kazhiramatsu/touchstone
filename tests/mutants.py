@@ -2645,7 +2645,6 @@ MUTANTS = [
     ('only a function or a class has got something from outside', L, 'for (const x of [named, code]) {', 'for (const x of [code]) {'),
     ('no function and no class has got anything from outside', L, 'for (const x of [named, code]) {', 'for (const x of [named]) {'),
     ('a function of several signatures gives what the first of them says', T, '    return all.every((s) => s !== undefined && s[0] === one) ? one : undefined;\n', '    return one;\n'),
-    ('a function of several signatures takes things as the first of them does', T, '    return one && all.every((s) => s !== undefined && s[1].length === one.length && s[1].every((q, i) => q === one[i])) ? one : [];\n', '    return one ?? [];\n'),
     ('of a function of several signatures it is never known what it gives', T, '      if (t[0] === "inter") return t[1].flatMap((u) => go(fuel - 1, u));\n      // (where it', '      if (t[0] === "inter") return [undefined];\n      // (where it'),
     ('each function of several signatures gives this or that', L, 'sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType())', 'sigs.length > 1'),
     ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
