@@ -2168,7 +2168,7 @@ class Lowering {
   }
   /** What is handed over by somebody who keeps to the type: of the library's types all that is known of them, for what is only from
    *  outside keeps to nothing. */
-  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return l?.handed ?? (l?.whole ? l.all : this.unnamed(id)); }, this.contracts, true); }
+  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return this.handedAs(id) ?? (l?.whole ? l.all : this.unnamed(id)); }, this.contracts, true); }
   /** The names of the methods for which the library looks at whatever it is given: `then` where something is waited for. A caller hands over
    *  nothing with such a method that its type does not name. */
   private readonly lookedFor = new Set<string>();
@@ -2189,7 +2189,7 @@ class Lowering {
   }
   private lacking(id: number): number | undefined {
     // (a function has a `call`, and an `object` or a `{}` may be one)
-    const at = (u: number): Ty => { const l = this.looseBy.get(u); return this.types[l?.handed ?? (l?.whole ? l.all : u)]!; };
+    const at = (u: number): Ty => { const l = this.looseBy.get(u); return this.types[this.handedAs(u) ?? (l?.whole ? l.all : u)]!; };
     const names = (u: number, k: string): boolean => { const v = at(u); return k === "call" && (v[0] === "fn" || v[0] === "object" || (v[0] === "obj" && !v[1].length && v[2] === null)) ? true : v[0] === "obj" ? v[1].some(([name]) => name === k) : v[0] === "cls" ? v[2] !== undefined && names(v[2], k) : (v[0] === "inter" || v[0] === "union") && v[1].some((w) => names(w, k)); };
     const as = (u: number, ty: Ty): number => { const d = this.types.push(ty) - 1, name = this.typeNames.get(u); this.asSaid.add(d); this.madeOf.set(d, u); if (name !== undefined) this.typeNames.set(d, name); return d; };
     // (of a part of one nothing is said: another part may have the method)
@@ -4146,6 +4146,7 @@ class Lowering {
     }
     const parts = n === "PromiseLike" ? this.handedParts(t, n) : undefined, id = this.looseTy(t, ["any"]);
     if (parts) this.looseBy.set(id, { ...this.looseBy.get(id)!, handed: this.internTy(["obj", parts, null], name) });
+    else if (n !== "PromiseLike" && this.checker.getPropertiesOfType(t).length) { this.described.add(id); this.looseBy.get(id)!.has = () => this.internTy(["obj", this.handedParts(t, n) ?? [], null], name); }
     return id;
   }
   /** What the type says of the parts of such a thing where a caller hands it over: what a promise is fulfilled with, and what the methods of an
@@ -4160,7 +4161,7 @@ class Lowering {
       return [...kept, ...this.checker.getPropertiesOfType(t).flatMap((p): [string, boolean, number][] => {
         const k = this.lowerPropName(p), its = this.checker.getTypeOfSymbolAtLocation(p, this.file), sigs = its.getCallSignatures();
         if (k === undefined || k === TO_STRING_TAG) return [];
-        return [[k, false, sigs.length === 0 ? this.lowerType(its) : sigs.length === 1 && !sigs[0]!.typeParameters ? this.lowerCallSig(sigs[0]!) : collection || sigs.some((g) => g.typeParameters) ? any : this.lowerType(its)]];
+        return [[k, (p.flags & ts.SymbolFlags.Optional) !== 0, sigs.length === 0 ? this.lowerType(its) : sigs.length === 1 && !sigs[0]!.typeParameters ? this.lowerCallSig(sigs[0]!) : collection || sigs.some((g) => g.typeParameters) ? any : this.lowerType(its)]];
       })];
     }
     if (!/(Iterator|Generator|IteratorObject)$/.test(n)) return undefined;
@@ -4314,7 +4315,11 @@ class Lowering {
   private merged = 0;
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
-  private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string; handed?: number; of?: string }>();
+  private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string; handed?: number; has?: () => number; of?: string }>();
+  /** What it is where a caller hands it over, if its type says more of that than is known of others: worked out where it is asked, for it may lead to all the types of a library. */
+  private handedAs(id: number): number | undefined { const l = this.looseBy.get(id); if (l?.has) { const has = l.has; delete l.has; l.handed = has(); } return l?.handed; }
+  /** The types of which only the library's declarations tell what they have. */
+  private readonly described = new Set<number>();
   private readonly looseEnums = new Set<number>();
   private readonly hasEnumCache = new Map<number, boolean>();
   /** If `u` is a numeric enum or enum member type, returns its owning enum declaration symbol. */
@@ -4585,7 +4590,8 @@ class Lowering {
       // (a type by itself, by which `isApart` finds what it has)
       const cls = this.types.push(["cls", []]) - 1, id = this.looseTy(t, ["union", [cls, this.madeTy("outside")]]);
       this.typeNames.set(cls, this.checker.typeToString(t));
-      this.looseBy.set(id, { all: cls, whole: true, name: this.checker.typeToString(t) });
+      this.described.add(id);
+      this.looseBy.set(id, { all: cls, whole: true, name: this.checker.typeToString(t), has: () => this.interTy([cls, this.internTy(["obj", this.handedParts(t, sym!.name) ?? [], null])], this.checker.typeToString(t)) });
       return id;
     }
     if (own) {
@@ -8873,10 +8879,10 @@ class Lowering {
       // (an object that is only being made nobody has seen. What becomes of its name is asked for by itself: "coerce")
       case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });
       case "preset": return is({ names: [i[2]] });
-      case "update": return is({ writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });
+      case "update": return is({ names: this.changedWith(node), writes: [writeSite(i[2], i[3])], elems: [{ fn: f, q: i[2] }] });
       case "set": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
-        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: isIndexed(i[2]) ? [INDEX] : [], writes: [writeSite(i[1], i[2]), ...otherParts(i[1], i[2])], elems: [{ fn: f, q: i[1] }], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : URL_PARTS.includes(i[2]) ? guardAddress(i[1], i[3]) : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
+        return is({ ...accessor(i[1], i[2], ts.isSetAccessor), names: [...(isIndexed(i[2]) ? [INDEX] : []), ...this.changedWith(node)], writes: [writeSite(i[1], i[2]), ...otherParts(i[1], i[2])], elems: [{ fn: f, q: i[1] }], guards: isIndexed(i[2]) ? [guard(i[3], ...object)] : URL_PARTS.includes(i[2]) ? guardAddress(i[1], i[3]) : [], selfSet: node, ...(recv !== undefined && namesElement(i[2]) ? { elemTarget: recv } : {}) });
       }
       case "setIndex": {
         const recv = ts.isElementAccessExpression(node) ? this.plainPlace(node.expression) : undefined;
@@ -9447,6 +9453,24 @@ class Lowering {
     ])];
     return { good, badSubs };
   }
+  /** Under which names may something else stand once the program has stored this into something of a caller's of which only the library's declarations
+   *  tell? `e.textContent = ""` takes the children of an element away, so `e.firstChild` is asked for again. (What can only be of one kind stays so.) */
+  private changedWith(node: ts.Node): string[] {
+    const to = bare((ts.isBinaryExpression(node) ? node.left : node) as ts.Expression);
+    if (!this.libraryMode || !ts.isPropertyAccessExpression(to) && !ts.isElementAccessExpression(to)) return [];
+    const t = this.checker.getNonNullableType(this.checker.getApparentType(this.checker.getTypeAtLocation(bare(to.expression))));
+    let known = this.withOthers.get(t);
+    if (!known) {
+      const said = (u: ts.Type): boolean => u.isUnionOrIntersection() ? u.types.some(said) : (u.flags & ts.TypeFlags.Object) !== 0 && (this.isMade(u) || (u.isClassOrInterface() ? this.checker.getBaseTypes(u) : []).some(said));
+      const many = (u: ts.Type): boolean => u.isUnion() || (u.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+      this.withOthers.set(t, known = !said(t) ? [] : this.checker.getPropertiesOfType(t).flatMap((p) =>
+        (p.declarations ?? []).some((d) => this.ofLibrary(d)) && many(this.checker.getTypeOfSymbolAtLocation(p, this.file)) ? this.lowerPropName(p) ?? [] : []));
+    }
+    return known;
+  }
+  private readonly withOthers = new Map<ts.Type, string[]>();
+  /** Is that a class of the library's, or of Node's, of which nothing is written here? */
+  private isMade(t: ts.Type): boolean { const s = t.getSymbol(); return s !== undefined && (s.flags & ts.SymbolFlags.Value) !== 0 && this.described.has(this.lowerType(t)); }
   /** Is the method called for something that has the type of a class of the program's, or of a collection? */
   private ofAnother(node: ts.Node): boolean {
     const callee = ts.isCallExpression(node) ? bare(calleeOf(node)) : undefined, t = callee && ts.isPropertyAccessExpression(callee) ? this.typeOf(callee.expression) : undefined;

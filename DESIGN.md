@@ -2373,6 +2373,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   and `URLSearchParams` have a `get` whose steps are written out, and what a call of `get` changes was asked of these too, each behind the question whether the thing is one. So
   what the program's own `Table.get` does stood behind such a question as well, was taken for more than it is, and ended `i < members.length`. Where the type of the receiver is a
   class of the program's, a `Map` or a `Set`, only what these do is asked now. A `Headers` that a cast hides behind such a type is something of which nothing is known.
+- **What callers hand over of the library's, of which nothing is written here (2026-12-29, `handedAs`, `changedWith` in `src/lower.ts`).** `new Response(req.body)` was open with
+  `--library`: a `ReadableStream` was anything at all, as is every interface and class of the library's or of Node's without a model. Of one that callers hand over is now known what
+  its type says it has (`IncomingMessage`, `ServerResponse`, `EventEmitter`, `Socket`, `KeyObject`, `Element`, `Event`). It is worked out where it is asked for, since from an `Element`
+  one comes to most types of the page. Where a goal asks for one of the page's the verdict stays "in part". These things have setters, and most of what they have is inherited: a copy
+  of one (`{ ...req }`) has none of it for certain, and after `e.textContent = ""` everything that such a type says may be of more than one kind is asked for again. That a setter calls
+  the program's own code back at once, as an element of the program's may, is what the report says callers do not hand over.
 - **What a module looks for in what callers hand over (2026-12-29).** With `--library`, `export function nameOf(x: unknown) { return isUser(x) ? x.name : ""; }`
   was open for the same reason. A parameter of type `unknown` or `any` is given the types that together are everything (`partsOfAny` in `src/lower.ts`): the
   primitives, and for objects and for functions one type for each way in which one may be, by the names that the module looks for in it. The program's own
