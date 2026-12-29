@@ -175,7 +175,7 @@ MUTANTS = [
     ("what stands under any number does not under a known one", '  else cat (c.elemsOf a) (if num then c.numberedOf a else [])', '  else c.elemsOf a'),
     # what tests say of a number, and what stands in an array of them
     ("what equals a symbol is that one", 'if k = q.kind ∧ k ≠ .sym then e else a', 'if k = q.kind then e else a'),
-    ("a number is what it has been compared with, equal or not", "fun e => if b then a.meet e else a", "fun e => a.meet e"),
+    ("a number is what it has been compared with, equal or not", "fun e => if b then a.meet e else a.unlike e", "fun e => a.meet e"),
     ("a text that is known is like a number that a test let through", "  | .const q => q.made .num && T.any fun", "  | .const q => q.made q.kind && T.any fun"),
     ("a value is let through that is not at its place", "  | .value t => (S.filter (·.mayNumber t b)).map", "  | .value t => (S.filter (·.mayNumber t true)).map"),
     ("an array of numbers forgets what is stored under another name", "  | .flat => sub (c.seen p x s) flatVals\n  | .throws", "  | .flat => true\n  | .throws"),
