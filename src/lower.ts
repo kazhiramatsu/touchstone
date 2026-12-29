@@ -7823,8 +7823,8 @@ class Lowering {
       x = bare(x);
       if (!ts.isIdentifier(x)) return undefined;
       const s = this.symbol(x), d = s && this.inProgram(s) ? key(s) : undefined;
-      const info = d ? nonNegs.get(d) : undefined;
-      const q = info ? this.variables.get(d!) : undefined;
+      const at = d ? this.variables.get(d) : undefined, info = d ? nonNegs.get(d) ?? (at === undefined ? undefined : this.onceAnIndex(at, x.end)) : undefined;
+      const q = info ? at : undefined;
       return q !== undefined && info ? { q, guards: info.guards, needsProtoSafe: info.needsProtoSafe } : undefined;
     };
     const v = asVar(e);
@@ -7835,6 +7835,18 @@ class Lowering {
       const lc = this.parseConstNonNegInt(e.left), rc = this.parseConstNonNegInt(e.right);
       if (lv !== undefined && rc !== undefined) return { idx: lv.q, offset: rc, deps: [lv.q], guards: lv.guards, needsProtoSafe: lv.needsProtoSafe };
       if (rv !== undefined && lc !== undefined) return { idx: rv.q, offset: lc, deps: [rv.q], guards: rv.guards, needsProtoSafe: rv.needsProtoSafe };
+    }
+    return undefined;
+  }
+  /** (it has been below the length of some list, and not negative: whatever has become of the list, it is a whole number from 0 on) */
+  private onceAnIndex(q: number, pos: number): { guards: readonly Guard[]; needsProtoSafe: boolean } | undefined {
+    for (let i = this.bounds.length - 1; i >= 0; i--) {
+      const b = this.bounds[i]!;
+      if (b.spec.kind !== "lt" || (b.spec.idx !== q && b.spec.offsetVar !== q) || pos > b.spec.idxUntil) continue;
+      const guards: Guard[] = [];
+      let needsProtoSafe = false;
+      this.eachBound(b, (cur) => { guards.push(...(cur.guards ?? [])); needsProtoSafe ||= cur.needsProtoSafe === true; });
+      return { guards, needsProtoSafe };
     }
     return undefined;
   }

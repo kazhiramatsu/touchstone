@@ -4053,6 +4053,9 @@ MUTANTS = [
     ('what the module makes itself has to inherit from what it was made of', L, '        this.emit(["assume", typed, o, ["made", "typed"], true], n);\n', '        this.emit(["copy", typed, o], n);\n'),
     ('nobody calls a function by its `bind`', L, '/^(call|apply|bind)$/', '/^(call|apply)$/'),
     ('what has been put anywhere may stand for the `call` of a function', L, 'plain = array || which !== undefined', 'plain = array'),
+    ('what has been an index is none any more', L, '(at === undefined ? undefined : this.onceAnIndex(at, x.end))', 'undefined'),
+    ('what has been an index is one whatever has been put there since', L, ' || pos > b.spec.idxUntil) continue;\n      const guards', ') continue;\n      const guards'),
+    ('what has been an index came from the library, whatever else has been put there', L, 'this.eachBound(b, (cur) => { guards.push(...(cur.guards ?? [])); needs', 'this.eachBound(b, (cur) => { needs'),
 ]
 
 
