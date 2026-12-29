@@ -10131,7 +10131,15 @@ class Lowering {
    *  function begins; again only where its type has become another since, behind a type guard.) */
   private receiver(e: ts.Expression, member: string): number {
     if (e.kind === K.SuperKeyword) return this.refuse(e, "what is stored in super's property");
-    return this.relied(e, this.expr(e), [this.typeOf(e)], member);
+    // (behind `?.` nothing is read where there is nothing, whether the type tells of that or not: `xs[i]?.k`. And what follows in the chain
+    //  is undefined then)
+    const at = this.chainOf(e), none = !at ? [] : at.questionDotToken ? [this.checker.getUndefinedType(), this.checker.getNullType()] : [this.checker.getUndefinedType()];
+    return this.relied(e, this.expr(e), [this.typeOf(e), ...none], member);
+  }
+  /** What reads it in an optional chain. */
+  private chainOf(e: ts.Expression): ts.PropertyAccessChain | ts.ElementAccessChain | ts.CallChain | undefined {
+    const p = e.parent;
+    return (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p) || ts.isCallExpression(p)) && p.expression === e && ts.isOptionalChain(p) ? p : undefined;
   }
   /** The value at `o`, whose property is read because of its type, which is one of these. */
   private relied(e: ts.Node, o: number, types: readonly ts.Type[], member: string): number {

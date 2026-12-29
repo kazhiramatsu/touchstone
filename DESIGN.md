@@ -2162,6 +2162,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - Property stores narrow only in syntactically strict scopes and exclude `"length"` (`canStoreNarrowProp`; TypedArray numeric keys and class accessors are guarded by `unsteady()`, borrowed prototype methods by `methodsOf()` in `emitNarrowed`, and base mutations during RHS evaluation by `flowEpoch`). Every narrowed property read carries per-leaf `FlowSlice` invalidation windows (`from`, `skip` intersecting mutually exclusive sibling branches on merge, checked only after loop back-edge checks in `between()`) verified by `settle()`.
   - What runs in some cases only is no more certain for standing inside an expression: the default of a pattern's part or of a parameter, and the arguments and the
     index behind a `?.` (`mayBeLeftOut`), join what they assign with what was there before. Until 2026-12-27 they did not, and `o?.m(x = new A())` proved `x` an A where `o` is undefined.
+  - What is read behind a `?.` may be undefined or null, whether its type says so or not (2026-12-29). In a project without `noUncheckedIndexedAccess`
+    `xs[i]` has the type of an element, and `xs[i]?.f()` was asked for one there though it is right in any case.
   - Behind `x ??= v`, `x ||= v` and `x &&= v` a local is what was given or what has passed the test: these ask the very thing that they assign, and before they do.
   - `o.a.b` is narrowed where `a` is a field here and a getter in some other class: it is read again as it stands if a getter may have run for `a`. Two getters deep it is not.
   - A variable that others may assign, one from outside of the function or one that a function in it assigns, is known in the same way (since 2026-12-28, `isKept`):

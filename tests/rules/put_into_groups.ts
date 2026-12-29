@@ -1,4 +1,4 @@
-// open: 11:25, 12:7, 12:82, 12:118, 12:143, 14:114
+// open: 12:7, 12:82, 12:118, 12:143, 14:114
 // `groupBy` gives a new list for each thing that the function says, and under any other name nothing: the object inherits from nobody.
 // in part: 7:7, 7:90
 interface Person { name: string; age: number }

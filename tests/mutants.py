@@ -3531,6 +3531,9 @@ MUTANTS = [
     ("what a caller's function is handed behind its parameters is asked for nothing", L, 'f[2][i - 1] ?? f[3] ?? 0 :', 'f[2][i - 1] ?? 0 :'),
     ("a caller's function of several signatures is handed what the first says", L, '            const goal = this.unionTy(g);\n            if (goal', '            const goal = g[0]!;\n            if (goal'),
     ("a caller's iterator is always handed something", L, 'if (u !== pt && pt.isUnion()) goals.forEach(', 'if (false) goals.forEach('),
+    ('`?.` reads what is not there, where the type says nothing of it', L, 'none = !at ? [] : at.questionDotToken', 'none = [] as ts.Type[], what = !at ? [] : at.questionDotToken'),
+    ('`?.` reads something of null', L, '? [this.checker.getUndefinedType(), this.checker.getNullType()] : [this.checker.getUndefinedType()];', '? [this.checker.getUndefinedType()] : [this.checker.getUndefinedType()];'),
+    ('what follows in an optional chain is read though there is nothing', L, '? [this.checker.getUndefinedType(), this.checker.getNullType()] : [this.checker.getUndefinedType()];', '? [this.checker.getUndefinedType(), this.checker.getNullType()] : [];'),
 ]
 
 
