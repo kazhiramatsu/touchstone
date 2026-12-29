@@ -2022,6 +2022,11 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         `!(arr.length === 0)`, `!(arr.length < k)`, `!(arr.length <= k)`). Because a JavaScript `Array`'s `.length` is non-configurable
         and always a `uint32` in `[0, 2^32 - 1]`, these comparisons are exact on arrays, while non-arrays still produce `undefined` in the
         kernel. Bounds are cleared on entering any inner function or closure.
+        An index is known beside another one, too (2026-12-30): `i < xs.length - k` leaves room for `xs[i + k]`; so does `i < last` with
+        `const last = xs.length - 1`, and `i < j` where `j` is itself below the length; `i <= last` leaves no more than `last` has. `xs[last]` of
+        such a `last` is there where `xs` has been asked for being that long. What `indexOf`, `lastIndexOf`, `findIndex` and `findLastIndex`
+        give is below the length and not below -1 (`low`), so a test for `!== -1`, `>= 0` or `> -1` is all that is missing, and no other number
+        tells as much. `xs[i++]` reads at what `i` was. `ofSteps` in `tests/narrowed.ts` holds this to random functions.
      3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
         variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.prop`,
         `prop` must have no loose or global accessor and `unsteady(base, prop)` guards add `undefined` if `base` could be a `Proxy`,

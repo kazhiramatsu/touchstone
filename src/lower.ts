@@ -314,8 +314,9 @@ type BoundKind =
   | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true }
   | { kind: "varMin"; varPlace: number; min: number }
   | { kind: "writeLe"; idx: number; idxUntil: number }
-  /** (a whole number, below the length: as an index it is one of the array's if it is not negative) */
-  | { kind: "decLt"; varPlace: number; varUntil: number }
+  /** (a whole number, below the length, and by `by` where that is said: as an index it is one of the array's if it is not negative; `low`: and not
+   *  below -1) */
+  | { kind: "decLt"; varPlace: number; varUntil: number; low?: true; by?: number }
   | { kind: "copyOf"; src: ArrRef; srcUntil: number; dstPlace: number }
   | { kind: "lenLe"; other: ArrRef; otherUntil: number }
   | { kind: "minLen"; min: number };
@@ -7859,6 +7860,12 @@ class Lowering {
         out.push({ arr: parent.arr, arrUntil, from, tests, region, parent, spec: { kind: "varMin", varPlace: u, min } });
       }
     };
+    /** (`q` is none of the numbers below 0: of which bounds is it below the length then? `sure`: that has been asked with a comparison that NaN does not pass) */
+    const addIndex = (q: number, from: number, sure: boolean): void => {
+      for (const parent of this.bounds) {
+        if (parent.spec.kind === "decLt" && parent.spec.varPlace === q && (sure || parent.spec.low) && this.boundLive(parent, from)) addLt(parent.arr, from, { idx: q, offset: 0, deps: [q] }, parent);
+      }
+    };
     const addWriteLe = (arr: ArrRef, from: number, q: number, parent?: Bound): void => {
       const au = this.holds(arr.base, tests, region), iu = this.holds(q, tests, region);
       if (au === undefined || iu === undefined) return;
@@ -7904,25 +7911,24 @@ class Lowering {
           }
           // `k < i` (`k >= -1`) where `i` is a live `decLt` variable (`i < arr.length`, exact integer) proves `0 <= i < arr.length`.
           const lowerK = this.constantOf(smaller);
-          if (positive && typeof lowerK === "number" && Number.isSafeInteger(lowerK) && lowerK >= -1) {
+          if (typeof lowerK === "number" && Number.isSafeInteger(lowerK) && lowerK >= -1) {
             const q = this.plainPlace(larger);
-            if (q !== undefined) {
-              for (const parent of this.bounds) {
-                if (parent.spec.kind === "decLt" && parent.spec.varPlace === q && this.boundLive(parent, larger.end)) {
-                  addLt(parent.arr, larger.end, { idx: q, offset: 0, deps: [q] }, parent);
-                }
-              }
-            }
+            if (q !== undefined) addIndex(q, larger.end, positive);
           }
           // Transitive `i < u` where `u <= arr.length` or `u < arr.length`: positive `<`/`>` only (avoids NaN in `!(i >= NaN)`).
           if (!positive) return;
+          // `i < arr.length - k`
+          const less = this.lenLess(larger), low = less && this.parseNonNegIndex(smaller, nonNegs);
+          if (less && low) { addLt(less.arr, less.at.end, { ...low, offset: low.offset + (low.offsetVar === undefined ? less.k : 0) }); return; }
           const u = this.plainPlace(larger), info = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
           const sq = u !== undefined && !info ? this.plainPlace(smaller) : undefined;
           if (u === undefined || (!info && sq === undefined)) return;
           for (const parent of this.bounds) {
             if (!this.boundLive(parent, larger.end)) continue;
             if ((parent.spec.kind === "le" && parent.spec.varPlace === u) || (parent.spec.kind === "decLt" && parent.spec.varPlace === u) || (parent.spec.kind === "lt" && parent.spec.idx === u && parent.spec.offsetVar === undefined)) {
-              if (info) addLt(parent.arr, larger.end, info, parent);
+              // (all of them are whole numbers: `i < u` and `u < arr.length` leave room for one more)
+              const more = parent.spec.kind === "decLt" ? parent.spec.by ?? 1 : parent.spec.kind === "lt" ? parent.spec.offset + 1 : 0;
+              if (info) addLt(parent.arr, larger.end, info.offsetVar === undefined ? { ...info, offset: info.offset + more } : info, parent);
               else addWriteLe(parent.arr, larger.end, sq!, parent);
             }
           }
@@ -7950,20 +7956,18 @@ class Lowering {
             const q = this.plainPlace(larger);
             if (q !== undefined) {
               if (lowerK >= 1) addVarMin(q, larger.end, lowerK);
-              if (positive) {
-                for (const parent of this.bounds) {
-                  if (parent.spec.kind === "decLt" && parent.spec.varPlace === q && this.boundLive(parent, larger.end)) {
-                    addLt(parent.arr, larger.end, { idx: q, offset: 0, deps: [q] }, parent);
-                  }
-                }
-              }
+              addIndex(q, larger.end, positive);
             }
           }
           if (!positive) return;
-          const lb = bare(larger);
-          if (ts.isBinaryExpression(lb) && lb.operatorToken.kind === K.MinusToken) {
-            const l = this.parseLenOf(lb.left), k = this.parseConstNonNegInt(lb.right), info = l && k !== undefined && k >= 1 ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
-            if (l && k !== undefined && k >= 1 && info && info.offsetVar === undefined) addLt(l.arr, l.at.end, { ...info, offset: info.offset + k - 1 });
+          const less = this.lenLess(larger), info = less && this.parseNonNegIndex(smaller, nonNegs);
+          if (less && info && info.offsetVar === undefined) addLt(less.arr, less.at.end, { ...info, offset: info.offset + less.k - 1 });
+          // `i <= u` where `u < arr.length`
+          const u = this.plainPlace(larger), low = u !== undefined ? this.parseNonNegIndex(smaller, nonNegs) : undefined;
+          if (!low) return;
+          for (const parent of this.bounds) {
+            const { spec } = parent, more = spec.kind === "decLt" && spec.varPlace === u ? (spec.by ?? 1) - 1 : spec.kind === "lt" && spec.idx === u && spec.offsetVar === undefined ? spec.offset : undefined;
+            if (more !== undefined && this.boundLive(parent, larger.end)) addLt(parent.arr, larger.end, low.offsetVar === undefined ? { ...low, offset: low.offset + more } : low, parent);
           }
         };
         if (op === K.LessThanToken) { if (t) checkLt(e.left, e.right, true); else checkLe(e.right, e.left, false); return; }
@@ -7981,6 +7985,9 @@ class Lowering {
             else if (!eq && k === 0) addMin(len.arr, len.at.end, 1);
             return;
           }
+          // `i !== -1` where `i` is below the length and not below -1 (`xs.findIndex(f)`, `xs.length - 1`).
+          const least = this.constantOf(e.left) === -1 ? e.right : this.constantOf(e.right) === -1 ? e.left : undefined;
+          if (least && !eq) { const q = this.plainPlace(least); if (q !== undefined) addIndex(q, least.end, false); return; }
           // `n === k` (`k >= 1`) or `n !== 0` on a cached non-negative length variable `n <= arr.length`.
           const kL = this.parseConstNonNegInt(e.left), kR = this.parseConstNonNegInt(e.right);
           const kv = kL ?? kR, varExpr = kL !== undefined ? e.right : e.left;
@@ -8002,6 +8009,13 @@ class Lowering {
     };
     go(c, truth);
     return out;
+  }
+  /** Is `e` `arr.length - k` (`k >= 1`)? */
+  private lenLess(e: ts.Expression): { arr: ArrRef; at: ts.Node; k: number } | undefined {
+    e = bare(e);
+    if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.MinusToken) return undefined;
+    const len = this.parseLenOf(e.left), k = this.parseConstNonNegInt(e.right);
+    return len && k !== undefined && k >= 1 ? { arr: len.arr, at: len.at, k } : undefined;
   }
   /** Is assignment `a` to declaration `d` a monotonically non-increasing integer decrement (`d--`, `--d`, `d -= k`, `d = d - k`)? */
   private isDecAssign(a: ts.Node, d: ts.Declaration): boolean {
@@ -8088,7 +8102,7 @@ class Lowering {
         if (allDec && initSub && initSub.k !== undefined && initSub.k >= 1) {
           if (initSub.len) {
             const au = this.holds(initSub.len.arr.base, tests, region);
-            if (au !== undefined) this.bounds.push({ arr: initSub.len.arr, arrUntil: au, from: initSub.len.at.end, tests, region, spec: { kind: "decLt", varPlace, varUntil: Infinity } });
+            if (au !== undefined) this.bounds.push({ arr: initSub.len.arr, arrUntil: au, from: initSub.len.at.end, tests, region, spec: { kind: "decLt", varPlace, varUntil: Infinity, by: initSub.k } });
             continue;
           }
           if (initSub.u !== undefined) {
@@ -8125,13 +8139,15 @@ class Lowering {
         const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
         this.bounds.push({ arr, arrUntil, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "le", varPlace, varUntil, ...(isInt ? { isInt: true } : {}), ...(nonNeg ? { nonNeg: true } : {}) } });
       };
-      const addDecLt = (arr: ArrRef, from: number, parent?: Bound): void => {
+      /** `v = arr.length - k`: below the length, and one of the array's own indices if it is known to have so many. */
+      const addDecLt = (arr: ArrRef, from: number, k?: number): void => {
         const au = this.holds(arr.base, tests, region);
         if (au === undefined) return;
-        const arrUntil = parent ? Math.min(parent.arrUntil, au) : au;
-        this.bounds.push({ arr, arrUntil, from, tests, region, ...(parent ? { parent } : {}), spec: { kind: "decLt", varPlace, varUntil } });
+        this.bounds.push({ arr, arrUntil: au, from, tests, region, spec: { kind: "decLt", varPlace, varUntil, ...(k !== undefined ? { by: k } : {}), ...(k === 1 ? { low: true } : {}) } });
+        const parent = k !== undefined ? this.minBound(arr, from, k) : undefined;
+        if (parent) this.bounds.push({ arr, arrUntil: Math.min(parent.arrUntil, au), from, tests, region, parent, spec: { kind: "lt", idx: varPlace, offset: 0, idxUntil: varUntil } });
       };
-      const parseLenSub = (expr: ts.Expression): { arr: ArrRef; from: number; minSub: number } | undefined => {
+      const parseLenSub = (expr: ts.Expression): { arr: ArrRef; from: number; minSub: number; sub?: number } | undefined => {
         const eb = bare(expr);
         const len = this.parseLenOf(eb);
         if (len) return { arr: len.arr, from: len.at.end, minSub: 0 };
@@ -8139,7 +8155,7 @@ class Lowering {
           const subLen = this.parseLenOf(eb.left);
           if (!subLen) return undefined;
           const k = this.parseConstNonNegInt(eb.right);
-          if (k !== undefined) return { arr: subLen.arr, from: subLen.at.end, minSub: k };
+          if (k !== undefined) return { arr: subLen.arr, from: subLen.at.end, minSub: k, sub: k };
           const rb = bare(eb.right);
           if (ts.isConditionalExpression(rb)) {
             const c1 = this.parseConstNonNegInt(rb.whenTrue), c2 = this.parseConstNonNegInt(rb.whenFalse);
@@ -8152,7 +8168,7 @@ class Lowering {
       const addFromArg = (arg: ts.Expression, exact: boolean): void => {
         const ls = parseLenSub(arg);
         if (ls) {
-          if (ls.minSub >= 1 && exact) addDecLt(ls.arr, ls.from);
+          if (ls.minSub >= 1 && exact) addDecLt(ls.arr, ls.from, ls.sub);
           else addLe(ls.arr, ls.from, undefined, exact ? true : undefined, exact && this.parseLenOf(bare(arg)) !== undefined ? true : undefined);
           return;
         }
@@ -8187,13 +8203,13 @@ class Lowering {
         }
         continue;
       }
-      // `const idx = xs.indexOf(...)` / `lastIndexOf` / `findIndex` / `findLastIndex`: `idx < xs.length` (or `-1`), never creates holes.
+      // `const idx = xs.indexOf(...)` / `lastIndexOf` / `findIndex` / `findLastIndex`: `-1 <= idx < xs.length`.
       const seek = this.parseMethodCall(init, ["indexOf", "lastIndexOf", "findIndex", "findLastIndex"]);
       if (seek) {
         const gs = this.realArrayGuards(this.fn, seek.recv, seek.call, seek.name);
         const au = this.holds(seek.arr.base, tests, region);
         if (gs && au !== undefined) {
-          this.bounds.push({ arr: seek.arr, arrUntil: au, from: seek.call.pos, tests: [seek.call, ...tests], region, guards: gs, spec: { kind: "writeLe", idx: varPlace, idxUntil: varUntil } });
+          this.bounds.push({ arr: seek.arr, arrUntil: au, from: seek.call.pos, tests: [seek.call, ...tests], region, guards: gs, spec: { kind: "decLt", varPlace, varUntil, low: true } });
         }
         continue;
       }
@@ -8296,14 +8312,17 @@ class Lowering {
     }
     return undefined;
   }
+  /** Finds a live bound proving that `arr` has at least `need` elements. */
+  private minBound(arr: ArrRef, pos: number, need: number): Bound | undefined {
+    return this.findBoundOnOrCopy(arr, pos, (b) => (b.spec.kind === "minLen" && need <= b.spec.min) || (b.spec.kind === "lt" && b.spec.offsetVar === undefined && need <= b.spec.offset + 1));
+  }
   /** Finds a live bound proving that `e` (`arr[idx]`) accesses a valid index `0 <= idx < arr.length`. */
   private matchBound(e: ts.ElementAccessExpression): Bound | undefined {
     if (!this.bounds.length) return undefined;
     const arr = this.arrRefOf(e.expression);
     if (!arr) return undefined;
     const idx = bare(e.argumentExpression);
-    const findMin = (need: number): Bound | undefined => this.findBoundOnOrCopy(arr, e.end, (b) =>
-      (b.spec.kind === "minLen" && need <= b.spec.min) || (b.spec.kind === "lt" && !b.spec.offsetVar && need <= b.spec.offset + 1));
+    const findMin = (need: number): Bound | undefined => this.minBound(arr, e.end, need);
     const k = this.parseConstNonNegInt(idx);
     if (k !== undefined) return findMin(k + 1);
     if (ts.isBinaryExpression(idx) && idx.operatorToken.kind === K.MinusToken) {
@@ -8317,9 +8336,10 @@ class Lowering {
         }
       }
     }
-    const q = this.plainPlace(idx);
+    // (`arr[i++]` reads under what `i` was before)
+    const step = ts.isPostfixUnaryExpression(idx) && idx.operator === K.PlusPlusToken ? idx.operand : undefined, q = this.plainPlace(step ?? idx);
     if (q !== undefined) {
-      return this.findBoundOnOrCopy(arr, e.end, (b) => b.spec.kind === "lt" && (b.spec.idx === q || b.spec.offsetVar === q));
+      return this.findBoundOnOrCopy(arr, step ? step.end : e.end, (b) => b.spec.kind === "lt" && (b.spec.idx === q || b.spec.offsetVar === q));
     }
     if (ts.isBinaryExpression(idx) && idx.operatorToken.kind === K.PlusToken) {
       const lq = this.plainPlace(idx.left), rq = this.plainPlace(idx.right);
