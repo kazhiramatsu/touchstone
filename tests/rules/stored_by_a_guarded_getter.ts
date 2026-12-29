@@ -7,9 +7,9 @@ class H { p: any = undefined; }
 const used: { (v: A | undefined): void } = (v: any): void => { };
 let does: () => void = () => { };
 const two: number = 2;
-const url: any = new URL("https://example.invalid/#x"), o: any = { toString(): string { does(); return "x"; } };
-class Inner { get t(): number { url.hash = o; return 1; } }
-class K { get s(): string { url.hash = o; return `${+two}`; } }
+const env: any = process.env, o: any = { toString(): string { does(); return "x"; } };
+class Inner { get t(): number { env["TS_H"] = o; return 1; } }
+class K { get s(): string { env["TS_H"] = o; return `${+two}`; } }
 class Outer { i = new Inner(); get r(): string { return `${+two}${this.i.t}`; } }
 const k = new K(), q = new Outer();
 const h0 = new H(); does = (): void => { h0.p = new B(); }; if (h0.p === undefined) { k.s; used(h0.p); } does = (): void => { };
