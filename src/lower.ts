@@ -307,7 +307,8 @@ type Guard = () => number;
  *  where an instance of one of the classes stands at `of`, what the function does that is called then (`may`); and any thing where
  *  something stands at `theirs`, as code from outside runs, or what is `rare` happens. Where something stands at `texts`, a store into one of
  *  `elems` under a name that a text spells: any. */
-interface LookedAt { q: number; read: boolean }
+/** `by`: it is called by these names, and what the program has put there under one of them runs. */
+interface LookedAt { q: number; read: boolean; by?: readonly string[] }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
@@ -713,6 +714,10 @@ const PASSING: ReadonlySet<string> = new Set(["push", "unshift", "forEach", "map
 const COMPARING: ReadonlySet<string> = new Set(["includes", "indexOf", "lastIndexOf"]);
 /** What shows its arguments, and does with them itself what is done with a proxy. */
 const SHOWING: ReadonlySet<string> = new Set(["log", "error", "warn", "info", "debug", "dir"].map((k) => `console.${k}`));
+/** Methods of a list that call nothing but what they are given, and make nothing a text; those that do where they are given nothing; and those of a map or a set that call nothing. */
+const BY_THEMSELVES: ReadonlySet<string> = new Set(["at", "concat", "copyWithin", "entries", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap", "forEach", "includes", "indexOf", "keys", "lastIndexOf", "map", "pop", "push", "reduce", "reduceRight", "reverse", "shift", "slice", "some", "splice", "toReversed", "toSpliced", "unshift", "values", "with"]);
+const SORTING: ReadonlySet<string> = new Set(["sort", "toSorted"]);
+const LISTED: ReadonlySet<string> = new Set(["add", "clear", "delete", "entries", "get", "has", "keys", "set", "values"]);
 /** The collections, whose methods of these names do the same. */
 const COLLECTIONS: ReadonlySet<string> = new Set(["Map", "Set", "WeakMap", "WeakSet"]), LOOKED_UP: ReadonlySet<string> = new Set(["get", "set", "has", "add", "delete"]);
 const listing: ReadonlySet<string> = new Set(["getOwnPropertyNames", "getOwnPropertyDescriptors", "ownKeys"]);
@@ -8880,7 +8885,7 @@ class Lowering {
       const { code } = this.fns[f]!, at = this.at[f]!;
       // (what is asked for something at each node, and where the library is called, which may call what it keeps)
       // (and what is only read there: what whoever calls the module hands over does nothing then, for so it is promised)
-      const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false): void => { if (q !== undefined) push(asked, node, { q, read }); };
+      const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false, by?: readonly string[]): void => { if (q !== undefined) push(asked, node, { q, read, ...(by ? { by } : {}) }); };
       const rare = new Map<ts.Node, Set<Rare>>(), rarely = (which: Rare, node: ts.Node): void => { rare.set(node, (rare.get(node) ?? new Set()).add(which)); };
       code.forEach((i, n) => {
         // (nor does it where something is handed over that is called later: whoever waits for that, with `await` or `yield`, knows nothing any more. Code that nobody
@@ -8908,7 +8913,7 @@ class Lowering {
         if (given) { if (given.length) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsGiven(f, node, given) }); continue; }
         if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.add(node);
         // (a method of the library's may call what it keeps, too: `c.abort()`)
-        if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) ask(node, this.valueOf.get(c.expression));
+        if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) { const by = this.asksNobody(e, c); ask(node, this.valueOf.get(c.expression), by !== undefined, by); }
         if (this.strangers) for (const a of argumentsOf(e)) ask(node, this.valueOf.get(a), this.libraryMode && lib !== undefined && LISTING.has(lib));
       }
       for (const node of new Set([...asked.keys(), ...called])) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsTheirs(f, node, asked.get(node) ?? [], called.has(node)) });
@@ -8943,6 +8948,22 @@ class Lowering {
     };
     if (SHOWS.test(lib) && !this.libraryMode) return some;
     return e.arguments.every((a, n) => (LATER.test(lib) && n > 1) || (!ts.isSpreadElement(a) && parts(a, WHENEVER.test(lib) || n === (LATER.test(lib) ? 0 : LISTENS.test(lib) ? 1 : -1)))) ? some : undefined;
+  }
+  /** Is that a method of a list, a map, a set, a date or a pattern that calls nobody, if a caller has handed that over? Then the names that it is called by, for the program may
+   *  have put something of its own there. (Callers hand over none but the library's own under such a type, and put nothing in place of a method: `asDeclared`. What a list calls,
+   *  by the methods too that the program has put there, is followed where the list is; what a map does for each entry is not. Where something may be made a text or a number, that is
+   *  asked for.) */
+  private asksNobody(e: Call | ts.NewExpression, c: ts.PropertyAccessExpression | ts.ElementAccessExpression): readonly string[] | undefined {
+    if (!this.libraryMode || this.equips || !ts.isPropertyAccessExpression(c)) return undefined;
+    const k = c.name.text, given = argumentsOf(e), PLAIN = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+    const plainly = (t: ts.Type): boolean => (t.isUnion() ? t.types.every(plainly) : (t.flags & PLAIN) !== 0), isList = (t: ts.Type): boolean => this.checker.isArrayType(t) || this.checker.isTupleType(t);
+    const quiet = (t: ts.Type): boolean => {
+      if (isList(t)) return BY_THEMSELVES.has(k) || (SORTING.has(k) && given.length === 1) || ((SORTING.has(k) || k === "join") && this.typeArgumentsOf(t).every(plainly));
+      const name = this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name.replace(/^Readonly/, "") : "";
+      return COLLECTIONS.has(name) ? LISTED.has(k) : /^(Date|RegExp)$/.test(name) && k !== "toJSON" && given.every((a) => !ts.isSpreadElement(a) && plainly(this.typeOf(a)));
+    };
+    const t = this.checker.getNonNullableType(this.typeOf(c.expression)), its = (t.isUnion() ? t.types : [t]).map((u) => (u.flags & ts.TypeFlags.TypeParameter && this.checker.getBaseConstraintOfType(u)) || u);
+    return !its.every(quiet) || !this.asDeclared(c) ? undefined : its.every(isList) ? [] : k === "test" ? [k, "exec"] : [k];
   }
   private overheardThere: boolean | undefined;
   /** May the program listen to who begins to listen, or stops? (What prints does so for a moment. A name that nobody can read may be that.) */
@@ -8985,9 +9006,15 @@ class Lowering {
     return () => {
       if (g === undefined) this.writing(f, () => {
         const s = this.temp(node), at = this.temp(node);
-        for (const { q: at, read } of asked) {
+        for (const { q: at, read, by = [] } of asked) {
           const q = read ? this.temp(node) : at;
           if (read) this.emit(["assume", q, at, ["made", "typed"], false], node);
+          for (const k of by) {
+            const typed = this.temp(node), its = this.temp(node);
+            this.emit(["assume", typed, at, ["made", "typed"], true], node);
+            this.emit(["get", its, typed, k], node);
+            this.emit(["assume", s, its, ["made", "outside"], false], node);
+          }
           this.emit(["assume", s, q, ["made", "outside"], true], node);
           if (this.strangers) this.goneOut(q, s, node);
         }

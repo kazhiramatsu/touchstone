@@ -2381,6 +2381,15 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
   - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and functions that ask themselves deeper than three say nothing yet.
+- **Methods of theirs between a test and a read (2026-12-29, `asksNobody` in `src/lower.ts`).** With `--library` every method called on what a caller hands over ended what was known of
+  all their things, for their code may change them: `typeof x.a === "string" && ys.includes(1) ? x.a : ""` was open. Under the type of a list, a `Map`, a `Set`, a `Date` or a `RegExp` they
+  hand over none but the library's own, which the report says already, and most of its methods call nobody. Those are named one by one (`BY_THEMSELVES`, `LISTED`); a list that is
+  sorted or joined makes its elements texts, so these have to be texts or numbers by their type, and so has what a date or a pattern is given.
+  - What a method of a list calls (`ys.some(f)`) is followed where the list is. What `forEach` of a map or a set calls is not, and it still ends what is known.
+  - The program may have put a function of its own there (`m.get = …`), so what stands under the name is read, and runs where it is the program's; `test` of a pattern calls its `exec`. After
+    `Object.setPrototypeOf` on a caller's thing (`equips`) nothing is left out.
+  - `y.run()`, `i.next()` and functions of theirs end what is known, as they should. That a list, an iterator or a generator of theirs changes nothing when it is gone through is now
+    said in the report by that word.
 - **A text or a number where a type asks for what it has (2026-12-29, `sayPrimitives` in `src/lower.ts`).** `f("abc")` is right by TypeScript for `f(s: { length: number })`, and so are
   `{}`, `{ toString(): string }` and `Iterable<string>` for a text. With `--library` that was not thought of: in `typeof s === "string" ? … : …` the first branch was wrongly said to
   be never reached. In a program of its own `shown(1)` was open under `{ toFixed(n: number): string }`, as the kernel knows of no method of a number what it gives. Such a type is
