@@ -49,7 +49,7 @@ jobs:
         with: { repository: kazhiramatsu/garnet, path: garnet, sparse-checkout: tests }
       - if: matrix.large
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { repository: kazhiramatsu/tsc-ts, ref: df7fed3e20578006605ed5ca54a81b7dc4b845bc, path: tsc-ts, sparse-checkout: packages/tsc-ts/src }
+        with: { repository: kazhiramatsu/tsc-ts, ref: 0085e2bb74737bc5f039456af3e9e48333694e12, path: tsc-ts, sparse-checkout: packages/tsc-ts/src }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci

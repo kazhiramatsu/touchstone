@@ -2734,7 +2734,11 @@ said of it, so that a setter which such a field calls was wrongly said never to 
 somewhere (`wasOtherwise` in `src/lower.ts`): above an accessor, without a value above a field of the same name, and where its value asks for `this` in a
 class with parameter properties, which come first then. That an absent field is no key of its object matters to no type.
 
-Where it stands (2026-12-27): tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
+Where it stands (2026-12-30): with `--tested-casts` tsc-ts has 197,879 goals, 31 of them open and 1,757 tested; the day before, 2,912 were. Of those that are gone some
+1,100 were `node.parent!`, `getName(node)!` and their like: the fork has functions now that ask in one place (`expectParent`, `expectName`, `visitExpected`), and
+throw as `!` with its test did. A test runs as often as before, but it stands in some twenty places. Of those that are left 729 are elements of lists.
+
+Where it stood on 2026-12-27: tsc-ts with `--classes --tested-casts` has 125,907 goals, none open, 414 casts to be tested. For all its types (`--tested-casts`) and with the fields of its checker given their values
 first, it has 199,152 goals: 161,266 proved, 3,973 in part, 8,374 never reached, 21,945 open from 3,047 causes, and 3,594 tested (26,693 open before the passes above).
 Most of what is open hangs together: the nodes of the transformers' trees (some 7,000 goals), and texts and paths (some 5,000 for undefined, and with them nearly all
 that may be a number, for `undefined + undefined` is one). Each stays open until the last of the places is closed that it is fed from: 66 for the trees, and 9 for the texts and paths, of which there were 85 and 41 before an array was no other array (counted at 23,001).
