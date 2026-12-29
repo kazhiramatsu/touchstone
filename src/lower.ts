@@ -330,7 +330,7 @@ const COUNTED = 32;
 /** (what a bound says that is of no list) */
 const OF_NONE: ArrRef = { base: -1, names: [], key: "" };
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
-interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; spec: BoundKind }
+interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number }; mayBeNaN?: true; rounds?: true; spec: BoundKind }
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.ElementAccessExpression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
@@ -8438,6 +8438,33 @@ class Lowering {
       }
     }
   }
+  /** `at` is an index of the list that `by` is called on, whenever `test` has run: the library gives none that is not there. */
+  private indexGiven(by: { call: ts.CallExpression; arr: ArrRef; recv: ts.Expression; name: string }, at: ts.Node, test: ts.Node, region: readonly ts.Node[], fn: number): Bound[] {
+    const idx = this.variables.get(at as ts.Declaration), idxUntil = idx === undefined ? undefined : this.holds(idx, [test], region);
+    // (the variable has the same list in it all the time. So has a property: whatever is stored under its name in any round counts, and nothing runs before the first)
+    if (idxUntil === undefined || this.holds(by.arr.base, [test], region) !== Infinity) return [];
+    if (by.arr.names.length && !by.call.arguments.slice(1).every((a) => ts.isIdentifier(a) || ts.isLiteralExpression(a) || a.kind === K.ThisKeyword || ts.isArrayLiteralExpression(a) && !a.elements.length)) return [];
+    const gs = this.realArrayGuards(fn, by.recv, by.call, by.name);
+    if (!gs) return [];
+    const guards = fn === this.fn ? gs : gs.map((g): Guard => () => { const q = g(); return q < 0 ? q : this.shared(fn, g); });
+    return [{ arr: by.arr, arrUntil: Infinity, from: test.end, tests: [test], region, ...(by.arr.names.length ? { rounds: true } : {}), guards, spec: { kind: "lt", idx: idx!, offset: 0, idxUntil } }];
+  }
+  /** `xs.forEach((x, i) => ...)`: the function is called for an element that is there. (Nobody else calls it: it is written where it is handed over, and has
+   *  no name. For what a script does with `arguments` there is no rule. `find` and its like ask for what is gone, too.) */
+  private calledForEach(n: ts.Node, fn: number): Bound[] {
+    if (!ts.isArrowFunction(n) && !(ts.isFunctionExpression(n) && !n.name && !n.asteriskToken)) return [];
+    let up: ts.Node = n;
+    while (isAround(up.parent)) up = up.parent;
+    const by = ts.isCallExpression(up.parent) && up.parent.arguments[0] === up ? this.parseMethodCall(up.parent, ["forEach", "map", "flatMap", "filter", "some", "every", "reduce", "reduceRight"]) : undefined;
+    const p = by && n.parameters.filter((x) => !(ts.isIdentifier(x.name) && x.name.text === "this"))[by.name.startsWith("reduce") ? 2 : 1];
+    return p && ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken ? this.indexGiven(by, p, p, [n.body, ...n.parameters], fn) : [];
+  }
+  /** `for (const i of xs.keys())`, `for (const [i, x] of xs.entries())` */
+  private goneByKeys(f: ts.ForOfStatement, l: ts.VariableDeclarationList): Bound[] {
+    const by = this.parseMethodCall(f.expression, ["keys", "entries"]), d = l.declarations[0]!;
+    const first = ts.isArrayBindingPattern(d.name) ? d.name.elements[0] : undefined, at = by?.name === "keys" ? d : first && ts.isBindingElement(first) && !first.initializer && !first.dotDotDotToken ? first : undefined;
+    return by && at && ts.isIdentifier(at.name) && l.flags & ts.NodeFlags.BlockScoped ? this.indexGiven(by, at, l, [f.statement], this.fn) : [];
+  }
   /** Extracts `limit <= arr.length` / `other.length <= arr.length` after a filling loop `for (let i = start; i < limit; i++) arr.push(x)`. */
   private fillLoopBounds(f: ts.ForStatement, rest: readonly ts.Statement[]): void {
     const scope = owner(f);
@@ -13362,6 +13389,7 @@ class Lowering {
       given.push([p, q]);
       this.bind(p, q);
     }
+    this.bounds.push(...this.calledForEach(n, outer.fn));
     // (when all have their places: a function in a default value may use a later parameter)
     for (const [p, q] of given) {
       if (p.initializer) this.emit(["copy", q, this.expr(p.initializer)], p);
@@ -14475,7 +14503,10 @@ class Lowering {
         } else this.target(l, () => x, names ? [] : this.eachTypes([this.typeOf(f.expression)], waits));
         const there = header && !names && !waits && ts.isVariableDeclarationList(l) ? this.goneThrough(f as ts.ForOfStatement, l, x) : undefined;
         if (there) this.flow = this.narrowEnvByFacts(this.flow!, there, [l]);
+        const keyed = this.bounds.length;
+        if (!names && !waits && ts.isVariableDeclarationList(l)) this.bounds.push(...this.goneByKeys(f as ts.ForOfStatement, l));
         const wBody = header ? this.statement(f.statement) : (this.statement(f.statement), new Map<string, FlowEnv>());
+        this.bounds.length = keyed;
         if (iterUsing) for (const env of wBody.values()) this.killFlowProps(env);
         const back = this.joinAllEnvs(againKeys.map((k) => wBody.get(k)), f);
         this.closeLoopPhis(phis, back, f);

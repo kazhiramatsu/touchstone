@@ -4111,6 +4111,17 @@ MUTANTS = [
     ("a list of the callers' is any thing from outside", L, 'this.emit(["assume", bad, outside, ["made", "typed"], false], node);', 'this.emit(["copy", bad, outside], node);'),
     ('what a list of theirs loses its last to may have anything under any name', P, 'this.flow(this.to(i[2]), this.fieldOf(v, NUMBERED)); break;', 'this.flow(this.to(i[2]), this.anyOf(v)); break;'),
     ('what only has a length is a list', L, 'this.emit(["assume", bad, notArr, ["typeof", "string"], false], node);', ''),
+    ('an index that is handed over stays what it was when it is put something else into', L, 'const idx = this.variables.get(at as ts.Declaration), idxUntil = idx === undefined ? undefined : this.holds(idx, [test], region);', 'const idx = this.variables.get(at as ts.Declaration), idxUntil = idx === undefined ? undefined : Infinity;'),
+    ('an index that is handed over is one of whatever is put into the variable of the list', L, 'if (idxUntil === undefined || this.holds(by.arr.base, [test], region) !== Infinity) return [];', 'if (idxUntil === undefined) return [];'),
+    ('an index that is handed over is one of whatever is stored under the name of the list', L, '...(by.arr.names.length ? { rounds: true } : {}), guards,', 'guards,'),
+    ('nothing runs before the first element of a list is handed over', L, '    if (by.arr.names.length && !by.call.arguments.slice(1).every(', '    if (Infinity < 0 && !by.call.arguments.slice(1).every('),
+    ('an index is handed over by whatever has the name of a method of a list', L, 'const gs = this.realArrayGuards(fn, by.recv, by.call, by.name);\n    if (!gs) return [];\n    const guards = fn', 'const gs = this.realArrayGuards(fn, by.recv, by.call);\n    if (!gs) return [];\n    const guards = fn'),
+    ('a function that asks for what is gone is handed an index of what is there', L, '["forEach", "map", "flatMap", "filter", "some", "every", "reduce", "reduceRight"]) : undefined;\n    const p', '["forEach", "map", "flatMap", "filter", "some", "every", "reduce", "reduceRight", "findIndex"]) : undefined;\n    const p'),
+    ('a function that has a name is called by the list alone', L, '!(ts.isFunctionExpression(n) && !n.name && !n.asteriskToken)', '!(ts.isFunctionExpression(n) && !n.asteriskToken)'),
+    ('what a list hands to `reduce` second is an index', L, '[by.name.startsWith("reduce") ? 2 : 1]', '[1]'),
+    ('what `entries` gives second is an index', L, 'const first = ts.isArrayBindingPattern(d.name) ? d.name.elements[0] : undefined, at', 'const first = ts.isArrayBindingPattern(d.name) ? d.name.elements.find(ts.isBindingElement) : undefined, at'),
+    ('an index that a list hands over is none', L, '    this.bounds.push(...this.calledForEach(n, outer.fn));\n', ''),
+    ('an index that is gone through is none', L, 'this.bounds.push(...this.goneByKeys(f as ts.ForOfStatement, l));', 'void l;'),
 ]
 
 

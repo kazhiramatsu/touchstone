@@ -2068,6 +2068,12 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         wrongly forgotten before: `let i = xs.length; if (i > 0) { i--; ... xs[i - 1] }` was proved to be there. `while (i-- > 0)` and `--i >= 0` tell
         of what `i` is then. Whole numbers from 0 on are also what `>>>`, `&` with a small number, `Math.floor`, `ceil`, `round` and `trunc` of such a number or of
         a part of one, and `Math.min` and `Math.max` of whole ones give. `ofLess` in `tests/narrowed.ts` holds this to random functions.
+        What the library hands over is an index as well (2026-12-30, `calledForEach`, `goneByKeys`): `i` in `xs.forEach((x, i) => ...)`, in what `map`, `flatMap`,
+        `filter`, `some`, `every`, `reduce` and `reduceRight` are given, in `for (const i of xs.keys())` and in `for (const [i, x] of xs.entries())`. They ask first
+        whether the element is there (`find` and its like do not: they go on to where the list ended), and nobody else calls a function that is written where it is
+        handed over and has no name. The list has to be a real one whose method is the library's, and always the one that is in its variable. In
+        `this.xs.forEach((x, i) => this.xs[i])` a store under `xs` in any round counts (`rounds`), and nothing may run between the list and the first call.
+        `ofTold` holds this to random functions.
      3. *No intervening reassignment of variables or receiver property.* `holds()` confirms neither `idx`'s variables nor `arr`'s base
         variable (nor any variable in a parent bound) is reassigned between the test and `e`. When `arr` is a property path `base.a.b`
         (up to eight names, through casts and `!`), none of its names may have a loose or global accessor, a store under any of them in between
