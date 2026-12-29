@@ -234,8 +234,8 @@ type Outcome = boolean | undefined;
 /** So often a function is asked within its own answer. */
 const AGAIN = 1;
 /** A function whose test is asked where it is called: what its parameters have been given; which it is and in
- *  which others, and how many statements may still be looked at. */
-interface Asking { at: number; given: Map<ts.Declaration, Given>; by: readonly ts.FunctionLikeDeclaration[]; left: { steps: number } }
+ *  which others, and how many statements may still be looked at. (`on`: the call where the asking began.) */
+interface Asking { at: number; on: ts.Node; given: Map<ts.Declaration, Given>; by: readonly ts.FunctionLikeDeclaration[]; left: { steps: number } }
 
 /** Per-path invalidation window for a flow-tracked property (allows each branch of a union to keep its own `from` and skipped sibling subtrees). */
 interface FlowSlice {
@@ -6274,9 +6274,21 @@ class Lowering {
   private andAbove(out: Facts, q: number, n: ts.Node): void {
     const is = this.whoseIs(q);
     if (!is || out.has(is.b)) return;
-    const paths = out.get(q)!, tag = this.stoodAs(q, is.k, paths, n);
-    out.set(is.b, this.saidAbove(is, paths).map((path) => [tag, ...path]));
+    const paths = out.get(q)!, tag = this.stoodAs(q, is.k, paths, n), [mine, ...theirs] = this.saidAbove(is, paths);
+    out.set(is.b, [[theirs.length ? this.asMade(tag, is, n) : tag, ...mine!], ...theirs.map((path) => [tag, ...path])]);
     this.andAbove(out, is.b, n);
+  }
+  /** The same of a thing that has just come out of JSON: nothing of the callers' stands in that unless it has been stored there since. (They may store there
+   *  what is of the type by which they get the thing, but they get it later.) */
+  private asMade(tag: Path[number], { b, k }: { b: number; k: string }, n: ts.Node): Path[number] {
+    const { base, names } = this.pathOf.get(b) ?? { base: b, names: [] }, since = further(this.justRead(base), ...names, k), all = tag.test[0] === "tag" ? tag.test[2] : undefined;
+    if (!since || all === undefined) return tag;
+    const made = this.temp(n);
+    this.emit(["assume", made, all, ["made", "typed"], false], n);
+    // (what is asked where a function is called is asked there, wherever the function stands)
+    this.again.push({ fn: this.fn, at: this.asking?.on ?? n, itself: true, base, names: since.names, mixed: true, refined: { place: base, copy: made, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, from: since.by.end, tests: [since.by] }, to: made, raw: (to) => ["copy", to, all] });
+    this.stoodBy.set(made, this.stoodBy.get(all)!);
+    return { ...tag, test: ["tag", k, made] };
   }
   /** What stood at `q`, which is the `.k` of something, when it was asked what the paths say. (By now another may stand there: `x.a.kind === (x.a = b, 1)`.) */
   private stoodAs(q: number, k: string, paths: readonly Path[], n: ts.Node): Path[number] {
@@ -6517,7 +6529,7 @@ class Lowering {
       if (a !== undefined && ts.isIdentifier(p.name) && !p.initializer && !p.dotDotDotToken && !this.assigned.get(p)?.length) given.set(p, a);
     }
     const was = this.asking;
-    this.asking = { at: was?.at ?? c.getStart(this.file), given, by: [...by, f], left: was?.left ?? { steps: 500 } };
+    this.asking = { at: was?.at ?? c.getStart(this.file), on: was?.on ?? c, given, by: [...by, f], left: was?.left ?? { steps: 500 } };
     try { return ts.isBlock(f.body) ? this.answers(f.body.statements, truth) : this.givenAs(f.body, truth); } finally { this.asking = was; }
   }
   /** What is known where a function gives the value of the expression, or nothing. */
@@ -6533,8 +6545,8 @@ class Lowering {
     if (!e) return x;
     const f = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : this.functionOfName(e);
     if (f?.parameters[0]) this.declaredAt.set(x, f.parameters[0]);
-    const says = this.libraryPath(e) === "Boolean" ? new Map([[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);
     this.elementsOf.set(x, (by as ts.PropertyAccessExpression).expression);
+    const says = this.libraryPath(e) === "Boolean" ? new Map([[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);
     // (one that never says yes lets nothing through)
     if (says) this.lets(d, x, says.get(x) ?? [[]], c); else this.emit(["assume", d, this.undef(c), ["typeof", "undefined"], false], c);
     return d;

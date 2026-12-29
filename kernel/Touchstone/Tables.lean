@@ -63,7 +63,8 @@ def isLiteral : VSort → Bool
 /-- An object or an array that the program makes, an instance, a class or a function: none of the one kind is one of the other. -/
 def isMade (s : VSort) : Bool := s.isLiteral || match s with | .inst _ | .cls _ | .fn _ => true | _ => false
 
-/-- Of two things of these sorts, is it known by what made them whether they are one? (Two instances are not told apart.) -/
+/-- Of two things of these sorts, is it known by what made them whether they are one? (Two instances are not told apart.
+Nor is what the program makes from what callers hand over: they may have got it from the program, and give it back within a thing of theirs.) -/
 def toldApart (s t : VSort) : Bool := s.isLiteral && t.isMade || s.isMade && t.isLiteral
 
 def isTyped : VSort → Bool

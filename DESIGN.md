@@ -2466,6 +2466,12 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     the tag there itself (`v.k = "x"; return v.k === "x"`), so what the call does comes before the test too (`itself`). For a day it did not: behind such a
     guard the thing was wrongly taken for none, and what followed was said to be proved, or never to run. `ofTagged` in `tests/narrowed.ts` holds all
     this to random functions.
+  - **What callers store into JSON (2026-12-30, `asMade`).** `typeof v?.c?.n === "string" ? v : undefined` was open under `{ c: { n: string } }`, though `typeof v?.n` was not under
+    `{ n: string }`. Who gets v may store something of its type into `v.c`. The rules know no order, so that may have stood there when it was asked for, and nobody can say of it that it is
+    none of the other objects that came out of JSON. But what has just come out of JSON holds nothing of the callers'. So they are left out of what is taken to have stood there, as
+    long as nothing is stored under the names between `JSON.parse` and the test (`again`). `wrongGiven` in `tests/narrowed.ts` lets callers store into JSON before that and behind it.
+    It would be shorter if no object of the program's were ever the same as what callers hand over (`toldApart` in the kernel), and it would be wrong: in `is({ c: get(), v: "a" })` they
+    hand back within a thing of their own what `get` gave them.
   - What an object keeps under names that nobody looks for is one object still that says nothing: so what callers read out of an answer and hand back as `unknown` is not told apart.
   - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the
     names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`). Of an array of the callers' its type tells of no

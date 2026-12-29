@@ -4009,6 +4009,14 @@ MUTANTS = [
     ('a `this` that may be anything is nothing to callers', L, 'const said = thisOf(sig) !== undefined, selfArg', 'const said = thisTy !== 0, selfArg'),
     ('callers call a method on nothing but what has it', L, 'const free = sigs.filter(thisOf), code = d();', 'const free = sigs.filter((sig) => !sig && thisOf(sig)), code = d();'),
     ('callers call each method on anything', L, 'const free = sigs.filter(thisOf), code = d();', 'const free = sigs, code = d();'),
+    ('what callers store into JSON may have stood there from the beginning', L, '[[theirs.length ? this.asMade(tag, is, n) : tag, ...mine!]', '[[theirs.length > 9 ? this.asMade(tag, is, n) : tag, ...mine!]'),
+    ('callers store nothing into JSON before its parts are asked for', L, 'this.again.push({ fn: this.fn, at: this.asking?.on ?? n, itself: true, base, names: since.names, ', 'if (!this) this.again.push({ fn: this.fn, at: this.asking?.on ?? n, itself: true, base, names: since.names, '),
+    ('a part of JSON is asked for where the function stands that asks', L, 'this.again.push({ fn: this.fn, at: this.asking?.on ?? n, itself: true, base, names: since.names, ', 'this.again.push({ fn: this.fn, at: n, itself: true, base, names: since.names, '),
+    ('what asks for a part of JSON puts nothing there itself', L, 'this.again.push({ fn: this.fn, at: this.asking?.on ?? n, itself: true, base, names: since.names, ', 'this.again.push({ fn: this.fn, at: this.asking?.on ?? n, base, names: since.names, '),
+    ('a part of JSON stays while its name is stored into', L, 'since = further(this.justRead(base), ...names, k), all', 'since = further(this.justRead(base), ...names), all'),
+    ('a part of JSON stays while what it is a part of is stored', L, 'since = further(this.justRead(base), ...names, k), all', 'since = further(this.justRead(base), k), all'),
+    ('of what is filtered out of JSON it is known too late what it is', L, '[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : this.answersOf(f, [x], true, c), d = this.temp(c);\n', '[x, [[{ test: ["truthy"] as Test, truth: true }]]]]) : (this.elementsOf.delete(x), this.answersOf(f, [x], true, c)), d = this.temp(c);\n    this.elementsOf.set(x, (by as ts.PropertyAccessExpression).expression);\n'),
+    ("an object of the program's is none that callers hand over", T, '(isLiteral(a) && isMade(b) || isMade(a) && isLiteral(b))', '(isLiteral(a) && (isMade(b) || b[0] === "typed") || (isMade(a) || a[0] === "typed") && isLiteral(b))'),
 ]
 
 
