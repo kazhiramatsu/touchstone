@@ -3616,6 +3616,7 @@
  "what there is from the beginning is counted without a word": "rules/counted_from_the_beginning.ts",
  "what turns an object into a text runs nothing": "rules/changed_in_between.ts",
  "what waits for bytes is called at once": "rules/what_waits_does_not_run_yet.ts",
+ "what waits gives back what it does at its end before all that it does": "rules/known_to_the_end_of_what_waits.ts",
  "what was asked of a `DataView` is asked of a view": "rules/what_memory_of_callers_may_be.ts",
  "what was found out of two numbers is told the other way round": "rules/flags.ts",
  "what was found to be a map is not what was handed over": "rules/what_callers_hand_over_is_a_map.ts",

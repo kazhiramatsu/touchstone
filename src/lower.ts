@@ -12519,7 +12519,8 @@ class Lowering {
     }
     const body = n.body;
     if (!body) this.emit(["norule", "a function without a body"], n);
-    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body); } else if (!later && !returns(body)) this.resultless.add(ret); }
+    // (what it does at its end it does where the last brace stands: what waits may give something back there once more)
+    else if (ts.isBlock(body)) { this.take(body); this.block(body.statements); const later = this.generator !== undefined || this.waiting !== undefined; if (!this.leaves(body)) { const last = later ? this.temp(body) : ret; this.emitFallthrough(body, last); if (later) this.returned(last, body.getLastToken(this.file)!); } else if (!later && !returns(body)) this.resultless.add(ret); }
     else this.returned(this.expr(body), body);
     this.generator = generator;
     this.waiting = waiting;

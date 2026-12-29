@@ -3805,6 +3805,7 @@ MUTANTS = [
     ('what makes a case is told apart in it once more', J, 's.size && !said.includes(k) ? [[k, s]]', 's.size ? [[k, s]]'),
     ('the types that these are say nothing of it', L, 'return own.has(id) || [...here]', 'return [...here]'),
     ('the marks of what a thing has not are names of it', I, ' || k.startsWith("\\ue002")', ''),
+    ('what waits gives back what it does at its end before all that it does', L, 'this.returned(last, body.getLastToken(this.file)!)', 'this.returned(last, body)'),
 ]
 
 
