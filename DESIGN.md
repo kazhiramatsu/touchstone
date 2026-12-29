@@ -2459,7 +2459,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     object, so it is as it was made if nothing is stored under the names between there and the test, which is what is asked of any test and the read behind it
     (`again`). It goes with a variable that is not assigned to, a pattern without defaults, elements, `for`-`of`, `filter`, `?? {}`, and with the parameter of a
     function that is only ever called by its name, with nothing but a fresh `JSON.parse(…)` there (`declaredFrom`, `givenFresh`). A response counts as long as it
-    comes from `fetch` in the same function, is only read or called, and no name `json` is ever stored under. `ofTagged` in `tests/narrowed.ts` holds all
+    comes from `fetch` in the same function, is only read or called, and no name `json` is ever stored under. A function that is called to ask may have put
+    the tag there itself (`v.k = "x"; return v.k === "x"`), so what the call does comes before the test too (`itself`). For a day it did not: behind such a
+    guard the thing was wrongly taken for none, and what followed was said to be proved, or never to run. `ofTagged` in `tests/narrowed.ts` holds all
     this to random functions.
   - What an object keeps under names that nobody looks for is one object still that says nothing: so what callers read out of an answer and hand back as `unknown` is not told apart.
   - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the

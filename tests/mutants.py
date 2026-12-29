@@ -3869,7 +3869,7 @@ MUTANTS = [
     ('whatever has a method `json` is a response', L, 'return got(r) || (d !== undefined &&', 'return true || got(r) || (d !== undefined &&'),
     ('a response that is given another `json` says what is fresh', L, '(READ_OF_A_RESPONSE.has(x.parent.name.text) || (ts.isCall', '(x || (ts.isCall'),
     ('a response that is handed on says what is fresh', L, '.every((x) => x.parent === d || (ts.isPropertyAccessExpression(x.parent) &&', '.every((x) => x.parent === d || !ts.isPropertyAccessExpression(x.parent) || (ts.isPropertyAccessExpression(x.parent) &&'),
-    ('nothing is asked between JSON and a tag', L, '        if (since) this.again.push({ fn: this.fn, at: n, base: made![0], ', '        if (since && !since) this.again.push({ fn: this.fn, at: n, base: made![0], '),
+    ('nothing is asked between JSON and a tag', L, '        if (since) this.again.push({ fn: this.fn, at: n, itself: true, ', '        if (since && !since) this.again.push({ fn: this.fn, at: n, itself: true, '),
     ('nobody asks for what was read on the way out of JSON', L, 'names: [...since.names, made![1]], mixed: true, refined', 'names: [made![1]], mixed: true, refined'),
     ('nobody asks for the tag between JSON and it', L, 'names: [...since.names, made![1]], mixed: true, refined', 'names: [...since.names], mixed: true, refined'),
     ('a list whose elements are let through is not changed before', L, 'return of ? further(this.outOfJson(of), "0") : d &&', 'return of ? this.outOfJson(of) : d &&'),
@@ -4003,6 +4003,9 @@ MUTANTS = [
     ('--may-throw does nothing', M, 'mayThrow: flags.has("--tested-casts") || flags.has("--may-throw")', 'mayThrow: flags.has("--tested-casts")'),
     ('--first and --may-throw together', M, '(flags.has("--tested-casts") || flags.has("--may-throw")) ||', 'flags.has("--tested-casts") ||'),
     ('the report does not say where it may throw', 'src/report.ts', 'if (throwing.length) out.push(', 'if (false) out.push('),
+    ('what asks for a tag has never put it there itself', L, 'if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;', 'if (!this.between(e.node, refined, at)) continue;'),
+    ('what filter makes is put into the list that it asks', L, 'if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;', 'if (!(itself && e.node === at) && !this.between(e.node, refined, at)) continue;'),
+    ('what a function calls that asks for a tag puts nothing there', L, '!(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))', '!(e.names.every((k) => k === INDEX))'),
 ]
 
 

@@ -304,8 +304,9 @@ interface AccessorPurity {
 }
 /** A property is read at `at`, in function `fn`, as `refined` has it. If something has changed it since, `raw` has to be read
  *  instead, which gives it at `to`. `kept`: the variable that is read, or whose property it is, where another function may assign it. `mixed`: the names
- *  are no path, but all on which it depends, some of them read of other things. */
-interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; mixed?: true; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
+ *  are no path, but all on which it depends, some of them read of other things. `itself`: what `at` does comes before that too, as a
+ *  function may change what it then asks for. */
+interface Again { fn: number; at: ts.Node; base: number; names: readonly string[]; mixed?: true; itself?: true; kept?: string; refined: Refined; to: number; of?: number; raw: (to: number) => Instr; getterDeps?: { name: string; classes: readonly number[]; names: readonly string[]; needsProtoSafe: boolean } }
 /** A receiver whose `.length` can anchor bounds-checked indexing: a local/unmutated variable (or `this`) or a 1-level property. */
 interface ArrRef { base: number; prop?: string; key: string }
 type BoundKind =
@@ -6548,7 +6549,7 @@ class Lowering {
           }) as [number, number];
           this.emit(["assume", d, there, ["there", here], true], n);
         }
-        if (since) this.again.push({ fn: this.fn, at: n, base: made![0], names: [...since.names, made![1]], mixed: true, refined: { place: made![0], copy: d, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, from: since.by.end, tests: [since.by] }, to: d, raw: (to) => ["copy", to, before] });
+        if (since) this.again.push({ fn: this.fn, at: n, itself: true, base: made![0], names: [...since.names, made![1]], mixed: true, refined: { place: made![0], copy: d, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, from: since.by.end, tests: [since.by] }, to: d, raw: (to) => ["copy", to, before] });
         s = d;
       }
       this.emit(["copy", copy, s], n);
@@ -8868,7 +8869,7 @@ class Lowering {
     const isSpelled = (k: string): boolean => !/^\ue001\d/.test(k) && !isEntry(k);
     // (what a map has for a key is there until something is taken out, and what has been asked of it is so until anything is put in)
     const matchName = (k: string, names: readonly string[]): boolean => names.includes(told(k)) || (k === INDEX && names.some(isIndexed)) || (k === LESS || k === VALUES ? names.some((n) => isEntry(n) && (k === LESS || n.startsWith(HELD))) : isSpelled(k) && names.some(isBy));
-    for (const { fn, at, base, names, mixed, kept, refined, to, of, raw, getterDeps } of this.again) {
+    for (const { fn, at, base, names, mixed, itself, kept, refined, to, of, raw, getterDeps } of this.again) {
       const guards = new Set<number>();
       let changed = false;
       const links = !mixed && this.linksStay();
@@ -8913,7 +8914,8 @@ class Lowering {
         if (refined.slices) {
           if (!refined.slices.some((sl) => this.between(e.node, { from: sl.from, tests: sl.tests, region: refined.region, flow: true, ...(sl.skip ? { skip: sl.skip } : {}) }, at))) continue;
         } else {
-          if (!this.between(e.node, refined, at)) continue;
+          // (`filter` puts what is let through into a list of its own)
+          if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;
         }
         const all = this.summary(e);
         // (what is said of the property of any name is not changed by a store into something else. An element is stored in one of `elems`)
