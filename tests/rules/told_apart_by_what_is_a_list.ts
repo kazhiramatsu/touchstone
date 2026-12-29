@@ -8,6 +8,9 @@ const isList = (x: unknown): x is unknown[] => Array.isArray(x);
 export function whole(x: unknown): readonly unknown[] | undefined { if (isList(x)) return x; return undefined; }
 function hasList(x: any): x is { roles: unknown[] } { return typeof x === "object" && x !== null && isList(x.roles); }
 export function guarded(x: unknown): number { return hasList(x) ? x.roles.length : 0; }
+// (a list that has a name of its own, of which its type tells nothing)
+const isNamed = (x: any): x is { name: string } => typeof x === "object" && x !== null && typeof x.name === "string";
+export function name(xs: string[][]): string { const x: unknown = xs[0]; return isNamed(x) ? x.name : ""; }
 // (a list of texts that callers have put into a row may come back as a row)
 export function rows(all: unknown[]): Row[] {
   const out: Row[] = [];

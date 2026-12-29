@@ -3778,7 +3778,6 @@
  "where neither is so the first is": "rules/lengths_asked_for_otherwise.ts",
  "where neither is so the second is": "rules/lengths_asked_for_otherwise.ts",
  "where no `JSX` says what an element is the function does": "joined/elements_nobody_declares/entry.tsx",
- "where only lists are told apart nothing touches them": "rules/every_and_then_changed_as_declared.ts",
  "where prototypes change, whatever passes for an instance of the library's is one": "rules/accessor_where_prototypes_change.ts",
  "where something came from is asked again and again": "rules/a_tag_of_what_reads_itself_out_of_json.ts",
  "where something goes wrong first a test stands in the functions of an `accessor`": "rules/first_a_text_for_an_accessor.ts",

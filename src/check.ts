@@ -284,7 +284,7 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   const touch = (i: Instr): boolean => (seen(i) && holds(proof, i[0] === "delete" ? i[1] : putsOn(i), whatever)) || (i[0] === "putElem" && !byCallers.has(i) && holds(proof, i[1], (v) => v[0] === "typed" && changed(v[1])));
   // (and what it runs of its own may put something on it)
   const runs = (i: Instr): boolean => (i[0] === "call" || (i[0] === "callm" && !objectMembers.has(i[3]))) && !byCallers.has(i) && holds(proof, i[2], (v) => v[0] === "typed" && searched.types.has(v[1]));
-  const touches = touched || (searched.types.size + searched.lists.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
+  const touches = touched || (searched.types.size > 0 && p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => touch(i) || runs(i))));
   // (an object out of JSON is made with the names of what does not stand under another. What comes there later may be that)
   const lacked = wanting.size ? p.shapes.map((ks) => ks.flatMap((k) => { const at = wanting.get(k); return at ? [at] : []; })) : [];
   const spells = (v: AVal, k: string): boolean => (v[0] === "const" ? v[2] === k : v[0] !== "prim" || v[1] === "str" || (v[1] === "num" && namesElement(k)));
