@@ -1,6 +1,6 @@
-// The tests.    node tests/run.ts [--write] [--first] [--begin NAME] [--kept]
+// The tests.    node tests/run.ts [--write] [--first] [--names=JSON] [--kept]
 //
-// (--first: stop at the first failure. --begin: with the piece of this name. --kept: what the programs do under Node is taken from files that checker.setup.ts has
+// (--first: stop at the first failure. --names: only the pieces of these names. --kept: what the programs do under Node is taken from files that checker.setup.ts has
 // written, for whoever runs this again and again with another checker.)
 //
 // tests/open     programs whose types say something else than what stands there (garnet's open cases, and what was found
@@ -32,7 +32,7 @@ import { record } from "../src/observe.ts";
 import { ASYNC_GENERATOR, EACH, FLAGS, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, STACKS, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { confirms } from "./confirm.ts";
-import { expected, found, held, judge, shown, told } from "./held.ts";
+import { expected, found, held, judge, namesIn, shown, told } from "./held.ts";
 import { checkKept as checkSource, forget } from "./kept.ts";
 import { parts } from "./parts.ts";
 import { WORKER, shared } from "./share.ts";
@@ -44,9 +44,9 @@ const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
 interface Made { wrong: string[]; met?: string[]; line?: string }
 let wrong: string[] = [];
 const fail = (name: string, what: string): void => { wrong.push(`${name}: ${what}`); };
-const flags = process.argv.slice(2), write = flags.includes("--write"), first = flags.includes("--first"), begin = flags[flags.indexOf("--begin") + 1], want = expected();
+const flags = process.argv.slice(2), write = flags.includes("--write"), first = flags.includes("--first"), names = namesIn(flags), want = expected();
 const pieces: [name: string, does: () => Omit<Made, "wrong"> | void][] = [];
-const piece = (name: string, does: () => Omit<Made, "wrong"> | void): void => { if (name === begin) pieces.unshift([name, does]); else pieces.push([name, does]); };
+const piece = (name: string, does: () => Omit<Made, "wrong"> | void): void => { if (!names || names.has(name)) pieces.push([name, does]); };
 
 for (const h of held("open", "closed", "rules", "joined", "refused")) piece(h.name, () => {
   const { result: r, wrong: ws } = judge(h, h.kind === "refused" ? undefined : flags.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
@@ -318,7 +318,7 @@ const made = await shared(pieces.length, (k): Made => {
 });
 for (const m of made) { for (const w of m.met ?? []) met.add(w); if (m.line) lines.push(m.line); }
 wrong = [];
-refusals(met);
+if (!names) refusals(met);
 say(wrong);
 if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 forget();

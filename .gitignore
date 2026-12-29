@@ -3,3 +3,4 @@ kernel/.lake/
 *.log
 /out/
 .mutator/
+__pycache__/

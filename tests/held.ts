@@ -28,6 +28,8 @@ export const held = (...kinds: Kind[]): Held[] => kinds.flatMap((kind): Held[] =
   : kind === "joined" ? readdirSync(here(kind)).sort().map((d) => [d, existsSync(here(`${kind}/${d}/entry.tsx`)) ? "entry.tsx" : "entry.ts"]).map(([d, entry]) => ({ kind, name: `${kind}/${d}/${entry}`, text: read(`${kind}/${d}/${entry}`), modules: readdirSync(here(`${kind}/${d}`)).sort().map((f) => read(`${kind}/${d}/${f}`)) }))
   : readdirSync(here(kind)).filter((f) => f.endsWith(".ts")).sort().map((f) => ({ kind, name: `${kind}/${f}`, text: readFileSync(here(`${kind}/${f}`), "utf8") }))));
 
+/** What is asked for by its name, of all that there is: `--names=["rules/a.ts", ...]`. */
+export const namesIn = (args: readonly string[]): ReadonlySet<string> | undefined => { const a = args.find((a) => a.startsWith("--names=")); return a === undefined ? undefined : new Set(JSON.parse(a.slice(8)) as string[]); };
 const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load(h.modules ? here(h.name) : h.name.endsWith(".ts") ? h.name : `${h.kind}.ts`, h.text);
 
 /** What a run under Node showed: what stood where, and which types were wrong; and of several modules the text that ran.

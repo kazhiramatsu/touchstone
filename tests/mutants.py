@@ -3813,7 +3813,12 @@ def seen_by(work, name):
     """What sees the fault, and the command by which random ones have seen it. (What no written program sees the random ones are
     not asked for: that takes half an hour, and the fault needs a program in any case.)"""
     if not random_only:
-        run = answer(work, "tests/run.ts", "--first", "--kept", *(["--begin", hints[name]] if name in hints else []))
+        # (all of them take long, and most faults are seen where they have been seen before)
+        run = answer(work, "tests/run.ts", "--first", "--kept", only([hints[name]])) if name in hints else None
+        if not run or not run.returncode:
+            if not all_kept():
+                return None, None
+            run = answer(work, "tests/run.ts", "--first", "--kept")
         if run.returncode:
             first = re.search(r"^first: (.*)$", run.stdout, re.M)
             if first:
@@ -3827,6 +3832,34 @@ def seen_by(work, name):
         if fails(work, *(command := ("tests/fuzz.ts", "100", str(first)))):
             return f"random programs {first}-{first + 99}", command
     return None, None
+
+
+def only(names):
+    return "--names=" + json.dumps(names)
+
+
+def fails_anyway(*which):
+    """What the tests say without a fault: one that fails anyway would see every fault. (What the programs do under Node, and what the kernel answers, is
+    written down meanwhile: it is the same for every fault.)"""
+    several = {**env, "TOUCHSTONE_JOBS": str(jobs)}
+    subprocess.run(["node", "tests/keep.ts", *which], cwd=clean, env=several, check=True)
+    if random_only:
+        return ""
+    sound = subprocess.run(["node", "tests/run.ts", "--first", "--kept", *which], cwd=clean, env={**several, "TOUCHSTONE_ANSWERS": "keep"}, capture_output=True, text=True)
+    return f"the tests fail without a fault too:\n{(sound.stdout + sound.stderr)[-3000:]}" if sound.returncode else ""
+
+
+asking, fine = threading.Lock(), []
+
+
+def all_kept():
+    """Do all the tests pass without a fault? They run once, and only where some fault is not seen by the test that has seen it before."""
+    with asking:
+        if not fine:
+            says = fails_anyway()
+            print(says or "all the tests are asked now", flush=True)
+            fine.append(not says)
+        return fine[0]
 
 
 def work_off(work):
@@ -3854,17 +3887,12 @@ def work_off(work):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    copies = [pathlib.Path(tmp) / f"touchstone{n}" for n in range(jobs)]
-    for work in copies:
+    clean, *copies = [pathlib.Path(tmp) / f"touchstone{n}" for n in range(jobs + 1)]
+    for work in (clean, *copies):
         shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
         (work / "node_modules").symlink_to(HERE / "node_modules")
-    # (what the programs do under Node is written down once: it is not the checker's affair)
-    subprocess.run(["node", "tests/keep.ts"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs)}, check=True)
-    # (a test that fails anyway would see every fault)
-    if not random_only:
-        sound = subprocess.run(["node", "tests/run.ts", "--first", "--kept"], cwd=copies[0], env={**env, "TOUCHSTONE_JOBS": str(jobs), "TOUCHSTONE_ANSWERS": "keep"}, capture_output=True, text=True)
-        if sound.returncode:
-            sys.exit(f"the tests fail without a fault too:\n{(sound.stdout + sound.stderr)[-3000:]}")
+    if says := fails_anyway(*([] if random_only else [only(sorted({hints[m[0]] for m in todo.queue if m[0] in hints}))])):
+        sys.exit(says)
     threads = [threading.Thread(target=work_off, args=(work,)) for work in copies]
     for t in threads:
         t.start()

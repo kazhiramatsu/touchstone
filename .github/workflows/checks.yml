@@ -73,7 +73,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: the tests, run: "npx tsc -p . && node tests/run.ts && node tests/library.ts && node tests/library.ts --functions && node tests/forms.ts && node tests/tables.ts" }
+          - { name: the tests, run: "npx tsc -p . && node tests/run.ts" }
+          - { name: each function of the library, run: "node tests/library.ts && node tests/library.ts --functions && node tests/forms.ts && node tests/tables.ts" }
           # (a test that fails there without a fault stops every part of mutation.yml)
           - { name: "the tests under Vitest", run: "node tests/keep.ts && npx vitest run" }
           - { name: "random programs", run: "node tests/fuzz.ts 400 $SEED && node tests/theirs.ts $SEED 200 && node tests/callers.ts --seed=$SEED --rounds=1000 && node tests/proxied.ts 400 $SEED" }
