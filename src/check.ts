@@ -189,6 +189,13 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
 }
 const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = lower(program, source, meant); return meant?.first ? stopping(l) : l; };
 
+/** Where the program itself puts something on a thing from outside under a name that a method of the library's things has (`Meant.equips`). */
+export function equipping(p: Program, proof: Proof): { f: number; n: number }[] {
+  const isMethod = (k: string): boolean => k === ABOVE || outsideCalls.has(k);
+  const asMethod = (i: Instr): boolean => i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? isMethod(i[2]) :
+    (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") && holds(proof, i[2], (v) => v[0] === "const" ? v[1] === "str" && isMethod(v[2]) : v[0] !== "prim" || v[1] === "str");
+  return p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.flatMap((i, n) => (asMethod(i) && holds(proof, putsOn(i), isOutside) ? [{ f, n }] : [])) : []));
+}
 export const checkSource = (program: ts.Program, source: ts.SourceFile, limit = Infinity, meant?: Meant, kernel = ask): Result => untilTrue((more) => answer(source, written(program, source, { ...meant, ...more }), limit, kernel));
 /** The answer for the program as it is written when nothing is taken for granted that is not so. */
 function untilTrue(answer: (meant: Meant) => Result): Result {
@@ -227,14 +234,10 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
   const theirs = (v: AVal): boolean => (v[0] === "typed" ? out : isOutside(v)) || (v[0] === "fn" && p.fns[v[1]]!.makes === "library");
   // (what is put on an array or an instance of theirs is on no function of the library's)
-  // (may that put something under a name that a method of the library's things has?)
-  const isMethod = (k: string): boolean => k === ABOVE || outsideCalls.has(k);
-  const asMethod = (i: Instr): boolean => i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setter" ? isMethod(i[2]) :
-    (i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") && holds(proof, i[2], (v) => v[0] === "const" ? v[1] === "str" && isMethod(v[2]) : v[0] !== "prim" || v[1] === "str");
   const put = (i: Instr): boolean => holds(proof, putsOn(i), (v) => v[0] === "outside" || (v[0] === "typed" && mayBeFunction(p, v[1]))) || (callsOutside(proof, i) && (beginsWithSpread(i) || holds(proof, calledFor(i), theirs)));
   const through = behind(p, proxies, proof);
   const now = { meets: out, puts: puts || p.fns.some(({ code }, f) => proof.runs(f) && code.some(put)),
-    equips: equips || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => asMethod(i) && holds(proof, putsOn(i), isOutside))),
+    equips: equips || equipping(p, proof).length > 0,
     owns: owns || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i) => given(p, proof, i, through)?.is === "member")) };
   // (what has been found stays in its place, for a class is known by that)
   const found = new Map(bases), begins = new Map([...classOf].map(([n, c]) => [c, n.pos])), numbers = new Map([...classOf.values()].map((c) => [c, [c]]));

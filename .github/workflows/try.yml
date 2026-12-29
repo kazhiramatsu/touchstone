@@ -36,6 +36,8 @@ jobs:
           # (122 found that a copy was taken to have the methods of what it was made of)
           - { name: random snippets in every place, run: "for n in 122 $SEED; do echo $n; done | xargs -P2 -L1 sh -c 'node tests/snippets/run.mjs mixed 10 $0 120 all'" }
           - { name: a large program, large: true, run: "NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
+          # (what is known of the library's classes is to cost a program that uses them nothing elsewhere)
+          - { name: a large program that uses the net, large: true, run: "echo 'void fetch(\"data:,x\").then((r) => { console.log(r.status); });' >> tsc-ts/packages/tsc-ts/src/main.single.ts && NODE_OPTIONS=--max-old-space-size=9000 node tests/large.ts tsc-ts" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

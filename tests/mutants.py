@@ -1899,7 +1899,7 @@ MUTANTS = [
     ('protoSafe ignores get prototype instruction', L, '    return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers &&\n      !this.fns.some(({ code }) => code.some((i) => i[0] === "get" && i[3] === "prototype" && !this.internalProtoGets.has(i[1])));', '    return this.linksStayCache ??= !this.relinks && !this.proxies && !this.userProto && !this.computedProtoMembers;'),
     ('protoSafe ignores Object.getPrototypeOf and __proto__', L, '!this.proxies && !this.userProto && !this.computedProtoMembers &&', '!this.proxies && !this.computedProtoMembers &&'),
     ('protoSafe ignores computed instance methods on classes', L, '!this.proxies && !this.userProto && !this.computedProtoMembers &&', '!this.proxies && !this.userProto &&'),
-    ('callm dispatch skips protoIndexedGuard when prototype is unmade', L, '          const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];\n          const args = i[4]', '          const protoGuard: Guard[] = [];\n          const args = i[4]'),
+    ('callm dispatch skips protoIndexedGuard when prototype is unmade', L, 'const protoGuard: Guard[] = ofProgram && this.unmade.has("prototype") ? [this.protoGuardFn] : [];', 'const protoGuard: Guard[] = [];'),
     ('callm dispatch skips own shadowing property guard', L, 'guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],', 'guards: [guard(i[2], ...object, ...handled), ...badGuards, ...protoGuard],'),
     ('callm dispatch skips unsafe overriding subclass guard', L, 'const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];', 'const badGuards = [...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];'),
     ('callm dispatch omits receiver class guard', L, 'guards: [guard(i[2], ...object, ...handled), own(i[2], i[3]), ...badGuards, ...protoGuard],', 'guards: [own(i[2], i[3]), ...badGuards, ...protoGuard],'),
@@ -2275,7 +2275,7 @@ MUTANTS = [
     ('nothing from outside is an instance of a class of the library\'s without a rule', L, 'init: null, ctor: null, once: true, outside: true, born: [], library: true }) - 1;\n      this.writing(0, () => this.emit(["cls", q!, id, null], this.file));', 'init: null, ctor: null, once: true, born: [], library: true }) - 1;\n      this.writing(0, () => this.emit(["cls", q!, id, null], this.file));'),
     ('nothing of the program\'s inherits from `String`', L, ' && !(UNREAD.has(lib) && this.belowUnread.size)', ''),
     ('a method of a pattern\'s runs nothing of the program\'s', L, 'calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs', 'calls: prog.good.map((m) => ({ fn: m.fn, args, hasMore, ...(runs'),
-    ('who calls `exec` calls that of a pattern', L, 'const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);', 'const prog = its.length ? { good: [], badSubs: [] } : this.methodDispatchFor(i[3], node, kept.length > 0);'),
+    ('who calls `exec` calls that of a pattern', L, 'prog = ofProgram ?? (its.length ? { good: [], badSubs: [] } : undefined);', 'prog = its.length ? { good: [], badSubs: [] } : ofProgram;'),
     ('a symbol that is made there is none', L, '(i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other', '(i[0] === "prim" || i[0] === "const"))) other'),
     ('what is defined under a name that is worked out changes nothing', L, 'case "defineIndex": return state.freshLiteralDefines.has(i) ? undefined : is({ any: true });', 'case "defineIndex": return undefined;'),
     ('what a reviver makes of a value is stored in nothing of the program\'s', B, '      o.emit(["defineIndex", on, prim(o, "str"), said]);\n', ''),
@@ -3548,7 +3548,7 @@ MUTANTS = [
     ("a class of the program's may stand below a response", L, '"URL", "URLSearchParams", ...OF_THE_WEB]);', '"URL", "URLSearchParams"]);'),
     ('one asks for what the library has though things may have their own', L, 'const outside = this.strangers || this.equips ? undefined :', 'const outside = this.equips ? undefined :'),
     ('what the program puts on things from outside is no method there', L, 'const outside = this.strangers || this.equips ? undefined :', 'const outside = this.strangers ? undefined :'),
-    ('nobody finds that the program puts things on what comes from outside', C, 'equips: equips || p.fns.some(', 'equips: equips || [].some('),
+    ('nobody finds that the program puts things on what comes from outside', C, 'equips: equips || equipping(p, proof).length > 0,', 'equips: equips || false,'),
     ('who listens to the process is called for something else', B, '  theirOwn(o, self);\n  later(o, f, [], unknown(o), true, self);', '  later(o, f, [], unknown(o), true, self);'),
     ('what is called later is called for nobody the caller names', B, '["call", o.temp(), g, self, args, more]', '["call", o.temp(), g, foreign(o), args, more]'),
     ('what a function makes may be a promise with a constructor of its own', B, '  if (what !== PATTERN) o.emit(["assume", mine = o.temp(), p, ["made", "literal"], false]);\n', ''),
@@ -3607,6 +3607,10 @@ MUTANTS = [
     ('what the program puts under a number may be a method', C, ': v[0] !== "prim" || v[1] === "str");', ': true);'),
     ('what the program puts under another name may be a method', C, 'k === ABOVE || outsideCalls.has(k)', 'true'),
     ('a method under a name that is written out is in place of none', C, '? isMethod(i[2]) :', '? i[2] === ABOVE :'),
+    ('what the programs call like the library brings its classes in', L, 'const isOwn = (n: ts.Node): boolean => {', 'const isOwn = (n: ts.Node): boolean => { return false;'),
+    ('the names that are read by an index are kept in a place that nobody wrote', L, '    this.writing(0, () => this.emit(["assume", all, this.constant("bool", "true", this.file), ["typeof", "undefined"], true], this.file));\n', ''),
+    ("another `prototype` may stand in place of that of the library's classes", L, 'const protoGuard: Guard[] = ofProgram && this', 'const protoGuard: Guard[] = this'),
+    ("what a module's own name gives is not the global thing", L, '&& globalName(k) !== k ? globalName(k) : undefined; }', '&& globalName(k) !== k ? undefined : undefined; }'),
 ]
 
 

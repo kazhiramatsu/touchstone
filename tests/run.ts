@@ -112,7 +112,7 @@ piece("the tables", () => {
   const up = (o: object, n: number): object[] => Array.from({ length: n }, () => (o = Object.getPrototypeOf(o) as object)), helper = ([].keys() as unknown as { map(f: () => 0): object }).map(() => 0);
   const methods = (name: string | undefined): string[] => { const c = name === undefined ? undefined : libraryClasses.get(name); return c ? [...(c.getters ?? []).map(([k]) => k), ...c.methods.flatMap(([ks]) => ks), ...(c.texts ?? []), ...(c.tagged ? [TO_STRING_TAG] : []), ...methods(c.above)] : []; };
   for (const name of libraryClasses.keys()) {
-    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
+    const error = ERRORS.includes(name), things = name === EACH ? [new Map().keys(), new Set().keys(), [].keys(), ""[Symbol.iterator]()].map((o) => up(o, 2)) : name === HELPER ? [up(helper, 2)] : name === GENERATOR ? [up((function* () { })(), 3)] : name === ASYNC_GENERATOR ? [up((async function* () { })(), 3)] : name === "File" ? [[File.prototype, Blob.prototype]] : name === "AbortSignal" ? [[AbortSignal.prototype, EventTarget.prototype]] : [[(globalThis as unknown as Record<string, { prototype: object }>)[name]!.prototype]], here = methods(name);
     for (const protos of things) {
       const node = own(...protos, ...(error ? [Error.prototype] : [])), missing = node.filter((k) => ![...here, "constructor"].includes(k)), more = here.filter((k) => !node.includes(k));
       if (missing.length) fail("tables", `${name} does not have Node's ${missing.join(", ")}`);
@@ -159,9 +159,10 @@ piece("what Node asks", () => {
   // (a pattern asks itself for each of its flags when it is asked for `flags`)
   // (and of an instance of a class below one of the library's it asks for what that has itself as well. What puts something
   //  into a `Map` is asked for when it is made)
-  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }", URL: '"http://a/"' };
-  for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name)) {
-    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : STACKS.includes(name) ? PRINTED : [...SHOWN.find(([k]) => k === name)?.[1] ?? [], ...(name === "RegExp" ? FLAGS : [])];
+  const given: Record<string, string> = { Map: "[[1, 2]]", Set: "[1]", Date: "1", DataView: "new ArrayBuffer(1)", ArrayBuffer: "8", SharedArrayBuffer: "8", Promise: "() => { }", URL: '"http://a/"', Request: '"http://a/"', File: '[], "a"' };
+  // (nobody makes a signal. A request and a response are asked first whether they are one, by what they inherit from)
+  for (const [name, c] of libraryClasses) if (!c.hidden && !ERRORS.includes(name) && name !== "AbortSignal") {
+    const is = asks(print, `class C extends ${name} { constructor() { super(${given[name] ?? ""}); } }`, /^Re(quest|sponse)$/.test(name) ? `Object.create(${name}.prototype)` : `${name}.prototype`), own = name === "Map" ? ["set", "size", "Symbol.iterator"] : name === "Set" ? ["add", "size", "Symbol.iterator"] : STACKS.includes(name) ? PRINTED : [...SHOWN.find(([k]) => k === name)?.[1] ?? [], ...(name === "RegExp" ? FLAGS : [])];
     // (these two print themselves, and do not ask for what they are called)
     if (is.join() !== [...own, ...symbols].filter((k) => k !== tag || !/^URL/.test(name)).sort().join()) fail(`printing an instance of a class below ${name}`, `Node asks for ${is.join(", ")}`);
   }

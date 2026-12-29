@@ -335,7 +335,7 @@ export const OF_THE_WEB = ["Headers", "Request", "Response", "Blob", "File", "Fo
 /** What Node shows of an object of these classes besides what it has itself. */
 export const SHOWN: [string, string[]][] = [["DataView", ["byteLength", "byteOffset", "buffer"]], ["ArrayBuffer", ["byteLength"]], ["SharedArrayBuffer", ["byteLength"]], ["RegExp", ["source", "flags"]], ["TextEncoder", ["encoding"]], ["TextDecoder", ["encoding", "fatal", "ignoreBOM"]], ["URL", [...URL_PARTS, "origin", "searchParams"]],
   ["Request", ["method", "url", "headers", "destination", "referrer", "referrerPolicy", "mode", "credentials", "cache", "redirect", "integrity", "keepalive", "isReloadNavigation", "isHistoryNavigation", "signal"]],
-  ["Response", ["status", "statusText", "headers", "body", "bodyUsed", "ok", "redirected", "type", "url"]], ["Blob", ["size", "type"]], ["File", ["size", "type", "name", "lastModified"]],
+  ["Response", ["status", "statusText", "headers", "body", "bodyUsed", "ok", "redirected", "type", "url"]], ["Blob", ["size", "type"]], ["File", ["size", "type"]],
   ["AbortController", ["signal"]], ["AbortSignal", ["aborted"]]];
 /** Node shows what it prints with all that can be reached from there, and asks each `Map` and `Set` in it for its size and
  *  its elements: what that runs a class that extends them can have written itself. It also asks the class of each object for
@@ -2904,7 +2904,7 @@ export const libraryClasses = new Map<string, LibraryClass>([
     [["get"], textOrNull], [["has"], [1, (o, _self, args, d) => { coerce(o, args); o.emit(["prim", d, "bool"]); }]],
     [["getSetCookie"], [0, (o, _self, _args, d) => o.emit(["copy", d, listOf(o, prim(o, "str"))])]],
     [["forEach"], eachPair], ...pairsGone] }],
-  ["Request", { tagged: true, outside: true, ...withHeaders, born: [HEADS, SIGNAL], fields: [0, (o, self) => { has(o, self, HEADS, newOne(o, "Headers")); has(o, self, SIGNAL, newOne(o, "AbortSignal")); }], getters: [...tells("str", REQUEST_TEXTS), ...tells("bool", REQUEST_BOOLS), ...ofHeaders, ["signal", ofSignal]],
+  ["Request", { tagged: true, outside: true, ...withHeaders, born: [HEADS, SIGNAL], fields: [0, (o, self) => { has(o, self, HEADS, newOne(o, "Headers")); has(o, self, SIGNAL, newOne(o, "AbortSignal")); }], getters: [...tells("str", REQUEST_TEXTS), ...tells("bool", REQUEST_BOOLS), ...ofHeaders, ["signal", ofSignal], ["attribute", [0, (o, _self, _args, d) => o.emit(["undef", d])]]],
     methods: [...OF_A_BODY, [["clone"], anew("Request")]] }],
   ["Response", { tagged: true, outside: true, ...withHeaders, statics: ["error", "json", "redirect"], getters: [["status", gives("num")], ...tells("str", RESPONSE_TEXTS), ...tells("bool", RESPONSE_BOOLS), ...ofHeaders],
     methods: [...OF_A_BODY, [["clone"], anew("Response")]] }],

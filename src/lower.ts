@@ -2412,6 +2412,8 @@ class Lowering {
     const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [], makers: (ts.Expression | undefined)[] = [];
     // (does it write out a descriptor with an accessor, or ask for one?)
     let described = false, asked = false;
+    // (a name that the program has given something itself: `Kind.File` is no file of the library's)
+    const isOwn = (n: ts.Node): boolean => { const all = ts.isIdentifier(n) ? this.meaning(n)?.declarations : undefined; return all !== undefined && all.every((d) => d.getSourceFile() === this.file && !ts.isImportSpecifier(d) && !ts.isImportClause(d) && !ts.isNamespaceImport(d)); };
     const assign = (target: ts.Node): void => {
       if (ts.isIdentifier(target)) {
         const s = this.symbol(target);
@@ -2487,8 +2489,8 @@ class Lowering {
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(create|groupBy)$/.test(n.text)) this.bares = true;
       // (what a view stands on has a class that nobody has to name)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "buffer") this.libraryNames.add("ArrayBuffer");
-      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(URL(SearchParams)?|searchParams|pathToFileURL)$/.test(n.text)) for (const k of ["URL", "URLSearchParams"]) this.libraryNames.add(k);
-      if (ts.isIdentifier(n) && /^(fetch|Request|Response|Headers|Blob|File|FormData|Abort(Controller|Signal))$/.test(n.text)) for (const k of OF_THE_WEB) this.libraryNames.add(k);
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(URL(SearchParams)?|searchParams|pathToFileURL)$/.test(n.text) && !isOwn(n)) for (const k of ["URL", "URLSearchParams"]) this.libraryNames.add(k);
+      if (ts.isIdentifier(n) && /^(fetch|Request|Response|Headers|Blob|File|FormData|Abort(Controller|Signal))$/.test(n.text) && !isOwn(n)) for (const k of OF_THE_WEB) this.libraryNames.add(k);
       if (ts.isIdentifier(n)) {
         const s = this.meaning(n);
         // (one that a namespace exports is that one's property, which one gets at in other ways)
@@ -3573,6 +3575,8 @@ class Lowering {
     // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
     e = inParens(e);
     if (ts.isPropertyAccessExpression(e) && GLOBAL.test(e.name.text) && this.ofGlobalObject(e)) return e.name.text;
+    // (`import * as url from "node:url"`: what is a global thing too is the same there)
+    if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression)) { const from = this.libraryName(e.expression), k = `${from}.${e.name.text}`; return from?.startsWith("node:") && globalName(k) !== k ? globalName(k) : undefined; }
     if (!ts.isIdentifier(e)) return undefined;
     const s = this.meaning(e), d = s?.valueDeclaration ?? s?.declarations?.[0];
     if (s && this.spaceOf(e, s)) return undefined;
@@ -3670,7 +3674,7 @@ class Lowering {
       this.processBy.add(path === "process" ? "process" : "part");
       if (this.processBy.size > 1) this.emit(["norule", "process as a value beside process.argv/stdout/stderr"], e);
     }
-    if (nodeClasses.has(path)) return this.libraryClass(path);
+    if (nodeClasses.has(path) || isKnownClass(path)) return this.libraryClass(path);
     const k = libraryConstants.get(path) ?? nodeConstants.get(path) ?? this.libraryFunction(path = oneName(path));
     if (k === undefined) return undefined;
     if (typeof k !== "function") { const d = this.temp(e); this.emit(k === "outside" ? ["outside", d] : ["prim", d, k], e); return d; }
@@ -8725,11 +8729,12 @@ class Lowering {
         });
         // (whatever reads a body uses it: a method of the response, or one of what its body gives, which may have any name)
         const changed = [...(SEARCHES.has(i[3]) && id("URLSearchParams") !== undefined ? ["size", "search", "href"] : SIZED.has(i[3]) ? ["size"] : []), ...(id("Response") !== undefined ? ["bodyUsed"] : [])];
-        const prog = this.methodDispatchFor(i[3], node, kept.length > 0) ?? (its.length ? { good: [], badSubs: [] } : undefined);
+        const ofProgram = this.methodDispatchFor(i[3], node, kept.length > 0), prog = ofProgram ?? (its.length ? { good: [], badSubs: [] } : undefined);
         if (prog) {
           const runs = [...prog.good, ...its], handled = [...kept, ...runs.map((m) => inst(m.cls, false))];
           const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
-          const protoGuard: Guard[] = this.unmade.has("prototype") ? [this.protoGuardFn] : [];
+          // (nobody puts another `prototype` in place of that of one of the library's classes)
+          const protoGuard: Guard[] = ofProgram && this.unmade.has("prototype") ? [this.protoGuardFn] : [];
           const args = i[4], hasMore = i[5] !== undefined;
           return is({
             names: changed, writes: stored,
@@ -9074,6 +9079,8 @@ class Lowering {
   private protoIndexedGuard(): number {
     if (this.protoIdxPlace !== undefined) return this.protoIdxPlace;
     const all = this.place("", "value", this.file, undefined, 0);
+    // (nothing stands there where nothing is read so)
+    this.writing(0, () => this.emit(["assume", all, this.constant("bool", "true", this.file), ["typeof", "undefined"], true], this.file));
     for (let f = 0; f < this.fns.length; f++) {
       const code = this.fns[f]!.code, at = this.at[f]!;
       const len = code.length;

@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { calls } from "../src/calls.ts";
-import { check, position, type GoalResult } from "../src/check.ts";
+import { check, equipping, position, type GoalResult } from "../src/check.ts";
 import { premises } from "../src/premises.ts";
 import { asked, callsOf, causes, report } from "../src/report.ts";
 
@@ -21,6 +21,11 @@ const entry = join(root, "packages/tsc-ts/src/main.single.ts");
 const begin = performance.now(), r = check(entry, Infinity, { tested: true });
 console.log(`${Math.round((performance.now() - begin) / 1000)} s, ${Math.round(process.resourceUsage().maxRSS / 1024)} MB`);
 if (r.status === "cannot tell") { console.log(report(entry, r)); process.exit(1); }
+
+// (what the lowering has had to take into account makes every answer worse)
+const { meets, puts, equips, owns, strays, marked } = r.lowered;
+console.log(`taken into account: ${Object.entries({ meets, puts, equips, owns, strays, marked }).flatMap(([k, v]) => (v ? [k] : [])).join(", ")}`);
+for (const { f, n } of equipping(r.lowered.program, r.proof).slice(0, 12)) console.log(`  put on something from outside: ${position(r.lowered.at[f]![n]!)}`);
 
 const VERDICTS: GoalResult["verdict"][] = ["proved", "in part", "open", "tested", "unreached"];
 const counts = Object.fromEntries(VERDICTS.map((v) => [v, r.goals.filter((g) => g.verdict === v).length]));
