@@ -511,11 +511,11 @@ def settersAll (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
 /-- What has gone out to code from outside. -/
 def Cert.gone (p : Program) (c : Cert) : List AVal := c.stands 0 p.out
 
-/-- What may go to those that have the place: what stands there, and what they have in any case. -/
-def Cert.outsAt (c : Cert) (q : PlaceId) : List AVal := foreignVals ++ c.stands 0 q
+/-- What may go to those that have the place: what stands there, and what they have in any case, but where that is asked for too. -/
+def Cert.outsAt (p : Program) (c : Cert) (q : PlaceId) : List AVal := if asks p q then c.stands 0 q else foreignVals ++ c.stands 0 q
 
 /-- What may go to code from outside. -/
-def Cert.outs (p : Program) (c : Cert) : List AVal := c.outsAt p.out
+def Cert.outs (p : Program) (c : Cert) : List AVal := foreignVals ++ c.gone p
 
 /-- What code from outside may give: its own, that, or what the library keeps. -/
 def Cert.comes (p : Program) (c : Cert) : List AVal := foreignVals ++ (c.gone p ++ c.stands 0 p.kept)
@@ -769,12 +769,13 @@ def argsOut (p : Program) (c : Cert) (x : Ctx) (args : Args) : Bool :=
 `to`, and it gives `R`. -/
 def handedWith (p : Program) (c : Cert) (x : Ctx) (to : List PlaceId) (a : AVal) (args : Args) (R : List AVal)
     (d : Option PlaceId) : Bool :=
-  sub [a] (c.outsAt (takesAt p to 0)) &&
-  args.fixed.zipIdx.all (fun s => sub (c.seen p x s.1) (c.outsAt (takesAt p to (s.2 + 1)))) &&
+  sub [a] (c.outsAt p (takesAt p to 0)) &&
+  args.fixed.zipIdx.all (fun s => sub (c.seen p x s.1) (c.outsAt p (takesAt p to (s.2 + 1)))) &&
+  (List.range (to.length - 1)).all (fun i => i ≤ args.fixed.length || sub [.undef] (c.outsAt p (takesAt p to i))) &&
   (match args.more with
     | none => true
     | some m => (c.seen p x m).all fun u => (List.range (to.length + 1)).all fun i =>
-        everyValue c u (sub · (c.outsAt (takesAt p to (args.fixed.length + i + 1))))) &&
+        everyValue c u (sub · (c.outsAt p (takesAt p to (args.fixed.length + i + 1))))) &&
   gives p c x R d
 
 def handedOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (args : Args) (d : Option PlaceId) : Bool :=
@@ -794,7 +795,7 @@ def outsideAll (p : Program) (c : Cert) (x : Ctx) (S T : List AVal) (args : Args
   match T with
   | [] => true
   | a :: _ => outsideOk p c x S a args d &&
-      ((S.filter fun g => callsLibrary p g.sort).map fun g => takesAt p (callTo p g.sort) 0).eraseDups.all fun q => sub T (c.outsAt q)
+      ((S.filter fun g => callsLibrary p g.sort).map fun g => takesAt p (callTo p g.sort) 0).eraseDups.all fun q => sub T (c.outsAt p q)
 
 /-- All functions among these may be called so. -/
 def callsOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVal) (a : AVal) (args : Args)
@@ -848,7 +849,7 @@ def keepsOk (p : Program) (c : Cert) (x : Ctx) (a : AVal) (k : Key) (s : PlaceId
   | .length => coercible c (c.seen p x s) && (!a.sort.isArr || (c.seen p x s).all fun w =>
       if w == .const ⟨.num, "0"⟩ then c.isShrunk a || (c.deletedOf a).contains none else (c.deletedOf a).contains none)
   | .out => sub (c.seen p x s) (c.outs p)
-  | .typedStore => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.fieldOf a k)
+  | .typedStore => sub (c.seen p x s) (c.outsAt p p.given) && sub (c.seen p x s) (c.fieldOf a k)
   | .flat => sub (c.seen p x s) flatVals
   | .throws => true
   | .unknown => false
@@ -920,7 +921,7 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
     | .undef | .null | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals && (!maySpell w "parent" || sub (c.seen p x s) (c.fieldOf a "parent"))
     | .outside => sub (c.seen p x s) (c.outs p)
-    | .typed _ => sub (c.seen p x s) (c.outsAt p.given) && othersOk c a (c.seen p x s) but
+    | .typed _ => sub (c.seen p x s) (c.outsAt p p.given) && othersOk c a (c.seen p x s) but
     | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 
@@ -1246,7 +1247,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       | .elems => sub (c.seen p x s) (c.elemsOf a)
       | .chars | .throws => true
       | .plain => sub (c.seen p x s) (c.outs p)
-      | .typedIter => sub (c.seen p x s) (c.outsAt p.given) && sub (c.seen p x s) (c.elemsOf a)
+      | .typedIter => sub (c.seen p x s) (c.outsAt p p.given) && sub (c.seen p x s) (c.elemsOf a)
       | .numbers | .library => false
   | .putNamed o s => (c.seen p x o).all fun a => !a.sort.isArr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>

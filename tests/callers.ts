@@ -1,7 +1,8 @@
 // Whoever calls a module hands its exports what their types ask for, and more often than not nothing goes wrong. This holds the
 // answers of `premises --library` to that: each file's exports are called with random values of their types, what comes back is called
 // and read again, and every function of the module tells what it is entered with. A function whose premise holds is entered with
-// nothing that the types of its parameters do not allow, and one that is never called is not entered.
+// nothing that the types of its parameters do not allow, and one that is never called is not entered. And their own functions are handed
+// what their types say, but where the answer says otherwise.
 //
 //     node tests/callers.ts [--seed=N] [--rounds=N] [--project=FILE] [--all] FILE...      (without files: the fixtures that are judged as libraries)
 import ts from "typescript";
@@ -18,7 +19,7 @@ import { NUMBERS } from "../src/library.ts";
 
 /** A type as the run knows it, by its number in the table. (`own`: it has members that only its class can give it. `any`: the function is one
  *  for any T, and nobody who does not know what it does can write another.) */
-type Sig = { params: number[]; rest?: number; least: number; ret: number; any: boolean };
+type Sig = { params: number[]; rest?: number; least: number; ret: number; any: boolean; at: string[] };
 type Said = ["any"] | ["never"] | ["prim", string] | ["lit", string | number | boolean] | ["big", string] | ["union", number[]] | ["inter", number[]] | ["arr", number] | ["tuple", number[], number | null, number] | ["lib", string, number[]]
   | { props: [name: string, optional: boolean, of: number, method: boolean, writable: boolean][]; index: number | null; sigs: Sig[]; makes: Sig[]; cls: string | null; own: boolean };
 
@@ -44,7 +45,8 @@ class Table {
   private signature(s: ts.Signature): Sig {
     const ps = s.getParameters(), type = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.source), last = ps.at(-1), d = last?.valueDeclaration, rest = d && ts.isParameter(d) && d.dotDotDotToken ? last : undefined;
     const least = ps.findIndex((p) => { const d = p.valueDeclaration; return d && ts.isParameter(d) && (d.questionToken || d.initializer || d.dotDotDotToken); });
-    return { params: ps.filter((p) => p !== rest).map((p) => this.of(type(p))), ...(rest && { rest: this.of(type(rest)) }), least: least < 0 ? ps.length : least, ret: this.of(s.getReturnType()), any: (s.getTypeParameters()?.length ?? 0) > 0 };
+    return { params: ps.filter((p) => p !== rest).map((p) => this.of(type(p))), ...(rest && { rest: this.of(type(rest)) }), least: least < 0 ? ps.length : least, ret: this.of(s.getReturnType()), any: (s.getTypeParameters()?.length ?? 0) > 0,
+      at: ps.filter((p) => p !== rest).map((p) => `${p.valueDeclaration ? position(p.valueDeclaration) : ""} ${p.name}`) };
   }
   private said(t: ts.Type): Said {
     if (t.flags & (F.Any | F.Unknown)) return ["any"];
@@ -113,10 +115,12 @@ export function wrongCalled(path: string, seed = 1, rounds = 200, tsconfig?: str
   writeFileSync(join(dir, "m.mjs"), more.size ? `${js}\nexport { ${[...more].join(", ")} };\n` : js); writeFileSync(join(dir, "t.json"), JSON.stringify({ types: table.all, fns, gives, seed, rounds }));
   const ran = spawnSync(process.execPath, ["--no-warnings", RUN, dir], { encoding: "utf8", timeout: 20000, maxBuffer: 1 << 26 }), said = ran.stdout.split("\n").findLast((l) => l.startsWith("told ")) ;
   if (!said) return none(`does not run: ${(ran.stderr || ran.stdout).split("\n").find((l) => /Error/.test(l)) ?? ran.signal ?? ran.status}`);
-  const { entered, bad } = JSON.parse(said.slice(5)) as { entered: number[]; bad: [number, string, string][] }, wrong: string[] = [];
+  const { entered, bad, amid } = JSON.parse(said.slice(5)) as { entered: number[]; bad: [number, string, string][]; amid: [string, string][] }, wrong: string[] = [];
   const verdict = (f: number): string | undefined => all.get(`${fns[f]!.at} ${fns[f]!.name}`)?.verdict ?? [...all.values()].find((p) => p.at === fns[f]!.at)?.verdict;
   for (const f of entered) if (verdict(f) === "unreached") wrong.push(`${fns[f]!.name} ${fns[f]!.at} is said never to be called, and is`);
   for (const [f, p, what] of bad) if (verdict(f) === "holds") wrong.push(`the premise of ${fns[f]!.name} ${fns[f]!.at} is said to hold, and ${p} is ${what}`);
+  // (and their functions are handed what their types say. What is in a map that one is handed is asked where they take it out)
+  for (const [at, what] of amid) if (!/^(\S+ )*?\.(get|values) /.test(what) && !result.goals.some((g) => (g.verdict === "open" || g.verdict === "in part") && `${position(g.place.node)} ${g.place.name}` === at)) wrong.push(`${at} of theirs is said to be handed what its type says, and is handed ${what}`);
   return { functions: fns.length, entered: entered.length, wrong };
 }
 

@@ -332,7 +332,7 @@ inductive May (p : Program) : Fact → Prop where
   -- what it may do with all that is written out by the lowering, for that place
   | goneHas {v} : May p (gone v) → v.foreign = false → May p (.stands .main p.out v)
   /-- what has gone to somebody whose type is known stands at that place. (It comes back from there where the lowering says so.) -/
-  | givenHas {q v} : May p (given q v) → v.foreign = false → May p (.stands .main q v)
+  | givenHas {q v} : May p (given q v) → v.foreign = false ∨ asks p q = true → May p (.stands .main q v)
   /-- what it gives is its own -/
   | comesNew {v} : v.foreign = true → May p (comes v)
   /-- or has gone out to it before -/
@@ -342,6 +342,9 @@ inductive May (p : Program) : Fact → Prop where
   | handedSelf {g a self args d} : May p (handed g a self args d) → May p (given (takesAt p (callTo p g.sort) 0) self)
   | handedArg {g a self args d i x w} : May p (handed g a self args d) → args.fixed[i]? = some x → May p (p.holds a x w) →
       May p (given (takesAt p (callTo p g.sort) (i + 1)) w)
+  /-- What is not handed over is undefined, but for what the last place is for: that is nothing then. -/
+  | handedNone {g a self args d i} : May p (handed g a self args d) → args.fixed.length < i → i + 1 < (callTo p g.sort).length →
+      May p (given (takesAt p (callTo p g.sort) i) .undef)
   /-- (which of those behind them it is nobody asks) -/
   | handedMore {g a self args d m u k w i} : May p (handed g a self args d) → args.more = some m → May p (p.holds a m u) →
       May p (field u k w) → args.fixed.length ≤ i → May p (given (takesAt p (callTo p g.sort) (i + 1)) w)

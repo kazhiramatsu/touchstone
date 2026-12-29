@@ -1,4 +1,4 @@
-// open: 6:54, 9:48, 10:46, 11:1, 11:1, 12:1, 12:1, 13:1, 13:1, 13:137, 14:1, 14:82
+// open: 4:1, 6:54, 9:48, 10:46, 11:1, 11:1, 12:1, 12:1, 13:1, 13:1, 13:137, 14:1, 14:82
 // as a library
 // What the program puts into a map of theirs, and what it takes for granted of one.
 class A { a = 1; }

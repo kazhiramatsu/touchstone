@@ -1855,14 +1855,28 @@ class Lowering {
           // (what one of several signatures is handed goes by each of them, and to the same places: so it has types of its own for them)
           const its = fns.length === 1 ? fns : fns.map((u) => { const c = this.types.push(this.types[u]!) - 1; this.madeOf.set(c, u); told.add(c); return c; });
           if (t[0] === "inter") this.types[id] = ["inter", [...t[1].filter((u) => !fns.includes(u)), ...its]];
-          const takes = its.map((u) => (this.types[u] as Extract<Ty, ["fn", ...unknown[]]>)[2].length), self = this.temp(this.file), each = Array.from({ length: Math.max(...takes) }, () => this.temp(this.file)), more = this.temp(this.file);
+          const count = Math.max(...its.map((u) => (this.types[u] as Extract<Ty, ["fn", ...unknown[]]>)[2].length)), places = Array.from({ length: count + 2 }, () => this.temp(this.file));
+          // (what everybody has in any case is there for its type alone)
+          const [self, ...each] = places.map((q) => {
+            const its = this.temp(this.file), made = this.temp(this.file);
+            this.emit(["assume", made, q, ["made", "outside"], false], this.file);
+            for (const kind of ["object", "function"]) this.emit(["assume", its, made, ["typeof", kind], true], this.file);
+            return its;
+          }) as [number, ...number[]], more = each.pop()!;
           for (const q of [self, more]) this.emit(["copy", this.handedBack, q], this.file);
+          const names: [string, ts.Node][] = [], goals: number[][] = places.map(() => []);
           for (const u of its) {
             for (const sig of this.signsOf(u)!) {
               const at = sig.declaration?.getSourceFile() === this.file ? sig.declaration : this.file;
+              // (of one of the library's it is said which method it is)
+              const by = at === this.file ? sig.declaration : undefined, told = by && ts.isMethodSignature(by) && ts.isInterfaceDeclaration(by.parent) ? `${by.parent.name.text}.${this.textOf(by.name)}: ` : "";
+              names[0] ??= [`${told}this`, at];
               if (sig.thisParameter) hand(self, this.checker.getTypeOfSymbolAtLocation(sig.thisParameter, this.file), at);
               sig.getParameters().forEach((p, i) => {
                 const pt = this.checker.getTypeOfSymbolAtLocation(p, this.file), d = p.valueDeclaration, u = d && ts.isParameter(d) && d.dotDotDotToken ? pt.getNumberIndexType() : pt;
+                for (let j = i + 1; j < (u === pt ? i + 2 : places.length); j++) names[j] ??= d?.getSourceFile() === this.file ? [p.name, d] : [`${told}${p.name}`, at];
+                // (`...[x]: [] | [A]` may be handed nothing)
+                if (u !== pt && pt.isUnion()) goals.forEach((g, j) => { if (j > i) g.push(this.internTy(["undef"], "undefined")); });
                 if (!u) return;
                 // (a method that takes any `K`, as that of a `Map<any, V>` does, can only keep it, or ask whether it is the same)
                 if (u === pt && d && ts.isParameter(d) && d.type && this.checker.getTypeFromTypeNode(d.type).flags & ts.TypeFlags.TypeParameter) hand(each[i]!, u, at);
@@ -1870,8 +1884,17 @@ class Lowering {
               });
             }
             const f = this.types[u] as Extract<Ty, ["fn", ...unknown[]]>;
-            this.types[u] = [f[0], f[1], f[2], f[3], f[4], [self, ...each, more]];
+            this.types[u] = [f[0], f[1], f[2], f[3], f[4], places];
+            goals.forEach((g, i) => g.push(i ? f[2][i - 1] ?? f[3] ?? 0 : f[1]));
           }
+          // (one who calls it by another type, or by none, is asked for nothing there: so what comes to them has to be of the type here)
+          goals.forEach((g, i) => {
+            const goal = this.unionTy(g);
+            if (goal === 0 || !names[i]) return;
+            const q = this.place(names[i][0], "argument", names[i][1], goal);
+            this.places[q]!.quiet = true;
+            this.emit(["copy", q, places[i]!], this.file);
+          });
         }
       }
       const by = new Map<number, ts.Type[]>();

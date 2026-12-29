@@ -1800,6 +1800,14 @@ taken from the first of them: after `const g: (x: number) => string | number = h
 a number was wrongly said never to be passed. It gives anything now, unless all say the same.) So a missing entry makes a verdict worse and not wrong; that what goes to a place is used there as the type
 allows is the lowering's to do, as everything is that strangers do, and `tests/theirs.ts` asks it.
 
+**And it has to be what their type says** (2026-12-29). Where the program calls such a function by its own type the arguments are asked for at
+the call, but `(f as any)("b")`, `(m as any).set("a", "b")` on a `Map<string, number>` of theirs and `Reflect.apply(f, undefined, ["b"])` were
+asked for nothing anywhere, and wrongly "proved". Now each of those places is asked for the type of the parameter. For that everything has to
+arrive there that is handed over: texts and numbers did not, since code from outside has them in any case (`v.foreign = false` in the rules), and
+what a call leaves out did not become undefined. In the rules a place that belongs to a type (`asks`) takes both now; `out` and `given` go on
+as before. Of several signatures it is enough that one allows it, and what stands behind the parameters nobody asks. `tests/callers.ts`
+has the functions that it hands over look at what they get.
+
 **What one gives for this call** (2026-12-28, `givenHere` in `src/lower.ts`). `<T>(x: T) => T` said of its result that it is anything, and so
 did `then` of a `PromiseLike` of theirs, after which nothing could be told of a module that waits for one. TypeScript knows what the type
 parameters stand for at each call, and which of several signatures is meant. So the lowering makes the call itself: it hands each argument to
@@ -2417,7 +2425,7 @@ less precise shows there.
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 | `tests/called.ts` | (the programs of the tests) | from where V8's stack says that each function was called, against `calls` |
-| `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it |
+| `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it, and what their own functions are handed |
 
 `tests/callers.ts` (2026-12-28) takes programs that are there already: the fixtures that are judged as libraries, or any files that are named. It
 was held to an earlier version first, in which it found eleven functions that were wrongly said never to be called. In the present one it found no

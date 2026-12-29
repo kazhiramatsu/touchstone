@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 const dir = process.argv[2], { types, fns, gives, seed, rounds } = JSON.parse(readFileSync(join(dir, "t.json"), "utf8"));
 let state = (seed * 2654435761) >>> 0 || 1;
 const below = (n) => { state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0; return state % n; }, pick = (xs) => xs[below(xs.length)], chance = (p) => below(1000) < p * 1000;
-const entered = new Set(), bad = new Map();
+const entered = new Set(), bad = new Map(), amid = new Map();
 let steps = 0, quiet = 0, m;
 
 // ----- is it of the type -----
@@ -76,7 +76,7 @@ function value(t, depth = 0) {
     // (a class: one that it exports can be made, and where the type tells all that it has a thing that looks like it will do)
     if (s.cls && typeof m[s.cls] === "function" && (s.own || chance(0.7))) { const g = gives.find(([n]) => n === s.cls), c = g && types[g[1]]; if (c && !Array.isArray(c) && c.makes.length) return new m[s.cls](...given(pick(c.makes), depth + 1)); }
     if (s.own) throw new None();
-    const o = s.makes.length ? class { } : s.sigs.length ? function (...xs) { if (chance(0.3)) xs.forEach((x, i) => { if (typeof x === "function" && s.sigs[0].params[i] !== undefined) attempt(() => use(x, s.sigs[0].params[i], 5)); }); return value(s.sigs.at(-1).ret, depth + 1); } : {};
+    const o = s.makes.length ? class { } : s.sigs.length ? function (...xs) { if (s.sigs.length === 1) tells(s.sigs[0], xs); if (chance(0.3)) xs.forEach((x, i) => { if (typeof x === "function" && s.sigs[0].params[i] !== undefined) attempt(() => use(x, s.sigs[0].params[i], 5)); }); return value(s.sigs.at(-1).ret, depth + 1); } : {};
     if (s.makes.length || s.sigs.some((g) => g.any)) throw new None();
     for (const [k, optional, u, method] of s.props) if (!(s.sigs.length && ["length", "name", "apply", "call", "bind"].includes(k)) && !(optional && (depth > 4 || chance(0.4)))) o[k] = value(u, depth + 1);
     if (s.index !== null) for (const k of ["a", "b", "1"]) if (chance(0.5) && depth < 6 && !(k in o)) o[k] = value(s.index, depth + 1);
@@ -115,6 +115,12 @@ function value(t, depth = 0) {
     }
   }
 }
+/** A function of theirs is called with these. */
+function tells(g, xs) {
+  if (quiet) return;
+  quiet++;
+  try { g.params.forEach((t, i) => { const w = i >= g.least && xs[i] === undefined || amid.has(g.at[i]) ? undefined : amiss(xs[i], t); if (w) amid.set(g.at[i], w); }); } catch { } finally { quiet--; }
+}
 const given = (g, depth = 0) => [...g.params.slice(0, g.least + below(g.params.length - g.least + 1)).map((u) => value(u, depth + 1)), ...(g.rest !== undefined ? value(g.rest, depth + 1) : [])];
 const attempt = (f) => { try { return f(); } catch { return undefined; } };
 /** They do with it what its type lets them. */
@@ -147,7 +153,7 @@ function use(v, t, depth = 0) {
 }
 
 process.on("unhandledRejection", () => { }); process.on("uncaughtException", () => { });
-const say = () => console.log(`\ntold ${JSON.stringify({ entered: [...entered], bad: [...bad.values()] })}`);
+const say = () => console.log(`\ntold ${JSON.stringify({ entered: [...entered], bad: [...bad.values()], amid: [...amid] })}`);
 const until = Date.now() + 8000;
 m = await import(pathToFileURL(join(dir, "m.mjs")).href);
 for (let n = 0; n < rounds && Date.now() < until; n++) {

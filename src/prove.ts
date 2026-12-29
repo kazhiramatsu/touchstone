@@ -1446,11 +1446,12 @@ class Prover {
   private handed(g: AVal, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, retTid?: number, to = this.t.callTo(g)): void {
     if (g[0] === "shared") { this.gap("calling one of the library's own things"); return; }
     this.callsOut.add(this.x * APIECE + this.n);
-    const at = (i: number): Holder => this.in(0, this.t.takesAt(to, i));
-    if (!foreign(this.vals[self]!)) this.put(at(0), self, from);
-    fixed.forEach((a, i) => this.goes(this.to(a), at(i + 1)));
+    const at = (i: number): Holder => this.in(0, this.t.takesAt(to, i)), goes = (h: Holder, i: Holder): void => { if (to.length) this.flow(h, i); else this.goes(h, i); };
+    if (to.length || !foreign(this.vals[self]!)) this.put(at(0), self, from);
+    fixed.forEach((a, i) => goes(this.to(a), at(i + 1)));
+    for (let i = fixed.length + 1; i < to.length - 1; i++) this.put(at(i), this.val(["undef"]));
     // (which of those behind them it is nobody asks)
-    if (more !== undefined) for (const u of this.look(this.to(more))) for (const h of new Set(Array.from({ length: to.length + 1 }, (_, i) => at(fixed.length + i + 1)))) this.goes(this.every(u), h);
+    if (more !== undefined) for (const u of this.look(this.to(more))) for (const h of new Set(Array.from({ length: to.length + 1 }, (_, i) => at(fixed.length + i + 1)))) goes(this.every(u), h);
     if (d !== undefined) {
       const rt = retTid ?? (g[0] === "typed" ? this.t.callRet(g[1]) : undefined);
       if (rt !== undefined) this.inhabitInto(rt, this.to(d)); else this.comes(this.to(d));

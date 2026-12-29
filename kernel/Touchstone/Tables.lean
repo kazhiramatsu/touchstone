@@ -727,6 +727,10 @@ def callTo (p : Program) : VSort → List PlaceId
 /-- The one of these that comes at `i`, or the last: `this` comes first, and then the arguments. -/
 def takesAt (p : Program) (to : List PlaceId) (i : Nat) : PlaceId := to[i]?.getD (to.getLast?.getD p.out)
 
+/-- Whether it is a place of one function's, whose type says what may come there. (To somebody of whom nothing is known goes only what they
+have not got in any case.) -/
+def asks (p : Program) (q : PlaceId) : Bool := q != p.out && q != p.given
+
 /-- Where it goes what is stored in such a thing from outside. -/
 def takenBy (p : Program) (s : VSort) : PlaceId := if s.isTyped then p.given else p.out
 
