@@ -913,7 +913,7 @@ MUTANTS = [
     # R2b: the prototypes of the library's classes, what is stored on one under any name, and what one loses
     ('what `delete o[k]` deletes has no name', L, 'const name = ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : this.keyOf(o.argumentExpression), by', 'const name = ts.isPropertyAccessExpression(o) ? this.nameOf(o.name) : undefined, by'),
     ("what Reflect deletes has no name", B, 'o.emit(["delete", args[0] ?? undef(o), keys?.[1] ?? null]);', 'o.emit(["delete", args[0] ?? undef(o), null]);'),
-    ("a generator inherits from its class's prototype", L, "library: true, ...(hidden && { hidden }) };", "library: true };"),
+    ("a generator inherits from its class's prototype", L, "...(hidden && { hidden }) };", "};"),
     ("the prototypes of the library's errors have no texts", L, '      if (texts.length) {\n', '      if (texts.length && false) {\n'),
     ("what is read from the library's prototypes has no rule", L, ' && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);', ' && !isKnownClass(of) || this.isValue(lib);'),
     ("a method of the library's prototypes is called by its path", L, 'if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner)) {', 'if (lib !== undefined && !this.isValue(owner)) {'),
@@ -3481,6 +3481,7 @@ MUTANTS = [
     ('what a generator hands out may change while it is read', L, ' || ts.isYieldExpression(n) || ts.isReturnStatement(n)', ' || ts.isReturnStatement(n)'),
     ('an async generator waits before all that it does', L, 'this.returned(last, body.getLastToken(this.file)!)', 'this.returned(last, body)'),
     ('what an async generator returns may change while it is read', L, ' || ts.isReturnStatement(n) || isAround(n);', ' || isAround(n);'),
+    ("what a class of the library's has itself may not be there", L, '...(statics && { statics: [...statics] }), ', ''),
 ]
 
 

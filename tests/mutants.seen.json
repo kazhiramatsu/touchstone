@@ -2737,6 +2737,7 @@
  "what a class extends is no type that is found": "refused/types_that_nobody_finds.ts",
  "what a class implements is read": "which imports stay",
  "what a class inside extends does not have `this`": "rules/statics_from_the_beginning.ts",
+ "what a class of the library's has itself may not be there": "rules/statics_of_library_classes.ts",
  "what a class runs as it is made does not look at `this`": "joined/namespace_for_this_in_a_name/entry.ts",
  "what a class says of every name says nothing": "rules/asked_in_other_words.ts",
  "what a class's decorators are given is not known by its place": "rules/decorators_of_classes.ts",

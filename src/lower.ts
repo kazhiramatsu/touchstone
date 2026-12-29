@@ -3418,7 +3418,7 @@ class Lowering {
     const { above, fields, ctor, getters, methods, statics, born, outside, hidden, tagged } = classDef(name)!, sup = above === undefined ? null : this.libraryClass(above);
     const texts = [...classDef(name)!.texts ?? [], ...(tagged && this.symbols.has(TO_STRING_TAG) ? [TO_STRING_TAG] : [])];
     const n = this.file, q = this.place(name, "value", n, undefined, 0);
-    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [...(born ?? [])], library: true, ...(hidden && { hidden }) };
+    const cls: Class = { name, parent: above === undefined ? null : this.libraryIds.get(above)!, members: [], init: null, ctor: null, once: true, outside: outside === true, born: [...(born ?? [])], library: true, ...(statics && { statics: [...statics] }), ...(hidden && { hidden }) };
     this.libraryPlaces.set(name, q);
     this.libraryPlaceNames.set(q, name);
     this.libraryIds.set(name, this.classes.push(cls) - 1);
