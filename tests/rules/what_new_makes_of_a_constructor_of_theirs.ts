@@ -1,5 +1,5 @@
-// open: 5:116, 23:70, 24:14, 24:22, 25:14, 25:22, 28:92, 31:23, 31:23, 32:1, 32:1, 32:23, 32:81, 33:1, 33:1, 33:1, 34:1, 34:1, 34:88, 35:22, 36:1, 36:1, 37:1, 38:1, 38:1, 38:99, 40:14, 40:26, 40:83, 40:83
-// in part: 12:33, 12:38, 40:27
+// open: 5:116, 23:70, 24:14, 24:22, 25:14, 25:22, 28:92, 31:23, 31:23, 32:1, 32:1, 32:23, 32:81, 33:1, 33:1, 33:1, 34:1, 34:1, 34:88, 35:22, 36:1, 36:1, 37:1, 38:1, 38:1, 38:99, 40:14, 40:26, 40:98, 40:98
+// in part: 12:33, 12:38
 // as a library
 // A constructor that a caller hands over: `new` makes of it what its type says, and it has the statics that its type names.
 export class Shape { static readonly unit: number = 1; static made(): Shape { return new Shape("s"); } constructor(readonly name: string) { } }
@@ -36,5 +36,5 @@ export class Known { static mark = "a"; }
 export function marksUnsaid(by: new () => Known): string { (by as any).mark = 1; return Known.mark; }
 export class Shown { shows(): string { return "a"; } }
 export function changed(by: typeof Shown): string { (by.prototype as any).shows = () => 1; return new Shown().shows(); }
-// (of several signatures nothing is said here)
-export const severally = (by: { new (): Runs; new (s: string): Runs }): string => new by().run();
+// (which of several signatures it is nobody says of a list that is spread)
+export const severally = (by: { new (): Runs; new (s: string): Runs }, all: [string]): string => new by(...all).run();

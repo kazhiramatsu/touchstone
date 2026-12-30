@@ -1224,10 +1224,10 @@ MUTANTS = [
     ("an environment that is listed is empty", L, '      this.emit(["defineIndex", d, this.prim("str", e), v], e);\n', ''),
     ("what every object has is a variable of the environment", L, 'return k !== undefined && !(k in Object.prototype); };', 'return k !== undefined; };'),
     ("what is stored in the environment by a name in brackets is lost", L, 'p.expression === e && !this.targets.has(p);', 'p.expression === e;'),
-    ("what a module gives that nobody knows is the library's", L, 'if (by) return this.ofTheProgram(by) ? undefined : this.stranger(e);', 'if (by) return this.ofTheProgram(by) ? undefined : this.libraryOwn(e);'),
-    ("a module of the program's that is used as a value is one that nobody knows", L, 'if (by) return this.ofTheProgram(by) ? undefined : this.stranger(e);', 'if (by) return this.stranger(e);'),
-    ("a name that nothing declares is one of the library's", L, 'return e.text in globalThis ? this.libraryOwn(e) : this.stranger(e);', 'return this.libraryOwn(e);'),
-    ("a name of the library's that nobody has written out is one that nothing declares", L, 'return e.text in globalThis ? this.libraryOwn(e) : this.stranger(e);', 'return this.stranger(e);'),
+    ("what a module gives that nobody knows is the library's", L, 'this.byDeclaration(e, s!, (by.moduleSpecifier as ts.StringLiteral).text) ?? this.stranger(e);', 'this.byDeclaration(e, s!, (by.moduleSpecifier as ts.StringLiteral).text) ?? this.libraryOwn(e);'),
+    ("a module of the program's that is used as a value is one that nobody knows", L, 'if (by) return this.ofTheProgram(by) ? undefined : this.byDeclaration(', 'if (by) return this.byDeclaration('),
+    ("a name that nothing declares is one of the library's", L, 'return e.text in globalThis ? this.libraryOwn(e) : (s && this.byDeclaration(e, s, e.text)) ?? this.stranger(e);', 'return this.libraryOwn(e);'),
+    ("a name of the library's that nobody has written out is one that nothing declares", L, 'return e.text in globalThis ? this.libraryOwn(e) : (s && this.byDeclaration(e, s, e.text)) ?? this.stranger(e);', 'return this.stranger(e);'),
     ("a name that is declared inside of a function alone is one that nothing declares", L, 'if (!(e.text in globalThis) && !all.length || !all.every((d) => d.getSourceFile() !== this.file || ts.isSourceFile(at(d)) || ts.isModuleBlock(at(d)))) return undefined;', 'if (!(e.text in globalThis) && !all.length) return undefined;'),
     ("a name that TypeScript knows nothing of is one from outside", L, 'if (!(e.text in globalThis) && !all.length || !all.every(', 'if (!all.every('),
     ("code that nobody knows is as good as the library's", L, 'private stranger(n: ts.Node): number { this.strange = true; const d', 'private stranger(n: ts.Node): number { const d'),
@@ -1469,7 +1469,7 @@ MUTANTS = [
     ("what is from outside may be a prototype or a class of the library's", O, 'const OUTSIDE: Sight[] = [["outside"], ...VIEWS,', 'const OUTSIDE: Sight[] = [["outside"], ["theirs"], ...VIEWS,'),
     ("a prototype of the library's is none of its own things to the recorder", O, '[["cls", name], ["proto", name]])]', '[["cls", name]])]'),
     ("a class of the library's is none of its own things to the recorder", O, '[["cls", name], ["proto", name]])]', '[["proto", name]])]'),
-    ("nobody asks whether something may have been put on a function of the library's", O, 'if (q !== undefined && !put && among(', 'if (q !== undefined && among('),
+    ("nobody asks whether something may have been put on a function of the library's", O, 'if (q !== undefined && !put && (back || among(', 'if (q !== undefined && (back || among('),
     ("something may have been put on a function of the library's in any program", O, 'put = l.puts && what', 'put = what'),
     ("what an instance from outside holds has to stand in the certificate", O, '!(h[0] === "inst" && (libraryClasses.has(h[1]) || nodeClasses.has(h[1]))) && ', ''),
     ("what stands on the right of `instanceof` is something from outside like any other", L, 'this.valueOf.set(e.right, r = this.libraryOwn(e.right)); }', 'this.emit(["outside", r = this.temp(e.right)], e.right); this.valueOf.set(e.right, r); }'),
@@ -2592,7 +2592,7 @@ MUTANTS = [
     ("a caller's function of several signatures gives what the first of them says", L, 'this.givenBy.push({ all, type: s.getReturnType(), node: e, takes, by: s });', 'this.givenBy.push({ all, type: this.checker.getNonNullableType(this.typeOf((e as ts.CallExpression).expression)).getCallSignatures()[0]!.getReturnType(), node: e, takes, by: s });'),
     ("a caller's list is an array where its method has the name of one of an array's", L, '          this.emit(["assume", says, typed, ["unsaid", k!], true], e);\n', '          this.emit(["copy", says, typed], e);\n'),
     ("a caller's array runs nothing where it may be no array by its type", L, '          this.emit(["assume", says, typed, ["unsaid", k!], true], e);\n', ''),
-    ("a function of the library's keeps to `any` as a caller's does", L, 'if (by.declaration?.getSourceFile() !== this.file && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);', 'hand(q, t, node);'),
+    ("a function of the library's keeps to `any` as a caller's does", L, 'if ((!by.declaration || this.ofLibrary(by.declaration)) && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);', 'hand(q, t, node);'),
     ('where no `JSX` says what an element is the function does', X, 'as ${c.type ? name(c.type) : "any"})`;', '${c.type ? `as ${name(c.type)}` : ""})`;'),
     ("what the program puts on the prototype of an error's class its instances do not have", B, 'const put = o.temp(); o.emit(["own", put, up, k]); has(o, self, k, put); }', '}'),
     ('an error has the name of its own class alone', B, '  o.emit(["protoOf", all, up]);\n', ''),
@@ -2624,7 +2624,7 @@ MUTANTS = [
     ('each function of several signatures gives this or that', L, 'sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType())', 'sigs.length > 1'),
     ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
     ('callers do not call what they find of several signatures', L, '          if (its !== undefined) this.emit(["get", its, ours, k], node);\n', ''),
-    ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => d.getSourceFile() === this.file) === false', '!p.declarations?.some((d) => d.getSourceFile() === this.file)'),
+    ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => !this.ofLibrary(d)) === false', '!p.declarations?.some((d) => !this.ofLibrary(d))'),
     ('what a type takes from another one it cannot be stored to', L, 'return (by !== undefined && ((ts.getCombinedModifierFlags(by)', 'return by === undefined || (by !== undefined && ((ts.getCombinedModifierFlags(by)'),
     ('where the checker stops `premises` says nothing of functions', M, 'none: { functions: [] }', 'none: { causes: 0, goals: [] }'),
     ('a bare name of another part of the namespace may be a variable outside', L, '!this.checker.resolveName(s.name, own.parent, ts.SymbolFlags.Value, false) && !put(this.file)', '!put(this.file)'),
@@ -4254,10 +4254,10 @@ MUTANTS = [
     ('what an object has itself under the name of a method is any function', L, 'plainly && !this.methodsNamed(i[3]).length ? { runs', 'false ? { runs'),
     ('which function it is, is not asked', P, 'case "body": return (a[0] === "fn" && a[1] === t[1]) === truth;', 'case "body": return (a[0] === "fn") === truth;'),
     ('a function with other code is one all the same', P, 'case "body": return (a[0] === "fn" && a[1] === t[1]) === truth;', 'case "body": return truth;'),
-    ('what `new` makes of a constructor of theirs is nothing that anybody knows', L, 'if (!this.libraryMode || more.length || makes!.typeParameters ||', 'if (makes ||'),
+    ('what `new` makes of a constructor of theirs is nothing that anybody knows', L, '    if (!this.libraryMode || makes!.declaration && this.ofLibrary(makes!.declaration)) return;\n', '    if (makes) return;\n'),
     ('nobody asks what the program puts on a constructor of theirs', L, 'if (parts.length) this.types[id] = ["inter", [is, its]];', ''),
     ('what the program puts on a constructor of theirs in place of a method is with nobody', L, '    this.madeOf.set(handed, id);\n    const has = (): number => {', '    const has = (): number => {'),
-    ('a constructor of theirs that says it in several ways makes nothing', L, '          this.emit(["assume", other, theirs, ["unsaid", MAKES], true], e);\n', ''),
+    ('a constructor of theirs that says it in several ways makes nothing', L, '          this.emit(["assume", s ? none : other, theirs, ["unsaid", MAKES], true], e);\n', '          if (s) this.emit(["assume", none, theirs, ["unsaid", MAKES], true], e);\n'),
     ('what a constructor of theirs says of what it inherits from is what stands there', L, '(this.handedParts(t, "") ?? []).filter(([k]) => k !== "prototype")', '(this.handedParts(t, "") ?? [])'),
     ('a class that only a type names has none of what callers hand over', P, 'case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.subTy(a[1], tid);', 'case "ctor": return a[0] === "cls" && t[1].includes(a[1]);'),
     ('nothing is known of what callers hand over as a class that is only declared', L, 'const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ? ', 'const its = by && false ? '),
@@ -4505,15 +4505,29 @@ MUTANTS = [
     ('a part of what callers hand over that takes a T takes nothing', L, ' : this.takesAny.get(u) ?? u)]!; }', ' : u)]!; }'),
     ('two functions of theirs that take as much are one', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = any; this.takesAny.set(slot, its);'),
     ('a function of theirs that is told by its signature runs nothing', L, '    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;\n', ''),
+    ('a program that nobody imports has from a package what that declares', L, 'type = this.libraryMode && is.flags & ts.SymbolFlags.Value ?', 'type = is.flags & ts.SymbolFlags.Value ?'),
+    ('what a package gives is there for nobody', L, '      for (const { all, type, node } of this.fromElsewhere.values()) this.emit(["copy", all, theirs(type, node)], node);\n', ''),
+    ('what `declare` says is there is unknown to a library', L, '(s && this.byDeclaration(e, s, e.text)) ?? this.stranger(e);', 'this.stranger(e);'),
+    ('what a class of a package with type parameters makes is unknown', L, '          if (s) this.toldHere(e, d, none, s, args);\n', ''),
+    ('what a class of a package with type parameters makes is unknown as well', L, '["assume", s ? none : other, theirs, ["unsaid", MAKES], true]', '["assume", other, theirs, ["unsaid", MAKES], true]'),
+    ('what one of several signatures makes is what the first one says', L, 'const one = more.length || makes!.typeParameters ? []', 'const one = makes!.typeParameters ? []'),
+    ('what a class with type parameters makes is what its declaration says', L, 'const one = more.length || makes!.typeParameters ? []', 'const one = more.length ? []'),
+    ('what a package declares to take anything does anything with it', L, 'if ((!by.declaration || this.ofLibrary(by.declaration)) && loose(t))', 'if (by.declaration?.getSourceFile() !== this.file && loose(t))'),
+    ('a package puts nothing under a name that only it declares', L, 'p.declarations?.some((d) => !this.ofLibrary(d)) === false', 'p.declarations?.some((d) => d.getSourceFile() === this.file) === false'),
     ('something is put on the prototype of a class from elsewhere', C, 'return lost.concat(spelledAnew(p, at, proof), above, running', 'return lost.concat(spelledAnew(p, at, proof), running'),
     ('something is put on what may be the prototype of a class from elsewhere', C, '(k) => (k[0] === "const" ? k[2] === "prototype" : k[0] !== "prim" || k[1] === "str")', '(k) => k[0] === "const" && k[2] === "prototype"'),
     ('a prototype from elsewhere is compared, and may be changed there', C, ' && !compared(node)) ||', ') ||'),
     ('a prototype is one of a class, whoever has it', C, 'holds(proof, i[2], makes) && !compared(node)', '!compared(node)'),
+    ('a program that is run does not find its packages', O, '    if (packages !== undefined) symlinkSync(packages, join(dir, "node_modules"));\n', ''),
+    ("what a package gives back of the program's is not known there", O, 'if (q !== undefined && !put && (back || among(', 'if (q !== undefined && !put && (among('),
+    ('nobody sees that what is from elsewhere is called between a test and a read', L, '    for (const { all: q, node } of this.fromElsewhere.values()) push(allWriters, q, { fn: 0, instr: ["outside", q], node });\n', ''),
+    ('nobody is told that a package is taken at its word', 'src/report.ts', 'l.elsewhere.length ? `;\\n  and what it has from elsewhere', 'false ? `;\\n  and what it has from elsewhere'),
     ('something is put on the prototype of what comes as `any`', C, ' || (alone !== undefined && i[0] === "get" && holds(proof, i[2], ([k]) => k === "outside") && !onlyRead(node))', ''),
     ('whoever has the prototype of something unknown changes it', C, ' && !onlyRead(node))) ?', ')) ?'),
     ('nobody sees what is stored into a prototype of something unknown', C, 'return p.expression === n && !isWritten(p) && ', 'return p.expression === n && '),
     ('nobody sees what is deleted from a prototype of something unknown', C, ' && !ts.isDeleteExpression(around(p).parent);', ';'),
     ('`Object.assign` puts nothing on a prototype of something unknown', C, ' && !/^(assign|define|setP)/.test(by.name.text)', ''),
+    ('what a program that nobody imports puts on a prototype may be anything', C, '(alone !== undefined && i[0] === "get"', '(i[0] === "get"'),
 ]
 
 
@@ -4657,7 +4671,8 @@ def work_off(work):
 with tempfile.TemporaryDirectory() as tmp:
     clean, *copies = [pathlib.Path(tmp) / f"touchstone{n}" for n in range(jobs + 1)]
     for work in (clean, *copies):
-        shutil.copytree(HERE, work, symlinks=True, ignore=shutil.ignore_patterns(".git", ".lake", "node_modules"))
+        # (tests/node_modules is a part of the tests)
+        shutil.copytree(HERE, work, symlinks=True, ignore=lambda d, names: {".git", ".lake"} | ({"node_modules"} if d == str(HERE) else set()))
         (work / "node_modules").symlink_to(HERE / "node_modules")
     if says := fails_anyway(*([] if random_only else [only(sorted({hints[m[0]] for m in todo.queue if m[0] in hints}))])):
         sys.exit(says)

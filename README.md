@@ -158,7 +158,8 @@ place of a method that an object has, that they take nothing out of an array or 
 `delete`; TypeScript would let them), that nobody hands over, or gives back, one object under two types that do not agree, that what
 they hand over neither changes nor calls back by being read or made a text, that it has itself what its type says, and does not inherit it
 (`{ ...o }` would leave that out), that it is no function, no array and nothing of the library's where the type tells of none (`{ a: number }` is none), and that
-a `Map` or a `Promise` is one of the library's own. Where the module looks into something that they hand over or give back as `unknown`
+a `Map` or a `Promise` is one of the library's own. What the module imports from a package, or `declare` says is there, is what its declaration says,
+and keeps to its types as callers do; the report names where it has something from. Where the module looks into something that they hand over or give back as `unknown`
 (`typeof x.name === "string"`), what it has found must stay so: nobody changes that thing afterwards. Where something
 stays open, the module may give them a thing that is not of its type, and they may hand that on: what is proved holds until then.
 (An array that is a `string[]` here and a `(string | number)[]` there may hold a number after any call, and TypeScript finds

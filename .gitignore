@@ -4,3 +4,5 @@ kernel/.lake/
 /out/
 .mutator/
 __pycache__/
+# (a package that the programs in tests/rules import)
+!/tests/node_modules/

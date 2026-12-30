@@ -1852,6 +1852,18 @@ What its type says besides they may do: call `clear()`, and store into a field `
 of the instances, by whatever type they come, was "proved" still. Now there is no rule for such a prototype. It may be compared, and of what comes as `any` something may be read there. Of
 `typeof A`, where `A` is a class of the program's, the type says whose prototype it is, and what is put there is found as before.
 
+**What a library has from elsewhere** (2026-12-30, `byDeclaration` in `src/lower.ts`). What a module imports from a package that is not read could be anything, and do anything: with one such import
+nearly all of it was open. Yet whoever calls the module is already taken at the word of its types, and a package is no other than a caller: the module hands something over, and gets something. So with
+`--library` it is what its declaration says, and keeps to its types as callers do; the same for what `declare const`, `declare function` and `declare class` say is there. The report names each module and
+each name, for now the answer rests on them too. Without `--library` nothing is believed, as before: there the packages run with the program.
+- The module is asked at each call that what it hands over is of the type which the package declares, also where a cast hides that.
+- What the package gets it may do with what its type allows: `clear(box)`, declared as `(x: { n?: number }) => void`, may take the `n` out of a `{ n: number }`, and that is reported at `box`.
+- A call may run what it is handed, and does something nobody sees: what a test has said before it is asked again behind it.
+- What `new` makes of a class of theirs with several signatures, or with type parameters, is told for each call by the one that TypeScript has chosen, as the result of a call has been.
+- When a program is run, a function that a package has got from it comes back from there under its own name; the certificate knows it by its type. That is no contradiction: what somebody
+  may do with a thing by its type is all in the certificate, whatever thing it is (`compare` in `src/observe.ts`).
+- There is no rule yet for a class that extends one from a package, nor for `export { x } from "package"`.
+
 **What a function takes, where its type says nothing of that** (2026-12-30, `takesAny` in `src/lower.ts`). `each(f: (x: T) => void)` of a `Box<T>` was asked for a function that takes anything
 at all, since a T is read as `any`: with a `Box<string>` given out, every `f: (x: string) => void` of a caller's was open, though TypeScript lets it through for a good reason. Now such a parameter
 (one whose type is `any`, or has a type parameter in it that is not the function's own; the same for `this` and for all the rest) is asked for nothing. Nothing is lost by that: what a function

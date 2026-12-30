@@ -11,9 +11,9 @@
 // them: so a run can be kept, and held against another version without running the program again.
 import ts from "typescript";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isAround } from "./around.ts";
 import { joinOf } from "./bundle.ts";
@@ -603,6 +603,8 @@ export function record(r: Result, timeout = 20_000, keep: Keeper = (_by, make) =
   const { text, spots, blind } = instrument(r), source = r.file.text, all = joinOf(r.file);
   return keep([RECORDER, text, source, ...(all?.files ?? []).flatMap((f) => [f.fileName, f.text])], () => ({ ...ran(r, text, spots, timeout), ...(blind !== undefined && { blind }) }), (made) => made.failed === undefined && !made.changed && !made.apart);
 }
+/** The folders that the file is in, the innermost first. */
+const above = (path: string): string[] => { const d = dirname(path); return d === path ? [] : [d, ...above(d)]; };
 function ran(r: Result, text: string, spots: string[], timeout: number): Recording {
   const dir = mkdtempSync(join(tmpdir(), "touchstone-"));
   try {
@@ -610,6 +612,9 @@ function ran(r: Result, text: string, spots: string[], timeout: number): Recordi
     const start = (...args: string[]): ReturnType<typeof spawnSync> => spawnSync(process.execPath, ["--no-warnings", ...args, out], { encoding: "utf8", timeout, maxBuffer: 1 << 30, env: { ...process.env, ...(all && { TOUCHSTONE_JSX: JSON.stringify(all.options) }) } });
     const run = (name: string, text: string): ReturnType<typeof spawnSync> => { writeFileSync(join(dir, name), text); return start(join(dir, name)); };
     writeFileSync(join(dir, "recorder.mjs"), RECORDER);
+    // (it finds the packages that the program finds)
+    const packages = above(resolve(r.file.fileName)).map((d) => join(d, "node_modules")).find((d) => existsSync(d));
+    if (packages !== undefined) symlinkSync(packages, join(dir, "node_modules"));
     const p = run("program.mjs", text);
     const error = String(p.stderr ?? "").split("\n").find((l) => /^(Uncaught )?\w*Error\b|^Thrown/.test(l)) ?? `exit status ${p.status}`;
     if (!existsSync(out)) return { stood: [], held: [], failed: error, ended: undefined, changed: false, otherwise: false, apart: false };
@@ -745,11 +750,14 @@ export function compare(r: Result, seen: Recording): Miss[] {
   if (seen.stopped !== undefined && !stopsOf(r, new Map([[seen.stopped, 0]])).some(([, , , of]) => r.goals.some((g) => g.id === of && (g.verdict === "open" || g.verdict === "in part")))) out.push({ seen: "something of another kind", at: whereItIs(r, seen.stopped), where: "what stands there" });
   // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
   if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given" || g.place.kind === "nonnull") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
+  const handed = l.elsewhere.length ? r.proof.at(l.program.given).flatMap((h) => sight(h.value)) : [];
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     // (and where the program puts something on what comes from outside a function of the library's may have it: `Meant.puts`)
     const there = q === undefined ? [] : r.proof.at(q), put = l.puts && what === "value" && v[0] === "fn" && THEIR_FUNCTIONS.has(v[1]) && !there.some((h) => h.value[0] === "outside" || h.value[0] === "shared");
-    if (q !== undefined && !put && among(spelled(v), there.flatMap((h) => sight(h.value)))) continue;
+    // (what somebody of whom only the types are known has got of the program's is one of theirs when it comes back: whatever they do with it they may do then as well)
+    const back = there.some((h) => h.value[0] === "typed") && handed.some((s) => among(v, [s]));
+    if (q !== undefined && !put && (back || among(spelled(v), there.flatMap((h) => sight(h.value))))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }

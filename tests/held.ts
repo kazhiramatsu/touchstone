@@ -38,9 +38,12 @@ const loaded = (h: Held): { program: ts.Program; source: ts.SourceFile } => load
  *  program says what is open then. */
 export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?: Recording; written?: Recording; writtenText?: string; first?: Recording }
 export function shown(h: Held): Shown {
-  const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested);
-  return { seen: record(checkSource(program, source), undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }), ...(FIRST.test(h.text) && { first: record(checkSource(program, source, Infinity, { first: true }), undefined, keeper) }) };
+  const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested), alone = checkSource(program, source);
+  // (where something is from elsewhere a library knows it by its types, and another program looks at more, for nobody knows what that does)
+  const plain = AS_A_LIBRARY.test(h.text) && alone.lowered.strangers ? checkSource(program, source, Infinity, { library: true }) : alone;
+  return { seen: record(plain, undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }), ...(FIRST.test(h.text) && { first: record(checkSource(program, source, Infinity, { first: true }), undefined, keeper) }) };
 }
+const AS_A_LIBRARY = /^\/\/ as a library/m;
 /** What the program says itself of the goals that are open with `--first`. */
 const FIRST = /^\/\/ first: (.*)$/m;
 /** The answer for the program with its tests written down, and the casts that are without one. */
@@ -80,8 +83,8 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   // (a type that says something of an instance's fields says more than a test for its class sees)
   const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };
   const bad = (among: ReadonlySet<string>): GoalResult[] => t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined && !fields(g.place.goal!)) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !among.has(key(t, g))));
-  // (as a library it may have been called where the program does not do so)
-  const wrong = (bad(open).length && r.lowered.alone?.size ? bad(new Set([...open, ...checkSource(program, source).goals.flatMap((g) => (g.verdict === "open" ? [key(t, g)] : []))])) : bad(open)).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
+  // (as a library it may have been called where the program does not do so, and what it has from elsewhere is what is declared of that)
+  const wrong = (bad(open).length && (r.lowered.alone?.size || r.lowered.elsewhere.length) ? bad(new Set([...open, ...checkSource(program, source).goals.flatMap((g) => (g.verdict === "open" ? [key(t, g)] : []))])) : bad(open)).map((g) => `with its casts as tests the ${g.place.kind} at ${position(g.place.node)} is ${g.verdict}`);
   const w = written(t), at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", "), of = (v: GoalResult["verdict"]): string => at(t.goals.flatMap((g) => (g.verdict === v ? [g.place.node] : [])));
   const is = `${of("tested")}${of("throws") && `; throws: ${of("throws")}`}${of("open") && `; open: ${of("open")}`}${of("in part") && `; in part: ${of("in part")}`}${w?.without.length ? `; without: ${at(w.without.map((x) => x.node))}` : ""}`;
   if (then !== undefined && is !== then) wrong.push(`to be tested are ${is}; expected ${then}`);
@@ -115,7 +118,7 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
 /** The checker's answer for the program, and what is wrong with it. */
 export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { result: Result; wrong: string[] } {
   // (`// as a library`: whoever imports it calls what it exports)
-  const as = { library: /^\/\/ as a library/m.test(h.text) };
+  const as = { library: AS_A_LIBRARY.test(h.text) };
   const { program, source } = loaded(h), r = checkSource(program, source, Infinity, as), wrong: string[] = [];
   const part = r.goals.filter((g) => g.verdict === "in part"), said = /^\/\/ in part: (.*)$/m.exec(h.text)?.[1] ?? "";
   const open = r.goals.filter((g) => g.verdict === "open"), says = (what: string): string => new RegExp(`^// ${what}: (.*)`).exec(h.text)?.[1] ?? "", at = (ns: ts.Node[]): string => [...new Set(ns.map((n) => position(n)))].join(", ");

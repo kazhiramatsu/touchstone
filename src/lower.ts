@@ -88,6 +88,8 @@ export interface Lowered {
   parting: readonly string[];
   /** Of these classes, which have type parameters, `instanceof` tells callers no more than that something is one. */
   instanceOnly: readonly string[];
+  /** From where a library has something that is taken to be what is declared of it: a module that is not the program's, or a name that `declare` says is there. */
+  elsewhere: readonly string[];
   /** Nor for one of these one that is not the library's own, or that has more than its type tells of. */
   plain: readonly string[];
   /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
@@ -1543,7 +1545,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...this.fromElsewhere.values()].map((x) => x.from))].sort(), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1863,7 +1865,7 @@ class Lowering {
      *  of which it does not say what it is, as a `thisArg`, nobody knows.) */
     const given = (q: number, t: ts.Type, by: ts.Signature, node: ts.Node): void => {
       const loose = (u: ts.Type): boolean => (u.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0 || (u.isUnion() && u.types.some(loose));
-      if (by.declaration?.getSourceFile() !== this.file && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);
+      if ((!by.declaration || this.ofLibrary(by.declaration)) && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);
     };
     const with_ = (more: number | undefined): [number] | [] => (more === undefined ? [] : [more]);
     let prototypes: number | undefined;
@@ -2118,7 +2120,7 @@ class Lowering {
         };
         if (isPrivate(by)) { alike(); continue; }
         // (what is made of texts alone, as `Record<"a", T>` is, has no declaration)
-        if (k === undefined || p.declarations?.some((d) => d.getSourceFile() === this.file) === false) {
+        if (k === undefined || p.declarations?.some((d) => !this.ofLibrary(d)) === false) {
           // (what is there by a type of the library's is with somebody of whom nothing is known)
           this.emit(k !== undefined ? ["own", this.gone, has, k] : ["copy", this.gone, putBy("symbol", node)], node);
           continue;
@@ -2172,6 +2174,7 @@ class Lowering {
     this.writing(0, () => {
       const join = joinOf(this.file);
       if (join?.exported.size) for (const n of this.file.statements.flatMap((s) => declared(s))) if (join.exported.has(n.text)) runDecl(this.checker.getSymbolAtLocation(n)!);
+      for (const { all, type, node } of this.fromElsewhere.values()) this.emit(["copy", all, theirs(type, node)], node);
       for (const { all, type, node, takes, by } of this.givenBy) { this.emit(["copy", all, theirs(type, node)], node); for (const { q, type } of takes) given(q, type, by, node); }
       for (const [c, { from, as, own, type }] of this.found) {
         const n = this.file;
@@ -5010,7 +5013,9 @@ class Lowering {
   private makesAsSaid(t: ts.Type, id: number, is: number): void {
     const [makes, ...more] = t.getConstructSignatures(), loose = this.looseBy.get(id), said = this.types[id]!;
     // (the library's own constructors tell of the whole library, and nobody asks them for it)
-    if (!this.libraryMode || more.length || makes!.typeParameters || makes!.declaration && this.ofLibrary(makes!.declaration)) return;
+    if (!this.libraryMode || makes!.declaration && this.ofLibrary(makes!.declaration)) return;
+    // (what comes of one with type parameters, or with several signatures, is told where it is called: `toldHere`)
+    const one = more.length || makes!.typeParameters ? [] : [[MAKES, false, 0] as [string, boolean, number]];
     const slot = (): number => { const n = this.types.push(["never"]) - 1; this.typeNames.set(n, this.typeNames.get(id)!); return n; }, all = slot(), handed = slot();
     if (said[0] === "ctor") { this.types[id] = ["inter", [is]]; this.typeNames.set(is, this.typeNames.get(id)!); }
     let known = false;
@@ -5019,7 +5024,7 @@ class Lowering {
       if (known) return handed;
       known = true;
       const parts = (this.handedParts(t, "") ?? []).filter(([k]) => k !== "prototype"), its = this.internTy(["obj", parts, null]);
-      this.types[handed] = ["inter", [is, this.internTy(["obj", [[MAKES, false, this.lowerCallSig(makes!)], ...parts], null])]];
+      this.types[handed] = ["inter", [is, this.internTy(["obj", [...one.map(([k, may]) => [k, may, this.lowerCallSig(makes!)] as [string, boolean, number]), ...parts], null])]];
       if (said[0] === "ctor") { if (parts.length) this.types[id] = ["inter", [is, its]]; }
       else this.types[all] = ["union", [handed, ...(loose && this.types[loose.all]![0] !== "never" ? [parts.length ? this.interTy([loose.all, its]) : loose.all] : [])]];
       return handed;
@@ -9683,6 +9688,8 @@ class Lowering {
     }
     // (what is known at a place may be known no more when all is written: then whatever the variable or the property has stands there too)
     for (const { fn, at, base, names, to } of this.again) push(allWriters, to, { fn, instr: names.length ? ["get", to, base, names[names.length - 1]!] : ["copy", to, base], node: at });
+    // (what is from elsewhere is told at the end: nobody knows here what a function does that comes from there)
+    for (const { all: q, node } of this.fromElsewhere.values()) push(allWriters, q, { fn: 0, instr: ["outside", q], node });
     const freshLiteralDefines = new Set<Instr>();
     for (let f = 0; f < this.fns.length; f++) {
       const code = this.fns[f]!.code, at = this.at[f]!;
@@ -12022,7 +12029,10 @@ class Lowering {
           this.emit(["get", made, has, MAKES], e);
           this.emit(args[1] === undefined ? ["call", d, made, this.undef(e), args[0]] : ["call", d, made, this.undef(e), args[0], args[1]], e);
           this.emit(["assume", other, f, ["made", "typed"], false], e);
-          this.emit(["assume", other, theirs, ["unsaid", MAKES], true], e);
+          // (what one with type parameters makes, or one of several signatures, is told for each call)
+          const s = args[1] === undefined ? this.checker.getResolvedSignature(c) : undefined, none = this.temp(e);
+          this.emit(["assume", s ? none : other, theirs, ["unsaid", MAKES], true], e);
+          if (s) this.toldHere(e, d, none, s, args);
           f = other;
         }
         this.itself(true, () => { construct(this.out(e, true), d, f, args); });
@@ -12194,10 +12204,10 @@ class Lowering {
     if (s && this.inProgram(s)) return undefined;
     const all = s?.declarations ?? [], at = (d: ts.Declaration): ts.Node => (ts.isVariableDeclaration(d) ? d.parent.parent.parent : d.parent);
     const by = all[0] && ts.findAncestor(all[0], ts.isImportDeclaration);
-    if (by) return this.ofTheProgram(by) ? undefined : this.stranger(e);
+    if (by) return this.ofTheProgram(by) ? undefined : this.byDeclaration(e, s!, (by.moduleSpecifier as ts.StringLiteral).text) ?? this.stranger(e);
     // (a name that nothing declares TypeScript calls an error)
     if (!(e.text in globalThis) && !all.length || !all.every((d) => d.getSourceFile() !== this.file || ts.isSourceFile(at(d)) || ts.isModuleBlock(at(d)))) return undefined;
-    return e.text in globalThis ? this.libraryOwn(e) : this.stranger(e);
+    return e.text in globalThis ? this.libraryOwn(e) : (s && this.byDeclaration(e, s, e.text)) ?? this.stranger(e);
   }
   /** Does the name stand for the global object: its own, or that of a constant that holds it? */
   private isGlobalObject(e: ts.Expression): boolean {
@@ -12257,6 +12267,17 @@ class Lowering {
     const module = this.checker.getSymbolAtLocation(i.moduleSpecifier)?.declarations?.[0];
     return joinOf(this.file)?.spaces.has(i.getStart(this.file)) === true || module !== undefined && ts.isSourceFile(module) && !module.isDeclarationFile;
   }
+  /** What a library has from elsewhere is what is declared of it, if something is: another module, or what `declare` speaks of, keeps to its types as those do who call (`KEPT`). */
+  private byDeclaration(e: ts.Identifier, s: ts.Symbol, from: string): number | undefined {
+    const is = s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s, type = this.libraryMode && is.flags & ts.SymbolFlags.Value ? this.checker.getTypeOfSymbolAtLocation(is, e) : undefined;
+    if (!type) return undefined;
+    let all = this.fromElsewhere.get(is)?.all;
+    if (all === undefined) this.fromElsewhere.set(is, { all: all = this.place("", "value", e, undefined, 0), type, node: e, from });
+    const d = this.temp(e);
+    this.emit(["copy", d, all], e);
+    return d;
+  }
+  private readonly fromElsewhere = new Map<ts.Symbol, { all: number; type: ts.Type; node: ts.Node; from: string }>();
   /** Something that code has made of which nobody knows anything. */
   private stranger(n: ts.Node): number { this.strange = true; const d = this.temp(n); this.emit(["outside", d], n); return d; }
   /** The object with all that a call was given, beyond the parameters too: one for every call, that is there from the beginning.
@@ -13802,10 +13823,19 @@ class Lowering {
   private givenHere(e: Call, d: number, o: number, k: string | undefined, args: Args): number {
     const s = this.signedHere(e, args);
     if (!s) return o;
-    const typed = this.temp(e), its = k === undefined ? typed : this.temp(e), rest = this.temp(e), all = this.place("", "value", e, undefined, 0), ps = s.getParameters();
+    const typed = this.temp(e), its = k === undefined ? typed : this.temp(e), rest = this.temp(e);
     this.emit(["assume", typed, o, ["made", "typed"], true], e);
     this.emit(["assume", rest, o, ["made", "typed"], false], e);
     if (k !== undefined) { this.emit(["assume", its, typed, ["unsaid", k], false], e); this.emit(["assume", rest, typed, ["unsaid", k], true], e); }
+    this.toldHere(e, d, its, s, args);
+    this.leftOf.set(rest, o);
+    return rest;
+  }
+  /** What is left of a place without what is told by its signature, and the place. */
+  private readonly leftOf = new Map<number, number>();
+  /** What comes of the call where `its` is what is called: what the signature says, and it does with what it is handed what that says. */
+  private toldHere(e: ts.Node, d: number, its: number, s: ts.Signature, args: Args): void {
+    const all = this.place("", "value", e, undefined, 0), ps = s.getParameters();
     const takes = args[0].flatMap((a, i) => {
       const p = ps[Math.min(i, ps.length - 1)], by = p?.valueDeclaration, q = this.place("", "value", e, undefined, 0), more = by && ts.isParameter(by) && by.dotDotDotToken !== undefined;
       this.emit(["assume", q, a, ["there", its], true], e);
@@ -13815,11 +13845,7 @@ class Lowering {
     });
     this.emit(["assume", d, all, ["there", its], true], e);
     this.givenBy.push({ all, type: s.getReturnType(), node: e, takes, by: s });
-    this.leftOf.set(rest, o);
-    return rest;
   }
-  /** What is left of a place without what is told by its signature, and the place. */
-  private readonly leftOf = new Map<number, number>();
   /** The signature of the call, where that says more than the type of what is called. */
   private signedHere(e: Call, args: Args): ts.Signature | undefined {
     const s = this.libraryMode && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, by = s?.declaration;
