@@ -1052,7 +1052,7 @@
  "a method that a descriptor makes one that is counted is not": "rules/counted_on_prototypes.ts",
  "a method that an object literal has itself is the library's": "rules/methods_named_like_a_functions.ts",
  "a method that callers' things have gives what the library's does": "rules/methods_of_what_callers_hand_over.ts",
- "a method that calls what stands in a field may do anything": "rules/what_a_function_that_is_handed_over_does.ts",
+ "a method that calls what stands in a field may do anything": "rules/what_one_of_two_methods_calls_in_a_field.ts",
  "a method that has been made one of what is listed stays for a reviver": "rules/what_a_reviver_makes_of_the_programs_own.ts",
  "a method that is a generator gives what is Node's to the recorder": "what the recorder calls what it sees",
  "a method that is a proxy asks for nothing": "rules/followed_no_further_called_as_a_method.ts",
