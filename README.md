@@ -171,6 +171,8 @@ without a question, a type guard, a method that is put in place of another, a `r
 said from which; the rest are counted, and do no harm. Where an open goal has none of them on its way, TypeScript lets it through by itself
 (`if (this.x !== null) { f(); this.x.y }`), or it cannot be shown here.
 
+A function of the library that nobody calls, as far as can be seen, is asked for all the same: for arguments of the types that it declares. The report names those functions.
+
 ## Casts that are tests
 
 ```

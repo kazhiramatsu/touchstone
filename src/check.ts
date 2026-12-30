@@ -234,7 +234,7 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed, claiming, standing, others, fnOf, library }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed, claiming, standing, others, fnOf, library, alone, places }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -323,7 +323,18 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
   }
   // (and whether it is that one that stands where a function was found by its name. Where nothing does the call throws)
   const strange = new Set([...others, ...standing.flatMap(({ at, of, fn }) => { const all = proof.at(of).filter(({ value: v }) => v[0] !== "undef"); return proof.runs(fn) && all.some(({ value: v }) => v[0] !== "fn" || writtenAt.get(v[1]) !== at) ? [at] : []; })]);
-  return !addressed && !claimants.size && strange.size === others.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, others: strange, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
+  const same = !addressed && !claimants.size && strange.size === others.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size;
+  // (what nobody calls is asked last: what is not taken for granted any more may bring somebody who does)
+  const left = same && alone ? uncalled(p, proof, places, fnOf, classOf).filter((f) => !alone.has(f)) : [];
+  return same && !left.length ? undefined : { ...now, ...(alone && { alone: new Set([...alone, ...left]) }), protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, others: strange, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
+}
+/** The functions and classes of the module that nobody calls, as far as can be seen, by where they begin. (Not what has nothing in it, nor what nobody can call:
+ *  a type of a parameter that is `never` says so.) */
+function uncalled(p: Program, proof: Proof, places: readonly Place[], fnOf: ReadonlyMap<ts.Node, number>, classOf: ReadonlyMap<ts.Node, number>): string[] {
+  const does = (f: number | null): boolean => f !== null && p.fns[f]!.code.some((i) => i[0] !== "undef"), runs = (f: number | null): boolean => f !== null && proof.runs(f);
+  const never = (f: number): boolean => p.fns[f]!.params.some((q) => { const t = places[q]!.goal; return t !== undefined && p.types[t]![0] === "never"; });
+  return [...[...fnOf].filter(([n, f]) => !ts.isConstructorDeclaration(n) && does(f) && !runs(f) && !never(f)).map(([n]) => claimant(n)),
+    ...[...classOf].filter(([, c]) => { const { init, ctor } = p.classes[c]!; return (does(init) || does(ctor)) && !runs(init) && !runs(ctor); }).map(([n]) => claimant(n))];
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };

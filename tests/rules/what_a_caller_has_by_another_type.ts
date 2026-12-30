@@ -1,4 +1,4 @@
-// open: 4:79, 7:108, 7:115, 11:1, 11:1, 12:106
+// open: 4:79, 7:108, 7:115, 8:64, 8:76, 11:1, 11:1, 12:106
 // as a library
 // By what type they came by it does not matter where `instanceof` tells them what it is: they call its methods and store in it.
 export abstract class Shape { size: number | string = 1; area(): void { const n: 1 | undefined = (this as any).more; void n; } }

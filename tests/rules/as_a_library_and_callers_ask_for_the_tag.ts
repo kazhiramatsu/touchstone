@@ -1,4 +1,4 @@
-// open: 4:40, 4:83, 4:95, 6:97, 6:97, 6:98, 8:52, 8:80, 8:92, 8:122, 8:159, 8:171
+// open: 4:40, 4:83, 4:95, 6:97, 6:97, 6:98, 8:52, 8:80, 8:92, 8:122, 8:159, 8:171, 11:39, 11:66, 11:78
 // as a library
 // `console.log(x)` reads what stands under `Symbol.toStringTag`, asks the class of x whether that is one of its instances, and shows an error with its message.
 class Tagged { n: number | string = 1; get [Symbol.toStringTag](): string { const s: string = this.n as string; return s; } }

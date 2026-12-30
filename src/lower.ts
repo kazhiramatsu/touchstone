@@ -104,6 +104,8 @@ export interface Lowered {
   retold: ReadonlySet<string>;
   /** What is taken to stand at a place where callers call something whose type says `x is T` (`Meant.claimants`), by where that type stands. */
   claiming: readonly { at: string; of: number; all: ReadonlySet<string> }[];
+  /** With `--library`: which functions and classes nobody calls, as far as can be seen, so that they are asked by themselves (`Meant.alone`). */
+  alone?: ReadonlySet<string>;
   /** Which functions are taken to stand under a name wherever the text finds them there (`isIt` in `Is.isIt(x)`), where that is read, and for which others may (`Meant.others`). */
   standing: readonly { at: string; of: number; fn: number }[];
   others: ReadonlySet<string>;
@@ -869,11 +871,13 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`others`: where the text finds one of these functions under a name, another one may stand there.) */
 /** (`retold`: for these names of what does not stand in objects out of JSON it puts that there.) */
 /** (`mayThrow`: `x!.k` throws where x is undefined or null, which is what JavaScript does. With `tested` that is so as well.) */
-export interface Meant { mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string> }
+export interface Meant { mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
 export type Told = "read" | "stored";
+/** What gives a thing a member, whose value stands third. */
+const MEMBERS: ReadonlySet<Instr[0]> = new Set(["set", "define", "getter", "setter", "setIndex", "defineIndex", "accessorIndex"]);
 const STORING_BY_NAME: ReadonlySet<string> = new Set(["setIndex", "defineIndex", "accessorIndex"]);
 /** How the names of an object were listed (`keyOfItself`). */
 type Listed = "own" | "listed" | "all";
@@ -1364,7 +1368,8 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, mayThrow = tested, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), claimants = new Map(), others = new Set(), bases = new Map(), common = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, mayThrow = tested, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), claimants = new Map(), others = new Set(), bases = new Map(), common = new Set(), alone = new Set() }: Meant) {
+    this.alone = alone;
     this.claimants = claimants;
     this.others = others;
     this.touched = touched;
@@ -1536,7 +1541,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -2163,6 +2168,36 @@ class Lowering {
       }
       const mod = join ? undefined : this.checker.getSymbolAtLocation(this.file);
       for (const s of mod ? this.checker.getExportsOfModule(mod) : []) runDecl(s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s);
+      // What nobody calls, as far as can be seen, is asked for what the types say all the same: somebody calls it with arguments of its parameters' types, and
+      // a method for what its class says. (It is never the module that does so: what comes of it goes to callers.)
+      /** Where the function (`fn`), or the class (`cls`), is made: what holds it there, and for the function of a member of a literal what has that. */
+      const makers = (kind: "fn" | "cls", id: number): { g: number; q: number; of: number[] }[] => [...this.fns.entries()].flatMap(([g, { code }]) => code.flatMap((i) => (i[0] !== kind || i[2] !== id ? [] :
+        [{ g, q: i[1], of: code.flatMap((j) => (MEMBERS.has(j[0]) && j[3] === i[1] ? [j[1] as number] : [])) }])));
+      const shared = (all: readonly { g: number; q: number }[], node: ts.Node): number | undefined => {
+        const to = all.length ? this.temp(node) : undefined;
+        for (const { g, q } of all) this.writing(g, () => this.emit(["copy", to!, q], node));
+        return to;
+      };
+      const classType = (n: ts.ClassLikeDeclaration): ts.Symbol => this.checker.getSymbolAtLocation(n.name ?? n) ?? this.checker.getTypeAtLocation(n).getSymbol()!;
+      for (const [f, id] of [...this.fnOf]) if (this.alone.has(claimant(f)) && ts.isFunctionLike(f) && !ts.isConstructorDeclaration(f)) {
+        const sig = this.checker.getSignatureFromDeclaration(f as ts.SignatureDeclaration), of = f.parent, its = this.temp(f), made = makers("fn", id);
+        if (!sig) continue;
+        const { selfArg, args, more } = makeSigArgs(sig, f), d = this.temp(f);
+        const cls = ts.isClassLike(of) ? makers("cls", this.classOf.get(of)!) : [];
+        let self = ts.isClassLike(of) ? modified(f, K.StaticKeyword) ? shared(cls, f) : this.temp(f) : shared(made.flatMap(({ g, of }) => of.map((q) => ({ g, q }))), f);
+        if (ts.isClassLike(of) && !modified(f, K.StaticKeyword)) this.emit(["typed", self!, this.contract(this.lowerType(this.checker.getDeclaredTypeOfSymbol(classType(of))))], f);
+        for (const { g, q } of made) this.writing(g, () => this.emit(["copy", its, q], f));
+        // (the methods of a class are made with it)
+        for (const { g } of cls) this.writing(g, () => this.emit(["fn", its, id], f));
+        this.emit(["call", d, its, self ??= selfArg, args, ...with_(more)], f);
+        hand(d, sig.getReturnType(), f);
+      }
+      // (what is private is read of the instances that they have: here of all that there are)
+      if (this.alone.size) for (const [n, c] of [...this.classOf]) if (ts.isClassLike(n)) {
+        const { init, ctor } = this.classes[c]!, by = ctor ?? init, its = this.alone.has(claimant(n)) ? shared(makers("cls", c), n) : undefined;
+        if (its !== undefined) for (const sig of this.checker.getTypeOfSymbolAtLocation(classType(n), n).getConstructSignatures()) { const { args, more } = makeSigArgs(sig, n); this.emit(["new", this.temp(n), its, args, ...with_(more)], n); }
+        if (by !== null && this.onesOf.has(c)) this.writing(by, () => this.emit(["copy", this.theirOnes(c), this.fns[by]!.self], n));
+      }
       for (const { all, slot, type, node } of this.handedOver) { this.emit(["copy", all, theirs(type, node)], node); this.types[slot] = ["union", [this.contract(this.lowerType(type))]]; }
       // What a function that is in a thing of theirs is handed goes to places of its own, and there they do with it what its type says.
       // (Of a method of the library's nothing is known, nor where two signatures say different things: those are code from outside.)
@@ -2612,6 +2647,8 @@ class Lowering {
   private readonly addresses: boolean;
   private readonly retold: ReadonlySet<string>;
   private readonly claimants: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Functions and classes of the module that nobody calls, as far as can be seen, by where they begin (`Meant.alone`). */
+  private readonly alone: ReadonlySet<string>;
   private readonly claiming: { at: string; of: number; all: ReadonlySet<string> }[] = [];
   private readonly others: ReadonlySet<string>;
   private readonly stood: { at: string; of: number; fn: number }[] = [];

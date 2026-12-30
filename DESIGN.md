@@ -1816,6 +1816,14 @@ hole, a method that is replaced, a `readonly` that is forgotten). `passed` says 
   (the place itself is another cause), what TypeScript lets through by itself, and what cannot be shown here.
 - What TypeScript lets through by itself, with none of this in the text, is no part of the form yet: a property that was tested and is changed by a call before it is read, a
   field that is read before it is set, `next()` without a value. The form is the one that is meant when these are in it as well.
+**What nobody calls** (2026-12-30, `Meant.alone`). Of the 44 kinds of wrong answers above, seven were functions that were said to be "never reached", though a way led there that
+nobody had thought of. With `--library` a function that never runs is no longer passed over: when nothing else is left to be found out, the program is written once more with somebody
+who calls it, with arguments of its parameters' types. A method is called for what its class says (what is private is read of the instances that there are), a member of a literal for the
+literal, a static method for the class; a class that nobody makes is made; and what comes of it goes to callers, so that a generator runs. The report names them.
+- In 32 small modules of the usual kind there was none (of 64 functions); in the 292 fixtures of `--library` 20 of 2,300.
+- What takes a `never` nobody can call, and `assertNever` is not asked for.
+- It finds what is wrong *in* such a function. That it may run between a test and a read elsewhere is not known from it, for nobody knows where the way that was not seen would lead through.
+- A *branch* that never runs is still said to be "never reached".
 **Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
 takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
 "proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names

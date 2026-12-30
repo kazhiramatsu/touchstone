@@ -4451,6 +4451,15 @@ MUTANTS = [
     ('what stands in another function is on the way', 'src/form.ts', 'if (ts.isFunctionLike(x) && x !== n) return false;', ''),
     ('a guard is on the way of all that is in it', 'src/form.ts', 'within(n, node) && !ts.isFunctionLike(node)', 'within(n, node)'),
     ('places that do no harm are not counted', 'src/report.ts', 'const others = all.length - bad.length,', 'const others = 0,'),
+    ('what nobody calls is never asked for', C, 'const left = same && alone ? uncalled(p, proof, places, fnOf, classOf).filter((f) => !alone.has(f)) : [];', 'const left: string[] = [];'),
+    ('somebody calls what takes a `never`', C, 'does(f) && !runs(f) && !never(f))', 'does(f) && !runs(f))'),
+    ('a class that nobody makes stays unmade', C, 'return (does(init) || does(ctor)) && !runs(init) && !runs(ctor); })', 'return false; })'),
+    ('a method that nobody calls is called for nothing', L, 'if (ts.isClassLike(of) && !modified(f, K.StaticKeyword)) this.emit(["typed", self!, this.contract(this.lowerType(this.checker.getDeclaredTypeOfSymbol(classType(of))))], f);', 'if (ts.isClassLike(of) && !modified(f, K.StaticKeyword)) this.emit(["undef", self!], f);'),
+    ('a static method that nobody calls is called for nothing', L, 'modified(f, K.StaticKeyword) ? shared(cls, f) : this.temp(f) :', 'modified(f, K.StaticKeyword) ? undefined : this.temp(f) :'),
+    ('a member of a literal that nobody calls is called for nothing', L, ': shared(made.flatMap(({ g, of }) => of.map((q) => ({ g, q }))), f);', ': undefined;'),
+    ('what a function gives that nobody calls goes to nobody', L, '        this.emit(["call", d, its, self ??= selfArg, args, ...with_(more)], f);\n        hand(d, sig.getReturnType(), f);\n', '        this.emit(["call", d, its, self ??= selfArg, args, ...with_(more)], f);\n'),
+    ('whoever calls what nobody calls has none of the instances', L, '        if (by !== null && this.onesOf.has(c)) this.writing(by, () => this.emit(["copy", this.theirOnes(c), this.fns[by]!.self], n));\n', ''),
+    ('nobody is told of what nobody calls', 'src/report.ts', 'if (by.length) out.push("", `  nobody', 'if (!r) out.push("", `  nobody'),
 ]
 
 

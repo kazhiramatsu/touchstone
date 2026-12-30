@@ -1,9 +1,11 @@
 // What a result says, for people and for programs.
+import ts from "typescript";
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
 import { passed, SAYS, type Broken } from "./form.ts";
 import { formatTy, SYMBOLS } from "./ir.ts";
-import { Files, type Calls, type Reached } from "./calls.ts";
+import { Files, nameOf, type Calls, type Reached } from "./calls.ts";
+import { claimant } from "./lower.ts";
 import type { Breach, Premise } from "./premises.ts";
 
 const KIND: Record<string, string> = { this: "`this` of", parameter: "the parameter", variable: "the variable", field: "the field", result: "the result of", claim: "the cast", given: "what is given by", nonnull: "the assertion", receiver: "the object of", answer: "what comes of", argument: "the argument", stored: "what is stored in", left: "what is left behind by" };
@@ -41,6 +43,11 @@ export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
   return [...rest].map(([goal, rest]) => ({ goal, rest })).sort((a, b) => b.rest.length - a.rest.length || a.goal.id - b.goal.id);
 }
 
+/** What of a library nobody calls, as far as can be seen, so that it was asked by itself (`Meant.alone`), in the order of the text. */
+function alone(r: Result): { name: string; at: ts.Node }[] {
+  const { alone: all, fnOf, classOf, program } = r.lowered, is = (n: ts.Node): boolean => all?.has(claimant(n)) === true;
+  return [...[...fnOf].filter(([n]) => is(n) && !ts.isConstructorDeclaration(n)).map(([n, f]) => nameOf(n, program.fns[f]!.name)), ...[...classOf].filter(([n]) => is(n)).map(([n, c]) => ({ name: `new ${program.classes[c]!.name}`, at: n }))].sort((a, b) => a.at.pos - b.at.pos);
+}
 /** Where a library breaks the form, and which open goals come from there: a goal with none of them may be one that TypeScript lets through by itself, or one that cannot be shown here. */
 export function formOf(r: Result): { all: readonly Broken[]; behind: ReadonlyMap<GoalResult, readonly Broken[]>; harm: ReadonlySet<Broken> } {
   const all = r.lowered.form, behind = new Map(r.goals.filter((g) => g.verdict === "open").map((g) => [g, passed(all, [g.place.node, ...g.strays.flatMap((s) => s.route.map((x) => x.node))])]));
@@ -64,6 +71,8 @@ export function report(name: string, r: Result): string {
   const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
   const form = formOf(r);
   out.push(...broken(r, form));
+  const by = alone(r), one = by.length === 1;
+  if (by.length) out.push("", `  nobody calls ${one ? "this" : "these"}, as far as can be seen, so ${one ? "it was" : "they were"} asked for whoever does, with what the types say:`, `    ${by.slice(0, 20).map(({ name, at }) => `${name} ${position(at)}`).join(", ")}${by.length > 20 ? `, and ${by.length - 20} more` : ""}`);
   for (const { goal: g, rest } of groups) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
@@ -99,6 +108,7 @@ function entry(path: string, r: Result): object {
   return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
     ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...(r.status !== "cannot tell" && { harm: form.harm.has(b) }) })) }),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
+    ...(r.lowered.alone?.size && { alone: alone(r).map(({ name, at }) => ({ name, at: position(at) })) }),
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),
       strays: g.strays.map((s) => ({ value: s.name, ...(s.against && { against: s.against }), route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }

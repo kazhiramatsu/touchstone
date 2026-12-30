@@ -1,4 +1,4 @@
-// open: 4:1, 4:1, 5:36, 5:63, 6:36, 6:61, 7:37, 7:63, 8:41, 8:80, 9:82, 10:37, 10:70, 13:43, 13:65, 13:87
+// open: 4:1, 4:1, 5:36, 5:63, 6:36, 6:61, 7:37, 7:63, 8:41, 8:80, 9:82, 10:37, 10:70, 10:100, 10:124, 13:43, 13:65, 13:87
 // as a library
 // Whoever has something makes a text and a number of it, and waits for it, whatever its type tells of: these methods they call without naming them.
 interface One { a: number }
