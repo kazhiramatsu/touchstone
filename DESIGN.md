@@ -2518,6 +2518,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   done with it is to go through it, to ask for its length or an element, or to call a method that neither tells anybody of the list itself nor puts anything into it. What `sort` gives is
   the list itself. Whatever stands behind the listing may have run since. Where a function reads `o[k]` that is called for each name, that is code of the function around it: its effects are
   asked for there, and a place that all functions share says whether there has been any (`KeptSince.outer`; without that `g()` between the two lines was wrongly said to delete nothing).
+  One name that is taken out of the list (`ks[i]!`, `ks.find((k) => ...)`, `ks.at(-1)`) is such a name too, or undefined: where that may be, `o[k]` is read as ever.
   `tests/narrowed.ts names` writes such modules at random, and calls them with things that somebody deletes something of now and then.
 - **`Object.create(p, Object.getOwnPropertyDescriptors(x))`** copies what x has itself: the values under any name, and an accessor only under the names under which the program gives
   accessors (`copied`). That nothing but objects of the program's comes there is taken for granted at first, and asked of the certificate (`Meant.strays`).

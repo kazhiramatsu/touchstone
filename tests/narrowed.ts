@@ -955,6 +955,7 @@ export function wrongNames(from = 1, many = 60): string[] {
     const site = (e: string): string => `{ const q${sites++}: number = ${r.below(6) ? e : of()}[k]!; }`, body = (e: string): string => `{ ${act()} ${site(e)} ${act()} ${pick("", () => site(e))} `;
     const go = (e: string, deep = 0): string => pick(() => `for (const k of ks) ${body(e)}}`, () => `for (const k of ks) ${body(e)}}`, () => `ks.forEach((k) => ${body(e)}});`, () => `ks.forEach((k) => ${body(e)}});`, () => `ks.${pick("map", "some", "every", "filter")}((k) => ${body(e)}return c(); });`,
       () => `ks${pick(".slice()", ".filter((k) => c())", ".filter((k) => { g(); return c(); })")}.forEach((k) => ${body(e)}});`, () => `{ const ls = ks${pick(".slice()", ".filter((k) => c())", ".sort()")}; ${act()} for (const k of ls) ${body(e)}} }`, () => `ks.forEach((k, _, all) => { all.push(${word()}); if (all.length > 9) throw 1; }); for (const k of ks) ${body(e)}}`,
+      () => `for (let i = 0; i < ks.length && i < 9; i++) { const k = ks[i]!; ${body(e)}} }`, () => `{ const k = ks${pick("[0]", ".find((k) => c())", ".at(-1)", ".find((k, i, all) => all[1] = \"z\")", ".slice().pop()")}; ${act()} if (k !== undefined) ${body(e)}} }`,
       ...(deep > 1 ? [] : [() => `for (let n = 0; n < 2; n++) { ${go(e, deep + 1)} ${act()} }`, () => `[1, 2].forEach(() => { ${act()} ${go(e, deep + 1)} });`, () => `{ const late = () => { ${go(e, deep + 1)} }; ${act()} late(); }`, () => `if (c()) { ${act()} } ${go(e, deep + 1)}`]));
     const way = (): string => { const e = of(); return `${act().replaceAll(/.*\bks\b.*/g, "")} ${pick("const", "const", "let")} ks = Object.keys(${e})${pick("", "", "", ".sort()", ".slice()", ".filter((k) => c())", () => `.filter((k, _, all) => all.length < 5 && all.push(${word()}) > 0)`)}; ${act()} ${go(e)} ${act()} ${pick("", () => go(e))}`; };
     const text = `const c = (): boolean => Math.random() < 0.5, w = (): string => (c() ? "x" : c() ? "y" : "z"); type D = { [k: string]: number }; const own: D = { x: 1, y: 2 };
@@ -977,7 +978,7 @@ ${Array.from({ length: 2 + r.below(2) }, () => `try { ((): void => { ${way()} })
   if (from === 1 && many === 60 && (proved !== NAMES[0] || all !== NAMES[1])) wrong.push(`${proved} of ${all} are proved, not ${NAMES.join(" of ")}`);
   return wrong;
 }
-const NAMES = [24, 126];
+const NAMES = [18, 100];
 const HANDED = [41, 105];
 const BACK = [36, 102];
 const GIVEN = [29, 48];
