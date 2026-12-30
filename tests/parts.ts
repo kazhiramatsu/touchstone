@@ -18,7 +18,7 @@ import { causes, json, report } from "../src/report.ts";
 import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
 import { wrongBorn, wrongStatics } from "./born.ts";
-import { wrongGiven, wrongHanded, wrongNames, wrongNarrowed } from "./narrowed.ts";
+import { wrongFound, wrongGiven, wrongHanded, wrongNames, wrongNarrowed } from "./narrowed.ts";
 import { PARTS, wrongRetyped } from "./retyped.ts";
 import { wrongActs, wrongWaiting } from "./waiting.ts";
 import { wrongTheirs } from "./theirs.ts";
@@ -440,6 +440,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random modules find in what callers hand back to them out of JSON"() { return wrongHanded(1, 60, true); },
   "what random modules find in JSON that callers store into"() { return wrongGiven(); },
   "what random modules find under the names that they have listed"() { return wrongNames(); },
+  "what random programs find in a list, a set or among the names of an object"() { return wrongFound(); },
   "what is known of random private names"() { return wrongNarrowed("hidden"); },
   "what is done with a random library"() { return wrongTheirs(); },
   "what random types ask of random values"() { return wrongTypes(); },

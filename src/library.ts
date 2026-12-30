@@ -996,6 +996,7 @@ function elements(o: Out, from: number): number {
   return x;
 }
 /** Each value that an object has itself, with what its own accessors give. */
+export { owned as ownValues };
 const owned = (o: Out, v: number): number => { const own = o.temp(), x = o.temp(); o.emit(["obj", own]); o.emit(["assign", own, v, []]); o.emit(["values", x, own]); return x; };
 /** A new array of as many of it as there may be. */
 export const listOf = (o: Out, x: number): number => { const r = made(o); o.emit(["putElem", r, x]); return r; };
@@ -1133,9 +1134,13 @@ function listed(o: Out, v: number, all?: true): number {
 /** The names that are listed to the program: of an object that a literal has made each by itself where a type tells of it (`ks`), and any text
  *  where it has something under another. (No literal has anything of a class, and what stands under a symbol is not listed. An accessor stands under its name whether or not its getter ever
  *  gives a value, and is asked for none here.) */
-function shownNames(o: Out, v: number, ks: readonly string[]): number {
-  const those = o.loose && [...new Set([...ks, ...o.loose])].filter((k) => !unmadeNames.has(k) && !k.startsWith("\ue001"));
-  if (!ks.length || !those || those.length > 64) return listed(o, v);
+function shownNames(o: Out, v: number, ks: readonly string[]): number { return namesOfIt(o, v, ks, () => listed(o, v)) ?? listed(o, v); }
+/** What is one of the names that the thing has itself, where a literal has made it. Where it has something under another name than the type tells, or is anything else,
+ *  that is `it`, whatever it is. */
+export const ownNames = (o: Out, v: number, ks: readonly string[], it: number): number | undefined => namesOfIt(o, v, ks, () => it, true);
+function namesOfIt(o: Out, v: number, ks: readonly string[], others: () => number, unmade?: true): number | undefined {
+  const those = o.loose && [...new Set([...ks, ...o.loose])].filter((k) => (unmade || !unmadeNames.has(k)) && !k.startsWith("\ue001"));
+  if (!ks.length || !those || those.length > 64) return undefined;
   const literal = o.temp(), other = o.temp(), thing = o.temp(), rest = o.temp(), more = o.temp(), d = o.temp();
   o.emit(["assume", literal, v, ["made", "literal"], true]);
   o.emit(["assume", thing, v, ["truthy"], true]);
@@ -1151,7 +1156,7 @@ function shownNames(o: Out, v: number, ks: readonly string[]): number {
   o.emit(["assign", rest, literal, [...those, ...o.symbols]]);
   o.emit(["values", more, rest]);
   o.emit(["copy", more, other]);
-  o.emit(["copy", d, where(o, listed(o, v), more)]);
+  o.emit(["copy", d, where(o, others(), more)]);
   return d;
 }
 /** Who copies all that the thing has takes what stands under the language's symbols as well. (Of an object nobody asks whether a text

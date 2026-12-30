@@ -978,6 +978,44 @@ ${Array.from({ length: 2 + r.below(2) }, () => `try { ((): void => { ${way()} })
   if (from === 1 && many === 60 && (proved !== NAMES[0] || all !== NAMES[1])) wrong.push(`${proved} of ${all} are proved, not ${NAMES.join(" of ")}`);
   return wrong;
 }
+/** What is wrong with the answers for programs that look for something in a list, in a set, in a map or among the names and the values of an object, with guards and without, while
+ *  these get something else now and then, or a method of their own. */
+export function wrongFound(from = 1, many = 80): string[] {
+  const r = new Random(from), wrong: string[] = [];
+  let proved = 0, all = 0;
+  for (let k = 0; k < many; k++) {
+    const pick = picks(r), changes: Record<string, readonly string[]> = {
+      list: ["(list as any).push(w());", "(list as any)[1] = w();", "(list as any).includes = () => c();", "(list as any).some = () => c();"], set: ["(set as any).add(w());", "(set as any).has = () => c();"], map: ["(map as any).set(w(), 1);", "(map as any).has = () => c();"],
+      o: ["(o as any)[w()] = 1;", "(o as any).c = 1;", 'Object.defineProperty(o, "c", { value: 1, configurable: true });', "(o as any).hasOwnProperty = () => c();"], codes: ["(codes as any).x = w();", "(codes as any)[w()] = w();"], box: ["box.k = w();", "box.list = [w()];"], h: ["h.own = [w()];", "h.k = w();"],
+    };
+    const changed = Object.values(changes).flatMap((of) => (r.below(8) ? [] : [of[r.below(of.length)]!])), change = (): string => (changed.length ? changed[r.below(changed.length)]! : "");
+    const index = (): string => pick("!== -1", "!== -1", ">= 0", "> -1", "=== 0", "< 2", "!== 0", ">= -1", "< 0", "=== -1");
+    const test = (x: string, deep = 0): string => pick(`(list as readonly unknown[]).includes(${x})`, `list.some((n) => n === ${x})`, `list.some((n) => ${x} === n)`, `list.some((n) => n !== ${x})`, `(list as readonly unknown[]).indexOf(${x}) ${index()}`, `["a", "b"].includes(${x})`,
+      `(set as ReadonlySet<unknown>).has(${x})`, `(map as ReadonlyMap<unknown, number>).has(${x})`, `Object.hasOwn(o, ${x})`, `o.hasOwnProperty(${x})`, `Object.prototype.hasOwnProperty.call(o, ${x})`, `Object.keys(o).includes(${x})`, `(Object.values(codes) as unknown[]).includes(${x})`,
+      `Object.values(codes).some((n) => n === ${x})`, `(box.list as readonly unknown[]).includes(${x})`, `${x} === box.k`, `box.k === ${x}`, `h.is(${x})`, `h.same(${x})`, ...(deep ? [] : [`g0(${x})`, `g0(${x})`, `g1(${x})`, `g1(${x})`, `within(list, ${x})`, `within(box.list, ${x})`, `within(["a", "c"], ${x})`]));
+    let sites = 0;
+    const site = (x = "x"): string => `{ const q${sites++}: K = ${x}; }`, act = (): string => pick("", "", "", "", () => "x = w();", change);
+    const whether = (): string => pick(() => test("x"), () => test("x"), () => test("x"), () => `${test("x")} && c()`, () => `c() && ${test("x")}`, () => `${test("x")} || ${test("x")}`, () => `typeof x === "string" && ${test("x")}`);
+    const way = (): string => pick(() => `if (${whether()}) { ${act()}\n${site()}\n}`, () => `if (${whether()}) { ${act()}\n${site()}\n}`, () => `if (!(${whether()})) return;\n${act()}\n${site()}`, () => `if (!(${test("x")})) { ${site()}\n} else { ${act()}\n${site()}\n}`, () => `const y = ${test("x")} ? x : "a"; ${act()}\n${site("y")}`,
+      () => `for (const k of list) if (k === x) { ${act()}\n${site()}\n}`, () => `while (${test("x")}) { ${site()}\n${act()}\nif (c()) break; }`, () => `const y = x; if (${test("y")}) { x = w();\n${site("y")}\n${site()}\n}`);
+    const text = `type K = "a" | "b"; const c = (): boolean => Math.random() < 0.5, w = (): any => (c() ? "a" : c() ? "c" : c() ? NaN : c() ? 1 : c() ? "b" : "toString");
+const list: readonly K[] = ["a", "b"], set: ReadonlySet<K> = new Set<K>(["a", "b"]), map: ReadonlyMap<K, number> = new Map<K, number>([["a", 1], ["b", 2]]), o = { a: 1, b: 2 }, codes: { x: K; y: K } = { x: "a", y: "b" }, box: { list: readonly K[]; k: K } = { list: ["a", "b"], k: "a" };
+class H { own: readonly K[] = ["a", "b"]; k: K = "b"; is(s: any): boolean { return (this.own as readonly unknown[]).includes(s); } same(s: any): boolean { return s === this.k; } } const h = new H();
+const within = (xs: readonly unknown[], s: unknown): boolean => xs.includes(s), g0 = (s: any): boolean => ${test("s", 1)}, g1 = (s: any): boolean => { ${pick("", "if (c()) return false;")} return ${test("s", 1)}; };
+${Array.from({ length: 3 }, (_, n) => `function f${n}(x: any): void { ${way()} }`).join("\n")}
+for (let n = 0; n < 150; n++) { ${[0, 1, 2].map((n) => `try { f${n}(w()); } catch { }`).join(" ")} ${changed.map((by) => (r.below(2) ? `if (n > 40) try { ${by} } catch { }` : "")).join(" ")} }
+void [set, map, o, codes, h, within, g0, g1]; export {};`;
+    const { program, source } = load("found.ts", text), result = checkSource(program, source);
+    if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${text}`); continue; }
+    const says = new Map(result.goals.filter((g) => ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)).map((g) => [Number(g.place.name.slice(1)), g.verdict])), got = new Set<number>(), reached = new Set<number>();
+    const js = ts.transpile(text.replace(/export \{\};$/, ""), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "seen($1, $2);");
+    new Function("Math", "seen", js)({ random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (x !== "a" && x !== "b") got.add(k); });
+    for (const at of reached) if (says.get(at) === "unreached") wrong.push(`q${at} is said never to be reached:\n${text}`); else if (got.has(at)) { if (says.get(at) !== "open") wrong.push(`q${at} is ${says.get(at)}, and has got something else:\n${text}`); } else { all++; if (says.get(at) !== "open") proved++; }
+  }
+  if (from === 1 && many === 80 && (proved !== FOUND[0] || all !== FOUND[1])) wrong.push(`${proved} of ${all} are proved, not ${FOUND.join(" of ")}`);
+  return wrong;
+}
+const FOUND = [159, 191];
 const NAMES = [18, 100];
 const HANDED = [41, 105];
 const BACK = [36, 102];
@@ -1014,4 +1052,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   return wrong;
 }
 // narrowed.ts [SEED [MANY [ONE...]]]: these alone, if any are named; MANY 0: as many as always
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["handed", "back", "given", "names", "values", "indices", "texts", "calls", "objects", "near", "steps", "less", "told", "alike", "nested", "ranges", "elsewhere", "carried", "order", "deep", "lengths", "along", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "answers", "chosen", "truths", "taken", "parsed", "tagged", "listed", "copied", "settled"] as const) if (process.argv.length < 5 || process.argv.slice(4).includes(what)) { const from = Number(process.argv[2] ?? 1), w = what === "handed" || what === "back" || what === "given" || what === "names" ? (what === "names" ? wrongNames : what === "given" ? wrongGiven : wrongHanded)(from, Number(process.argv[3] || (from === 1 ? 60 : 300)), what === "back") : wrongNarrowed(what, from, Number(process.argv[3] || MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["handed", "back", "given", "names", "found", "values", "indices", "texts", "calls", "objects", "near", "steps", "less", "told", "alike", "nested", "ranges", "elsewhere", "carried", "order", "deep", "lengths", "along", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "answers", "chosen", "truths", "taken", "parsed", "tagged", "listed", "copied", "settled"] as const) if (process.argv.length < 5 || process.argv.slice(4).includes(what)) { const from = Number(process.argv[2] ?? 1), w = what === "found" ? wrongFound(from, Number(process.argv[3] || (from === 1 ? 80 : 400))) : what === "handed" || what === "back" || what === "given" || what === "names" ? (what === "names" ? wrongNames : what === "given" ? wrongGiven : wrongHanded)(from, Number(process.argv[3] || (from === 1 ? 60 : 300)), what === "back") : wrongNarrowed(what, from, Number(process.argv[3] || MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
