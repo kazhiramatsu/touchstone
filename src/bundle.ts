@@ -695,7 +695,7 @@ const isOfType = (n: ts.Node): boolean => {
   return ts.isPartOfTypeNode(whole) || ts.findAncestor(n, (p) => ts.isTypeQueryNode(p) || (ts.isExpression(p) && !ts.isPropertyAccessExpression(p) && !ts.isIdentifier(p) ? "quit" : false)) !== undefined;
 };
 /** Is the name on the left of an assignment, or in a pattern there? */
-function isWritten(n: ts.Expression): boolean {
+export function isWritten(n: ts.Expression): boolean {
   const p = n.parent;
   if (isAround(p) || ts.isSpreadElement(p) || ts.isArrayLiteralExpression(p)) return isWritten(p);
   if (ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && p.initializer === n) || ts.isSpreadAssignment(p)) return isWritten(p.parent as ts.Expression);

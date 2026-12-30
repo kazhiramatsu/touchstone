@@ -1,7 +1,8 @@
 // One program from its source to its verdicts.
 import { dirname, relative, resolve } from "node:path";
 import ts from "typescript";
-import { isJoined, isNameless, joinOf, joined, requires, tell, tellOpen } from "./bundle.ts";
+import { isAround } from "./around.ts";
+import { isJoined, isNameless, isWritten, joinOf, joined, requires, tell, tellOpen } from "./bundle.ts";
 import { hasElements, typeText } from "./jsx.ts";
 import { based, claimant, FUNCTION, BY_CALLERS, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { heldBack, stopping } from "./first.ts";
@@ -366,7 +367,7 @@ const holds = (proof: Proof, q: number | undefined, is: (v: AVal) => boolean): b
 const callsOutside = (proof: Proof, i: Instr): boolean => (i[0] === "call" || i[0] === "callm") && holds(proof, i[2], isOutside);
 /** Where something from outside may be called for an array of numbers or one of the library's own things. It may put something on that under a name, for
  *  which there is no rule: code that nobody has read is taken to do no such thing, but what is called there may be the library's. */
-export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowered, proof: Proof, file: ts.SourceFile): { why: string; node: ts.Node }[] {
+export function named({ program: p, at, proxies, prototypeAt, saidByName, alone }: Lowered, proof: Proof, file: ts.SourceFile): { why: string; node: ts.Node }[] {
   const bare = (v: AVal): boolean => v[0] === "nums" || v[0] === "shared" || ((v[0] === "cls" || v[0] === "proto") && p.classes[v[1]]!.library === true);
   const why = "calling something from outside for an array of numbers or one of the library's own things";
   // (and code that has got one of the library's prototypes, or anything that leads there, may put on that what every array finds)
@@ -391,12 +392,32 @@ export function named({ program: p, at, proxies, prototypeAt, saidByName }: Lowe
   const handed = (): boolean => (some ??= p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => at[f]![n] !== file && handsOn(i).some((q) => holds(proof, q, bare)))));
   const took = (): boolean => (taken ??= takesReceiving(file) || p.fns.some(({ code }, f) => proof.runs(f) && code.some((i, n) => got(i, at[f]![n]!))));
   const forOne = (i: Instr, node: ts.Node): boolean => holds(proof, calledFor(i), bare) || ((beginsWithSpread(i) || ((i[0] !== "call" || i[4].length > 0 || i[5] !== undefined) && holds(proof, calledFor(i), isOutside) && !saidByName.has(node) && took())) && handed());
-  return lost.concat(spelledAnew(p, at, proof), running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
+  // (what is put on the prototype of a class from elsewhere all of that have, by whatever type they come. Of one of the program's classes the
+  //  type says whose it is. And what comes as `any` may be the class of anything that has a type)
+  const makes = (v: AVal): boolean => {
+    const t = v[0] === "typed" ? p.types[v[1]]! : undefined, all = t?.[0] === "inter" ? t[1].map((u) => p.types[u]!) : t ? [t] : [];
+    return all.some((t) => t[0] === "fn" || (t[0] === "made" && t[1] === "maker")) && !all.some((t) => t[0] === "ctor");
+  };
+  const above = done(p, at, proof, (i, node) => (node !== file && ((i[0] === "get" && i[3] === "prototype") || (i[0] === "index" && holds(proof, i[3], (k) => (k[0] === "const" ? k[2] === "prototype" : k[0] !== "prim" || k[1] === "str"))))
+    && ((holds(proof, i[2], makes) && !compared(node)) || (alone !== undefined && i[0] === "get" && holds(proof, i[2], ([k]) => k === "outside") && !onlyRead(node))) ? [{ why: "the prototype of a class from elsewhere, which may be changed there", node }] : NONE));
+  return lost.concat(spelledAnew(p, at, proof), above, running.flatMap(({ i, node }) => (forOne(i, node) ? [{ why, node }] : [])), p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code : []).flatMap((i, n) => {
     const put = given(p, proof, i, through, told);
     return [...(inherited(i) ? ["inheriting from an array with an accessor"] : []), ...(put?.is === "symbol" ? [`giving an array something ${put.k === undefined ? "under a symbol that nobody knows" : put.k === ABOVE ? "that it may inherit from" : kept(put.k)}`] : [])].map((why) => ({ why, node: at[f]![n]! }));
   })));
 }
 const NONE: readonly never[] = [];
+/** Is nothing done with it, or with what is in it, but that it is compared? */
+function compared(e: ts.Node): boolean {
+  const n = around(e), p = n.parent;
+  return ts.isBinaryExpression(p) ? /^[!=]==?$/.test(p.operatorToken.getText()) : ts.isPropertyAccessExpression(p) && compared(p);
+}
+/** Or nothing but that something of it is read, or that `Object` makes something of it? */
+function onlyRead(e: ts.Node): boolean {
+  const n = around(e), p = n.parent, by = ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) ? p.expression : undefined;
+  if (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) return p.expression === n && !isWritten(p) && !ts.isDeleteExpression(around(p).parent);
+  return compared(e) || (by?.expression.getText() === "Object" && !/^(assign|define|setP)/.test(by.name.text));
+}
+const around = (e: ts.Node): ts.Node => (isAround(e.parent) ? around(e.parent) : e);
 /** The instructions that are ever done, and where they stand, one after the other (a large program has too many for a list), or what is
  *  made of each. */
 function done<T>(p: Lowered["program"], at: Lowered["at"], proof: Proof, make: (i: Instr, node: ts.Node) => readonly T[]): T[] {

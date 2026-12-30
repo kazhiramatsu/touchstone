@@ -1848,6 +1848,10 @@ opens everything. neverthrow had 1.5 million types before it was stopped. Now a 
 one more thing that they promise, and the report says so where it matters: where `instanceof` alone tells them of a thing, they do nothing with it that has to do with its type parameters.
 What its type says besides they may do: call `clear()`, and store into a field `n: number | string`.
 
+**The prototype of a class that a caller hands over** (2026-12-30, `named` in `src/check.ts`). `(C.prototype as any).push = 5`, or `by.prototype.getTime = f` of what comes as `any`, was wrongly passed over: what was known
+of the instances, by whatever type they come, was "proved" still. Now there is no rule for such a prototype. It may be compared, and of what comes as `any` something may be read there. Of
+`typeof A`, where `A` is a class of the program's, the type says whose prototype it is, and what is put there is found as before.
+
 **What a function takes, where its type says nothing of that** (2026-12-30, `takesAny` in `src/lower.ts`). `each(f: (x: T) => void)` of a `Box<T>` was asked for a function that takes anything
 at all, since a T is read as `any`: with a `Box<string>` given out, every `f: (x: string) => void` of a caller's was open, though TypeScript lets it through for a good reason. Now such a parameter
 (one whose type is `any`, or has a type parameter in it that is not the function's own; the same for `this` and for all the rest) is asked for nothing. Nothing is lost by that: what a function

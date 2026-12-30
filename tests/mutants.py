@@ -4505,6 +4505,15 @@ MUTANTS = [
     ('a part of what callers hand over that takes a T takes nothing', L, ' : this.takesAny.get(u) ?? u)]!; }', ' : u)]!; }'),
     ('two functions of theirs that take as much are one', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = any; this.takesAny.set(slot, its);'),
     ('a function of theirs that is told by its signature runs nothing', L, '    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;\n', ''),
+    ('something is put on the prototype of a class from elsewhere', C, 'return lost.concat(spelledAnew(p, at, proof), above, running', 'return lost.concat(spelledAnew(p, at, proof), running'),
+    ('something is put on what may be the prototype of a class from elsewhere', C, '(k) => (k[0] === "const" ? k[2] === "prototype" : k[0] !== "prim" || k[1] === "str")', '(k) => k[0] === "const" && k[2] === "prototype"'),
+    ('a prototype from elsewhere is compared, and may be changed there', C, ' && !compared(node)) ||', ') ||'),
+    ('a prototype is one of a class, whoever has it', C, 'holds(proof, i[2], makes) && !compared(node)', '!compared(node)'),
+    ('something is put on the prototype of what comes as `any`', C, ' || (alone !== undefined && i[0] === "get" && holds(proof, i[2], ([k]) => k === "outside") && !onlyRead(node))', ''),
+    ('whoever has the prototype of something unknown changes it', C, ' && !onlyRead(node))) ?', ')) ?'),
+    ('nobody sees what is stored into a prototype of something unknown', C, 'return p.expression === n && !isWritten(p) && ', 'return p.expression === n && '),
+    ('nobody sees what is deleted from a prototype of something unknown', C, ' && !ts.isDeleteExpression(around(p).parent);', ';'),
+    ('`Object.assign` puts nothing on a prototype of something unknown', C, ' && !/^(assign|define|setP)/.test(by.name.text)', ''),
 ]
 
 
