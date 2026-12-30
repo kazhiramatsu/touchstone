@@ -695,7 +695,10 @@ Slice 4, the first part. In a compiler nearly every class type rests on a test, 
   behind `kind <= LastToken` it has none of those above, though nobody knows which it has.
 - **The `else` of a tag says something where the tag is always there.** An object can be looked at before it has its kind, and
   then it has none of them. But most constructors store it before they hand `this` to anybody: the lowering says which
-  properties each instance of a class is born with, and reading one of those is never undefined.
+  properties each instance of a class is born with, and reading one of those is never undefined. Nobody sees `this` where a constructor
+  asks it for its `constructor`, or calls `Object.setPrototypeOf(this, ...)`, `Object.defineProperty(this, ...)` or `Error.captureStackTrace(this)`
+  (`showsNobody`, 2026-12-31): until then the usual `this.name = this.constructor.name` of a class for errors made every field of
+  the classes below it "can be undefined".
 
 ## A certificate of a large program
 

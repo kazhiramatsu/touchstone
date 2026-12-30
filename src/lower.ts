@@ -15504,6 +15504,12 @@ class Lowering {
     for (const [j, a] of args.entries()) if (!this.harmless(a, stands)) { if (!this.onlyKeeps(a, stands, around)) return undefined; out.set(j, stands(bare(a)) ?? null); }
     return out.size && args.some(ts.isSpreadElement) ? undefined : out;
   }
+  /** Does what the library is asked for do nothing with what is being made that lets anybody see it? (It gets another prototype, something is defined on it, or a `stack`, whose first
+   *  line has its name and its message. An accessor or a method that it has by that is asked for behind this: `hasAccessor`, `protoSafe`.) */
+  private showsNobody(c: ts.CallExpression, it: Growing): boolean {
+    const by = this.libraryPath(c.expression);
+    return by === "Object.setPrototypeOf" || by === "Object.defineProperty" || by === "Error.captureStackTrace" && ["name", "message"].every((k) => !this.hasAccessor(it.of, k) && !it.holding.has(k));
+  }
   /** Does nothing in it take what is being made anywhere, or ask that for something that it may not have yet, or that holds it?
    *  (A function runs later, when a class below may have taken away again what is there now.) `asked`: the methods of one such thing that are being
    *  looked at, where the expression stands in one of them. */
@@ -15511,13 +15517,17 @@ class Lowering {
     if (ts.isClassLike(e) || e.kind === K.SuperKeyword) return false;
     const it = stands(e);
     if (it === undefined) { const within: Stands = isFunction(e) ? (n) => stands(n) && null : stands; return !ts.forEachChild(e, (c) => !this.harmless(c, within, asked)); }
-    const p = e.parent, k = ts.isPropertyAccessExpression(p) && p.expression === e ? this.nameOf(p.name) : undefined;
+    let whole = e;
+    while (isAround(whole.parent)) whole = whole.parent;
+    const p = whole.parent, k = ts.isPropertyAccessExpression(p) && p.expression === whole ? this.nameOf(p.name) : undefined;
+    if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return this.showsNobody(p, it);
     if (it === null || k === undefined || this.hasAccessor(it.of, k)) return false;
     let of: ts.Node = p;
     while (isAround(of.parent)) of = of.parent;
     const g = of.parent;
     if ((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)) return this.isMethod(it.of, k) && this.membersOf(it.of).get(k)!.every((m) => ts.isMethodDeclaration(m) && this.harmlessMethod(m, it, asked ?? new Set()));
-    return (it.names.has(k) && !it.holding.has(k)) || (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind === K.EqualsToken && !this.isMethod(it.of, k));
+    // (`this.constructor` is the class for as long as it has none of its own)
+    return ((it.names.has(k) || k === "constructor") && !it.holding.has(k)) || (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind === K.EqualsToken && !this.isMethod(it.of, k));
   }
   /** The same of what a method does when it is called for that. (Whether a class can have got another one is known at the end.) */
   private harmlessMethod(m: ts.MethodDeclaration, it: Growing, asked: Set<ts.Node>): boolean {

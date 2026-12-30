@@ -2037,7 +2037,7 @@ MUTANTS = [
     ('born ignores parameter property hitting a setter', L, '{ store(it, k, undefined, false);', '{ store(it, k, undefined, true);'),
     ('born ignores a setter on a field store', L, '(!defined && this.hasAccessor(n, k)) || this.isMethod(n, k)', 'this.isMethod(n, k)'),
     ('born ignores accessors inside constructor sub-expressions', L, 'k === undefined || this.hasAccessor(it.of, k)) return false;', 'k === undefined) return false;'),
-    ('born allows reading stowed field', L, '(it.names.has(k) && !it.holding.has(k)) ||', 'it.names.has(k) ||'),
+    ('born allows reading stowed field', L, '((it.names.has(k) || k === "constructor") && !it.holding.has(k))', '(it.names.has(k) || k === "constructor")'),
     ('born does not inherit stowed fields in subclass', L, 'holding: new Set(base?.holding)', 'holding: new Set()'),
     ('born if/else unions instead of intersects branch names', L, 'new Set([...a.names].filter((k) => b.names.has(k)))', 'new Set([...a.names, ...b.names])'),
     ('born ignores one branch of an if', L, 'st.whole = a.whole && b.whole;', 'st.whole = b.whole;'),
@@ -4686,6 +4686,14 @@ MUTANTS = [
     ('any type of the kind of `Exclude` leaves something out', L, 'is.aliasSymbol?.name === "Exclude" && is.aliasSymbol.declarations?.every((d) => this.ofLibrary(d)) && is.aliasTypeArguments![0] === whole', 'is.aliasTypeArguments?.[0] === whole'),
     ('of what may be there, whatever it is, something is asked', T, 'const asksNothing = (opt: boolean, t: number): boolean => opt && this.tyOf(t)[0] === "any";', 'const asksNothing = (opt: boolean, t: number): boolean => false;'),
     ('a guard that asks whether it is an instance lets through what came as another type', L, 'const c = this.entering && truth && of === undefined && test[0] === "inst" ? this.classOfPlace.get(test[1]) : undefined;', 'const c = undefined as ts.ClassLikeDeclaration | undefined;'),
+    ('`this.constructor` is asked of what is being made before it is there', L, '((it.names.has(k) || k === "constructor") && !it.holding.has(k))', '(it.names.has(k) && !it.holding.has(k))'),
+    ('`this.constructor` leads to nobody, whatever has been put there', L, '((it.names.has(k) || k === "constructor") && !it.holding.has(k))', '((it.names.has(k) && !it.holding.has(k)) || k === "constructor")'),
+    ('whoever sets the prototype of what is being made shows it to somebody', L, 'return by === "Object.setPrototypeOf" || by', 'return by'),
+    ('whoever defines something on what is being made shows it to somebody', L, '|| by === "Object.defineProperty" ||', '||'),
+    ('whoever takes a stack for what is being made shows it to somebody', L, 'by === "Error.captureStackTrace" && ["name"', 'false && ["name"'),
+    ('a stack asks nothing of what is being made', L, '["name", "message"].every((k) => !this.hasAccessor(it.of, k) && !it.holding.has(k))', 'true'),
+    ('any function that gets what is being made shows it to nobody', L, 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return this.showsNobody(p, it);', 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return true;'),
+    ('what is being made is another thing under a cast', L, '    while (isAround(whole.parent)) whole = whole.parent;\n    const p = whole.parent, k = ts.isP', '    const p = whole.parent, k = ts.isP'),
 ]
 
 
