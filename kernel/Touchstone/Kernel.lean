@@ -1059,7 +1059,7 @@ def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
-  | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b || !(found p c a).isEmpty ||
+  | .inst q => (c.seen p x q).any fun e => mayInst p a.sort e.sort b || (found p c a).any (mayFindInst p ·.sort e.sort b) ||
       a.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .tag k q => !(gettersAll p c a k).isEmpty ||
       ((readAll p c a k).getD []).any fun w => (c.seen p x q).any fun e => w.maySame e b
@@ -1073,7 +1073,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
         | .truthy => w.mayTruthy b
         | .typeof t => mayTypeof p w.sort t b
         | .arr => mayArr p w.sort b
-        | .inst q => (c.seen p x q).any fun e => mayInst p w.sort e.sort b || !(found p c w).isEmpty ||
+        | .inst q => (c.seen p x q).any fun e => mayInst p w.sort e.sort b || (found p c w).any (mayFindInst p ·.sort e.sort b) ||
             w.sort.isOutside && (c.gone p).any (·.sort = e.sort)
   | .has k => mayHave p a.sort k b || !(found p c a).isEmpty || (!b && ((readOf p a.sort k == .born && (c.isDeleted a k || c.isShrunk a)) || (readOf p a.sort k == .typedRead && c.isDeleted a k))) ||
       (b && !((c.fieldOf a k).isEmpty && (inherited p c a k).isEmpty && (gettersOf p c a k).isEmpty &&
@@ -1127,7 +1127,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
           | .throws | .out => true
           | _ => false
       | none => false
-  | .fn d g => (c.seen p x d).contains (.fn g x) && (p.makes g != .objects ||
+  | .fn d g => (c.seen p x d).contains (.fn g x) && (!p.hasProto g ||
       let proto := .obj 0 (c.siteAt x n)
       (c.fieldOf (.fn g x) "prototype").contains proto && (c.fieldOf proto "constructor").contains (.fn g x))
   | .cls d q sup => (c.seen p x d).contains (.cls q) && (c.evalsOf q).contains x &&

@@ -976,6 +976,15 @@ def mayInst (p : Program) (v e : VSort) (truth : Bool) : Bool :=
   | .outside, _ | .shared, _ | .typed _, _ => true
   | _, _ => false
 
+/-- May `instanceof` say this of a thing that finds `w`, which the program has made its prototype, or that of what is its prototype? It says yes
+where `w` is the prototype of the class, or finds that one from its beginning on. (Whether it still says yes of what was an instance, and what
+stands under a function's `prototype`, nobody follows.) -/
+def mayFindInst (p : Program) (w e : VSort) (truth : Bool) : Bool :=
+  !truth || match e, w with
+  | .cls c, .inst c' | .cls c, .proto c' => p.isSub c' c
+  | .cls _, .obj _ | .cls _, .null => false
+  | _, _ => true
+
 /-- Is it one of these classes itself? -/
 def VSort.isOneOf (cs : List ClassId) : VSort → Bool
   | .cls c => cs.contains c

@@ -1038,8 +1038,19 @@ with an object and with descriptors, `{ __proto__: p }`, `o.__proto__ = p`, `Ref
   than the prototype of a class on the way up to the one asked for (that was let in with the second part of R2b), nor one of
   whose classes, up to there, has a prototype that was given another. Its methods may be another class's. The report says so
   (`Low, which inherits from something else since 7:1`).
-- **`instanceof` and `in` may come out either way for everything that was given a prototype.** To know that no `A.prototype`
-  stands anywhere above it the certificate would need the whole chain, and no program has asked for it yet.
+- **`in` may come out either way for everything that was given a prototype.** So did `instanceof` until 2026-12-31. It says yes now where the class's
+  prototype, or that of a class below it, is among what the thing finds, or an instance of one of them (`mayFindInst` in `Tables.lean`), and may still say
+  no to all of them. An object of a literal and null say nothing of any class: what `Object.create(null)` or `Object.create({})` gives is an instance of none.
+- **A function that gets another `prototype` before anybody can look never had the first one** (2026-12-31, `hasProto`): `function F() { }` and
+  `F.prototype = p;` right behind it.
+- **What a function makes has nothing above it while nobody can put anything there** (2026-12-31, `isBare` in `src/lower.ts`). Any `new` of a function of
+  the program's was taken for something that gives an object another prototype, and with that every object of the program could be an instance of any class of the
+  library's. `F.prototype = Object.create(null);` (path-to-regexp makes its dictionaries so) is none of that, and neither is a function whose `prototype`
+  the program does not name: not as a property, a key, a class's field, or in a text, and it neither lists names nor asks for `getPrototypeOf` or `__proto__`.
+  Before, a program that made such a name as it ran (`"proto" + "type"`, the first assumption above) was open all the same, by accident. It is proved now, on
+  that assumption.
+- **What `Reflect.construct(C, args, f)` makes inherits from `f.prototype` for the constructor of `C` too**, whatever stands there (2026-12-31, `below` in
+  `src/library.ts`): the program's own functions and classes with what is static there, and an array or something from outside with anything.
 - **To the kernel undefined and null are one value, and here they are two**: `o.__proto__ = null` leaves an object without a
   prototype, `o.__proto__ = undefined` does nothing. What is left without one still finds in the model what it found before,
   which is more than it does. But the accessor `__proto__` is itself something that an object inherits, from the prototype of

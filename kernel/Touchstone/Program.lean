@@ -394,6 +394,10 @@ def givenNames (p : Program) (f : FnId) : List Key :=
   | some fn => fn.born
   | none => []
 
+/-- Does the function come with an object for what it makes to inherit from? (Not where the program gives it another before anybody
+can look: `function F() { }` and `F.prototype = p;` right behind it. Nobody ever sees the first one.) -/
+def hasProto (p : Program) (f : FnId) : Bool := p.makes f == .objects && !(p.givenNames f).contains "prototype"
+
 def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []
   | fuel + 1, c =>

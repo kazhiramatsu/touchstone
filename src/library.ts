@@ -1395,7 +1395,7 @@ const proxied: LibraryCall = (o, [to, by], d) => {
 /** The object at d, which has just been made, inherits from what stands at `from`. That is an instance, a prototype or an object of
  *  the program's. Below an array, a function or something that is none of the program's, it is one more thing from outside: whatever
  *  is asked of it may be found up there. */
-export function below(o: Out, d: number, from: number): void {
+export function below(o: Out, d: number, from: number, held = false): void {
   let mine = from;
   const other = o.temp(), given = o.temp(), thing = o.temp();
   for (const t of [["made", "outside"], ["typeof", "function"], ["arr"], ["made", "numbers"]] as const) {
@@ -1412,6 +1412,22 @@ export function below(o: Out, d: number, from: number): void {
   o.emit(["lib", o.temp(), [given, where(o, d, given)]]);
   opaque(o, thing);
   o.emit(["copy", d, where(o, thing, other)]);
+  if (!held) return;
+  // (who has got the object already, as its constructor has, has it as it is: he finds what stands in a function or class of the program's, and in
+  //  an array or something from outside, which goes out here, anything)
+  const theirs = o.temp(), answers = o.temp(), any = o.temp();
+  let ours = given;
+  for (const t of [["made", "outside"], ["made", "library"], ["arr"], ["made", "numbers"]] as const) {
+    const rest = o.temp();
+    o.emit(["assume", theirs, other, [...t], true]);
+    o.emit(["assume", rest, ours, [...t], false]);
+    ours = rest;
+  }
+  o.relink(d, ours);
+  o.emit(["obj", answers]);
+  opaque(o, any);
+  o.emit(["setIndex", answers, prim(o, "str"), any]);
+  o.relink(d, where(o, answers, theirs));
 }
 
 /** Whatever the library keeps (`Out.keep`), and what is none of the program's. */
@@ -1561,7 +1577,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["copy", from, where(o, nullVal(o), none)]);
     o.emit(["assume", mine, f, ["made", "outside"], false]);
     construct(o, made, mine, o.applied(0, list));
-    below(o, made, from);
+    below(o, made, from, true);
     o.emit(["copy", d, made]);
     return true;
   },

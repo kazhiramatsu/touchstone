@@ -894,6 +894,7 @@ def Covered (p : Program) (c : Cert) : Fact → Prop
   | setter o k g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ settersAll p c (c.name o) k
   | relinked o q => o.sort.bag = true ∧ In c (c.linksOf (c.name o)) q
   | finds o q => o.sort.bag = true ∧ In c (found p c (c.name o)) q
+  | above o q => o.sort.bag = true ∧ In c (found p c (c.name o)) q
   | Fact.read o k v => ∀ a, Names c a o → ∀ S, readAll p c a k = some S → In c S v
   | thrown v => In c c.thrown v
   | coerced v => v.plain = true ∨ In c c.coerced v
@@ -3809,11 +3810,11 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     exact put ihr (contains_in this.1 (names_made ihr))
   | fnProto _ hin hg ihr =>
     have := hi ihr hin
-    simp only [instrOk, hg, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    simp only [instrOk, hg, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
     exact ⟨Or.inl rfl, by simpa only [Cert.name] using contains_in this.2.1 names_obj⟩
   | fnMade _ hin hg ihr =>
     have := hi ihr hin
-    simp only [instrOk, hg, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    simp only [instrOk, hg, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
     exact ⟨Or.inl rfl, by simpa only [Cert.name] using contains_in this.2.2 (names_made ihr)⟩
   | cls _ hin _ ihr =>
     have := hi ihr hin
@@ -4054,12 +4055,15 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [← hb'] at hd
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
     simp [mayPass, List.ne_nil_of_mem hd]
-  | assumeInstFound _ hin _ _ _ ihr ihs ihq ihf =>
+  | assumeInstFound _ hin _ _ _ hm ihr ihs ihq ihf =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
-    obtain ⟨e, he, _⟩ := see ihr ihq
-    obtain ⟨d, hd, _⟩ := finds_name hnb ihf
+    obtain ⟨e, he, hne⟩ := see ihr ihq
+    obtain ⟨d, hd, hnd⟩ := finds_name hnb ihf
     refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
-    exact List.any_eq_true.mpr ⟨e, he, by simp [List.ne_nil_of_mem hd]⟩
+    refine List.any_eq_true.mpr ⟨e, he, ?_⟩
+    rw [← hnd.sort, ← hne.sort] at hm
+    simp only [Bool.or_eq_true]
+    exact Or.inl (Or.inr (List.any_eq_true.mpr ⟨d, hd, hm⟩))
   | assumeHasFound _ hin _ _ ihr ihs ihf =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     obtain ⟨d, hd, _⟩ := finds_name hnb ihf
@@ -4136,16 +4140,19 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     refine Or.inr (List.any_eq_true.mpr ⟨w, hwm, List.any_eq_true.mpr ⟨e, he, ?_⟩⟩)
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true]
     exact Or.inr ⟨by rw [hnw.sort, hw], g, hg, by rw [hng.sort, hne.sort]⟩
-  | assumePropInstFound _ hin _ _ _ _ ihr ihs ihread ihq ihf =>
+  | assumePropInstFound _ hin _ _ _ _ hm ihr ihs ihread ihq ihf =>
     have h := hi ihr hin
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
-    obtain ⟨e, he, _⟩ := see ihr ihq
+    obtain ⟨e, he, hne⟩ := see ihr ihq
     obtain ⟨S, hS⟩ := Option.isSome_iff_exists.mp (rule_there h hb)
     obtain ⟨w, hw, hnw⟩ := ihread b hnb S hS
-    obtain ⟨d, hd, _⟩ := finds_name hnw ihf
+    obtain ⟨d, hd, hnd⟩ := finds_name hnw ihf
     refine put ihr (pass_in h hb ?_ hnb)
+    rw [← hnd.sort, ← hne.sort] at hm
     simp only [mayPass, hS, Option.getD_some, Bool.or_eq_true]
-    exact Or.inr (List.any_eq_true.mpr ⟨w, hw, List.any_eq_true.mpr ⟨e, he, by simp [List.ne_nil_of_mem hd]⟩⟩)
+    refine Or.inr (List.any_eq_true.mpr ⟨w, hw, List.any_eq_true.mpr ⟨e, he, ?_⟩⟩)
+    simp only [Bool.or_eq_true]
+    exact Or.inl (Or.inr (List.any_eq_true.mpr ⟨d, hd, hm⟩))
   | assumePropUnknown _ hin _ hu ihr ihs =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
     have h := rule_there (hi ihr hin) hb
@@ -4777,6 +4784,11 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
   | findsAbove ho hr _ ihl =>
     obtain ⟨b, hb, hnb⟩ := ihl.2
     exact ⟨chainOf_bag ho, b, found_iff.mpr ⟨_, List.mem_cons_of_mem _ (proto_above ho hr), link_found hlk hb⟩, hnb⟩
+  | aboveFound _ ihf => exact ihf
+  | aboveMore _ _ iha ihf =>
+    obtain ⟨b, hb, hnb⟩ := iha.2
+    obtain ⟨d, hd, hnd⟩ := finds_name hnb ihf
+    exact ⟨iha.1, d, (found_ok hlk hb).2.2 d hd, hnd⟩
   | home _ hin ihr => exact put ihr (contains_in (hi ihr hin) names_proto)
   | target _ hin _ ihr iho =>
     have := hi ihr hin
@@ -4848,21 +4860,21 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     exact ⟨ihr, storeOk_call hnb ihg (this b hb)⟩
   | accessorGet _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, if_false] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, ite_false] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
     exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := true) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb).1)
   | accessorSet _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, if_false] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, ite_false] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
     exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := false) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb).1)
   | accessorUp _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, if_true] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, ite_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (bag_ne_prim ihg.1)] at hf

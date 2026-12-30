@@ -226,9 +226,10 @@ export function $F(f, v, name) {
   if (name !== undefined && v.name === "") nameIt(v, name);
   return v;
 }
-export function $G(f, v, name) {
-  // (the first time: later the program may have put something else there)
-  if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); know(firsts, p); setOf(protos, p, f); keep(p); }
+export function $G(f, v, name, soon) {
+  // (the first time: later the program may have put something else there. One that gets another before anybody can look has none here, and should
+  //  anybody see it, it is an object that the certificate has not)
+  if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); if (!soon) { know(firsts, p); setOf(protos, p, f); keep(p); } }
   return $F(f, v, name);
 }
 // (what \`new\` makes of a class below the function is an instance of that)
@@ -444,7 +445,8 @@ export function instrument(r: Result): { text: string; spots: string[]; blind: s
     /** Does `new` make objects of the function, as far as the lowering says? */
     const constructs = (o: ts.Node): boolean => r.lowered.program.fns[fnOf.get(o) ?? -1]?.makes === "objects";
     /** The function gets its name. */
-    const called = (o: ts.Node, e: ts.Expression, name?: string): ts.Expression => run(constructs(o) ? "$G" : "$F", at(o), e, ...(name === undefined ? [] : [f.createStringLiteral(name)]));
+    const soon = (o: ts.Node): boolean => constructs(o) && r.lowered.program.fns[fnOf.get(o)!]!.born?.includes("prototype") === true;
+    const called = (o: ts.Node, e: ts.Expression, name?: string): ts.Expression => run(constructs(o) ? "$G" : "$F", at(o), e, ...(name !== undefined ? [f.createStringLiteral(name)] : soon(o) ? [f.createIdentifier("undefined")] : []), ...(soon(o) ? [f.createTrue()] : []));
     const itself = (o: ts.Node): ts.Expression => run("$S", spot("this", o), constructs(o) ? run("$B", at(o), f.createThis(), f.createMetaProperty(K.NewKeyword, f.createIdentifier("target"))) : f.createThis());
     const entry = (o: ts.FunctionLikeDeclaration): ts.Statement[] => [...(ts.isArrowFunction(o) ? [] : [itself(o)]), ...given(o)].map((e): ts.Statement => f.createExpressionStatement(e)).concat(takenApart(o));
     /** Functions and classes a list of statements declares get their names where the list begins, or after the class.
@@ -691,8 +693,9 @@ function sights(l: Lowered, proof: Proof): (v: AVal) => Sight[] {
     }
   };
   // (what inherits from another class's prototype before anybody has looked at it is an instance of that class to a run, whichever
-  //  class has made it: `Reflect.construct(A, [], B)`. And where that inherits from none, nobody has made it)
-  return (v) => [...made(v), ...(linked.get(String(v)) ?? []).flatMap((w): Sight[] => (w[0] === "null" ? [["outside"]] : made(w).flatMap((s): Sight[] => (s[0] === "proto" ? [["inst", s[1]]] : []))))];
+  //  class has made it: `Reflect.construct(A, [], B)`, and so it is where it inherits from an instance of that. Where it inherits from none, from
+  //  another object or from a function, nobody has made it)
+  return (v) => [...made(v), ...(linked.get(String(v)) ?? []).flatMap((w): Sight[] => made(w).flatMap((s): Sight[] => (s[0] === "proto" || s[0] === "inst" ? [["inst", s[1]]] : s[0] === "arr" ? [] : [["outside"]])))];
 }
 /** Is the value one of these? (A literal is, where any primitive of its kind is, or any number of which a test has said what
  *  holds of it; and the other way round.) */

@@ -2105,7 +2105,7 @@ class Prover {
             case "arr": return this.t.mayArr(b, truth);
             case "inst": return es.some((e) => {
               const c = this.vals[e]!;
-              return this.t.mayInst(b, c, truth) || this.found(w).length > 0 || (isOutside(b) && this.look(this.gone).some((g) => alike(this.vals[g]!, c)));
+              return this.t.mayInst(b, c, truth) || this.found(w).some((q) => this.t.mayFindInst(this.vals[q]!, c, truth)) || (isOutside(b) && this.look(this.gone).some((g) => alike(this.vals[g]!, c)));
             });
           }
         };
@@ -2202,8 +2202,8 @@ class Prover {
       case "fn": {
         const f = this.val(["fn", i[2], x]);
         this.put(this.to(i[1]), f);
-        // (one that makes objects has one for them to inherit from, and that has the function for its `constructor`)
-        if (this.t.makes(i[2]) === "objects") { const proto = this.val(["obj", this.site()]); this.put(this.fieldOf(f, "prototype"), proto); this.put(this.fieldOf(proto, "constructor"), f); }
+        // (one that makes objects has one for them to inherit from, and that has the function for its `constructor`, unless it gets another at once)
+        if (this.t.makes(i[2]) === "objects" && !this.p.fns[i[2]]!.born?.includes("prototype")) { const proto = this.val(["obj", this.site()]); this.put(this.fieldOf(f, "prototype"), proto); this.put(this.fieldOf(proto, "constructor"), f); }
         return;
       }
       case "cls":
@@ -2231,7 +2231,7 @@ class Prover {
           if (t[0] === "inst") {
             const ask = (v: number, e: number, s: Holder, d: Holder): void => {
               const a = this.vals[v]!, b = this.vals[e]!;
-              if (this.t.mayInst(a, b, truth) || this.found(v).length) this.put(d, v, s);
+              if (this.t.mayInst(a, b, truth) || this.found(v).some((q) => this.t.mayFindInst(this.vals[q]!, b, truth))) this.put(d, v, s);
               // (code from outside that has the class may have made something an instance of it)
               else if (isOutside(a)) this.connect(this.gone, d, this.turn((w) => { if (alike(this.vals[w]!, b)) this.put(d, v, s); return -1; }), this.here);
             };

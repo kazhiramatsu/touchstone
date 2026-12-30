@@ -3359,7 +3359,7 @@ class Lowering {
 
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */
   private prepare(): void {
-    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [], makers: (ts.Expression | undefined)[] = [];
+    const decls = this.decls, accessors: ts.PropertyName[] = [], calls: ts.CallExpression[] = [], values: ts.PropertyAccessExpression[] = [], makers: (ts.Expression | undefined)[] = [], news: ts.Expression[] = []; let reached = false;
     // (does it write out a descriptor with an accessor, or ask for one?)
     let described = false, asked = false;
     // (a name that the program has given something itself: `Kind.File` is no file of the library's)
@@ -3392,7 +3392,7 @@ class Lowering {
       if (ts.isVariableDeclarationList(n) && !(n.flags & ts.NodeFlags.BlockScoped)) for (const d of n.declarations) namesIn(d.name).forEach(assign);
       if (ts.isAccessor(n) || ts.isPropertyDeclaration(n) && ts.isAutoAccessorPropertyDeclaration(n)) accessors.push(n.name);
       if (ts.isCallExpression(n)) calls.push(n);
-      if (ts.isNewExpression(n)) makers.push(n.expression);
+      if (ts.isNewExpression(n)) news.push(n.expression);
       // (as a property's name: a text that is none may still get there, and is asked of a function that has no rule for it)
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "prototype") {
         const p = n.parent;
@@ -3419,7 +3419,7 @@ class Lowering {
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "bind") { this.binds = true; if (this.isOfFunctions(n)) this.bindsOne = true; }
       if ((ts.isStringLiteralLike(n) || (ts.isIdentifier(n) && (n.parent as Partial<ts.NamedDeclaration>).name === n && !ts.isPropertyAccessExpression(n.parent))) && isReceiving(n.text)) this.otherwise.add(n.text);
       // (where one is read nothing comes to stand there. A text may be one of JSON, with the name in it)
-      if (ts.isIdentifier(n) && unmadeNames.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) this.unmade.add(n.text);
+      if (ts.isIdentifier(n) && unmadeNames.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) { this.unmade.add(n.text); reached ||= n.text === "prototype"; }
       if (ts.isIdentifier(n) && n.text === "Proxy") {
         this.proxies = true;
         const by = n.parent;
@@ -3427,11 +3427,11 @@ class Lowering {
         else for (const k of this.namesOfProxy(this.typeOf(by), this.typeOf(by.arguments[0]!))) this.proxied.add(k);
       }
       if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(prototype|__proto__|getPrototypeOf)$/.test(n.text)) this.prototypes = true;
-      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(getPrototypeOf|__proto__|constructor)$/.test(n.text) && isAskedFor(n)) this.owns = true;
-      if (ts.isStringLiteralLike(n)) for (const k of unmadeNames) if (n.text.includes(k)) this.unmade.add(k);
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(getPrototypeOf|__proto__|constructor)$/.test(n.text) && isAskedFor(n)) { this.owns = true; reached ||= n.text !== "constructor"; }
+      if (ts.isStringLiteralLike(n)) for (const k of unmadeNames) if (n.text.includes(k)) { this.unmade.add(k); reached ||= k === "prototype"; }
       // (what lists all that a thing has gives two of them, as a text of JSON may, and the program may store something under each
       //  name that it gets)
-      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && listing.has(n.text) || readsJson(n)) for (const k of ["constructor", "prototype"]) this.unmade.add(k);
+      if ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && listing.has(n.text) || readsJson(n)) { reached = true; for (const k of ["constructor", "prototype"]) this.unmade.add(k); }
       if (ts.isObjectLiteralElement(n) && n.name && ["get", "set"].includes(this.nameOf(n.name) ?? "get") || ts.isStringLiteralLike(n) && ["get", "set"].includes(n.text)) described = true;
       if (ts.isIdentifier(n) && /^getOwnPropertyDescriptors?$/.test(n.text)) asked = true;
       if (ts.isIdentifier(n) && libraryClasses.has(n.text) && this.libraryName(n)) this.libraryNames.add(n.text);
@@ -3494,7 +3494,10 @@ class Lowering {
     for (const c of calls) if (this.libraryPath(bare(c.expression)) === "Reflect.construct") makers.push(c.arguments.length === 2 && !c.arguments.some(ts.isSpreadElement) ? c.arguments[0] : undefined);
     if (values.some((e) => this.libraryPath(e) === "Reflect.construct")) makers.push(undefined);
     // (what such an object inherits is what the program puts on the function's `prototype`)
-    if (makers.some((e) => !e || this.libraryPath(e) === undefined && this.classNamed(e) === undefined)) this.constructs = this.relinks = true;
+    const isKnown = (e: ts.Expression): boolean => this.libraryPath(e) !== undefined || this.classNamed(e) !== undefined, others = makers.filter((e) => !e || !isKnown(e));
+    if (others.length || news.some((e) => !isKnown(e))) this.constructs = true;
+    // (as long as nobody can put anything there it is as empty as an object that is written out, and so it is where it is replaced by one that is empty)
+    if (others.some((e) => !e || !this.isBare(e)) || this.constructs && reached) this.relinks = true;
     described ||= asked && accessors.length > 0;
     const loose = (k: string | undefined, settable = true): void => { this.accessors.add(k); this.looseAccessors.add(k); if (settable) this.settable.add(k); };
     // (what a constructor gives instead of its instance has the private members of the classes below)
@@ -3578,6 +3581,12 @@ class Lowering {
   private atTop(n: ts.Node): boolean {
     const by = ts.isCallExpression(n) && /^(Object|Reflect)\.setPrototypeOf$/.test(this.libraryPath(bare(n.expression)) ?? "") && !n.arguments.slice(0, 2).some(ts.isSpreadElement) ? n.arguments[1] : undefined;
     return by !== undefined && this.libraryPath(bare(by)) === "Object.prototype";
+  }
+  /** Is it the `F` of `F.prototype = Object.create(null);`? What `new F()` makes from then on inherits from an object that is new and empty, and that nobody gets hold of by
+   *  this statement. (`relinking` sees an `Object.create` of something else.) */
+  private isBare(e: ts.Expression): boolean {
+    const puts = e.parent.parent, o = ts.isBinaryExpression(puts) && ts.isExpressionStatement(puts.parent) ? bare(puts.right) : undefined;
+    return o !== undefined && ts.isCallExpression(o) && this.libraryPath(bare(o.expression)) === "Object.create" && o.arguments.length === 1;
   }
   /** Is it a function of the library's that makes something the prototype of an object? (`Object.create(null)` gives one none.) */
   private relinking(e: ts.PropertyAccessExpression): boolean {

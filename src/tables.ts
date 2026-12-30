@@ -653,6 +653,10 @@ export class Tables {
       default: return false;
     }
   }
+  /** May `instanceof` say this of a thing that finds `w`, which the program has made its prototype, or that of what is its prototype? */
+  mayFindInst(w: AVal, e: AVal, truth: boolean): boolean {
+    return !truth || e[0] !== "cls" || (w[0] === "inst" || w[0] === "proto" ? this.isSub(w[1], e[1]) : w[0] !== "obj" && w[0] !== "null");
+  }
   mayHave(v: AVal, k: string, truth: boolean): boolean {
     switch (v[0]) {
       case "undef": case "null": case "const": case "prim": return false;

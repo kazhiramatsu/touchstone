@@ -242,6 +242,8 @@ inductive Fact where
   | relinked (o q : Value)
   /-- so it has of `o` or of a prototype above that: what `o` has not itself it may find in `q`, or not at all -/
   | finds (o q : Value)
+  /-- and that is what stands above it, with what that finds in its turn -/
+  | above (o q : Value)
   /-- reading the property `k` of `o` gives `v` -/
   | read (o : Value) (k : Key) (v : Value)
   | thrown (v : Value)
@@ -299,10 +301,11 @@ inductive May (p : Program) : Fact → Prop where
   | bitwise {a n d x y op v w q} : May p (runs a) → p.instr a.fn n = some (.bitwise d x y op) → May p (p.holds a x v) →
       May p (p.holds a y w) → op.Gives v w q → May p (p.holds a d (.prim q))
   | fn {a n d g} : May p (runs a) → p.instr a.fn n = some (.fn d g) → May p (p.holds a d (.fn g a))
-  /-- a function that makes objects has one for them to inherit from, and that has the function for its `constructor` -/
-  | fnProto {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
+  /-- a function that makes objects has one for them to inherit from, and that has the function for its `constructor`, unless it
+  gets another at once -/
+  | fnProto {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.hasProto g = true →
       May p (field (.fn g a) "prototype" (.obj 0 a n j))
-  | fnMade {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.makes g = .objects →
+  | fnMade {a n d g j} : May p (runs a) → p.instr a.fn n = some (.fn d g) → p.hasProto g = true →
       May p (field (.obj 0 a n j) "constructor" (.fn g a))
   | cls {a n d c sup i} : May p (runs a) → p.instr a.fn n = some (.cls d c sup) → (p.once c = true → i = 0) →
       May p (p.holds a d (.cls c i))
@@ -406,9 +409,9 @@ inductive May (p : Program) : Fact → Prop where
   | assumeHasInherited {a n d s k v c c' j w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) true) →
       May p (p.holds a s v) → v.chainOf = some c → c' ∈ p.chain c → May p (field (.proto c' j) k w) →
       May p (p.holds a d v)
-  /-- what `instanceof` and `in` say where the program has changed what is above the thing nobody follows -/
+  /-- what `instanceof` says where the program has changed what is above the thing is seen from that; what `in` says nobody follows -/
   | assumeInstFound {a n d s q b v e w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.inst q) b) →
-      May p (p.holds a s v) → May p (p.holds a q e) → May p (finds v w) → May p (p.holds a d v)
+      May p (p.holds a s v) → May p (p.holds a q e) → May p (above v w) → mayFindInst p w.sort e.sort b = true → May p (p.holds a d v)
   | assumeHasFound {a n d s k b v w} : May p (runs a) → p.instr a.fn n = some (.assume d s (.has k) b) →
       May p (p.holds a s v) → May p (finds v w) → May p (p.holds a d v)
   | assumeArr {a n d s b v} : May p (runs a) → p.instr a.fn n = some (.assume d s .arr b) → May p (p.holds a s v) →
@@ -435,7 +438,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → w.sort.isOutside = true →
       May p (.stands .main p.out e) → May p (p.holds a d v)
   | assumePropInstFound {a n d s k q b v w e u} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k (.inst q)) b) →
-      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → May p (finds w u) → May p (p.holds a d v)
+      May p (p.holds a s v) → May p (read v k w) → May p (p.holds a q e) → May p (above w u) → mayFindInst p u.sort e.sort b = true →
+      May p (p.holds a d v)
   | assumePropUnknown {a n d s k pt b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k pt) b) →
       May p (p.holds a s v) → readOf p v.sort k = .unknown → May p unknown
   | assumePropGetter {a n d s k pt b v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k pt) b) →
@@ -449,6 +453,8 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a s w) → relinkOf p v.sort w.sort = .unknown → May p unknown
   | findsOwn {o q} : May p (relinked o q) → May p (finds o q)
   | findsAbove {o c c' j q} : o.chainOf = some c → c' ∈ p.chain c → May p (relinked (.proto c' j) q) → May p (finds o q)
+  | aboveFound {o q} : May p (finds o q) → May p (above o q)
+  | aboveMore {o q r} : May p (above o q) → May p (finds q r) → May p (above o r)
   -- properties by name
   /-- (where there is nothing above `q`, that is what reading it gives) -/
   | readFound {o q k v} : May p (finds o q) → inheritsAt p o.sort k = true → May p (read q k v) → May p (read o k v)
