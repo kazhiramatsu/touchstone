@@ -42,8 +42,9 @@ type Turn = (v: number) => number;
 const CONTEXT = 0, WHERE = 1, VALUE = 2, STATE = 3, DONE = 4, STEP = 6;
 const WAITING = 1, AGAIN = 2;
 
-/** An instruction for which there is no rule, and why; `at`: where the program calls for it, when it is the library's. */
-export interface Gap { f: number; n: number; why: string; at: { f: number; n: number } }
+/** An instruction for which there is no rule, and why; `at`: where the program calls for it, when it is the library's. `of`: there is none for
+ *  this value at this place of the instruction, or, without a value, for what is no number there. */
+export interface Gap { f: number; n: number; why: string; at: { f: number; n: number }; of?: { operand: number; value: AVal | undefined } }
 /** A value with its number, and how it first came to where it stands. */
 export interface Held { value: AVal; id: number; origin: Origin }
 
@@ -190,6 +191,11 @@ function search(p: Program, library: ReadonlySet<number>, apart: Apart, way: Way
 const ASKS_IT_ALONE: ReadonlySet<string> = new Set(["arr", "typeof", "made", "unsaid", "born", "body", "isa"]);
 /** What so many tests one after the other have let through of a base is one itself, and where there are so many of these, of so few: there would be one for each choice of tests. */
 const CHOICES = 12, MANY_BASES = 2000, FEWER_CHOICES = 2;
+/** Where in an instruction the thing stands that it reads, changes or calls. */
+const THING: ReadonlyMap<Instr[0], number> = new Map([...(["get", "own", "accessor", "protoOf", "index", "elem", "values", "assume", "call", "callm", "new"] as const).map((k) => [k, 2] as const),
+  ...(["set", "define", "preset", "getter", "setter", "setIndex", "defineIndex", "accessorIndex", "putElem", "putNamed", "delete", "relink", "assign", "spread"] as const).map((k) => [k, 1] as const)]);
+/** Those that have a name worked out at the second place. */
+const NAMED_BY: ReadonlySet<Instr[0]> = new Set(["setIndex", "defineIndex"]);
 /** (Nobody adds to it.) */
 const NONE: number[] = [];
 class Prover {
@@ -1569,7 +1575,12 @@ class Prover {
 
   // ----- what there is no rule for -----
 
-  private gap(why: string): void { if (why === this.endsAt) throw NO_RULE; const { f, n } = this, at = this.instruction(this.told()); this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at }); }
+  private gap(why: string, v?: number, numbered = false): void {
+    if (why === this.endsAt) throw NO_RULE;
+    const { f, n } = this, at = this.instruction(this.told()), i = this.p.fns[f]!.code[n]!, operand = numbered ? 2 : THING.get(i[0]), q = operand === undefined ? undefined : i[operand];
+    const of = operand !== undefined && typeof q === "number" && (numbered || (v !== undefined && this.holds(this.to(q), v))) && { of: { operand, value: numbered ? undefined : this.vals[v!]! } };
+    this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at, ...of });
+  }
   private name(v: number): string {
     const a = this.vals[v]!;
     switch (a[0]) {
@@ -1590,7 +1601,7 @@ class Prover {
   }
   /** Nothing may ever stand there that is no primitive: it could be read there again, or called. */
   private needsFlat(h: Holder, v: number): void {
-    if (this.needed.add(h, this.now)) this.lay(h, this.thrown, this.turn((w) => { const a = this.vals[w]!; if (a[0] === "outside" || !foreign(a)) this.gap(`${this.name(w)} stored into ${this.name(v)} under a name that may be no number's`); return -1; }));
+    if (this.needed.add(h, this.now)) this.lay(h, this.thrown, this.turn((w) => { const a = this.vals[w]!; if (a[0] === "outside" || !foreign(a)) this.gap(`${this.name(w)} stored into ${this.name(v)} under a name that may be no number's`, undefined, NAMED_BY.has(this.p.fns[this.f]!.code[this.n]![0])); return -1; }));
   }
 
   // ----- code from outside -----
@@ -1628,7 +1639,7 @@ class Prover {
   /** It is called with this for `this`, and gets hold of that and of what the call hands over. (One of the library's own
    *  functions may be `Object.defineProperty`.) */
   private handed(g: AVal, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, retTid?: number, to = this.t.callTo(g)): void {
-    if (g[0] === "shared") { this.gap("calling one of the library's own things"); return; }
+    if (g[0] === "shared") { this.gap("calling one of the library's own things", this.val(g)); return; }
     this.callsOut.add(this.x * APIECE + this.n);
     const at = (i: number): Holder => this.in(0, this.t.takesAt(to, i)), goes = (h: Holder, i: Holder): void => { if (to.length) this.flow(h, i); else this.goes(h, i); };
     if (to.length || !foreign(this.vals[self]!)) this.put(at(0), self, from);
@@ -1781,8 +1792,8 @@ class Prover {
     const to = this.to(d);
     // (`Reflect.get(Symbol, "species")`: a symbol of the library's has no rule, however it is read)
     // (many a thing from outside has a method `dispose`, and nobody has `Symbol` who has not got one of the library's own things)
-    if ((symbolNames.has(k) && isOutside(this.vals[v]!)) || ((symbolNames.has(k) || k === "dispose") && this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`);
-    if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`);
+    if ((symbolNames.has(k) && isOutside(this.vals[v]!)) || ((symbolNames.has(k) || k === "dispose") && this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`, v);
+    if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`, v);
     this.access("getters", v, k, self, from, [[]], d);
   }
   private storeInto(v: number, k: string, s: number, from?: Holder): void {
@@ -1810,7 +1821,7 @@ class Prover {
       case "out": this.goes(this.to(s)); return;
       case "typedStore": this.goes(this.to(s), this.stored); this.flow(this.to(s), this.fieldOf(v, k)); return;
       case "throws": return;
-      case "unknown": this.gap(`storing .${k} on ${this.name(v)}`);
+      case "unknown": this.gap(`storing .${k} on ${this.name(v)}`, v);
     }
   }
   /** The names under which a thing has something that it is not given, where an index of the kind may spell them; and those of
@@ -1858,14 +1869,14 @@ class Prover {
       this.put(to, this.flat[0]!);
       for (const c of all) {
         for (const b of [c, ...this.above(c), ...this.protos(c)]) this.flow(this.numbered(b), to);
-        for (const k of this.special(c, w)) if (!this.itself(c, k, (u) => this.put(to, u), (h) => this.flow(h, to), (q, f) => this.bound(q, f, to))) this.gap(`reading .${k} of ${this.name(c)}`);
+        for (const k of this.special(c, w)) if (!this.itself(c, k, (u) => this.put(to, u), (h) => this.flow(h, to), (q, f) => this.bound(q, f, to))) this.gap(`reading .${k} of ${this.name(c)}`, c);
       }
     }
     this.accessAny("getters", v, w, from, [[]], d);
   }
   /** It stores under such a name. */
   private storeAny(v: number, w: PKind, s: number, from: Holder, but: readonly string[]): void {
-    const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`);
+    const a = this.vals[v]!, gap = (): void => this.gap(`storing a property of ${this.name(v)} by a computed name`, v);
     if (a[0] === "nums") { this.needsFlat(this.to(s), v); if (w === "str" || w === "bool") this.flow(this.to(s), this.fieldOf(v, "parent")); return; }
     if (a[0] === "outside") { this.goes(this.to(s)); return; }
     // (what is stored under every name but some is kept as that, where these say what the thing has)
@@ -1951,8 +1962,8 @@ class Prover {
    *  `prototype`. What comes is that object, or another that the function returns. */
   private make(d: number, g: number, n: number, args: Args, at: Holder): void {
     const f = this.vals[g]! as ["fn", number, number], makes = this.t.makes(f[1]);
-    if (makes === "bound") this.gap("`new` of a function that `bind` has made and that a type hides");
-    else if (makes === "library" || makes === "unknown") this.gap(`new of ${this.name(g)}`);
+    if (makes === "bound") this.gap("`new` of a function that `bind` has made and that a type hides", g);
+    else if (makes === "library" || makes === "unknown") this.gap(`new of ${this.name(g)}`, g);
     if (makes !== "objects") return;                        // (an arrow function, a method and a generator make nothing: the call throws)
     if (!this.relinks) throw LINKED;
     const v = this.val(["obj", this.site()]), to = this.to(d), prototype = this.fieldOf(g, "prototype");
@@ -2013,11 +2024,11 @@ class Prover {
       case "plain": this.lent(args); if (d !== undefined) this.answer(v, this.to(d)); return;
       case "out": this.handed(["outside"], self, from, args, d); return;
       case "typedCall": {
-        if (a[0] !== "typed") { this.gap(`calling .${k}() of ${this.name(v)}`); return; }
+        if (a[0] !== "typed") { this.gap(`calling .${k}() of ${this.name(v)}`, v); return; }
         this.handed(["outside"], self, from, args, d, this.t.methodRet(a[1], k), this.t.methodTo(a[1], k));
         return;
       }
-      case "unknown": this.gap(`calling .${k}() of ${this.name(v)}`);
+      case "unknown": this.gap(`calling .${k}() of ${this.name(v)}`, v);
     }
   }
   private isMade(a: AVal, by: Extract<Test, ["made", string]>[1]): boolean {
@@ -2092,7 +2103,7 @@ class Prover {
   private stands(r: Refusal): boolean { return (!r.lacks || r.woken === this.woken) && r.on.reduce((n, h) => n + this.values.count(h) + this.wholes.count(h), 0) === r.many; }
   /** Asks it of one value, which goes on if it is let through. */
   private refuses(v: number, s: Holder, d: Holder, t: Test & { 0: "tag" | "number" | "prop" }, truth: boolean, es: readonly number[], ask: number): Refusal | undefined {
-    if (this.t.read(this.vals[v]!, t[1]) === "unknown") { this.gap(`reading .${t[1]} of ${this.name(v)}`); return undefined; }
+    if (this.t.read(this.vals[v]!, t[1]) === "unknown") { this.gap(`reading .${t[1]} of ${this.name(v)}`, v); return undefined; }
     if (this.holds(d, v)) return undefined;
     // (what has come out so once may always come out so: there is never less to be found)
     if (ask !== 0 && this.passed.has(ask, v)) { this.put(d, v, s); return undefined; }
@@ -2141,14 +2152,14 @@ class Prover {
         const o = this.to(i[2]), d = this.to(i[1]), k = i[3], op = i[5];
         // (a thing of which nobody knows that has no rule, whether or not there is anything to put together with it)
         const ruled = (v: number): boolean => { const a = this.vals[v]!, store = this.t.store(a, k); return (store === "field" || store === "typedStore" || store === "throws" || store === "out") && this.t.read(a, k) !== "unknown" && !this.accessible("getters", v, k) && !this.accessible("setters", v, k); };
-        for (const v of this.look(o)) if (!ruled(v)) this.gap(`changing .${k} of ${this.name(v)}`);
+        for (const v of this.look(o)) if (!ruled(v)) this.gap(`changing .${k} of ${this.name(v)}`, v);
         this.cross(o, this.to(i[4]), (v, w) => {
           if (!ruled(v)) return;
           const b = this.vals[w]!, st = this.t.store(this.vals[v]!, k), to = st === "field" || st === "typedStore" ? [d, this.fieldOf(v, k)] : [d];
           const come = (u: number): void => { const a = this.vals[u]!; for (const h of to) { this.combined(h, op, a, b); if (mayBig(a) && mayBig(b)) this.put(h, this.val(["prim", "big"])); } };
           const made = (u: number): number => (isBig(this.vals[u]!) || isBig(b) ? -1 : this.val(bitwise(op, this.vals[u]!, b))), big = (u: number): number => (mayBig(this.vals[u]!) && mayBig(b) ? this.val(["prim", "big"]) : -1);
           if (!this.reading(v, k, come, (h) => { for (const t of to) { this.lay(h, t, this.turn(made)); if (mayBig(b)) this.lay(h, t, this.turn(big)); } }, (c, f) => { for (const e of this.look(this.evalsOf(c))) come(this.val(["fn", f, e])); }))
-            this.gap(`reading .${k} of ${this.name(v)}`);
+            this.gap(`reading .${k} of ${this.name(v)}`, v);
         });
         return;
       }
@@ -2245,7 +2256,7 @@ class Prover {
       case "delete": for (const v of this.fresh(this.to(i[1]))) {
         this.markDeleted(v, i[2], true);
         const now = this.t.loss(this.vals[v]!, i[2]);
-        if (now === "unknown") this.gap(`deleting a property of ${this.name(v)}`);
+        if (now === "unknown") this.gap(`deleting a property of ${this.name(v)}`, v);
         else if (now !== "nothing") {
           if (!this.relinks) throw LINKED;
           this.linked(v, this.val(now));
@@ -2293,15 +2304,15 @@ class Prover {
         else if (this.t.defines(a, i[2])) {
           if (a[0] === "arr" && namesElement(i[2]) && !isIndexBelow(i[2], a[2] ?? 0)) this.markDeleted(v, null);
           this.flow(this.to(i[3]), this.keptAt(v, i[2]));
-        } else this.gap(`giving ${this.name(v)} a property .${i[2]}`);
+        } else this.gap(`giving ${this.name(v)} a property .${i[2]}`, v);
       } return;
       case "preset": for (const v of this.fresh(this.to(i[1]))) {
-        if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else this.gap(`the library's ${i[2]} of ${this.name(v)}`);
+        if (bag(this.vals[v]!)) this.flow(this.to(i[3]), this.fieldOf(v, i[2])); else this.gap(`the library's ${i[2]} of ${this.name(v)}`, v);
       } return;
       case "getter": case "setter": for (const v of this.fresh(this.to(i[1]))) {
         if (isOutside(this.vals[v]!)) { this.goes(this.to(i[3])); continue; }
         if (i[0] === "setter" && !i[4]) this.markDeleted(v, i[2]);
-        if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`); continue; }
+        if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`, v); continue; }
         this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, this.turn((f) => (this.vals[f]![0] === "fn" ? f : -1), "function"));
       } return;
       case "getSuper": { const o = this.to(i[2]); this.overHome(o, this.to(i[3]), i[4], (v, b) => this.readInto(i[1], b, i[4], o, v)); return; }
@@ -2368,7 +2379,7 @@ class Prover {
           if (o[0] === "outside") return;
           const number = a[0] === "prim" && (a[1] === "num" || a[1] === "big" || a[1] === "sym");
           const sizes = (k: string): boolean => o[0] === "arr" && k === "length";
-          if (ks ? !ks.every((k) => sizes(k) || this.t.defines(o, k)) : !this.t.definesAny(o) && o[0] !== "arr") this.gap(`giving ${this.name(v)} a property by a computed name`);
+          if (ks ? !ks.every((k) => sizes(k) || this.t.defines(o, k)) : !this.t.definesAny(o) && o[0] !== "arr") this.gap(`giving ${this.name(v)} a property by a computed name`, v);
           else if (ks) for (const k of ks) { if (sizes(k)) this.coerce(s); else this.flow(s, this.keptAt(v, k)); }
           else if (o[0] === "arr" && !number) this.takesAny(v, s);
           else this.flow(s, o[0] === "arr" ? this.elemsOf(v) : a[0] === "prim" && a[1] !== "str" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
@@ -2380,7 +2391,7 @@ class Prover {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), f = this.to(i[3]);
         this.asks(x, this.to(i[2]));
         if (isOutside(o)) return;
-        if (ks ? !ks.every((k) => this.t.accessors(o, k)) : !this.t.accessorsAny(o)) this.gap(`giving ${this.name(v)} an accessor by a computed name`);
+        if (ks ? !ks.every((k) => this.t.accessors(o, k)) : !this.t.accessorsAny(o)) this.gap(`giving ${this.name(v)} an accessor by a computed name`, v);
         else for (const k of ks ?? [a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME]) this.flow(f, this.own(i[4] ? "getters" : "setters", v, k), 4, this.turn((g) => (this.vals[g]![0] === "fn" ? g : -1), "function"));
       }); return;
       case "elem": for (const v of this.fresh(this.to(i[2]))) {
@@ -2404,11 +2415,11 @@ class Prover {
         case "chars": case "throws": break;
         case "plain": this.goes(this.to(i[2])); break;
         case "typedIter": this.goes(this.to(i[2]), this.stored); this.flow(this.to(i[2]), this.fieldOf(v, NUMBERED)); break;
-        case "numbers": case "library": this.gap(`adding an element to ${this.name(v)}`);
+        case "numbers": case "library": this.gap(`adding an element to ${this.name(v)}`, v);
       } return;
       case "putNamed": for (const v of this.fresh(this.to(i[1]))) if (this.vals[v]![0] === "arr") this.flow(this.to(i[2]), this.fieldOf(v, ANY_NAME)); return;
       case "spread": {
-        for (const t of this.look(this.to(i[1]))) if (this.vals[t]![0] !== "arr") this.gap(`putting elements into ${this.name(t)}`);
+        for (const t of this.look(this.to(i[1]))) if (this.vals[t]![0] !== "arr") this.gap(`putting elements into ${this.name(t)}`, t);
         this.cross(this.to(i[1]), this.to(i[2]), (t, u) => {
           if (this.vals[t]![0] !== "arr") return;
           const any = this.elemsOf(t), ua = this.vals[u]!;
@@ -2429,7 +2440,7 @@ class Prover {
         return;
       }
       case "assign": {
-        for (const t of this.look(this.to(i[1]))) if (this.vals[t]![0] !== "obj") this.gap(`giving ${this.name(t)} what another thing has`);
+        for (const t of this.look(this.to(i[1]))) if (this.vals[t]![0] !== "obj") this.gap(`giving ${this.name(t)} what another thing has`, t);
         this.cross(this.to(i[1]), this.to(i[2]), (t, u) => { if (this.vals[t]![0] === "obj") this.assign(t, u, i[3], this.to(i[2])); });
         return;
       }
@@ -2453,7 +2464,7 @@ class Prover {
       case "new": for (const g of this.fresh(this.to(i[2]))) {
         const a = this.vals[g]!, at = this.to(i[2]);
         if (isOutside(a)) this.handed(["outside"], this.flat[0]!, undefined, [i[3], i[4]], i[1]);
-        else if (a[0] === "shared") this.gap(`new of ${this.name(g)}`);
+        else if (a[0] === "shared") this.gap(`new of ${this.name(g)}`, g);
         else if (a[0] === "fn") this.make(i[1], g, n, [i[3], i[4]], at);
         else if (a[0] === "cls") {
           const v = this.val(["inst", a[1], this.site(a[1])]);

@@ -2059,6 +2059,14 @@ When the certificate has been found, `mistaken` looks at what stands there. Wher
 (`Meant.claimants`), whatever its own type says; what `bind` makes of one is that one, if it hands on what it gets. `Array.isArray` says what it says, and all others of the library's nothing.
 Not asked: a guard whose type is a type parameter without a constraint (`v is T` for a `T | null`), and that something is no `T` where `x is T` says no of an `unknown`.
 
+**As long as nothing happens that has no rule** (2026-12-30, `src/provided.ts`; `touchstone check`). One place for which there is no rule kept a whole module without an answer, and
+most often the thing that has none cannot really be there: `p.provisional = 1` might store on `lstatSync`, as far as can be seen. Now such a place says that it does not. In front of
+the instruction the things of that kind go to a place of their own, from where nothing goes on, and all else is asked once more. The status stays "cannot tell", with the places, and
+the goals are answered on that condition: until the first such thing comes to one of these places, a run is one of the program that was asked. The kernel knows nothing of it, as with
+`--first`. There is no such answer where the place is the library's own, where the lowering itself has no rule for what is written (`norule`), and where nothing else can stand there:
+a condition that is never kept would make anything true. (Something from outside that comes from where one
+of those without a rule does may be that one, and is no other.) That the condition is kept in any run is not shown.
+
 **What a guard of theirs says** (2026-12-30, `asksTheirs`, `asGuarded`). The other way round, a function of a caller's or of a package that is not read, whose type says `x is T`,
 `this is T`, `asserts x is T` or `asserts x`, is believed: it is right where it says yes and where it says no, and changes nothing while it looks. The report says so of those that are
 asked, by their names. Without that nothing was known behind `if (isErr(r))`, and what came of it was open wherever it went. What stands there is, as the type says: a thing of theirs that has come by another

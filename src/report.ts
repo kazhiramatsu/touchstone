@@ -59,7 +59,7 @@ const quoted = ({ node }: Broken): string => { const text = node.getText().repla
 function broken(r: Result, { all, harm }: ReturnType<typeof formOf>): string[] {
   if (!r.lowered.promised) return [];
   const places = (n: number): string => `${n} ${n === 1 ? "place" : "places"}`, listed = (bs: readonly Broken[]): string[] => [...bs.slice(0, 40).map((b) => `    ${position(b.node)}  ${quoted(b)} ${SAYS[b.kind]}`), ...(bs.length > 40 ? [`    and ${bs.length - 40} more`] : [])];
-  if (r.status === "cannot tell") return all.length ? ["", `  the module takes somebody's word for a type at ${places(all.length)}, and it cannot be told here which of them matter:`, ...listed(all)] : [];
+  if (r.status === "cannot tell" && !r.goals.length) return all.length ? ["", `  the module takes somebody's word for a type at ${places(all.length)}, and it cannot be told here which of them matter:`, ...listed(all)] : [];
   const bad = all.filter((b) => harm.has(b));
   const others = all.length - bad.length, fine = others ? `(at ${places(others)}${bad.length ? " more" : ""} it takes somebody's word for a type, and nothing that is open comes from there)` : "";
   if (!bad.length) return ["", `  the module keeps to the form in which types can be believed${fine && ` ${fine}`}`];
@@ -67,10 +67,10 @@ function broken(r: Result, { all, harm }: ReturnType<typeof formOf>): string[] {
 }
 
 export function report(name: string, r: Result): string {
-  if (r.status === "cannot tell") return [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
-    ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : []), ...broken(r, formOf(r))].join("\n");
+  const none = [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []), ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])];
+  if (r.status === "cannot tell" && !r.goals.length) return [...none, ...broken(r, formOf(r))].join("\n");
   const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), throwing = r.goals.filter((g) => g.verdict === "throws"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
-  const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
+  const out = [`${r.status === "cannot tell" ? `${[...none, ""].join("\n")}\n  as long as none of that happens` : name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
   const form = formOf(r);
   out.push(...broken(r, form));
   const by = alone(r), one = by.length === 1;
@@ -107,8 +107,8 @@ const named = (r: Result, text: string): string => { const names = joinOf(r.file
 export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
 function entry(path: string, r: Result): object {
   const form = formOf(r), number = new Map(form.all.map((b, i) => [b, i]));
-  return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
-    ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...(r.status !== "cannot tell" && { harm: form.harm.has(b) }) })) }),
+  return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), ...(r.status === "cannot tell" && r.goals.length > 0 && { provided: true }), causes: causes(r).length,
+    ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...((r.status !== "cannot tell" || r.goals.length > 0) && { harm: form.harm.has(b) }) })) }),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     ...(r.lowered.alone?.size && { alone: alone(r).map(({ name, at }) => ({ name, at: position(at) })) }),
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),

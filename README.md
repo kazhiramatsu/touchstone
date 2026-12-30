@@ -93,7 +93,7 @@ names a class of the program is asked for by that class, and another one with th
 | | |
 |---|---|
 | `format` | `touchstone check 1`, with another number when what a reader goes by has changed |
-| `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why |
+| `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why. With `provided: true` they say what is so as long as nothing in `gaps` happens |
 | `library`, `tested`, `classes`, `first` | whether `--library`, `--tested-casts`, `--classes` or `--first` was asked for: the answer holds as long as callers keep to their types, or of the program with its tests in it, or of classes alone, or as far as the first wrong value |
 | `files` | the modules of the program: `file`, seen from the first one's folder, and the `bytes` and the `sha256` of what stands on the disk |
 | `goals` | of each where it stands (`at`, up to `to`): line and column from 1, with the file in front where there are several; its `kind`, as `parameter`, `variable`, `this`, and `receiver` for the object of `name`; what it `asks` for; and the `verdict` |
@@ -106,7 +106,7 @@ names a class of the program is asked for by that class, and another one with th
 | in part | what is asked for is proved, but the type says more than that ([below](#what-is-proved-in-part)) |
 | open | something else can, as far as the program shows: what it is, what in it is not of the type (`its .at.x can be "1"`), and by which way it first came |
 | never reached | the function never runs in this file; that is no proof, for another file may call it (`--library`) |
-| cannot tell | the program uses something without a rule; the report has the place, and never a guess |
+| cannot tell | the program uses something without a rule; the report has the place, and never a guess. Where that is only one of the things that may happen there, it has also what is so as long as that one does not |
 
 Some goals are reported though nothing is wrong, and that cannot be mended for good: whether an arbitrary index is within an array is a
 question that no program answers of every program. touchstone tracks initial dense array lengths (for literals, tuples, and

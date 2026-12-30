@@ -131,6 +131,8 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
     const places = at(r.gaps.map((g) => g.node)).split(", ").sort((a, b) => a.localeCompare(b, "en", { numeric: true })).join(", ");
     if (r.status !== "cannot tell") wrong.push(`${r.status}, not refused`);
     else if (places !== says("no rule")) wrong.push(`no rule at ${gaps}; expected ${says("no rule") || "its first line to say where"}`);
+    const provided = checkSource(program, source, Infinity, { ...as, provided: true });
+    if (provided.fault || (provided.status !== "cannot tell" && r.status === "cannot tell")) wrong.push(`as long as nothing without a rule happens: ${provided.fault ?? provided.status}`);
     // (the last net is for what nobody has thought of)
     for (const g of r.gaps) if (/did not look at$/.test(g.why)) wrong.push(`${position(g.node)} is refused only because nobody looked at it (${g.why})`);
   } else if (r.status === "cannot tell") wrong.push(`cannot tell: ${gaps}`);

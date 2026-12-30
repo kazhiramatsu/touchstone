@@ -140,7 +140,7 @@ function checked(f: string, flags: Set<string>, out: unknown[], { says, none } =
   const path = resolve(f);
   const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const meant = { tested: flags.has("--tested-casts"), mayThrow: flags.has("--tested-casts") || flags.has("--may-throw"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first") }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
+    const meant = { tested: flags.has("--tested-casts"), mayThrow: flags.has("--tested-casts") || flags.has("--may-throw"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first"), provided: says === shown }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
     const held: { r?: Result } = { r: check(path, Infinity, meant, options) }, status = says(path, held.r!, flags, out), to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length);
     return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {

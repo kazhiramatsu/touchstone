@@ -6,6 +6,7 @@ import { isJoined, isNameless, isWritten, joinOf, joined, requires, tell, tellOp
 import { hasElements, typeText } from "./jsx.ts";
 import { based, claimant, FUNCTION, BY_CALLERS, lower, type Lowered, type Meant, type Place } from "./lower.ts";
 import { heldBack, stopping } from "./first.ts";
+import { providing } from "./provided.ts";
 import { ask, type Goal } from "./kernel.ts";
 import { letGo } from "./memory.ts";
 import { prove, type Held, type Origin, type Proof } from "./prove.ts";
@@ -137,7 +138,7 @@ export interface Result {
   proof: Proof;
   status: "proved" | "in part" | "open" | "cannot tell";
   goals: GoalResult[];
-  /** What there is no rule for. */
+  /** What there is no rule for. (With goals: they are answered as long as none of it happens, src/provided.ts.) */
   gaps: { why: string; node: ts.Node }[];
   /** The kernel refused what the prover thought complete: a fault of this tool, not of the program. */
   fault: string | undefined;
@@ -191,7 +192,7 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
   letGo();
   return { file: source, lowered: written(program, source, meant) };
 }
-const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = { ...lower(program, source, meant), ...(meant?.library && { form: broken(program.getTypeChecker(), source, program.getCompilerOptions().noUncheckedIndexedAccess === true) }) }; return meant?.first ? stopping(l) : l; };
+const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = { ...lower(program, source, meant), ...(meant?.library && { form: broken(program.getTypeChecker(), source, program.getCompilerOptions().noUncheckedIndexedAccess === true) }) }; if (meant?.provided) l.provided = []; return meant?.first ? stopping(l) : l; };
 
 /** What changes the thing that it names first, beside what stores something under one name (`putsOn`). */
 const CHANGING: ReadonlySet<Instr[0]> = new Set(["delete", "shrink", "relink", "assign", "spread", "putNamed", "preset"]);
@@ -490,6 +491,8 @@ function takesReceiving(file: ts.Node): boolean {
   return walk(file);
 }
 
+/** With so many conditions the answer says nothing any more. */
+const CONDITIONS = 200;
 /** Of so many values that can stand at a place it is told how they get there. */
 const TOLD = 50;
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
@@ -503,6 +506,11 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
   const again = mistaken(lowered, proof);
   if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again };
+  // (where only some of what may stand at a place has no rule, the rest can be told as long as none of these comes there)
+  if (lowered.provided && proof.gaps.length && !lowered.follows && lowered.provided.length < CONDITIONS) {
+    const next = providing(lowered, proof);
+    if (next) { letGo(); return answer(file, next, limit, kernel); }
+  }
   // (what is told is told in the order of the text)
   const start = (n: ts.Node): number => n.getStart(file);
   const goals = places.flatMap((q, id): { id: number; goal: Goal }[] => (q.goal !== undefined ? [{ id, goal: [id, q.goal] }] : [])).sort((a, b) => start(places[a.id]!.node) - start(places[b.id]!.node));
@@ -514,11 +522,13 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   // (all that it was sent was text first)
   letGo();
   const more = [...named(lowered, proof, file), ...strayBases(lowered, proof)];
+  // (one expression can come to several instructions)
+  const once = (gaps: Result["gaps"]): Result["gaps"] => [...new Map(gaps.map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
+  const provided = (lowered.provided ?? []).filter(({ lost }) => proof.at(lost).length > 0).map(({ why, node }) => ({ why, node }));
   // (the search finds what has no rule, and the kernel does. One kind of it only the search knows: `ownSymbols`)
   if (!verdict.accepted || proof.gaps.length > 0 || more.length > 0) {
     const known = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`));
-    // (one expression can come to several instructions)
-    const gaps = [...new Map([...proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })), ...more].map((g) => [`${g.node.pos} ${g.node.end} ${g.why}`, g])).values()].sort((a, b) => start(a.node) - start(b.node));
+    const gaps = once([...proof.gaps.map((g) => ({ why: g.why, node: at[g.at.f]![g.at.n]! })), ...more, ...provided]);
     const other = verdict.refused.find(([f, n]) => !known.has(`${f}:${n}`));
     if (lowered.follows && gaps.length) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again: unfollowed };
     return { ...base, status: "cannot tell", goals: [], gaps,
@@ -563,7 +573,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
     const through = passed(lowered, proof, all[0]!, wrong);
     if (through !== undefined && all.every((s, i) => i === 0 || passed(lowered, proof, s, wrong) === through)) r.after = through;
   }
-  return { ...base, status: results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results.filter((r) => r.verdict !== "unreached" || !r.place.quiet), gaps: [], fault: undefined };
+  return { ...base, status: provided.length ? "cannot tell" : results.some((r) => r.verdict === "open") ? "open" : results.some((r) => r.verdict === "in part") ? "in part" : "proved", goals: results.filter((r) => r.verdict !== "unreached" || !r.place.quiet), gaps: once(provided), fault: undefined };
 }
 
 /** Is it the place of a cast, a non-null assertion, or what a call gives for a T, where a program may test it? */

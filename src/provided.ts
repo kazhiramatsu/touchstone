@@ -1,0 +1,79 @@
+// What is so as long as nothing happens that there is no rule for.
+//
+// For some things nobody can say here what comes of them: a name put on one of the library's functions, a key that may be no number on an
+// array of numbers. Where one of them may happen, as far as can be seen, there is no answer for the program. But most often it does not: it
+// is one place, to which a value could come that never does. So the place says that it does not, and all else is asked again.
+//
+// - It is made of what the lowering has written, as with `--first` (src/first.ts), and the kernel knows nothing of it. In front of the
+//   instruction the things of the kind that has no rule go to a place of their own (`lost`), and the instruction gets the others. Until the
+//   first of them comes there, a run is one of this program.
+// - Whatever may still come to `lost` is told, with the answer. The answer stays "cannot tell": what it says of the rest is so on that condition.
+// - A condition that is never kept would make anything true. So something else has to be able to stand there, or there is no answer as before.
+import type ts from "typescript";
+import { type AVal, type Instr, type PKind, type Program, type Test } from "./ir.ts";
+import type { Lowered } from "./lower.ts";
+import type { Held, Origin, Proof } from "./prove.ts";
+
+/** What has no rule at the node, and where what would do it goes. */
+export interface Provided { lost: number; why: string; node: ts.Node }
+
+const TYPEOF: Record<PKind, string> = { num: "number", str: "string", bool: "boolean", big: "bigint", sym: "symbol" };
+/** Of which kind the value is: a test that lets all of these through, and none of another. */
+function kindOf(p: Program, v: AVal): Test | undefined {
+  const of = (c: number, its: "library" | "theirs", others: "maker" | "prototype"): Test => ["made", p.classes[c]!.library ? its : others];
+  switch (v[0]) {
+    case "fn": { const { makes } = p.fns[v[1]]!; return ["made", makes === "library" ? "library" : makes === "bound" ? "bound" : makes === "objects" ? "maker" : "function"]; }
+    case "cls": return of(v[1], "library", "maker");
+    case "proto": return of(v[1], "theirs", "prototype");
+    case "shared": case "typed": case "outside": return ["made", v[0]];
+    case "nums": return ["made", "numbers"];
+    case "obj": return ["made", "literal"];
+    case "arr": return ["arr"];
+    case "prim": case "const": return ["typeof", TYPEOF[v[1]]];
+    default: return undefined;
+  }
+}
+
+/** The instruction that the value comes from, back over all the places that have handed it on. */
+function beginning(proof: Proof, { id, origin }: Held): string {
+  let at = origin;
+  for (const been = new Set<Origin["from"]>(); at.from !== 0 && !been.has(at.from);) { been.add(at.from); at = proof.came(at.from, id) ?? at; }
+  return `${at.f} ${at.n}`;
+}
+
+/** The same program, in which nothing gets to an instruction that there is no rule for. Undefined where that cannot be said, or would say nothing. */
+export function providing(l: Lowered, proof: Proof): Lowered | undefined {
+  const { program: p } = l, fns = p.fns.map((f) => ({ ...f, code: [...f.code] })), at = l.at.map((ns) => [...ns]), places = [...l.places], home = [...p.home], provided = [...l.provided!];
+  const wants = new Map<string, { f: number; n: number; operand: number; tests: Map<string, { test: Test; truth: boolean; why: string }> }>();
+  for (const { f, n, why, of } of proof.gaps) {
+    // (what the library writes for itself stands nowhere in the program's text)
+    if (!of || l.library.has(f)) return undefined;
+    const test: Test | undefined = of.value === undefined ? ["typeof", "number"] : kindOf(p, of.value), where = `${f} ${n} ${of.operand}`;
+    if (!test) return undefined;
+    let all = wants.get(where);
+    if (!all) wants.set(where, (all = { f, n, operand: of.operand, tests: new Map() }));
+    all.tests.set(JSON.stringify(test), { test, truth: of.value !== undefined, why });
+  }
+  const anew = new Map<Instr, Instr>();
+  for (const { f, n, operand, tests } of wants.values()) {
+    const i = fns[f]!.code[n]!, node = at[f]![n]!, first = i[operand as 1] as number;
+    // (something from outside that comes from where one of them does may be that one, and is no other)
+    const here = proof.at(first), ruled = ({ value }: Held): boolean => { const is = JSON.stringify(kindOf(p, value)); return [...tests].every(([k, { truth }]) => (k === is) !== truth); };
+    const without = new Set(here.filter((h) => !ruled(h)).map((h) => beginning(proof, h)));
+    if (!here.some((h) => ruled(h) && !(h.value[0] === "outside" && without.has(beginning(proof, h))))) return undefined;
+    const place = (): number => { home.push(f); return places.push({ name: "", kind: "value", node, goal: undefined, home: f }) - 1; };
+    let from = first;
+    for (const { test, truth, why } of tests.values()) {
+      const lost = place(), to = place();
+      fns[f]!.code.push(["assume", lost, from, test, truth], ["assume", to, from, test, !truth]);
+      at[f]!.push(node, node);
+      provided.push({ lost, why, node });
+      from = to;
+    }
+    const now = i.map((x, j) => (j === operand ? from : x)) as unknown as Instr;
+    fns[f]!.code[n] = now;
+    anew.set(i, now);
+  }
+  const all = (of: ReadonlySet<Instr>): Set<Instr> => new Set([...of].map((i) => anew.get(i) ?? i));
+  return { ...l, program: { ...p, fns, home }, places, at, provided, direct: all(l.direct), byCallers: all(l.byCallers), fromJson: all(l.fromJson), libraryBy: new Map([...l.libraryBy].map(([i, by]) => [anew.get(i) ?? i, by])) };
+}
