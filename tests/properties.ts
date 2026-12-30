@@ -223,7 +223,10 @@ function* without(c: Cert): Generator<[string, Cert]> {
   for (const list of ["links", "finds"] as const) for (const [n, [o, s]] of c[list].entries()) for (const i of of(s).keys()) yield [`${is(of(s)[i]!)} among the ${list} of ${is(o)}`, less(s, i, (t) => ({ [list]: c[list].with(n, [o, t]) }))];
   for (const i of of(c.thrown).keys()) if (!spare(of(c.thrown), i)) yield [`thrown ${is(of(c.thrown)[i]!)}`, less(c.thrown, i, (thrown) => ({ thrown }))];
   for (const i of of(c.coerced).keys()) yield [`coerced ${is(of(c.coerced)[i]!)}`, less(c.coerced, i, (coerced) => ({ coerced }))];
-  for (const [n, e] of c.enter.entries()) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
+  // (which context a call enters is the certificate's choice, and without a word it is the one that code from outside enters: as good where that has the same)
+  const made = new Map(c.site.map(([x, n, s]) => [s, `made at ${c.ctxs[x]![0]} ${n}`])), has = (y: number): string => c.place.filter(([x]) => x === y).map(([, q, s]) => `${q}: ${of(s).map((i) => { const v = c.vals[i]!; return (v[0] === "obj" || v[0] === "arr" ? [v[0], made.get(v[1]), ...v.slice(2)] : v).join(" "); }).sort().join()}`).sort().join("; ");
+  const asOuter = ([, , f, e, , y]: Cert["enter"][number]): boolean => { const to = c.outer.find((o) => o[0] === f && o[1] === e)?.[2]; return to !== undefined && has(to) === has(y); };
+  for (const [n, e] of c.enter.entries()) if (!asOuter(e)) yield [`the context of the call ${e.join(" ")}`, { ...c, enter: c.enter.toSpliced(n, 1) }];
   for (const [n, [f, e]] of c.outer.entries()) yield [`the context in which code from outside enters ${f}, made in ${e}`, { ...c, outer: c.outer.toSpliced(n, 1) }];
   for (const [n, [q, xs]] of c.evals.entries()) for (const i of xs.keys()) yield [`that context ${xs[i]} evaluates class ${q}`, { ...c, evals: c.evals.with(n, [q, cut(xs, i)]) }];
 }

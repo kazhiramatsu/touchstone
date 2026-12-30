@@ -136,11 +136,15 @@ function run(snippets) {
   // (a class's prototype is no instance of the class above it, whose prototype it has. The library's are its own)
   function mine(v) { return Object.hasOwn(v, "constructor") && typeof v.constructor === "function" && v.constructor.prototype === v && /^class\b/.test(Function.prototype.toString.call(v.constructor)); }
   const record = (id, v) => { let s = saw.get(id); if (!s) saw.set(id, (s = new Set())); let k = kind(v); if (k === "Object") k = "obj"; if (/^(?!#|proto ).*Error$/.test(k)) k = "outside"; s.add(k); };
-  const body = js.replace(/const (see|known) = [^\n]*\n/g, "").replace("let fuel = 0;", "let fuel = 0; const setTimeout = (f, _ms, ...given) => { try { f(...given); } catch { } }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
+  const body = js.replace(/const (see|known) = [^\n]*\n/g, "").replace("let fuel = 0;", "let fuel = 0; const setTimeout = (f, _ms, ...given) => { waiting.push(() => { try { f(...given); } catch { } }); }, queueMicrotask = (f) => { void Promise.resolve().then(f); };");
   let errors = 0;
   // (what waits runs when the rest has: then everything has been seen)
-  Object.assign(place, { see: record, known: (v, name) => known.set(v, name), console: quiet, TextEncoder, TextDecoder });
-  try { vm.runInContext(`"use strict"; (() => {\n${body}\n})();`, place, { timeout: snippets.length > 1 ? 10000 : 300 }); } catch (e) { return { refused: `does not run: ${e.message}` }; }
+  const waiting = [];
+  Object.assign(place, { waiting, see: record, known: (v, name) => known.set(v, name), console: quiet, TextEncoder, TextDecoder });
+  try { vm.runInContext(`"use strict"; (() => {\n${body}\n})();`, place, { timeout: snippets.length > 1 ? 10000 : 300 });
+    // (a timer never runs what it was given while anything else runs, and what waits runs between two of them)
+    for (let n = 0; waiting.length && n < 5000; n++) vm.runInContext("waiting.shift()()", place, { timeout: 300 });
+  } catch (e) { return { refused: `does not run: ${e.message}` }; }
   const out = [];
   let seen = 0;
   // (what comes from outside may be whatever the library makes of nothing of the program's, and what it makes for code from there)
