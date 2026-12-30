@@ -4392,6 +4392,7 @@ MUTANTS = [
     ('a function that has the `this` around it is called on what stands before the dot', L, '...(thing && !ts.isArrowFunction(f) ? { thing } : {})', '...(thing ? { thing } : {})'),
     ('whoever imports a guard believes it without what it looks into on its instance', L, '        this.emit(["copy", on, does[0] === "call" ? does[3] : does[2]], node);\n', ''),
     ('what a map keeps is found, and not its keys', L, '[["Set", VALUES], ["Map", KEYS]] as const) {\n        const its', '[["Set", VALUES], ["Map", VALUES]] as const) {\n        const its'),
+    ('what a store goes through is what it was when that has been done', L, '          if (!(itself && e.node === at) && !refined.slices.some(', '          if (!refined.slices.some('),
 ]
 
 

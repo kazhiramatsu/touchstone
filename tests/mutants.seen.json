@@ -3544,6 +3544,7 @@
  "what a spread has handed over by its index comes once more behind that": "rules/spread_to_parameters.ts",
  "what a stack adopts goes to no function": "rules/stacks_that_dispose.ts",
  "what a stack is given twice is mixed": "rules/stacks_that_dispose.ts",
+ "what a store goes through is what it was when that has been done": "rules/stored_two_names_deep_no_more.ts",
  "what a table is read by first is told apart from nothing": "rules/what_stands_in_a_table_of_tables.ts",
  "what a test for an enum stops is told as open": "rules/casts_to_enums_tested.ts",
  "what a test has told of what callers give is so though the module has changed it since": "rules/touched_where_they_are_read.ts",

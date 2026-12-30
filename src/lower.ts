@@ -7449,7 +7449,7 @@ class Lowering {
     this.again.push({ fn: this.fn, at, base: q, names: [], kept: keptName(q), refined, to, raw: (to) => ["copy", to, q] });
   }
   private refinedAt(q: number, at: ts.Node): Refined | undefined { return this.refined.findLast((r) => r.place === q && at.end <= r.until); }
-  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number, allowPureGetter = false): void {
+  private againAt(q: number, at: ts.Node, refined: Refined, to: number, raw: Again["raw"], of?: number, allowPureGetter = false, itself = false): void {
     const { base, names: pathNames } = this.pathOf.get(q)!, through = pathNames.length > 1 ? this.classAccessors.get(pathNames[0]!) : undefined;
     if (through) {
       const by = this.runsAccessor(this.read(base, at), pathNames[0]!, through.flatMap((c) => this.copiesOf(this.classOf.get(c)!)), true, at), other = this.temp(at);
@@ -7476,7 +7476,7 @@ class Lowering {
         }
       }
     }
-    this.again.push({ fn: this.fn, at, base, names: pathNames, ...kept, refined, to, ...(of !== undefined ? { of } : {}), raw });
+    this.again.push({ fn: this.fn, at, ...(itself ? { itself } : {}), base, names: pathNames, ...kept, refined, to, ...(of !== undefined ? { of } : {}), raw });
   }
 
   // ----- unified flow-sensitive reaching-values analysis -----
@@ -7707,12 +7707,12 @@ class Lowering {
     }
     this.recordFlowThrow();
   }
-  /** What `x.a.k` is after `x.a.k = v`: v, or, where `x.a` may have become another thing before that is stored, whatever it has. */
+  /** What `x.a.k` is after `x.a.k = v`: v, or, where `x.a` may have become another thing before that is stored, or by that (`x.a` is x, and k is a), whatever it has. */
   private storedThere(b: number, k: string, v: number, target: ts.PropertyAccessExpression | ts.ElementAccessExpression, at: ts.Node): number {
     const d = this.temp(at), [x, a] = this.partOfPlace.get(b)!, of = this.read(x, at), has = this.got(this.got(of, a, at), k, at);
     this.emit(["copy", d, v], at);
     const since = { from: target.expression.end, tests: [target.expression] };
-    this.againAt(b, at, { place: b, copy: v, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, slices: [since], ...since }, d, (to) => ["copy", to, has], of);
+    this.againAt(b, at, { place: b, copy: v, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, slices: [since], ...since }, d, (to) => ["copy", to, has], of, false, true);
     return d;
   }
   private sameFlowRoot(a: FlowLeaf, b: FlowLeaf): boolean {
@@ -9822,7 +9822,7 @@ class Lowering {
       for (const e of this.effects(fn)) {
         if (changed) continue;
         if (refined.slices) {
-          if (!refined.slices.some((sl) => this.between(e.node, { from: sl.from, tests: sl.tests, region: refined.region, flow: true, ...(sl.skip ? { skip: sl.skip } : {}) }, at))) continue;
+          if (!(itself && e.node === at) && !refined.slices.some((sl) => this.between(e.node, { from: sl.from, tests: sl.tests, region: refined.region, flow: true, ...(sl.skip ? { skip: sl.skip } : {}) }, at))) continue;
         } else {
           // (`filter` puts what is let through into a list of its own)
           if (!(itself && e.node === at && !(e.elems && !e.calls.length && e.names.every((k) => k === INDEX))) && !this.between(e.node, refined, at)) continue;
