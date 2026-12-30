@@ -3713,11 +3713,7 @@ MUTANTS = [
     ('a text may be one part of an intersection alone', L, 'if (found.length) for (const [id, t] of this.types.entries()) if (t[0] === "inter") this.types[id] = ["inter", t[1].map((u) => bare.get(u) ?? u)];', ''),
     ('what is gone through is no text where callers hand it over', L, 'for (const u of [l.whole ? l.all : undefined, l.handed])', 'for (const u of [l.handed])'),
     ('callers put something into a text', L, 'this.emit(["assume", q, all, ["made", "typed"], true], this.file);', 'this.emit(["copy", q, all], this.file);'),
-    ('the `get` of a table may be that of headers', L, 'const its = !plainly || this.ofAnother(node) ? []', 'const its = !plainly ? []'),
-    ('what may be missing may be headers', L, ' : (u.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0;\n    });', ' : false;\n    });'),
-    ('a Map may be headers', L, ' || this.isDefaultLibOnly(s) && /^(Readonly|Weak)?(Map|Set)$/.test(s.name)', ''),
-    ('a class of the program may be headers', L, 'return s ? this.classIds.has(key(s)) || this.isDefaultLibOnly(s)', 'return s ? this.isDefaultLibOnly(s)'),
-    ('no type tells of an address', L, 'const its = !plainly || this.ofAnother(node) ? []', 'const its = true ? []'),
+    ('no type tells of an address', L, 'const its = !plainly ? []', 'const its = true ? []'),
     ('what a type of the library says is not known of what callers hand over', L, 'return this.handedAs(id) ?? (l?.whole ? l.all : this.unnamed(id) ?? this.partedIn(id)); }, this.contracts, true); }', 'return l?.handed ?? (l?.whole ? l.all : this.unnamed(id) ?? this.partedIn(id)); }, this.contracts, true); }'),
     ('an interface of the library says nothing of what callers hand over', L, 'this.looseBy.get(id)!.has = () => this.internTy(["obj", this.handedParts(t, n) ?? [], null], name); }', '}'),
     ('one of the classes that Node declares says nothing of what callers hand over', L, ', has: () => this.interTy([cls, this.internTy(["obj", [...this.namedElsewhere(t)[1], ...this.handedParts(t, sym!.name) ?? []], null])], name) });', ' });'),
@@ -4320,6 +4316,7 @@ MUTANTS = [
     ('callers delete no method of a prototype', L, 'for (const name of new Set(this.classes.flatMap(', 'if (0) for (const name of new Set(this.classes.flatMap('),
     ('callers delete from a prototype what nobody knows', L, 'this.emit(["delete", only(o, ["made", "prototype"], false), null], node);', 'this.emit(["delete", o, null], node);'),
     ('what stands under the names of two type parameters is one', L, ' !== 0 && this.underNames(t) === undefined && this.listOf(t) === undefined;', ' !== 0;'),
+    ('what `this` is at a call is what it is at the end', L, 'this.methodUnder(named, f, i[2]) : undefined, known', 'this.methodUnder(named, f) : undefined, known'),
 ]
 
 

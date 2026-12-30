@@ -1,13 +1,16 @@
-// open: 12:12, 12:48
-// `if (out === undefined) out = this.xs.slice();`: the copy is as long as what stood there then, and not as what is put there later on.
-class Box {
-  xs: string[] = ["a", "b"];
-  same(): string[] { let out: string[] | undefined; for (let i = 0; i < this.xs.length; i++) { if (out === undefined) out = this.xs.slice(); if (i > 0) out[i] = "x"; } return out ?? []; }
+// open: 6:21, 6:37
+// The list is copied only when something is to be changed, and has become longer since then: what is put where the longer one ends leaves holes in the copy.
+function longer(ys: string[], n: number): void {
+  let r: string[] | undefined;
+  for (let i = 0; i < ys.length; i++) { if (i === n) { r = ys.slice(); grow(ys); continue; } if (i === n + 1) continue; if (r !== undefined) r[i] = "q"; }
+  if (r) for (const x of r) { const c: string = x; console.log(c); }
 }
-class Other {
-  ys: string[] = ["a", "b"];
-  another(): string[] { let out: string[] | undefined; for (let i = 0; i < this.ys.length; i++) { if (out === undefined) out = this.ys.slice(); this.ys = ["a", "b", "c", "d"]; if (i > 2) out[i] = "x"; } return out ?? []; }
+function grow(ys: string[]): void { ys.push("y", "z", "u"); }
+longer(["a", "b", "c"], 2);
+function same(ys: string[], n: number): void {
+  let r: string[] | undefined;
+  for (let i = 0; i < ys.length; i++) { if (i === n) { if (r === undefined) r = ys.slice(); r[i] = "q"; } }
+  if (r) for (const x of r) { const c: string = x; console.log(c); }
 }
-for (const s of new Box().same()) { const t: string = s; console.log(t); }
-for (const s of new Other().another()) { const t: string = s; console.log(t); }
+same(["a", "b", "c"], 2);
 export {};

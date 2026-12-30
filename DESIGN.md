@@ -2559,10 +2559,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   now written out once nothing is asked of the types any more: it is that of an object, or of one of the primitives that have every name it requires and that TypeScript takes for it.
   The parts of an intersection stay as they were and it is written out as a whole, since a text may be of one part and not of the other. Under a class of the program's callers hand
   over what the class has made, and `x.valueOf()` of a number still gives a text or a number once it is added to something.
-- **`get` of a table in a program that uses the net (2026-12-29, `ofAnother` in `src/lower.ts`).** With one `fetch` in it, tsc-ts had 7,587 open goals in place of 32. `Headers`
-  and `URLSearchParams` have a `get` whose steps are written out, and what a call of `get` changes was asked of these too, each behind the question whether the thing is one. So
-  what the program's own `Table.get` does stood behind such a question as well, was taken for more than it is, and ended `i < members.length`. Where the type of the receiver is a
-  class of the program's, a `Map` or a `Set`, only what these do is asked now. A `Headers` that a cast hides behind such a type is something of which nothing is known.
+- **`get` of a table in a program that uses the net (2026-12-29).** With one `fetch` in it, tsc-ts had 7,587 open goals in place of 32. `Headers` and `URLSearchParams` have a `get`
+  whose steps are written out, and what a call of `get` changes was asked of these too, each behind the question whether the thing is one. So what the program's own `Table.get` does
+  stood behind such a question as well, was taken for more than it is, and ended `i < members.length`. For a day the type of the receiver said whether to ask (`ofAnother`). Since the
+  method that is called is looked up (`methodUnder`) that makes no difference any more, not in tsc-ts either, and it has been taken out again.
 - **What callers hand over of the library's, of which nothing is written here (2026-12-29, `handedAs`, `changedWith` in `src/lower.ts`).** `new Response(req.body)` was open with
   `--library`: a `ReadableStream` was anything at all, as is every interface and class of the library's or of Node's without a model. Of one that callers hand over is now known what
   its type says it has (`IncomingMessage`, `ServerResponse`, `EventEmitter`, `Socket`, `KeyObject`, `Element`, `Event`). It is worked out where it is asked for, since from an `Element`
