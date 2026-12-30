@@ -1597,6 +1597,8 @@ class Lowering {
     if (open) return this.file.statements.flatMap((s) => declared(s)).filter((n) => open.has(n.text)).map((n) => this.checker.getSymbolAtLocation(n)!);
     return mod && isOpen(this.file) ? this.checker.getExportsOfModule(mod).map((s) => (s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s)) : [];
   }
+  private get openNames(): ReadonlySet<string> { return this.openBy ??= new Set(this.openTo().flatMap((s) => (s.declarations ?? []).flatMap((d) => { const n = ts.getNameOfDeclaration(d); return n && ts.isIdentifier(n) ? [n.text] : []; }))); }
+  private openBy: ReadonlySet<string> | undefined;
   /** Where that stands which the module exports so, and by what in the text. (Neither where it is a type, nor, for `but`, an enum and nothing else.) */
   private exportOf(s: ts.Symbol, but = false): { place?: number; by?: ts.Declaration } {
     const all = s.declarations?.filter((d) => d.getSourceFile() === this.file && !ambient(d) && !ts.isInterfaceDeclaration(d) && !ts.isTypeAliasDeclaration(d) && !(ts.isModuleDeclaration(d) && !leavesSpace(d))) ?? [], d = key(s);
@@ -12175,6 +12177,7 @@ class Lowering {
     const last = new Map(given), sources = new Map<ts.Expression, string[]>();
     for (const [k, from] of last) { born.add(k); push(sources, from, k); }
     if (into) this.assigning.set(call as ts.CallExpression, [...sources].filter(([from]) => from.parent === call).map(([from, ks]) => ({ to: d, from, ks })));
+    for (const k of this.soonGiven(e)) born.add(k);
     const sh = this.shapeOf(born);
     this.emit(["obj", d, sh], e);
     for (const p of e.properties) {
@@ -12204,6 +12207,94 @@ class Lowering {
       } else this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);
     }
     return d;
+  }
+  /** What a statement of the block stores something in, by name: `x.k = v;`, `Object.assign(x, y)`. */
+  private gettingIn(block: ts.Node): ReadonlySet<string> {
+    let all = this.getting.get(block);
+    if (!all) {
+      this.getting.set(block, all = new Set());
+      for (const n of ts.isSourceFile(block) || ts.isBlock(block) ? block.statements : []) {
+        const vs = ts.isVariableStatement(n) ? n.declarationList.declarations[0]?.initializer : ts.isExpressionStatement(n) || ts.isReturnStatement(n) ? n.expression : undefined, e = vs && bare(vs);
+        const to = e && (ts.isBinaryExpression(e) ? bare(e.left) : ts.isCallExpression(e) && e.arguments[0] ? bare(e.arguments[0]) : undefined), x = to && ts.isPropertyAccessExpression(to) ? bare(to.expression) : to;
+        if (x && ts.isIdentifier(x)) all.add(x.text);
+      }
+    }
+    return all;
+  }
+  private readonly getting = new Map<ts.Node, Set<string>>();
+  /** All that is named in the statement, but for its types. */
+  private namedIn(s: ts.Statement): ReadonlySet<string> {
+    let all = this.namedOf.get(s);
+    if (!all) {
+      const its = new Set<string>(), walk = (n: ts.Node): void => { if (ts.isIdentifier(n)) its.add(n.text); else if (!ts.isTypeNode(n) || ts.isExpressionWithTypeArguments(n)) ts.forEachChild(n, walk); };
+      walk(s);
+      this.namedOf.set(s, all = its);
+    }
+    return all;
+  }
+  private readonly namedOf = new Map<ts.Statement, ReadonlySet<string>>();
+  /** The names that something gets before anybody can look for them, though not where it is made: `const o = { a: 1 }; o.b = 2;`, `function f() { } f.version = "1";`,
+   *  `return Object.assign(o, { b: 2 })`. Who has it by then is told by the text: what stands in the same block and names it, or something that does, has it. As long as none of
+   *  this is more than a declaration, nothing that runs in between can have got hold of it. */
+  private soonGiven(made: ts.Expression | ts.FunctionDeclaration): ReadonlySet<string> {
+    const names = new Set<string>(), who = new Set<string>();
+    // (what stands above it may be asked first, and see it)
+    if (ts.isObjectLiteralExpression(made) && made.properties.some((p) => ts.isPropertyAssignment(p) && isPrototype(p.name))) return names;
+    /** The thing gets them, one after the other, unless that may run a setter: it would see what is there by then. */
+    const puts = (ks: readonly (string | undefined)[]): boolean => ks.every((k) => { const fine = k !== undefined && !this.settable.has(k) && !this.looseAccessors.has(k); if (fine && k !== "__proto__" && !namesElement(k)) names.add(k); return fine; });
+    const isAssign = (e: ts.Node): e is ts.CallExpression => ts.isCallExpression(e) && !ts.isOptionalChain(e) && this.libraryPath(bare(e.expression)) === "Object.assign" && !e.arguments.some(ts.isSpreadElement);
+    /** Does something there name what has it? (What only looks so is taken for it: a property of that name.) */
+    const mentions = (n: ts.Node): boolean => (ts.isIdentifier(n) ? who.has(n.text) : ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n) ? false : ts.forEachChild(n, mentions) === true);
+    /** Does that no more than to give something that has it? */
+    const holds = (e: ts.Expression): boolean => {
+      e = bare(e);
+      if (!mentions(e) || ts.isIdentifier(e) || ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+      if (ts.isConditionalExpression(e)) return !mentions(e.condition) && holds(e.whenTrue) && holds(e.whenFalse);
+      if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => !(ts.isSpreadElement(x) && mentions(x)) && holds(x));
+      return ts.isObjectLiteralExpression(e) && e.properties.every((x) => !mentions(x) || !(x.name && ts.isComputedPropertyName(x.name)) && (ts.isPropertyAssignment(x) ? holds(x.initializer) : !ts.isSpreadAssignment(x)));
+    };
+    /** What `Object.assign` puts there of what a literal has. (A name for which there is an accessor anywhere ends that, so no getter of the literal looks.) */
+    const taken = (all: readonly ts.Expression[]): boolean => {
+      const literals = all.map(bare).filter(ts.isObjectLiteralExpression);
+      // (each of them is there before the first is looked at)
+      return all.every((x) => (ts.isObjectLiteralExpression(bare(x)) ? holds(x) : !mentions(x) && !this.settable.size)) && literals.every((from) =>
+        from.properties.every((p) => (ts.isSpreadAssignment(p) || ts.isComputedPropertyName(p.name) ? !this.settable.size : puts([this.nameOf(p.name)]))));
+    };
+    let whole: ts.Node = made;
+    while (ts.isExpression(whole) && isAround(whole.parent)) whole = whole.parent;
+    const into = whole.parent;
+    // (an object has got these already, where it is made)
+    if (into && isAssign(into) && into.arguments[0] === whole) { if (isFunction(made)) taken(into.arguments.slice(1)); return names; }
+    const d = ts.isFunctionDeclaration(made) ? made : into && ts.isVariableDeclaration(into) && into.initializer === whole ? into : undefined, s = d && ts.isVariableDeclaration(d) ? d.parent.parent : d, block = s?.parent;
+    if (!d?.name || !ts.isIdentifier(d.name) || !(ts.isFunctionDeclaration(s!) || ts.isVariableStatement(s!)) || !(ts.isSourceFile(block!) || ts.isBlock(block!)) || this.assigned.get(d as ts.VariableDeclaration)?.length || !this.gettingIn(block!).has(d.name.text)) return names;
+    const join = joinOf(this.file), isHere = (n: ts.VariableDeclarationList): boolean => (n.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const || (n.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Let;
+    if (ts.isVariableStatement(s!) && !isHere(s.declarationList)) return names;
+    // (whoever has the module as a value may look into that, and in a script a function stands on the global object)
+    if (ts.isSourceFile(block!) && (join?.spaces.size || ts.isFunctionDeclaration(s!) && !ts.isExternalModule(block))) return names;
+    // (and a function in a block of a script stands beside the block, too)
+    if (ts.isFunctionDeclaration(s!) && ts.isBlock(block!) && !isFunction(block.parent)) return names;
+    const list: readonly ts.Statement[] = block!.statements, functions = list.filter((f): f is ts.FunctionDeclaration => ts.isFunctionDeclaration(f) && f.name !== undefined);
+    const has = (k: string): void => { const all = [k]; for (const k of all) { if (who.has(k)) continue; who.add(k); for (const f of functions) if (!who.has(f.name!.text) && this.namedIn(f).has(k)) all.push(f.name!.text); } };
+    const isNamed = (n: ts.Statement): boolean => { const its = this.namedIn(n); return who.size < its.size ? [...who].some((k) => its.has(k)) : [...its].some((k) => who.has(k)); };
+    /** Does the statement run nothing that has it? What has it from then on is noted. */
+    const passes = (n: ts.Statement): boolean => {
+      if (ts.isFunctionDeclaration(n) || ts.isExportDeclaration(n) || ts.isExportAssignment(n) && holds(n.expression) || !isNamed(n)) return true;
+      if (!ts.isVariableStatement(n) || !isHere(n.declarationList)) return false;
+      return n.declarationList.declarations.every((v) => { if (v === d) return holds(v.initializer!); if (!mentions(v)) return true; if (!ts.isIdentifier(v.name) || !v.initializer || !holds(v.initializer)) return false; has(v.name.text); return true; });
+    };
+    has(d.name.text);
+    const at = list.indexOf(s!);
+    if (!list.slice(0, at).every(passes)) return names;
+    const isIt = (e: ts.Expression): boolean => { const x = bare(e); return ts.isIdentifier(x) && x.text === (d.name as ts.Identifier).text; };
+    for (const n of list.slice(ts.isFunctionDeclaration(s!) ? at + 1 : at)) {
+      const vs = ts.isVariableStatement(n) && n.declarationList.declarations.length === 1 ? n.declarationList.declarations[0]!.initializer : ts.isExpressionStatement(n) || ts.isReturnStatement(n) ? n.expression : undefined, e = vs && bare(vs);
+      const to = e && ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken && ts.isExpressionStatement(n) ? bare(e.left) : undefined;
+      if (to && ts.isPropertyAccessExpression(to) && isIt(to.expression)) { if (!holds((e as ts.BinaryExpression).right) || !puts([this.nameOf(to.name)])) break; }
+      else if (e && isAssign(e) && e.arguments[0] && isIt(e.arguments[0])) { if (!taken(e.arguments.slice(1))) break; if (!ts.isExpressionStatement(n)) break; }
+      else if (!passes(n)) break;
+    }
+    // (a module that is not read may import what has it, and be asked for something in between)
+    return ts.isSourceFile(block!) && [...who].some((k) => this.openNames.has(k)) ? new Set() : names;
   }
   /** The object gets the method or the accessor `p` of its own, one of those that are written there (`all`). */
   private itsOwn(p: ts.MethodDeclaration | ts.AccessorDeclaration, o: number, k: string, f: number, all: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]): void {
@@ -14156,7 +14247,8 @@ class Lowering {
     const placed = ts.isAccessor(n) ? this.placedAs(n) : undefined;      // (what it gives, or is given)
     const ret = this.place("result", "result", n, said ? this.goalOf(this.checker.getTypeFromTypeNode(said)) : as.length ? this.goalOf(...as.map((s) => s.getReturnType())) : placed ? this.goalOf(placed) : this.givenAbove(n), id);
     const makes: Makes = n.asteriskToken ? "generators" : (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)) && !modified(n, K.AsyncKeyword) ? (this.constructs ? "objects" : "unknown") : "nothing";
-    const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], rest: null, ret, code: [], makes };
+    const fn: Fn = { name: cls !== undefined ? `${this.classes[cls]!.name}.${name}` : name, self, params: [], rest: null, ret, code: [], makes }, born = ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || arrow ? this.soonGiven(n) : undefined;
+    if (born?.size) fn.born = [...born].map(spell);
     this.fns.push(fn);
     this.at.push([]);
     this.fnOf.set(n, id);

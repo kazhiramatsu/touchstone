@@ -305,6 +305,8 @@ structure Fn where
   ret : PlaceId
   code : Array Instr
   makes : Makes := .unknown
+  /-- the properties that each function made of it has got before any code can look at it (`f.version = "1"` right behind `f`) -/
+  born : List Key := []
   deriving Repr, Inhabited
 
 /-- What a class has for its instances under a name. -/
@@ -385,6 +387,12 @@ def makes (p : Program) (f : FnId) : Makes :=
   match p.fns[f]? with
   | some fn => fn.makes
   | none => .unknown
+
+/-- What each function made of it has from its beginning on, besides what the language gives it. -/
+def givenNames (p : Program) (f : FnId) : List Key :=
+  match p.fns[f]? with
+  | some fn => fn.born
+  | none => []
 
 def chainFrom (p : Program) : Nat → ClassId → List ClassId
   | 0, _ => []

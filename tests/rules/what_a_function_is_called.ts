@@ -1,4 +1,4 @@
-// open: 14:15, 14:60, 14:77, 14:111, 18:75, 18:101, 26:58, 26:93, 29:34, 29:61
+// open: 14:15, 14:60, 14:77, 14:111, 18:75, 18:101, 29:34, 29:61
 // What a function is called is a text, and how many parameters it has a number, whatever else is there under these names.
 const lost = (...xs: any[]): any => xs[0];
 class Shape { static made = 1; area(): number { return 1; } kind(): string { return this.constructor.name; } }

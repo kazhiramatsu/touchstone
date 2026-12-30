@@ -201,7 +201,8 @@ def fn (j : Json) : M Fn := do
   pure { name := ← (← j.getObjVal? "name").getStr?, self := ← nat (← j.getObjVal? "self"),
          params := ← list nat (← j.getObjVal? "params"), rest := ← opt (← j.getObjVal? "rest"),
          ret := ← nat (← j.getObjVal? "ret"), code := ← array instr (← j.getObjVal? "code"),
-         makes := ← makes (← j.getObjVal? "makes") }
+         makes := ← makes (← j.getObjVal? "makes"),
+         born := ← (match j.getObjVal? "born" with | .ok v => list (·.getStr?) v | .error _ => pure []) }
 
 def flag (j : Json) (k : String) : Bool := ((j.getObjVal? k).toOption.bind (·.getBool?.toOption)).getD false
 
@@ -473,9 +474,10 @@ def ofTy : Ty → Json
 
 def ofProgram (p : Program) : Json :=
   .mkObj [
-    ("fns", .arr (p.fns.map fun f => .mkObj [("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
+    ("fns", .arr (p.fns.map fun f => .mkObj ([("name", .str f.name), ("self", ofNat f.self), ("params", ofNats f.params),
       ("rest", ofOpt f.rest), ("ret", ofNat f.ret), ("code", .arr (f.code.map ofInstr)),
-      ("makes", .str ((makesNames.find? (·.2 = f.makes)).map (·.1) |>.getD "?"))])),
+      ("makes", .str ((makesNames.find? (·.2 = f.makes)).map (·.1) |>.getD "?"))] ++
+      (if f.born.isEmpty then [] else [("born", .arr (f.born.map (.str ·)).toArray)])))),
     ("classes", .arr (p.classes.map fun c => Json.mkObj ([("name", .str c.name), ("parent", ofOpt c.parent),
       ("members", .arr (c.members.map fun (k, m) => .arr (.str k :: ofMember m).toArray).toArray), ("init", ofOpt c.init),
       ("ctor", ofOpt c.ctor), ("once", .bool c.once), ("outside", .bool c.outside),

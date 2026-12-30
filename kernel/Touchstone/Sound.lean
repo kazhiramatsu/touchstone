@@ -2593,10 +2593,10 @@ theorem read_other {a : AVal} {k : Key} (hb : a.sort.bag = true) (h : k ∉ name
     simp [leadsToShared, sharedNames, ho]
   cases a <;> simp only [AVal.sort, VSort.bag, Bool.false_eq_true] at hb
   · rename_i f x
-    have hs : k ∉ ownStatics p f := by
+    have hs : k ∉ ownStatics p f ∧ k ∉ p.givenNames f := by
       simp only [namesOf, List.mem_append, not_or] at h
       exact h.1.2
-    have hr : readOf p (.fn f) k = .own := by simp [readOf, hpr, hp.1, hf, ho, hs]
+    have hr : readOf p (.fn f) k = .own := by simp [readOf, hpr, hp.1, hf, ho, hs.1, hs.2]
     refine ⟨hr, ?_⟩
     have := (hl _ List.mem_cons_self).1
     simp [readSet, AVal.sort, VSort.isArr, VSort.keepsOthers, hr, heldOf, lookedUp, Cert.fieldOf, Cert.looseOf, this, inherited, protosAbove, hu,

@@ -17,7 +17,7 @@ import { prove, type Held } from "../src/prove.ts";
 import { causes, json, report } from "../src/report.ts";
 import { arrayKeeps } from "../src/tables.ts";
 import { nodes, unlike } from "../src/translations.ts";
-import { wrongBorn, wrongStatics } from "./born.ts";
+import { wrongBorn, wrongSoon, wrongStatics } from "./born.ts";
 import { wrongFound, wrongGiven, wrongHanded, wrongNames, wrongNarrowed } from "./narrowed.ts";
 import { PARTS, wrongRetyped } from "./retyped.ts";
 import { wrongActs, wrongWaiting } from "./waiting.ts";
@@ -394,6 +394,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   },
   "what random classes are born with"() { return wrongBorn(); },
   "what random classes have themselves from their beginning on"() { return wrongStatics(); },
+  "what random things are given before anybody can look"() { return wrongSoon(); },
   "how control goes through random functions"() { return wrongWays(); },
   "what is run at once"() { return wrongActs(0, 5); },
   "what is run at once beside a request"() { return wrongActs(1, 5); },

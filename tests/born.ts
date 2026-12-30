@@ -1,7 +1,8 @@
 // What an instance is born with (`born` in src/lower.ts: the fields that have their values before any code can look at it), held
 // to random classes that hand their `this` on while they are made: to classes that only keep it, and to such that do not. What
 // can be seen, and when, is what Node shows. And what a class itself has from its beginning on (`statics`), held to random classes that
-// do things with themselves while they are made.
+// do things with themselves while they are made. And the names that something gets right behind that (`soonGiven`), held to random functions that
+// show it, or what names it, in between.
 import ts from "typescript";
 import { load } from "../src/check.ts";
 import { lower } from "../src/lower.ts";
@@ -176,4 +177,63 @@ export function wrongStatics(from = 1, many = 500): string[] {
   if (from === 1 && all !== STATICS) wrong.push(`the classes have ${all} names from their beginning on, not ${STATICS}`);
   return wrong;
 }
-if (process.argv[1]?.endsWith("/born.ts")) { const [from, many] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 500)], w = [...wrongBorn(from, many), ...wrongStatics(from, many)]; console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 6).join("\n\n")); }
+
+/** A function that makes something and gives it more names behind that, and shows it or not: an object, or a function. */
+function givesMore(r: Random, n: number): string {
+  const own = ["a", "b", "d"].map((k) => `${k}${n}`), f = (): string => r.pick(own), O = `O${n}`, code = (): string => r.pick([`r(${O}.${f()})`, `r(${O}.${f()})`, `look(${O})`, "1"]), has = [`h${n}`, `i${n}`], fn = [`F${n}`, `E${n}`], who = (): string => r.pick([...has, ...has, ...fn]);
+  const value = (): string => r.pick([() => "1", () => "1", () => "v()", () => "v()", () => O, () => `() => ${code()}`, () => `() => ${code()}`, () => `() => ${who()}()`, () => `{ s: ${O} }`, () => `{ m() { return ${code()}; } }`, () => `{ get s() { return ${code()}; } }`, () => `[() => ${code()}]`, () => `look(${O})`,
+    () => `r(${O}.${f()})`, () => who(), () => who(), () => `${who()}()`, () => `look(${who()})`, () => `[${who()}]`, () => `(G.z = ${who()})`, () => `(G.z = () => ${code()})`, () => `new (class { x = ${code()}; })()`, () => `class { static x = ${code()}; }`, () => `class { x = ${code()}; }`, () => `c() ? 1 : ${O}`,
+    () => "stop()", () => `{ ...{ get s() { return ${code()}; } } }`, () => `{ [${who()}()]: 1 }`, () => `[...[${O}]]`, () => "function () { look(this); }", () => `(() => ${code()})()`, () => `${O}.${f()}`, () => `${who()} ?? 1`, () => `\`${"$"}{v()}\``])();
+  const free = [...has], step = (deep: number): string => (r.below(5) < 2 ? `${O}.${f()} = ${value()};` : r.pick([() => `Object.assign(${O}, { ${f()}: ${value()}, ${f()}: ${value()} });`, () => `Object.assign(${O}, { ${f()}: ${value()} }, { ${f()}: ${value()} });`, () => `Object.assign(${O}, { get ${f()}() { return ${code()}; }, ${f()}: 1 });`,
+    () => { const k = deep ? undefined : free.pop(); return k ? `${r.pick(["const", "const", "let", "var"])} ${k} = ${value()};` : `${O}.${f()} = 1;`; }, () => { const k = deep ? undefined : free.pop(); return k ? `const ${k} = ${value()};` : "v();"; }, () => `look(${O});`, () => "look(G);", () => `${who()}();`, () => `if (c()) ${step(deep + 1)}`,
+    () => `if (c()) return ${r.pick([O, who(), "1"])};`, () => "if (c()) stop();", () => `G.z = () => ${code()};`, () => `G.z = ${O};`, () => `try { ${step(deep + 1)} } catch { }`, () => `for (const z of [1]) ${step(deep + 1)}`, () => "v();", () => `delete ${O}.${f()};`, () => `{ ${step(deep + 1)} }`, () => `${r.pick([O, who()])};`])());
+  const arrow = (): string => r.pick([`() => ${code()}`, `function () { return ${code()}; }`, `function () { return r(this.${f()}); }`, `Object.assign(() => ${code()}, { ${f()}: ${value()} })`]);
+  const made = r.pick([() => `const ${O} = { me: ${n} };`, () => `const ${O} = { me: ${n} };`, () => `const ${O} = { me: ${n}, ${f()}: ${value()} };`, () => `const ${O} = { me: ${n}, m() { return r(this.${f()}); } };`, () => `const ${O} = { me: ${n}, set ${f()}(x) { look(this); } };`, () => `const ${O} = { me: ${n}, __proto__: { set ${f()}(x) { look(this); } } };`,
+    () => `let ${O} = { me: ${n} };`, () => `const ${O} = ${arrow()};`, () => `const ${O} = ${arrow()};`, () => `const ${O} = ${arrow()};`, () => `function ${O}() { return ${code()}; }`, () => `function ${O}() { return ${code()}; }`, () => `const ${O} = { me: ${n} }, j${n} = ${value()};`])();
+  const steps = Array.from({ length: 1 + r.below(6) }, () => step(0)), before = r.below(4) ? [] : [r.pick([step(0), "v();", `const j = () => ${code()};`, `${who()}();`])];
+  const all = [...before, made, ...steps, `return ${r.pick([O, "1", who()])};`];
+  for (const k of fn) if (r.below(2)) all.splice(r.below(all.length), 0, `function ${k}() { return ${r.pick([code(), code(), `${who()}()`])}; }`);
+  return `function T${n}() { ${all.join(" ")} }`;
+}
+/** What Node shows: was the thing seen without a name that it has from its beginning on? (`look` calls whatever it finds.) */
+function seenWithout(text: string, n: number, names: readonly string[], r: Random): string | undefined {
+  const js = text.replace(/\br\((\w+)\.(\w+)\)/g, 'r($1, "$2")').replace(/\bdelete (\w+)\.(\w+)/g, 'gone($1, "$2")'), deleted = new Set<string>();
+  let wrong: string | undefined, depth = 0, steps = 0;
+  const lacks = (x: any, ks: readonly string[]): void => {
+    if (!(typeof x === "function" ? x.name === `O${n}` : typeof x === "object" && x !== null && Object.hasOwn(x, "me"))) return;
+    for (const k of ks) if (!deleted.has(k) && !Object.hasOwn(x, k)) wrong ??= `O${n} has no ${k} from its beginning on`;
+  };
+  const look = (x: any): number => {
+    if (++steps > 400) throw steps;
+    if (x === null || (typeof x !== "object" && typeof x !== "function") || depth > 4) return 1;
+    depth++;
+    try {
+      lacks(x, names);
+      if (typeof x === "function") { try { look(/^class/.test(Function.prototype.toString.call(x)) ? new x() : x()); } catch { } }
+      for (const k of Object.keys(x)) { try { look(x[k]); } catch { } }
+    } finally { depth--; }
+    return 1;
+  };
+  for (let i = 0; i < 10 && wrong === undefined; i++) {
+    depth = steps = 0; deleted.clear();
+    const G = {}, given = [(): boolean => { if (++steps > 400) throw steps; return r.below(2) === 0; }, () => 1, (o: unknown, k?: string) => { if (k !== undefined && names.includes(k)) lacks(o, [k]); return 1; }, look, G, (o: object, k: string) => { deleted.add(k); return Reflect.deleteProperty(o, k); }, () => { throw new Error(); }];
+    try { new Function("given", `"use strict"; const [c, v, r, look, G, gone, stop] = given; ${js}; let x; try { x = T${n}(); } finally { look(G); } look(x);`)(given); } catch { }
+  }
+  return wrong;
+}
+/** (Counted as those above.) */
+const GIVEN = 640;
+export function wrongSoon(from = 1, many = 1000): string[] {
+  const r = new Random(from), texts = Array.from({ length: many }, (_, n) => givesMore(r, n)), { program, source } = load("born.ts", `${HEAD}const stop = () => { throw new Error(); };\n${texts.join("\n")}`), made = lower(program, source), wrong: string[] = [], names = new Map<string, readonly string[]>();
+  for (const { code } of made.program.fns) for (const i of code) if (i[0] === "obj" || i[0] === "fn") {
+    let e = made.places[i[1]]!.node;
+    while (e && !ts.isVariableDeclaration(e) && !ts.isFunctionDeclaration(e) && e.parent && (ts.isParenthesizedExpression(e.parent) || ts.isVariableDeclaration(e.parent) || ts.isCallExpression(e.parent) && e.parent.arguments[0] === e)) e = e.parent;
+    const name = e && (ts.isVariableDeclaration(e) || ts.isFunctionDeclaration(e)) ? e.name?.getText(source) : undefined;
+    if (name && /^O\d/.test(name)) names.set(name, (i[0] === "fn" ? made.program.fns[i[2]]!.born ?? [] : made.program.shapes[i[2] ?? 0]!).filter((k) => k !== "me" && !k.startsWith("\ue001")));
+  }
+  texts.forEach((text, n) => { const w = seenWithout(text, n, names.get(`O${n}`) ?? [], r); if (w !== undefined) wrong.push(`${w}:\n${text}`); });
+  const all = [...names].reduce((s, [, ks]) => s + ks.length, 0);
+  if (from === 1 && all !== GIVEN) wrong.push(`the things have ${all} names from their beginning on, not ${GIVEN}`);
+  return wrong;
+}
+if (process.argv[1]?.endsWith("/born.ts")) { const [from, many] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 500)], w = [...wrongBorn(from, many), ...wrongStatics(from, many), ...wrongSoon(from, many)]; console.log(w.length, w.sort((a, b) => a.length - b.length).slice(0, 6).join("\n\n")); }

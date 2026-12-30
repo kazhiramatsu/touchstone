@@ -195,7 +195,7 @@ function ir(r: Random): { program: Program; places: number } {
     // (in half of the programs there is code that nobody knows, with what stands at `out`: what the module does from there on is
     //  taken for its doing)
     const all = program.out, out: Instr[] = f === 0 && r.chance(0.5) ? [["outside", all], ...made.map((g): Instr => (r.chance(0.6) ? ["fn", all, g] : ["copy", all, q()])), ["call", all, all, all, [all]], ...Array.from({ length: r.below(4) }, make)] : [];
-    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), makes: r.pick(MAKES), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make), ...out] });
+    program.fns.push({ name: `f${f}`, self: q(), params: Array.from({ length: r.below(3) }, q), rest: r.chance(0.3) ? list : null, ret: q(), makes: r.pick(MAKES), ...(r.chance(0.3) ? { born: [r.pick(KEYS)] } : {}), code: [["arr", list], ["obj", bag], ...Array.from({ length: 3 + r.below(9) }, make), ...out] });
   }
   return { program, places };
 }

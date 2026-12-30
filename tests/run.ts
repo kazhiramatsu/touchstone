@@ -213,6 +213,7 @@ piece("tables of whole numbers", () => {
     [["check", "commands/elements/kept.tsx"], 3, /3:21 +no rule for JSX/],
     // (a module that is not read may import those of the program, unless it is there for its types alone; and one that is not there stops all)
     [["check", "commands/not_read/beside/entry.ts"], 1, /things.ts:5:17 +the parameter `x` has to be A\n[^]*things.ts:4:22 +the parameter `x` has to be A\n[^]*it can be something from outside the program[^]*entry.ts:4:48 +what comes of `new A\(\)\.m\(\)` has to be string/], [["check", "commands/not_read/types.ts"], 0, /6 goals, 6 proved/],
+    [["check", "commands/not_read/in_between/entry.ts"], 1, /3:1 +the result of `named` has to be string\n +it can be undefined/],
     [["check", "commands/not_read/required.ts"], 1, /4:22 +the parameter `x` has to be A\n/], [["check", "commands/not_read/names_alone.ts"], 0, /11 goals, 11 proved/],
     [["check", "commands/not_read/alone/entry.ts"], 1, /6:22 +the parameter `x` has to be A\n[^]*7:58 +the variable `one` has to be number\n +it can be something from outside the program\n[^]*8:65 +what comes of `new A\(\)\.m\(\)` has to be string/], [["check", "commands/not_read/for_its_work/entry.ts"], 1, /4:14 +the result of `\(function\)` has to be number \| undefined\n/],
     [["check", "commands/not_read/not_there.ts"], 3, /2:1 +no rule for a_module_that_is_not_there/],

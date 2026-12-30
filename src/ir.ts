@@ -123,6 +123,8 @@ export interface Fn {
   ret: number;
   code: Instr[];
   makes: Makes;
+  /** The properties that each function made of it has got before any code can look at it, besides those that the language gives it. */
+  born?: string[];
 }
 
 /** What a class has for its instances under a name. */

@@ -158,7 +158,7 @@ export class Tables {
       case "nums": return k === "__proto__" ? "unknown" : k === "prototype" ? "absent" : k === "length" || k === "byteLength" || k === "byteOffset" || k === "BYTES_PER_ELEMENT" ? "num" : (isIndex(k) && k.length <= 15) ? "size" : k === "buffer" || k === "\ue001of" ? "born" : k === "parent" || k === "\ue001slice" ? "own" : "plain";
       // (one that makes objects has a prototype for them from the beginning on)
       case "fn": return k === "prototype" ? ({ objects: "born", nothing: "own", generators: "unknown", library: "unknown", bound: "own", unknown: "unknown" } as const)[this.makes(a[1])]
-        : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : "own";
+        : k === "__proto__" ? "unknown" : functionMembers.has(k) || objectMembers.has(k) || this.statics(a[1]).has(k) ? "static" : this.p.fns[a[1]]!.born?.includes(k) ? "born" : "own";
       case "outside": return k === "__proto__" ? "unknown" : "plain";
       case "typed": return k === "__proto__" ? "unknown" : "typedRead";
       // (nothing can be stored there, so its `prototype` may be told)
@@ -381,7 +381,7 @@ export class Tables {
     return a[0] === "typed" && this.propRead(a[1], k).kind === "any";
   }
   /** Is it an object whose literal gives it something under the name from the start? */
-  bornWith(a: AVal, k: string): boolean { return (a[0] === "obj" || a[0] === "arr" || a[0] === "inst" || a[0] === "cls") && this.read(a, k) === "born"; }
+  bornWith(a: AVal, k: string): boolean { return (a[0] === "obj" || a[0] === "arr" || a[0] === "inst" || a[0] === "cls" || a[0] === "fn") && this.read(a, k) === "born"; }
   /** The places to which goes what a function of this type is handed. (One that has two such types may do with it what either says: that is
    *  any code from outside.) */
   callTo(a: AVal): readonly number[] {

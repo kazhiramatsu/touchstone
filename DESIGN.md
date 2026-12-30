@@ -475,6 +475,15 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   give something that holds it. Outside of the class nobody can name it before it is done. Until then `Box.a` with `static a = 1` was said
   to be undefined perhaps, wherever it was read. The classes below find it there, unless it is deleted (`readDeletedStatic`).
   `tests/born.ts` makes such classes at random and looks at them under Node. It found that `static { this.a = 1; ... } static a;` leaves nothing in `a`.
+- **What a function or an object is given right behind it, it has from its beginning on** (`soonGiven`, 2026-12-30): `const run = () => ...; run.cancel = ...;`,
+  `return Object.assign(run, { cancel })`, `function f() { } f.version = "1";`, `const o = {} as T; o.a = 1; o.b = 2;`. Until then reading such a name counted as undefined.
+  The kernel knows for each function the names that it is born with (`Fn.born`, `givenNames`), as for a class; an object has them in its shape.
+  The lowering says it where nobody can have looked in between, and tells that by the text of the block: a variable or a function of the block that names the thing has it, and so has what names
+  one of these. A statement in between may make such ones and store them in the thing, but not call one or put it anywhere else; whatever names none of them may run. The name of any accessor of the program ends it, as that may look.
+  So does a prototype that a literal gives, a use of the module as a value, and an export to a module that is not read.
+  A cast such as `{} as T` is then proved, though the object has not got its names where that stands: what is meant is what anybody can see of it, as of `this` in a constructor.
+  `tests/born.ts` makes such functions at random (`wrongSoon`). It found two ways by which something got out: `{ a: (kept = () => o.b) }` where the thing is made, and a later argument of `Object.assign`.
+  Not followed: what is stored under an `if`, by `Object.defineProperty`, or behind a statement that reads the thing (`o.list.length`).
 - **`accessor x = 1` is a getter and a setter that nobody wrote** (`pairOf`), over a private field that no program can name (2026-12-28).
 - **A private name is a name that only one class has.** Nothing from outside has one (2026-12-28), but for what a
   constructor of a class above has returned: `x.#k` throws where there is none, and the lowering asks what remains (`emit`). So what is not there gives
@@ -2807,7 +2816,7 @@ less precise shows there.
 | | what is made | what it is held to |
 |---|---|---|
 | `tests/ways.ts` | the body of a function: loops, labels, `try`, `switch` | where control may go from each statement |
-| `tests/born.ts` | classes whose constructors hand `this` about, and such that do something with themselves while they are made | which fields an instance lacks when some code first sees it, and which the class |
+| `tests/born.ts` | classes whose constructors hand `this` about, and such that do something with themselves while they are made | which fields an instance lacks when some code first sees it, which the class, and which names an object or a function that gets them right behind it |
 | `tests/narrowed.ts` | tests of values, of indices, and calls between a test and the place that asks; objects under several names; what hangs two steps below them; stores into arrays; what runs in another order than it stands; lengths that are kept in variables, and loops that go down from them; accessors whose value is kept in another object; methods that only the object chooses, and what they store; variables that other functions assign; what a test says past a `?.`; indices less a number, those that the library hands over, and lists that are as long as another one or stand in one | what stands at the place |
 | `tests/types.ts` | types and values | whether the value is of the type |
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
