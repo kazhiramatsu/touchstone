@@ -2959,7 +2959,7 @@
  "the arguments of a program that has not begun are texts": "rules/what_node_gives_back_of_its_arguments.ts",
  "the arguments of another program are texts": "rules/what_node_gives_back_of_its_arguments.ts",
  "the arguments that an error tells of are texts": "rules/what_node_gives_back_of_its_arguments.ts",
- "the array that a copy is made of is never another's": "rules/a_copy_made_when_it_is_needed.ts",
+ "the array that a copy is made of is never another's": "rules/a_list_that_has_grown_since_it_was_copied.ts",
  "the array that a length is compared with is never another's": "rules/in_bounds_array_writes_more.ts",
  "the arrays of code that nobody knows are like those of callers": "rules/lists_of_nobody_that_is_known.ts",
  "the async iterator that a caller hands over is passed over": "rules/what_a_caller_goes_through.ts",
