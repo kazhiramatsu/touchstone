@@ -4609,6 +4609,8 @@ MUTANTS = [
     ('all types with a type parameter are written the same', L, '    return several.size ? this.spelledOut(t,', '    return false ? this.spelledOut(t,'),
     ('what a condition gives is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.Conditional) {\n      const c = t as ts.ConditionalType;\n      // (TypeScript', '    if (false) {\n      const c = t as ts.ConditionalType;\n      // (TypeScript'),
     ('what stands under one of several names is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.IndexedAccess) {\n      const of =', '    if (false) {\n      const of ='),
+    ("what `bind` has made may stand for a class of the library's", L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args);'),
+    ('nothing that `new` makes is made by what `bind` has made', L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args, undefined, true);'),
 ]
 
 

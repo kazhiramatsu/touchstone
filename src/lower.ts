@@ -12269,7 +12269,7 @@ class Lowering {
           if (s) this.toldHere(e, d, none, s, args);
           f = other;
         }
-        this.itself(true, () => { construct(this.out(e, true), d, f, args); });
+        this.itself(true, () => { construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f)); });
         this.instead(d, f, e);
         return d;
       }

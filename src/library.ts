@@ -1109,9 +1109,10 @@ export function madeOutside(o: Out, d: number, v: number): void {
   opaque(o, theirs);
   o.emit(["copy", d, where(o, theirs, one)]);
 }
-/** What `new` of the function gives. One that `bind` has made is told so (`ANEW`), and does the same with what it was made of. */
-export function construct(o: Out, d: number, f: number, [args, more]: Args, anew?: number): void {
-  if (o.bindsOne) {
+/** What `new` of the function gives. One that `bind` has made is told so (`ANEW`), and does the same with what it was made of.
+ *  (`named`: a class of the library's by its name, which nothing else can stand for.) */
+export function construct(o: Out, d: number, f: number, [args, more]: Args, anew?: number, named = false): void {
+  if (o.bindsOne && !named) {
     const bound = o.temp(), other = o.temp();
     o.emit(["assume", bound, f, ["made", "bound"], true]);
     if (anew === undefined) o.emit(["obj", anew = o.temp(), o.shape([ANEW])]);
