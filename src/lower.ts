@@ -10607,6 +10607,9 @@ class Lowering {
   /** (`texts` gets what a text is made of where that is an object) */
   private effect(i: Instr, node: ts.Node, f: number, texts = new Set<number>()): Effect | undefined {
     const state = this.initSettleState();
+    // (a function of theirs is called there all the same, though what comes of that is told by its signature)
+    const whole = i[0] === "call" ? this.leftOf.get(i[2]) : undefined;
+    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;
     // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
     const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
     const is = (e: Partial<Effect>): Effect => ({ node: by, any: false, names: [], guards: [], calls: [], ...e });
@@ -13812,8 +13815,11 @@ class Lowering {
     });
     this.emit(["assume", d, all, ["there", its], true], e);
     this.givenBy.push({ all, type: s.getReturnType(), node: e, takes, by: s });
+    this.leftOf.set(rest, o);
     return rest;
   }
+  /** What is left of a place without what is told by its signature, and the place. */
+  private readonly leftOf = new Map<number, number>();
   /** The signature of the call, where that says more than the type of what is called. */
   private signedHere(e: Call, args: Args): ts.Signature | undefined {
     const s = this.libraryMode && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, by = s?.declaration;

@@ -4504,6 +4504,7 @@ MUTANTS = [
     ('a function type that stands alone takes nothing', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = this.types.push(this.types[any]!) - 1;'),
     ('a part of what callers hand over that takes a T takes nothing', L, ' : this.takesAny.get(u) ?? u)]!; }', ' : u)]!; }'),
     ('two functions of theirs that take as much are one', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = any; this.takesAny.set(slot, its);'),
+    ('a function of theirs that is told by its signature runs nothing', L, '    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;\n', ''),
 ]
 
 

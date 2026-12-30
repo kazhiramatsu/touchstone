@@ -815,6 +815,7 @@
  "a function of theirs does nothing with what it is given": "rules/as_a_library_and_functions_of_theirs.ts",
  "a function of theirs gives nothing": "rules/as_a_library_and_who_extends_it.ts",
  "a function of theirs has nothing that its type does not tell of": "rules/names_their_functions_have.ts",
+ "a function of theirs that is told by its signature runs nothing": "rules/what_a_generic_function_of_theirs_runs.ts",
  "a function of theirs that takes a T takes nothing": "rules/a_function_that_takes_what_nobody_says.ts",
  "a function of which no parameter is known gets a list in which anything may be missing": "rules/handed_on.ts",
  "a function on the global object is called without a `this`": "refused/global_object_that_goes.ts",
