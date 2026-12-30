@@ -164,6 +164,13 @@ stays open, the module may give them a thing that is not of its type, and they m
 (An array that is a `string[]` here and a `(string | number)[]` there may hold a number after any call, and TypeScript finds
 nothing wrong with it. Nor does it with a getter that gives undefined every other time.)
 
+TypeScript's types are not sound, and are not meant to be. So the answer for a library begins with the places where the module itself does not keep
+to the form in which its types can be believed: a cast that nothing has tested, something `any` that is taken for what is asked for, `x!`, `xs[i]`
+without a question, a type guard, a method that is put in place of another, a `readonly` that a wider type forgets, and others
+(`src/form.ts` has them all). A linter would list every one of them. Here only those are listed from which something open comes, and of each open goal it is
+said from which; the rest are counted, and do no harm. Where an open goal has none of them on its way, TypeScript lets it through by itself
+(`if (this.x !== null) { f(); this.x.y }`), or it cannot be shown here.
+
 ## Casts that are tests
 
 ```

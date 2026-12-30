@@ -1,6 +1,7 @@
 // What a result says, for people and for programs.
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
+import { passed, SAYS, type Broken } from "./form.ts";
 import { formatTy, SYMBOLS } from "./ir.ts";
 import { Files, type Calls, type Reached } from "./calls.ts";
 import type { Breach, Premise } from "./premises.ts";
@@ -13,7 +14,7 @@ function title(r: Result, g: GoalResult): string {
   return `${KIND[p.kind]} \`${name}\``;
 }
 /** What is taken for granted of whoever calls a library. */
-const KEPT = "  as long as whoever calls it keeps to its types, puts nothing in place of a method and calls none on anything else, leaves no\n  hole in an array, takes nothing out of an array or a dictionary that it has got from here, makes no tuple shorter\n  nor a list that is being gone through, hands over no function, no array and nothing of\n  the library's where its type tells of none, and hands over or gives back no object under two of them, nor one that changes or\n  calls back when it is read, gone through, made a text or stored into, or that inherits what its type says it has (a copy would\n  not have that)";
+const KEPT = "  as long as whoever calls it keeps to its types, puts nothing in place of a method and calls none on anything else, leaves no\n  hole in an array, takes nothing out of an array or a dictionary that it has got from here, makes no tuple shorter nor a list that\n  is being gone through, hands over no function, no array and nothing of the library's where its type tells of none, and hands\n  over or gives back no object under two of them, nor one that changes or calls back when it is read, gone through, made a text\n  or stored into, or that inherits what its type says it has (a copy would not have that)";
 const either = (ks: readonly string[]): string => (ks.length > 6 ? [...ks.slice(0, 5).map((k) => `\`${k}\``), "another name"] : ks.map((k) => `\`${k}\``)).join(", ").replace(/, ([^,]*)$/, " or $1");
 const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has.\n  Something open may give them what its type does not allow, and they may hand that on: the rest holds until then";
 const kept = (l: Result["lowered"]): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + (l.plain.length ? `,\n  nor for one of these one that is not the library's own, or that has more than its type tells of: ${l.plain.map((k) => `\`${k}\``).join(", ")}` : "") + (l.searched.names.size ? `,\n  nor hands over, gives back or throws as \`unknown\` or \`any\`, by itself or in something else, where\n  ${either([...l.searched.names])} is looked for, something that is changed afterwards or that has one of the module's own things in it` : "") + (l.searched.lists.size ? `,\n  nor, where \`every\` is asked of a list, one that is changed afterwards or that has one of the module's own things in it` : "") + (l.parting.length ? `,\n  nor as one type of a union something with a name that only another of them has: ${l.parting.map((k) => `\`${k}\``).join(", ")}` : "") + (l.halves ? ",\n  and stores nothing into a thing of one type of a union that only another of them allows" : "") + LEFT;
@@ -40,11 +41,29 @@ export function causes(r: Result): { goal: GoalResult; rest: GoalResult[] }[] {
   return [...rest].map(([goal, rest]) => ({ goal, rest })).sort((a, b) => b.rest.length - a.rest.length || a.goal.id - b.goal.id);
 }
 
+/** Where a library breaks the form, and which open goals come from there: a goal with none of them may be one that TypeScript lets through by itself, or one that cannot be shown here. */
+export function formOf(r: Result): { all: readonly Broken[]; behind: ReadonlyMap<GoalResult, readonly Broken[]>; harm: ReadonlySet<Broken> } {
+  const all = r.lowered.form, behind = new Map(r.goals.filter((g) => g.verdict === "open").map((g) => [g, passed(all, [g.place.node, ...g.strays.flatMap((s) => s.route.map((x) => x.node))])]));
+  return { all, behind, harm: new Set([...behind.values()].flat()) };
+}
+const quoted = ({ node }: Broken): string => { const text = node.getText().replace(/\s+/g, " "); return `\`${text.length > 60 ? `${text.slice(0, 57)}...` : text}\``; };
+function broken(r: Result, { all, harm }: ReturnType<typeof formOf>): string[] {
+  if (!r.lowered.promised) return [];
+  const places = (n: number): string => `${n} ${n === 1 ? "place" : "places"}`, listed = (bs: readonly Broken[]): string[] => [...bs.slice(0, 40).map((b) => `    ${position(b.node)}  ${quoted(b)} ${SAYS[b.kind]}`), ...(bs.length > 40 ? [`    and ${bs.length - 40} more`] : [])];
+  if (r.status === "cannot tell") return all.length ? ["", `  the module takes somebody's word for a type at ${places(all.length)}, and it cannot be told here which of them matter:`, ...listed(all)] : [];
+  const bad = all.filter((b) => harm.has(b));
+  const others = all.length - bad.length, fine = others ? `(at ${places(others)}${bad.length ? " more" : ""} it takes somebody's word for a type, and nothing that is open comes from there)` : "";
+  if (!bad.length) return ["", `  the module keeps to the form in which types can be believed${fine && ` ${fine}`}`];
+  return ["", `  the module does not keep to the form in which types can be believed at ${places(bad.length)}:`, ...listed(bad), ...(fine ? [`    ${fine}`] : [])];
+}
+
 export function report(name: string, r: Result): string {
   if (r.status === "cannot tell") return [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
-    ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])].join("\n");
+    ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : []), ...broken(r, formOf(r))].join("\n");
   const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), throwing = r.goals.filter((g) => g.verdict === "throws"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
   const out = [`${name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
+  const form = formOf(r);
+  out.push(...broken(r, form));
   for (const { goal: g, rest } of groups) {
     out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
     for (const s of g.strays) {
@@ -52,6 +71,9 @@ export function report(name: string, r: Result): string {
       out.push(`      it can be ${s.name}`, ...(s.against ? [`        its ${s.against}`] : []), `        ${steps.length > 8 ? [...steps.slice(0, 4), "...", ...steps.slice(-3)].join(", ") : steps.join(", ")}`);
     }
     if (g.others) out.push(`      and ${g.others} more`);
+    const by = r.lowered.promised ? form.behind.get(g)! : [];
+    if (by.length) out.push(`      for the form is not kept at ${by.slice(0, 4).map((b) => position(b.node)).join(", ")}${by.length > 4 ? `, and ${by.length - 4} more` : ""}`);
+    else if (r.lowered.promised) out.push("      though the form is kept on its way: TypeScript lets this through by itself, or it cannot be shown here");
     if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
   }
   const listed = (gs: readonly GoalResult[]): string[] => gs.map((g) => `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}, and can be ${g.strays.slice(0, 4).map((s) => s.name).join(", ")}${g.strays.length > 4 ? ", ..." : ""}`);
@@ -73,9 +95,11 @@ export function report(name: string, r: Result): string {
 const named = (r: Result, text: string): string => { const names = joinOf(r.file)?.names; return names?.size ? text.replace(/[\w$]+/g, (w) => names.get(w) ?? w) : text; };
 export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
 function entry(path: string, r: Result): object {
+  const form = formOf(r), number = new Map(form.all.map((b, i) => [b, i]));
   return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), causes: causes(r).length,
+    ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...(r.status !== "cannot tell" && { harm: form.harm.has(b) }) })) }),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
-    goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict,
+    goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),
       strays: g.strays.map((s) => ({ value: s.name, ...(s.against && { against: s.against }), route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }
 

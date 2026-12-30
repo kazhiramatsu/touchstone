@@ -11,6 +11,7 @@ import { prove, type Held, type Origin, type Proof } from "./prove.ts";
 import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, classGoals, CUSTOM, ELSEWHERE, shortTy, handsOn, NUMBERED, putsOn, receives, RETURNS, SYMBOLS, sources, target, type AVal, type Instr, type Program } from "./ir.ts";
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { hashing } from "./node.ts";
+import { broken } from "./form.ts";
 import { HANDED_ON } from "./proxies.ts";
 import { lacks, OUT_OF_JSON, valueOf, type Written } from "./looks.ts";
 import { asksArrays, isOutside, namesElement, objectMembers, plain, unmadeNames } from "./tables.ts";
@@ -189,7 +190,7 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
   letGo();
   return { file: source, lowered: written(program, source, meant) };
 }
-const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = lower(program, source, meant); return meant?.first ? stopping(l) : l; };
+const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = { ...lower(program, source, meant), ...(meant?.library && { form: broken(program.getTypeChecker(), source, program.getCompilerOptions().noUncheckedIndexedAccess === true) }) }; return meant?.first ? stopping(l) : l; };
 
 /** What changes the thing that it names first, beside what stores something under one name (`putsOn`). */
 const CHANGING: ReadonlySet<Instr[0]> = new Set(["delete", "shrink", "relink", "assign", "spread", "putNamed", "preset"]);

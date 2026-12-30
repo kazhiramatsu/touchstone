@@ -1804,6 +1804,18 @@ it asks too much is to be seen with the modules that many use; if so, it goes ag
   own (`theirsDoneTo` in `src/lower.ts`). Where it does so anywhere, all that it has given out may be shorter;
 - what they have made themselves they may make shorter whenever code of theirs runs;
 - they may delete a property that may be missing by its type, and take things out of a `Map` or a `Set`: `get` says already that there may be nothing.
+**The form in which types can be believed** (2026-12-30, `src/form.ts`). What may be done to a library, by its own text or by its callers, has no end, and
+to follow all of it was a race: of 44 kinds of wrong answers that `--library` gave between two versions of `main`, 20 began with the module itself doing what no type can
+survive, and 6 with callers who do. So the question is put in another order. First: does the module keep to a form in which types can be believed, and where does it not?
+Then: what holds. `broken` lists the places where TypeScript takes somebody's word (`any`, `as`, `!`, `is`, an index) or lets through what makes a type wrong (`delete`, a
+hole, a method that is replaced, a `readonly` that is forgotten). `passed` says which of them an open goal has on its way, by the nodes of its route.
+- The list goes by the types and the text, like a linter, and nothing that is proved rests on it: the prover follows what comes of such a place as before. It is there to say
+  *where*. A kind that is missing in it leaves a goal without a reason, and proves nothing.
+- The prover takes from it what a linter cannot: the places from which nothing open comes are only counted.
+- Of 419 open causes in the 78 fixtures of what `--library` had wrong, 365 have such a place on their way. Most of the others are holes that show where the list is gone through
+  (the place itself is another cause), what TypeScript lets through by itself, and what cannot be shown here.
+- What TypeScript lets through by itself, with none of this in the text, is no part of the form yet: a property that was tested and is changed by a call before it is read, a
+  field that is read before it is set, `next()` without a value. The form is the one that is meant when these are in it as well.
 **Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
 takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
 "proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names
