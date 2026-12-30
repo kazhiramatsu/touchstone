@@ -247,7 +247,7 @@ function ofTheIr(seed: number, r = new Random(seed * 13 + 5), { program, places 
   kernel.programs++;
   const sorted = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   if (sorted(echo(program)) !== sorted(program)) fail(`seed ${seed}: the kernel reads another program`, text());
-  const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, r.below(program.types.length)]), v = ask(program, goals, proof.cert);
+  const goals: Goal[] = Array.from({ length: places }, (_, q) => [q, r.below(program.types.length)]), v = ask(program, goals, proof.certFor(goals));
   const gaps = new Set(proof.gaps.map((g) => `${g.f}:${g.n}`)), unknown = v.refused.find(([f, n]) => !gaps.has(`${f}:${n}`));
   if (v.accepted !== (gaps.size === 0) || unknown) { fail(`seed ${seed}: the search has ${gaps.size} gaps, the kernel ${v.accepted ? "accepts" : `refuses ${JSON.stringify(v.refused)}`}${unknown ? `, of which the search knows nothing of ${unknown.join(":")}` : ""}`, text()); return; }
   // (with no room for more, the search tells nothing apart)

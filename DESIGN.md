@@ -2192,7 +2192,14 @@ value that `type` may have by itself. To the certificate it was one object that 
 where that is what stands under the name, and one more for what is none of them: that one is there only where the type of the value is wrong. What is stored under the name later on may
 still be the other's, and then the object is open as before.
 
-**`Record<string, unknown>`** (2026-12-29, `subTyFrom` in `kernel/Touchstone/Tables.lean`). An index signature with `unknown` or `any` behind it says of an object only that
+**Which types are below which the certificate says** (2026-12-31, `belowStep` in `kernel/Touchstone/Tables.lean`, `compared` in `src/tables.ts`). What a caller hands over is told
+by its type, and whether that is one of what a goal or a guard asks for is a question of two types. The kernel answered it by going down both, again at each place that they share:
+types that name each other (a scope of immer's has the instance, which has the scopes) have more ways through them than can be gone, and the search was over in a second where the
+kernel had no answer after five minutes. Now the certificate lists the pairs. One is below the other where nothing speaks against it: that is a relation in which each pair holds if
+those that it names are taken from it, and this the kernel asks of the list, each pair once. That a type is *not* below another is asked as well, for what a guard lets through where it
+says no: each of these has a number, and those with a lower one must be enough to show it. A pair that is in neither list may be either.
+
+**`Record<string, unknown>`** (2026-12-29, `belowStep` in `kernel/Touchstone/Tables.lean`). An index signature with `unknown` or `any` behind it says of an object only that
 it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
 `o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.
 

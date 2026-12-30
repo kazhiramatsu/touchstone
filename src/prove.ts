@@ -50,6 +50,8 @@ export interface Held { value: AVal; id: number; origin: Origin }
 
 export interface Proof {
   cert: Cert;
+  /** The same, with what it says of the types for these goals. */
+  certFor(goals: readonly (readonly [place: number, ty: number])[]): Cert;
   /** Where something from outside is called: context and instruction. (The kernel sees to it that what is handed over there has gone out.) */
   callsOut: readonly (readonly [x: number, n: number])[];
   /** Is it all that there is? Not where there was no room for that. */
@@ -508,6 +510,7 @@ class Prover {
       deleted: [...this.deleted].map(([v, ks]): [number, (string | null)[]] => [v, ks.has(null) ? [null] : [...ks]]),
       shrunk: set(this.shrunk),
       apart: [...this.without].map(([v, ks]): [number, string[]] => [v, [...ks]]),
+      ...this.t.compared(),
     };
     const called = new Map<number, Context[]>(), main = this.ctxs[0]!;
     const linked = new Map(cert.links.map(([v]) => [this.vals[v]!.join(" "), this.links.get(v)!]));
@@ -701,17 +704,17 @@ class Prover {
           case "undef": return a[0] === "undef";
           case "null": return a[0] === "null";
           case "object": return !noThing(a);
-          case "made": return this.isMade(a, t[1]) || (a[0] === "typed" && this.t.subTy(a[1], tid));
-          case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.subTy(a[1], tid);
+          case "made": return this.isMade(a, t[1]) || (a[0] === "typed" && this.t.isBelow(a[1], tid));
+          case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.isBelow(a[1], tid);
           case "prim": return (a[0] === "prim" || a[0] === "const") && a[1] === t[1];
           case "lit": return a[0] === "const" && a[1] === t[1] && a[2] === t[2] && t[1] !== "sym";
           case "like": return t[1].length > 0 && covers(["prim", "num", ...t[1]] as unknown as AVal, a);
           case "cls":
             if (a[0] === "inst") return isOne(a, t[1]) === true;
-            if (a[0] === "typed") return this.t.subTy(a[1], tid);
+            if (a[0] === "typed") return this.t.isBelow(a[1], tid);
             return false;
           case "arr": {
-            const shape = a[0] === "arr" || (a[0] === "typed" && this.t.subTy(a[1], tid));
+            const shape = a[0] === "arr" || (a[0] === "typed" && this.t.isBelow(a[1], tid));
             if (!shape) return false;
             if (v < 0) return true;
             if (!elemsOf(v).every((w) => ok(cert.vals[w]!, t[1]))) return false;
@@ -719,7 +722,7 @@ class Prover {
             return fieldsOf(v).every(([k, S]) => !namesElement(k) || S.every((w) => ok(cert.vals[w]!, t[1])));
           }
           case "tuple": {
-            const shape = a[0] === "arr" || (a[0] === "typed" && this.t.subTy(a[1], tid));
+            const shape = a[0] === "arr" || (a[0] === "typed" && this.t.isBelow(a[1], tid));
             if (!shape || !t[1].every((et, i) => !lacks(a, i) || ok(["undef"], et))) return false;
             if (v < 0) return true;
             const any = a[0] === "arr" ? elemsOf(v) : [...elemsOf(v), ...numberedOf(v)];
@@ -733,7 +736,7 @@ class Prover {
           }
           case "obj": {
             if (a[0] === "undef" || a[0] === "null") return false;
-            if (a[0] === "typed" && !this.t.subTy(a[1], tid)) return false;
+            if (a[0] === "typed" && !this.t.isBelow(a[1], tid)) return false;
             const propsOk = t[1].every(([k, opt, pt]) => {
               const S = readAll(a, k);
               if (!S) return false;
@@ -757,7 +760,7 @@ class Prover {
           }
           case "fn":
             if (a[0] === "fn") return true;
-            if (a[0] === "typed") return this.t.subTy(a[1], tid);
+            if (a[0] === "typed") return this.t.isBelow(a[1], tid);
             return false;
           case "union": return t[1].some((u) => ok(a, u));
           case "inter": return t[1].every((u) => ok(a, u));
@@ -900,7 +903,9 @@ class Prover {
       };
       return { is, against: (id, tid) => { const r = is(id, tid) || reasons(cert.vals[id]!, tid, DEEP); return r === true ? undefined : r[0]; } };
     };
-    return { cert, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), back: (h, v) => this.back(h, v),
+    // (which types are below which the kernel is told for what is asked of it)
+    const certFor = (goals: readonly (readonly [place: number, ty: number])[]): Cert => { for (const [q, tid] of goals) for (const { id } of at(q)) satisfies(id, tid); return { ...cert, ...this.t.compared() }; };
+    return { cert, certFor, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), back: (h, v) => this.back(h, v),
       runs: (f) => called.has(f), isOne, satisfies, against, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
@@ -2127,7 +2132,7 @@ class Prover {
       case "unsaid": return this.t.unsaid(a, t[1]) === truth;
       case "born": return this.t.bornWith(a, t[1]) === truth;
       case "body": return (a[0] === "fn" && a[1] === t[1]) === truth;
-      case "isa": return (a[0] === "typed" && this.t.subTy(a[1], t[1])) === truth;
+      case "isa": return a[0] === "typed" ? this.t.mayBelow(a[1], t[1], truth) : !truth;
       case "tag": case "number": case "prop": {
         const is = (w: number): boolean => {
           const b = this.vals[w]!;

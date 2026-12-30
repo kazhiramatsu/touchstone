@@ -449,7 +449,7 @@ inductive May (p : Program) : Fact → Prop where
   | assumePropGetter {a n d s k pt b v g e} : May p (runs a) → p.instr a.fn n = some (.assume d s (.prop k pt) b) →
       May p (p.holds a s v) → May p (getter v k g e) → May p (p.holds a d v)
   | assumeMade {a n d s m b v} : May p (runs a) → p.instr a.fn n = some (.assume d s (.made m) b) →
-      May p (p.holds a s v) → isMade p v.sort m = b → May p (p.holds a d v)
+      May p (p.holds a s v) → p.MadeSo v.sort m b → May p (p.holds a d v)
   -- prototypes that the program changes
   | relink {a n o s v w} : May p (runs a) → p.instr a.fn n = some (.relink o s) → May p (p.holds a o v) →
       May p (p.holds a s w) → relinkOf p v.sort w.sort = .links → May p (relinked v w)
@@ -1152,17 +1152,17 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
     | .null => v = .null
     | .object => v.sort.noThing = false
     -- (what whoever calls the module hands over is what the type says by which it came)
-    | .made m => isMade p v.sort m = true ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
-    | .ctor cs => v.sort.isOneOf cs = true ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
+    | .made m => p.MadeSo v.sort m true ∨ ∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid
+    | .ctor cs => v.sort.isOneOf cs = true ∨ ∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid
     | .prim k => ∃ q, v = .prim q ∧ q.kind = k
     | .lit q => v = .prim q ∧ q.kind ≠ .sym
     | .like ts => ∃ q, v = .prim q ∧ q.kind = .num ∧ ∀ t ∈ ts, q.says t.1 = t.2
-    | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
+    | .cls cs _ => p.isClass cs v ∨ ∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid
     | .arr elem =>
-        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid)) ∧
         ∀ k w, isIndex k = true → May p (Fact.field v k w) → p.HasTyN d elem w
     | .tuple elems rest =>
-        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)) ∧
+        ((∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid)) ∧
         (∀ (i : Nat) t w, elems[i]? = some t → May p (Fact.field v (toString i) w) → p.HasTyN d t w) ∧
         (∀ k w, isIndex k = true → (∀ i < elems.length, k ≠ toString i) → May p (Fact.field v k w) →
           match rest with | some r => p.HasTyN d r w | none => False) ∧
@@ -1170,7 +1170,7 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
         (v.sort.isArr = true → ∀ (i : Nat) t, elems[i]? = some t → May p (Fact.read v (toString i) .undef) → p.HasTyN d t .undef)
     | .obj props idx =>
         v ≠ .undef ∧ v ≠ .null ∧
-        (∀ tid' i, v = .typed tid' i → subTy p tid' tid = true) ∧
+        (∀ tid' i, v = .typed tid' i → p.Below tid' tid) ∧
         (∀ k opt pt, (k, opt, pt) ∈ props →
           (∀ w, May p (Fact.read v k w) → (opt = true ∧ w = .undef) ∨ p.HasTyN d pt w) ∧
           (∀ (g : FnId) e, May p (Fact.getter v k g e) → ∀ fn a' w, p.fns[g]? = some fn → May p (Fact.stands a' fn.ret w) →
@@ -1179,7 +1179,7 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
         (match idx with
           | none => True
           | some it => v.sort.noThing = false ∧ (v.sort.told = true ∨ p.tyOf it = .any) ∧ ∀ k w, May p (Fact.field v k w) → p.HasTyN d it w)
-    | .fn _ _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true)
+    | .fn _ _ _ _ _ => (∃ g e, v = .fn g e) ∨ (∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid)
     | .union ts => ∃ t ∈ ts, p.HasTyN d t v
     | .inter ts => ∀ t ∈ ts, p.HasTyN d t v
 

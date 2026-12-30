@@ -266,6 +266,10 @@ export interface Cert {
   shrunk: number;
   /** The names under which an object has none of what it may have under others (`OTHER`). */
   apart: [v: number, ks: string[]][];
+  /** Types of which the one is below the other, each pair by the others of these; and those of which it is not, each because of those
+   *  with a lower number. */
+  below: [a: number, b: number][];
+  apartTypes: [a: number, b: number, n: number][];
 }
 
 /** The name that stands for `[Symbol.iterator]`. (The lowering refuses a program with U+E001 in a text.) */

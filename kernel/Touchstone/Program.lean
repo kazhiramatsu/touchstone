@@ -58,7 +58,7 @@ inductive Made where
   | typed
   /-- such a thing whose type says nothing of what stands there under the name -/
   | unsaid (k : Key)
-  /-- such a thing whose type is one of this type (`subTy`) -/
+  /-- such a thing whose type is one of this type (`Program.Below`) -/
   | isa (t : TypeId)
   /-- an object whose literal gives it something under the name from the start -/
   | born (k : Key)

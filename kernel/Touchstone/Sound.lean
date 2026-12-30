@@ -3701,10 +3701,129 @@ theorem put (h0 : 0 < c.ctxs.size) {a : Act} {q : PlaceId} {v : Value} (hf : Fit
 
 end
 
+theorem all_mono {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x, f x = true → g x = true) (hl : l.all f = true) : l.all g = true :=
+  List.all_eq_true.mpr fun x hx => h x (List.all_eq_true.mp hl x hx)
+theorem any_mono {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x, f x = true → g x = true) (hl : l.any f = true) : l.any g = true :=
+  let ⟨x, hx, hf⟩ := List.any_eq_true.mp hl
+  List.any_eq_true.mpr ⟨x, hx, h x hf⟩
+theorem and_mono {a b c d : Bool} (h : a = true → c = true) (k : b = true → d = true) (hs : (a && b) = true) : (c && d) = true := by
+  cases a <;> cases b <;> simp_all
+theorem or_mono {a b c d : Bool} (h : a = true → c = true) (k : b = true → d = true) (hs : (a || b) = true) : (c || d) = true := by
+  cases a <;> cases b <;> simp_all
+
+theorem opt_mono {α : Type} {o : Option α} {f g : α → Bool} (h : ∀ x, f x = true → g x = true) (hs : o.all f = true) : o.all g = true := by
+  cases o with
+  | none => rfl
+  | some x => exact h x hs
+
+/-- The more of the types that they name are below each other, the more is below. -/
+theorem belowStep_mono {p : Program} {R Q : TypeId → TypeId → Bool} (h : ∀ x y, R x y = true → Q x y = true) {a b : TypeId}
+    (hs : belowStep p R a b = true) : belowStep p Q a b = true := by
+  unfold belowStep at hs ⊢
+  generalize p.tyOf a = ta at hs ⊢
+  generalize p.tyOf b = tb at hs ⊢
+  cases ta <;> cases tb <;> try exact hs
+  all_goals
+    first
+    | exact all_mono (fun _ => h _ _) hs
+    | exact any_mono (fun _ => h _ _) hs
+    | exact h _ _ hs
+    | skip
+  case cls.obj cs sh ps ix =>
+    cases sh with
+    | none => exact hs
+    | some sh => exact h _ _ hs
+  case tuple.arr => exact and_mono (all_mono fun _ => h _ _) (opt_mono fun _ => h _ _) hs
+  case tuple.tuple es1 r1 es2 r2 =>
+    refine and_mono (and_mono id (all_mono fun x hx => ?_)) (fun hx => ?_) hs
+    · revert hx
+      dsimp only
+      split
+      · exact h _ _
+      · exact id
+    · split at hx
+      · exact and_mono (all_mono fun _ => h _ _) (opt_mono fun _ => h _ _) hx
+      · exact hx
+  case obj.obj ps1 i1 ps2 i2 =>
+    refine and_mono (all_mono fun x hx => ?_) (or_mono id fun hx => ?_) hs
+    · revert hx
+      dsimp only
+      split
+      · exact and_mono id (h _ _)
+      · refine or_mono id fun hx => ?_
+        split at hx
+        · exact and_mono id (h _ _) hx
+        · exact hx
+    · split at hx
+      · exact and_mono (h _ _) (all_mono fun _ => h _ _) hx
+      · exact hx
+  case fn.fn th1 ps1 r1 ret1 to1 th2 ps2 r2 ret2 to2 =>
+    refine and_mono (and_mono (and_mono (h _ _) (h _ _)) (all_mono fun x hx => ?_)) (fun hx => ?_) hs
+    · revert hx
+      dsimp only
+      split
+      · exact h _ _
+      · split
+        · exact h _ _
+        · exact id
+    · split at hx
+      · rfl
+      · refine and_mono (all_mono fun _ => h _ _) (fun hx => ?_) hx
+        split at hx
+        · rfl
+        · exact h _ _ hx
+
+theorem isBelow_below {p : Program} {c : Cert} (ht : typesOk p c = true) {a b : TypeId} (h : c.isBelow a b = true) : p.Below a b := by
+  simp only [typesOk, Bool.and_eq_true, List.all_eq_true] at ht
+  refine ⟨c.isBelow, h, fun x y hxy => ?_⟩
+  simp only [Cert.isBelow, Bool.or_eq_true, beq_iff_eq] at hxy
+  exact hxy.imp id fun hm => ht.1 (x, y) (Std.HashSet.mem_toList.mpr (Std.HashSet.contains_iff_mem.mp hm))
+
+theorem apart_not_below {p : Program} {c : Cert} (ht : typesOk p c = true) {a b : TypeId} (h : c.apartTypes.contains (a, b) = true) :
+    ¬ p.Below a b := by
+  simp only [typesOk, Bool.and_eq_true, List.all_eq_true] at ht
+  rintro ⟨R, hR, hc⟩
+  have no : ∀ n x y m, m < n → c.apartTypes[(x, y)]? = some m → R x y = false := by
+    intro n
+    induction n with
+    | zero => intro _ _ _ h; cases h
+    | succ n ih =>
+      intro x y m hm hg
+      have hs := ht.2 ((x, y), m) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr hg)
+      simp only [bne_iff_ne, Bool.not_eq_true'] at hs
+      rw [Bool.eq_false_iff]
+      intro hr
+      rcases hc x y hr with h | h
+      · exact hs.1 h
+      · refine Bool.noConfusion (hs.2.symm.trans (belowStep_mono (fun u w huw => ?_) h))
+        unfold Cert.mayBelow
+        split
+        · rename_i m' hm'
+          rcases Nat.lt_or_ge m' m with hl | hl
+          · rw [ih u w m' (Nat.lt_of_lt_of_le hl (Nat.le_of_lt_succ hm)) hm'] at huw; cases huw
+          · exact decide_eq_true hl
+        · rfl
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp ((Std.HashMap.contains_eq_isSome_getElem? (m := c.apartTypes) (a := (a, b))).symm.trans h)
+  rw [no (m + 1) a b m (Nat.lt_succ_self m) hm] at hR
+  cases hR
+
+theorem made_passes {p : Program} {c : Cert} {x : Ctx} (ht : typesOk p c = true) {a : AVal} {m : Made} {b : Bool}
+    (h : p.MadeSo a.sort m b) : mayPass p c x b a (.made m) = true := by
+  cases m
+  case isa t =>
+    cases a <;> simp only [AVal.sort, Program.MadeSo, isMade] at h <;> try (subst h; rfl)
+    rename_i tid
+    cases b
+    · simp only [mayPass, Bool.false_eq_true, ite_false, Bool.not_eq_true']
+      exact Bool.eq_false_iff.mpr fun hb => Bool.false_ne_true (h.mp (isBelow_below ht hb))
+    · simp only [mayPass, ite_true, Bool.not_eq_true']
+      exact Bool.eq_false_iff.mpr fun hb => apart_not_below ht hb (h.mpr rfl)
+  all_goals simpa [mayPass, Program.MadeSo] using h
+
 /-- Whatever may come to be is in a certificate the kernel accepts. -/
 theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h : May p φ) : Covered p c φ := by
   simp only [check, checkWith, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨⟨⟨hm, hco⟩, hlk⟩, hak⟩, hdel⟩, hctx⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨hm, hco⟩, hlk⟩, hak⟩, hty⟩, hdel⟩, hctx⟩ := hc
   obtain ⟨⟨f0, e0⟩, h00, hf0⟩ : ∃ m, c.ctxs[0]? = some m ∧ m.1 = 0 := by simpa using hm
   simp only at hf0
   subst hf0
@@ -4183,8 +4302,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     simp [mayPass, List.ne_nil_of_mem hg]
   | assumeMade _ hin _ hm ihr ihs =>
     obtain ⟨b, hb, hnb⟩ := see ihr ihs
-    refine put ihr (pass_in (hi ihr hin) hb ?_ hnb)
-    simp only [mayPass, hnb.sort, hm, beq_self_eq_true]
+    exact put ihr (pass_in (hi ihr hin) hb (made_passes hty (hnb.sort ▸ hm)) hnb)
   | readFound _ hk _ ihf ihread =>
     intro a hn
     obtain ⟨b, hb, hnb⟩ := finds_name hn ihf
@@ -6659,6 +6777,9 @@ theorem everywhere_mem {c : Cert} {x : Ctx} {q : PlaceId} {b : AVal} (h : b ∈ 
 theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pairs : List (AVal × TypeId)}
     (hcl : closedAllowed p c (everywhere c) pairs = true) :
     ∀ d a tid v, (a, tid) ∈ pairs → Names c a v → p.HasTyN d tid v := by
+  have hty0 : typesOk p c = true := by
+    simp only [check, checkWith, Bool.and_eq_true] at hc
+    exact hc.1.1.2
   have proto : ∀ {o w : Value} {rs : List ClassId}, (∀ d ∈ c.linksOf (c.name o), isProtoOf rs d = true) →
       May p (relinked o w) → ∃ r ∈ rs, ∃ j, w = .proto r j := by
     intro o w rs h hr
@@ -6699,11 +6820,16 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
     | made m =>
       simp only [hty, Bool.or_eq_true] at hs ⊢
       rcases hs with hs | hs
-      · exact Or.inl (by rw [← hnv.sort]; exact hs)
+      · refine Or.inl ?_
+        rw [← hnv.sort]
+        unfold Program.MadeSo
+        split
+        · simp [isMade] at hs
+        · exact hs
       · cases a <;> simp only [Bool.false_eq_true] at hs
         have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
         cases hvs
-        exact Or.inr ⟨_, _, rfl, hs⟩
+        exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hs⟩
     | ctor cs =>
       simp only [hty, Bool.or_eq_true] at hs ⊢
       rcases hs with hs | hs
@@ -6711,7 +6837,7 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       · cases a <;> simp only [Bool.false_eq_true] at hs
         have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
         cases hvs
-        exact Or.inr ⟨_, _, rfl, hs⟩
+        exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hs⟩
     | prim k =>
       simp only [hty] at hs ⊢
       cases a <;> simp only [beq_iff_eq, Bool.false_eq_true] at hs
@@ -6763,16 +6889,16 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       · rename_i tid'
         have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
         cases hvs
-        exact Or.inr ⟨_, _, rfl, hs⟩
+        exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hs⟩
     | arr elem =>
       simp only [hty, Bool.and_eq_true] at hs ⊢
       have hsh := hs.1
-      have hshape : (∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true) := by
+      have hshape : (∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid) := by
         cases a <;> simp only [Bool.false_eq_true] at hsh
         · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
           exact Or.inl ⟨_, _, _, _, _, rfl⟩
         · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
-          cases hvs; exact Or.inr ⟨_, _, rfl, hsh⟩
+          cases hvs; exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hsh⟩
       refine ⟨hshape, fun k w hk hf => ?_⟩
       have hcov := covered hc hf
       have hf' := hcov.2
@@ -6782,12 +6908,12 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
     | tuple elems rest =>
       simp only [hty, Bool.and_eq_true, List.all_eq_true] at hs ⊢
       obtain ⟨⟨⟨hsh, hany⟩, hfields⟩, hgone⟩ := hs
-      have hshape : (∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true) := by
+      have hshape : (∃ len sh a n j, v = .arr len sh a n j) ∨ (∃ tid' i, v = .typed tid' i ∧ p.Below tid' tid) := by
         cases a <;> simp only [Bool.false_eq_true] at hsh
         · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
           exact Or.inl ⟨_, _, _, _, _, rfl⟩
         · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
-          cases hvs; exact Or.inr ⟨_, _, rfl, hsh⟩
+          cases hvs; exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hsh⟩
       have field_mem : ∀ {k w}, namesElement k = true → May p (Fact.field v k w) →
           ∃ b, Names c b w ∧ ((∃ S, (k, S) ∈ c.fieldsOf a ∧ b ∈ S) ∨
             b ∈ c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a) := by
@@ -6872,7 +6998,7 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
         exact hnn rfl
       · subst hv
         have hvs := hnv.sort; cases a <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
-        cases hvs; exact hsub
+        cases hvs; exact isBelow_below hty0 hsub
       · have h := hprops (k, opt, pt) hp
         cases hra : readAll p c a k with
         | none => simp [hra] at h
@@ -6921,7 +7047,7 @@ theorem closedAllowed_sound {p : Program} {c : Cert} (hc : check p c = true) {pa
       · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
         exact Or.inl ⟨_, _, rfl⟩
       · have hvs := hnv.sort; cases v <;> simp only [AVal.sort, Value.sort, reduceCtorEq] at hvs
-        cases hvs; exact Or.inr ⟨_, _, rfl, hs⟩
+        cases hvs; exact Or.inr ⟨_, _, rfl, isBelow_below hty0 hs⟩
     | union ts =>
       simp only [hty, List.any_eq_true] at hs ⊢
       obtain ⟨t, ht, hok⟩ := hs

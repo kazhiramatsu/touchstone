@@ -836,64 +836,61 @@ def saysNothing (p : Program) : Option TypeId → Bool
 /-- Is it asked of a property only that it may be there, whatever it is? (`{ name?: unknown }`: everything that has properties has that.) -/
 def asksNothing (p : Program) (opt : Bool) (t : TypeId) : Bool := opt && match p.tyOf t with | .any => true | _ => false
 
-/-- Coinductive structural subtyping between two declared types `a <: b`, with contravariant function parameters
-and covariant returns. -/
-def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId → TypeId → Bool
-  | 0, a, b => a == b || seen.contains (a, b)
-  | fuel + 1, a, b =>
-    if a == b || seen.contains (a, b) then true
-    else
-      let seen' := (a, b) :: seen
-      let sub := subTyFrom p seen' fuel
-      match p.tyOf a, p.tyOf b with
-      | _, .any => true
-      | .never, _ => true
-      | .union ts, _ => ts.all (sub · b)
-      | _, .inter ts => ts.all (sub a ·)
-      | _, .union ts => ts.any (sub a ·)
-      | .inter ts, _ => ts.any (sub · b)
-      | .undef, .undef | .null, .null => true
-      | .prim k1, .prim k2 => k1 == k2
-      | .lit q, .prim k => q.kind == k
-      | .like _, .prim k => k == .num
-      | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
-      | .made m1, .made m2 => m1 = m2
-      | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _ _, .object => true
-      | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)
-      | .cls _ (some sh), .obj _ _ => sub sh b
-      | .arr e1, .arr e2 => sub e1 e2
-      | .tuple es1 r1, .arr e2 => es1.all (sub · e2) && r1.all (sub · e2)
-      | .tuple es1 r1, .tuple es2 r2 =>
-          decide (es2.length ≤ es1.length) &&
-          (es2.zipIdx.all fun (t2, i) => match es1[i]? with | some t1 => sub t1 t2 | none => false) &&
-          match r2 with
-          | some r2' => (es1.drop es2.length).all (sub · r2') && r1.all (sub · r2')
-          | none => decide (es1.length = es2.length) && r1.isNone
-      | .obj ps1 idx1, .obj ps2 idx2 =>
-          (ps2.all fun (k, opt2, t2) =>
-            match ps1.lookup k with
-            | some (opt1, t1) => (!opt1 || opt2) && sub t1 t2
-            | none => asksNothing p opt2 t2 || match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
-          (saysNothing p idx2 || match idx1, idx2 with
-              | some i1, some i2 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
-              | _, _ => false)
-      -- (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
-      | .arr _, .obj ps idx | .tuple _ _, .obj ps idx => saysNothing p idx && ps.all fun (k, opt, t) => (k = "length" && takesNum p t) || asksNothing p opt t
-      | .object, .obj ps idx | .cls _ none, .obj ps idx | .fn _ _ _ _ _, .obj ps idx =>
-          saysNothing p idx && ps.all fun (_, opt, t) => asksNothing p opt t
-      | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
-          sub th2 th1 && sub ret1 ret2 &&
-          (ps1.zipIdx.all fun (t1, i) =>
-            match ps2[i]? with
-            | some t2 => sub t2 t1
-            | none => match r2 with | some r2' => sub r2' t1 | none => acceptsUndef p t1) &&
-          match r1 with
-          | none => true
-          | some r1' => (ps2.drop ps1.length).all (sub · r1') &&
-              match r2 with | none => true | some r2' => sub r2' r1'
-      | _, _ => false
+/-- Is the declared type `a` below `b` (`a <: b`), as far as the two themselves say, where `sub` says it of the types that they
+name? By their structure, with contravariant parameters and covariant results. -/
+def belowStep (p : Program) (sub : TypeId → TypeId → Bool) (a b : TypeId) : Bool :=
+  match p.tyOf a, p.tyOf b with
+  | _, .any => true
+  | .never, _ => true
+  | .union ts, _ => ts.all (sub · b)
+  | _, .inter ts => ts.all (sub a ·)
+  | _, .union ts => ts.any (sub a ·)
+  | .inter ts, _ => ts.any (sub · b)
+  | .undef, .undef | .null, .null => true
+  | .prim k1, .prim k2 => k1 == k2
+  | .lit q, .prim k => q.kind == k
+  | .like _, .prim k => k == .num
+  | .lit q1, .lit q2 => q1 == q2 && q1.kind != .sym
+  | .made m1, .made m2 => m1 = m2
+  | .object, .object | .cls _ _, .object | .arr _, .object | .tuple _ _, .object | .obj _ _, .object | .fn _ _ _ _ _, .object => true
+  | .cls cs1 _, .cls cs2 _ => cs1.all fun c => cs2.any (p.isSub c)
+  | .cls _ (some sh), .obj _ _ => sub sh b
+  | .arr e1, .arr e2 => sub e1 e2
+  | .tuple es1 r1, .arr e2 => es1.all (sub · e2) && r1.all (sub · e2)
+  | .tuple es1 r1, .tuple es2 r2 =>
+      decide (es2.length ≤ es1.length) &&
+      (es2.zipIdx.all fun (t2, i) => match es1[i]? with | some t1 => sub t1 t2 | none => false) &&
+      match r2 with
+      | some r2' => (es1.drop es2.length).all (sub · r2') && r1.all (sub · r2')
+      | none => decide (es1.length = es2.length) && r1.isNone
+  | .obj ps1 idx1, .obj ps2 idx2 =>
+      (ps2.all fun (k, opt2, t2) =>
+        match ps1.lookup k with
+        | some (opt1, t1) => (!opt1 || opt2) && sub t1 t2
+        | none => asksNothing p opt2 t2 || match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
+      (saysNothing p idx2 || match idx1, idx2 with
+          | some i1, some i2 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
+          | _, _ => false)
+  -- (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
+  | .arr _, .obj ps idx | .tuple _ _, .obj ps idx => saysNothing p idx && ps.all fun (k, opt, t) => (k = "length" && takesNum p t) || asksNothing p opt t
+  | .object, .obj ps idx | .cls _ none, .obj ps idx | .fn _ _ _ _ _, .obj ps idx =>
+      saysNothing p idx && ps.all fun (_, opt, t) => asksNothing p opt t
+  | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
+      sub th2 th1 && sub ret1 ret2 &&
+      (ps1.zipIdx.all fun (t1, i) =>
+        match ps2[i]? with
+        | some t2 => sub t2 t1
+        | none => match r2 with | some r2' => sub r2' t1 | none => acceptsUndef p t1) &&
+      match r1 with
+      | none => true
+      | some r1' => (ps2.drop ps1.length).all (sub · r1') &&
+          match r2 with | none => true | some r2' => sub r2' r1'
+  | _, _ => false
 
-def subTy (p : Program) (a b : TypeId) : Bool := subTyFrom p [] (p.types.size * p.types.size + 4) a b
+/-- Is `a` below `b`? It is where nothing speaks against it: they are related by a relation in which every pair holds by the two
+themselves, if those that they name are taken from it. (Types name each other in circles.) -/
+def Program.Below (p : Program) (a b : TypeId) : Prop :=
+  ∃ R : TypeId → TypeId → Bool, R a b = true ∧ ∀ x y, R x y = true → x = y ∨ belowStep p R x y = true
 
 def typedIsSubFrom (p : Program) : Nat → TypeId → ClassId → Bool
   | 0, _, _ => false
@@ -1009,9 +1006,16 @@ def isMade (p : Program) (v : VSort) : Made → Bool
   | .unsaid k => match v with
     | .typed tid => match propRead p tid k with | .any => true | _ => false
     | _ => false
-  | .isa t => match v with | .typed tid => subTy p tid t | _ => false
+  -- (which is asked of two types: `MadeSo`)
+  | .isa _ => false
   | .born k => match v with | .obj _ | .arr _ _ | .inst _ | .cls _ | .fn _ => readOf p v k = .born | _ => false
   | .body f => v = .fn f
+
+/-- Is it so (`b`), or is it not, that this has been made so? -/
+def Program.MadeSo (p : Program) (v : VSort) (m : Made) (b : Bool) : Prop :=
+  match m, v with
+  | .isa t, .typed tid => p.Below tid t ↔ b = true
+  | _, _ => isMade p v m = b
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? (What an object is born with it has, unless it is
 deleted: `assumeHasDeleted`.) -/

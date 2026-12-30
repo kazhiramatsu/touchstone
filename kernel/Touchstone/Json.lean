@@ -345,7 +345,13 @@ def cert (h : IO.FS.Handle) : IO Cert := do
   let apart ← rows "apart" (fun m r => match r with
     | [a, ks] => some do pure (m.insert (← val a) (← list (·.getStr?) ks))
     | _ => none) {}
-  pure { ctxs, enter, outer, site, place, fields, elems, anys, apart, getters, setters, links, finds, thrown, coerced, evals, deleted, shrunk }
+  let below ← rows "below" (fun m r => match r with
+    | [a, b] => some do pure (m.insert (← nat a, ← nat b))
+    | _ => none) ∅
+  let apartTypes ← rows "apartTypes" (fun m r => match r with
+    | [a, b, n] => some do pure (m.insert (← nat a, ← nat b) (← nat n))
+    | _ => none) {}
+  pure { ctxs, enter, outer, site, place, fields, elems, anys, apart, getters, setters, links, finds, thrown, coerced, evals, deleted, shrunk, below, apartTypes }
 
 -- the program as it was understood
 

@@ -241,6 +241,10 @@ structure Cert where
   deleted : Std.HashMap AVal (List (Option Key)) := {}
   /-- the arrays whose length may have been reduced (`pop`, `shift`, `splice`, `.length = 0`) -/
   shrunk : List AVal := []
+  /-- types of which the one is below the other, each pair by the others of these -/
+  below : Std.HashSet (TypeId × TypeId) := {}
+  /-- and those of which it is not, each because of those with a lower number -/
+  apartTypes : Std.HashMap (TypeId × TypeId) Nat := {}
 
 /-- The one list and the other: the one itself where there is no other, and not another list that is like it. -/
 def cat (S T : List AVal) : List AVal := if T.isEmpty then S else if S.isEmpty then T else S ++ T
@@ -262,6 +266,9 @@ namespace Cert
 
 def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : AVal) : Ctx :=
   c.enter.getD (x, n, f, e, self) (c.outer.getD (f, e) 0)
+def isBelow (c : Cert) (a b : TypeId) : Bool := a == b || c.below.contains (a, b)
+/-- May the one be below the other, for all that is known before the pair with this number? -/
+def mayBelow (c : Cert) (n : Nat) (a b : TypeId) : Bool := match c.apartTypes[(a, b)]? with | some m => decide (n ≤ m) | none => true
 def siteAt (c : Cert) (x : Ctx) (n : Nat) : Nat := c.site.getD (x, n) 0
 def gettersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.getters.getD a []
 def settersAt (c : Cert) (a : AVal) : List (Key × List AVal) := c.setters.getD a []
@@ -1089,6 +1096,7 @@ def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → 
   | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty
   | .typeof t => mayTypeof p a.sort t b
   | .truthy => a.mayTruthy b
+  | .made (.isa t) => (match a with | .typed tid => if b then !c.apartTypes.contains (tid, t) else !c.isBelow tid t | _ => !b)
   | .made m => isMade p a.sort m == b
 
 /-- What is left of the values when the test has come out as `b`. -/
@@ -1323,6 +1331,11 @@ def coercedOk (p : Program) (c : Cert) : Bool :=
       outsideOk p c 0 (c.fieldOf a k) a (p.hinted k) none && callsOk p c 0 none (c.fieldOf a k) a (p.hinted k) none) &&
     (!a.sort.bag || coercers.all fun k => invokeAll p c 0 none a a k (p.hinted k) none)
 
+/-- Is what the certificate says of the types so? -/
+def typesOk (p : Program) (c : Cert) : Bool :=
+  (c.below.toList.all fun e => belowStep p c.isBelow e.1 e.2) &&
+    c.apartTypes.toList.all fun e => e.1.1 != e.1.2 && !belowStep p (c.mayBelow e.2) e.1.1 e.1.2
+
 def codeOk (p : Program) (c : Cert) (x : Ctx) (code : Array Instr) : Bool :=
   (List.range code.size).all fun n =>
     match code[n]? with
@@ -1339,7 +1352,7 @@ def ctxOk (p : Program) (c : Cert) (x : Ctx) : Bool :=
 
 /-- What is asked of the certificate as a whole, and `codes`: do the contexts hold? -/
 def checkWith (p : Program) (c : Cert) (codes : Bool) : Bool :=
-  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c &&
+  decide ((c.ctxs[0]?.map (·.1)) = some 0) && coercedOk p c && linksOk p c && anysOk p c && typesOk p c &&
     ((c.gone p).all fun a => (!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains none) && codes
 def check (p : Program) (c : Cert) : Bool := checkWith p c ((List.range c.ctxs.size).all (ctxOk p c))
 
@@ -1371,8 +1384,8 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .undef => a == .undef
   | .null => a == .null
   | .object => !a.sort.noThing
-  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false
-  | .ctor cs => a.sort.isOneOf cs || match a with | .typed tid' => subTy p tid' tid | _ => false
+  | .made m => isMade p a.sort m || match a with | .typed tid' => c.isBelow tid' tid | _ => false
+  | .ctor cs => a.sort.isOneOf cs || match a with | .typed tid' => c.isBelow tid' tid | _ => false
   | .prim k =>
       match a with
       | .prim k' => k' == k
@@ -1392,13 +1405,13 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       match a with
       | .inst r s => cs.any fun q => p.isSub r q && (c.linksOf (.inst r s)).all (isProtoOf (q :: p.upTo r q)) &&
           (p.upTo r q).all fun r' => (c.linksOf (.proto r')).all (isProtoOf (p.parent r').toList)
-      | .typed tid' => subTy p tid' tid
+      | .typed tid' => c.isBelow tid' tid
       | _ => false
   | .arr elem =>
-      (match a with | .arr _ _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (match a with | .arr _ _ _ => true | .typed tid' => c.isBelow tid' tid | _ => false) &&
       everyIndex c a (·.all (ok · elem))
   | .tuple elems rest =>
-      (match a with | .arr _ _ _ => true | .typed tid' => subTy p tid' tid | _ => false) &&
+      (match a with | .arr _ _ _ => true | .typed tid' => c.isBelow tid' tid | _ => false) &&
       (c.elemsOf a ++ (if a.sort.isArr then [] else c.numberedOf a) ++ c.othersOf a).all (fun w =>
         elems.all (ok w ·) && match rest with | some r => ok w r | none => false) &&
       ((c.fieldsOf a).all fun (k, S) =>
@@ -1408,7 +1421,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
       elems.zipIdx.all fun (t, i) => !lacks p c a i || ok .undef t
   | .obj props idx =>
       a != .undef && a != .null &&
-      (match a with | .typed tid' => subTy p tid' tid | _ => true) &&
+      (match a with | .typed tid' => c.isBelow tid' tid | _ => true) &&
       props.all (fun (k, opt, pt) =>
         match readAll p c a k with
         | some S => S.all (fun w => (opt && w == .undef) || ok w pt) &&
@@ -1426,7 +1439,7 @@ def allowedStep (p : Program) (c : Cert) (all : Std.HashMap PlaceId (List (List 
   | .fn _ _ _ _ _ =>
       match a with
       | .fn _ _ => true
-      | .typed tid' => subTy p tid' tid
+      | .typed tid' => c.isBelow tid' tid
       | _ => false
   | .union ts => ts.any (ok a ·)
   | .inter ts => ts.all (ok a ·)

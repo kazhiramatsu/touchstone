@@ -1,6 +1,6 @@
 // What an operation on a value comes to, as kernel/Touchstone/Tables.lean has it. The prover works with this copy; if it
 // says something else than the kernel's, the kernel refuses the certificate.
-import { HAS_INSTANCE, ITERATOR, NO_LIST, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Makes, type Member, type Numeric, type PKind, type Program, type Ty } from "./ir.ts";
+import { HAS_INSTANCE, ITERATOR, NO_LIST, TO_PRIMITIVE, TO_STRING_TAG, type Answer, type AVal, type Bitwise, type Cert, type Makes, type Member, type Numeric, type PKind, type Program, type Ty } from "./ir.ts";
 
 export const objectMembers = new Set(["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty",
   "__lookupGetter__", "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__",
@@ -97,6 +97,9 @@ const named = (all: Named, k: string): Named[number] | undefined => {
   if (by === undefined) { by = new Map(); for (const one of all) if (!by.has(one[0])) by.set(one[0], one); byName.set(all, by); }
   return by.get(k);
 };
+/** Two types as one number: the first this many times, and the second. */
+const PAIR = 2 ** 26;
+
 export class Tables {
   private readonly p: Program;
   private readonly chains: number[][];
@@ -108,6 +111,8 @@ export class Tables {
 
   /** Which types are below which, as far as that has been asked: only where the types of the program change no more. */
   private readonly below: Map<number, boolean> | undefined;
+  /** And what of that the kernel has to be told, each pair by its key: for an answer, or for a test that cannot come out so. */
+  private readonly told = { below: new Set<number>(), apart: new Set<number>() };
 
   constructor(p: Program, settled = false) {
     this.p = p;
@@ -493,82 +498,124 @@ export class Tables {
     return go(this.p.types.length + 1, tid);
   }
 
+  /** Is the one type below the other? It is where nothing speaks against it (types name each other in circles). */
   subTy(a: number, b: number): boolean {
+    // (what is being asked holds for as long as nothing speaks against it: `asked`, each with its depth. `first`: the outermost of these on which
+    // the answer rests. `held`: those that are so if one further out is, in the order in which they were found, and on which that rests)
+    const known = this.below ?? new Map<number, boolean>(), asked = new Map<number, number>(), rests = new Map<number, number>(), held: number[] = [];
+    let first = Infinity;
+    const sub = (x: number, y: number): boolean => {
+      if (x === y) return true;
+      const key = x * PAIR + y, at = asked.get(key) ?? rests.get(key), had = known.get(key);
+      if (at !== undefined) { first = Math.min(first, at); return true; }
+      if (had !== undefined) return had;
+      const deep = asked.size, before = first, from = held.length;
+      first = Infinity;
+      asked.set(key, deep);
+      const is = this.belowStep(x, y, sub);
+      asked.delete(key);
+      if (is && first < deep) { rests.set(key, first); held.push(key); first = Math.min(first, before); return true; }
+      for (const k of held.splice(from)) { rests.delete(k); if (is) known.set(k, true); }
+      known.set(key, is);
+      first = before;
+      return is;
+    };
+    return sub(a, b);
+  }
+
+  /** The same, for the kernel to be told of where it is. */
+  isBelow(a: number, b: number): boolean {
+    const is = this.subTy(a, b);
+    if (is) this.told.below.add(a * PAIR + b);
+    return is;
+  }
+
+  /** May it come out as `truth` that the one is below the other? (The kernel takes it that it may, unless it is told that it cannot.) */
+  mayBelow(a: number, b: number, truth: boolean): boolean {
+    const is = this.subTy(a, b);
+    if (is !== truth) this.told[is ? "below" : "apart"].add(a * PAIR + b);
+    return is === truth;
+  }
+
+  /** What the kernel is told of the types: which are below which, and which are not, with all that this rests on. */
+  compared(): Pick<Cert, "below" | "apartTypes"> {
+    if (this.told.below.size + this.told.apart.size === 0) return { below: [], apartTypes: [] };
+    const none = [...this.below ?? []].filter(([, is]) => !is), order = new Map(none.map(([key], n) => [key, n]));
+    const reached = (from: Iterable<number>, sub: (key: number, of: number) => boolean, truth: boolean): number[] => {
+      const out = new Set<number>(from);
+      for (const key of out) this.belowStep(Math.floor(key / PAIR), key % PAIR, (x, y) => {
+        const is = x === y || sub(x * PAIR + y, key);
+        if (is === truth && x !== y) out.add(x * PAIR + y);
+        return is;
+      });
+      return [...out].filter((key) => Math.floor(key / PAIR) !== key % PAIR);
+    };
+    const pair = (key: number): [number, number] => [Math.floor(key / PAIR), key % PAIR];
+    return {
+      below: reached(this.told.below, (key) => this.subTy(...pair(key)), true).map(pair),
+      // (each was found not to be so by what had been found before it)
+      apartTypes: reached(this.told.apart, (key, of) => !((order.get(key) ?? Infinity) < order.get(of)!), false).map((key) => [...pair(key), order.get(key)!]),
+    };
+  }
+
+  /** Is `x` below `y` as far as the two themselves say, where `sub` says it of the types that they name? (`belowStep`) */
+  private belowStep(x: number, y: number, sub: (x: number, y: number) => boolean): boolean {
     // (what may stand under the other names: of `Record<string, unknown>` every object is one)
     const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";
     // (`{ name?: unknown }`: everything that has properties has that)
     const asksNothing = (opt: boolean, t: number): boolean => opt && this.tyOf(t)[0] === "any";
-    // (what is being asked already holds for as long as nothing speaks against it. `first`: the outermost of these on which the answer rests)
-    const asked = new Map<number, number>();
-    let first = Infinity;
-    const sub = (x: number, y: number): boolean => {
-      if (x === y) return true;
-      const key = x * 2 ** 26 + y, at = asked.get(key), had = this.below?.get(key);
-      if (at !== undefined) { first = Math.min(first, at); return true; }
-      if (had !== undefined) return had;
-      const deep = asked.size, before = first;
-      first = Infinity;
-      asked.set(key, deep);
-      const is = go(x, y);
-      asked.delete(key);
-      if (!is || first >= deep) { this.below?.set(key, is); first = before; } else first = Math.min(first, before);
-      return is;
-    };
-    const go = (x: number, y: number): boolean => {
-      const tx = this.tyOf(x), ty = this.tyOf(y);
-      if (ty[0] === "any" || tx[0] === "never") return true;
-      if (tx[0] === "union") return tx[1].every((u) => sub(u, y));
-      if (ty[0] === "inter") return ty[1].every((v) => sub(x, v));
-      if (ty[0] === "union") return ty[1].some((v) => sub(x, v));
-      if (tx[0] === "inter") return tx[1].some((u) => sub(u, y));
-      if (tx[0] === "undef" && ty[0] === "undef") return true;
-      if (tx[0] === "null" && ty[0] === "null") return true;
-      if (tx[0] === "prim" && ty[0] === "prim") return tx[1] === ty[1];
-      if (tx[0] === "lit" && ty[0] === "prim") return tx[1] === ty[1];
-      if (tx[0] === "like" && ty[0] === "prim") return ty[1] === "num";
-      if (tx[0] === "lit" && ty[0] === "lit") return tx[1] === ty[1] && tx[2] === ty[2] && tx[1] !== "sym";
-      if (tx[0] === "made" && ty[0] === "made") return tx[1] === ty[1];
-      if (ty[0] === "object") return tx[0] === "object" || tx[0] === "cls" || tx[0] === "arr" || tx[0] === "tuple" || tx[0] === "obj" || tx[0] === "fn";
-      if (tx[0] === "cls" && ty[0] === "cls") return tx[1].every((c) => ty[1].some((d) => this.isSub(c, d)));
-      if (tx[0] === "cls" && tx[2] !== undefined && ty[0] === "obj") return sub(tx[2], y);
-      if (tx[0] === "arr" && ty[0] === "arr") return sub(tx[1], ty[1]);
-      if (tx[0] === "tuple" && ty[0] === "arr") return tx[1].every((e) => sub(e, ty[1])) && (tx[2] === null || sub(tx[2], ty[1]));
-      if (tx[0] === "tuple" && ty[0] === "tuple") {
-        if (tx[1].length < ty[1].length) return false;
-        if (!ty[1].every((t2, i) => sub(tx[1][i]!, t2))) return false;
-        if (ty[2] !== null) return tx[1].slice(ty[1].length).every((t1) => sub(t1, ty[2]!)) && (tx[2] === null || sub(tx[2], ty[2]));
-        return tx[1].length === ty[1].length && tx[2] === null;
-      }
-      if (tx[0] === "obj" && ty[0] === "obj") {
-        const ps1 = tx[1], idx1 = tx[2], ps2 = ty[1], idx2 = ty[2];
-        const propsOk = ps2.every(([k, opt2, t2]) => {
-          const found = named(ps1, k);
-          if (found) return (!found[1] || opt2) && sub(found[2], t2);
-          return asksNothing(opt2, t2) || idx1 !== null && opt2 && sub(idx1, t2);
-        });
-        if (!propsOk) return false;
-        if (saysNothing(idx2)) return true;
-        return idx1 !== null && idx2 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
-      }
-      // (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
-      if (ty[0] === "obj" && saysNothing(ty[2])) {
-        if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, opt, t]) => (k === "length" && this.takesNum(t)) || asksNothing(opt, t));
-        if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return ty[1].every(([, opt, t]) => asksNothing(opt, t));
-      }
-      if (tx[0] === "fn" && ty[0] === "fn") {
-        const [th1, ps1, r1, ret1] = [tx[1], tx[2], tx[3], tx[4]], [th2, ps2, r2, ret2] = [ty[1], ty[2], ty[3], ty[4]];
-        if (!sub(th2, th1) || !sub(ret1, ret2)) return false;
-        const paramsOk = ps1.every((t1, i) => {
-          if (i < ps2.length) return sub(ps2[i]!, t1);
-          return r2 !== null ? sub(r2, t1) : this.acceptsUndef(t1);
-        });
-        if (!paramsOk) return false;
-        if (r1 === null) return true;
-        return ps2.slice(ps1.length).every((t2) => sub(t2, r1)) && (r2 === null || sub(r2, r1));
-      }
-      return false;
-    };
-    return sub(a, b);
+    const tx = this.tyOf(x), ty = this.tyOf(y);
+    if (ty[0] === "any" || tx[0] === "never") return true;
+    if (tx[0] === "union") return tx[1].every((u) => sub(u, y));
+    if (ty[0] === "inter") return ty[1].every((v) => sub(x, v));
+    if (ty[0] === "union") return ty[1].some((v) => sub(x, v));
+    if (tx[0] === "inter") return tx[1].some((u) => sub(u, y));
+    if (tx[0] === "undef" && ty[0] === "undef") return true;
+    if (tx[0] === "null" && ty[0] === "null") return true;
+    if (tx[0] === "prim" && ty[0] === "prim") return tx[1] === ty[1];
+    if (tx[0] === "lit" && ty[0] === "prim") return tx[1] === ty[1];
+    if (tx[0] === "like" && ty[0] === "prim") return ty[1] === "num";
+    if (tx[0] === "lit" && ty[0] === "lit") return tx[1] === ty[1] && tx[2] === ty[2] && tx[1] !== "sym";
+    if (tx[0] === "made" && ty[0] === "made") return tx[1] === ty[1];
+    if (ty[0] === "object") return tx[0] === "object" || tx[0] === "cls" || tx[0] === "arr" || tx[0] === "tuple" || tx[0] === "obj" || tx[0] === "fn";
+    if (tx[0] === "cls" && ty[0] === "cls") return tx[1].every((c) => ty[1].some((d) => this.isSub(c, d)));
+    if (tx[0] === "cls" && tx[2] !== undefined && ty[0] === "obj") return sub(tx[2], y);
+    if (tx[0] === "arr" && ty[0] === "arr") return sub(tx[1], ty[1]);
+    if (tx[0] === "tuple" && ty[0] === "arr") return tx[1].every((e) => sub(e, ty[1])) && (tx[2] === null || sub(tx[2], ty[1]));
+    if (tx[0] === "tuple" && ty[0] === "tuple") {
+      if (tx[1].length < ty[1].length) return false;
+      if (!ty[1].every((t2, i) => sub(tx[1][i]!, t2))) return false;
+      if (ty[2] !== null) return tx[1].slice(ty[1].length).every((t1) => sub(t1, ty[2]!)) && (tx[2] === null || sub(tx[2], ty[2]));
+      return tx[1].length === ty[1].length && tx[2] === null;
+    }
+    if (tx[0] === "obj" && ty[0] === "obj") {
+      const ps1 = tx[1], idx1 = tx[2], ps2 = ty[1], idx2 = ty[2];
+      const propsOk = ps2.every(([k, opt2, t2]) => {
+        const found = named(ps1, k);
+        if (found) return (!found[1] || opt2) && sub(found[2], t2);
+        return asksNothing(opt2, t2) || idx1 !== null && opt2 && sub(idx1, t2);
+      });
+      if (!propsOk) return false;
+      if (saysNothing(idx2)) return true;
+      return idx1 !== null && idx2 !== null && sub(idx1, idx2) && ps1.every(([, , t1]) => sub(t1, idx2));
+    }
+    // (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
+    if (ty[0] === "obj" && saysNothing(ty[2])) {
+      if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, opt, t]) => (k === "length" && this.takesNum(t)) || asksNothing(opt, t));
+      if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return ty[1].every(([, opt, t]) => asksNothing(opt, t));
+    }
+    if (tx[0] === "fn" && ty[0] === "fn") {
+      const [th1, ps1, r1, ret1] = [tx[1], tx[2], tx[3], tx[4]], [th2, ps2, r2, ret2] = [ty[1], ty[2], ty[3], ty[4]];
+      if (!sub(th2, th1) || !sub(ret1, ret2)) return false;
+      const paramsOk = ps1.every((t1, i) => {
+        if (i < ps2.length) return sub(ps2[i]!, t1);
+        return r2 !== null ? sub(r2, t1) : this.acceptsUndef(t1);
+      });
+      if (!paramsOk) return false;
+      if (r1 === null) return true;
+      return ps2.slice(ps1.length).every((t2) => sub(t2, r1)) && (r2 === null || sub(r2, r1));
+    }
+    return false;
   }
 
   private typedIsSub(tid: number, c: number): boolean {

@@ -517,7 +517,7 @@ export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, 
   letGo();
   // (where a type says more than its goal asks, that is asked too)
   const more_ = goals.flatMap(({ id, goal }): Goal[] => { const all = lowered.theirAsking.has(id) ? undefined : lowered.whole.get(goal[1]); return all === undefined ? [] : [[id, all]]; });
-  const verdict = kernel(p, [...goals.map((g) => g.goal), ...more_], proof.cert);
+  const asked = [...goals.map((g) => g.goal), ...more_], verdict = kernel(p, asked, proof.certFor(asked));
   const wholly = new Set(more_.flatMap(([id], j) => (verdict.proved[goals.length + j] ? [id] : [])));
   // (all that it was sent was text first)
   letGo();
