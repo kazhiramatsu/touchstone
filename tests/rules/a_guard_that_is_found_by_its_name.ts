@@ -40,3 +40,4 @@ export const text = (e: Held | string): string => (Gone.held?.(e) ? "" : (e as s
 const Self = { k: "a", held(e: unknown): e is Held { return this.k === "a" && e instanceof Held; } };
 class Other { k: unknown = 1; f(e: unknown): string { return Self.held(e) ? (this.k as string) : ""; } }
 export const self = (e: unknown): string => new Other().f(e);
+// nobody calls: 31:15

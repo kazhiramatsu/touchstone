@@ -42,3 +42,4 @@ export interface Opt { f?(x: string): bigint; g?: ((x: string) => string) | null
 export function opt(m: Opt): bigint { const r = m.f?.("a"), q: bigint | undefined = r, t: string | undefined = m.g?.("b"); void t; return q ?? 0n; }
 // (what a promise of theirs gives is theirs still when the program has put something into it)
 export async function gave(p: Promise<{ n: bigint }>): Promise<void> { (await p as any).n = "a"; }
+// nobody calls: 30:11

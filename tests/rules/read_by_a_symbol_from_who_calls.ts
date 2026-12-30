@@ -12,3 +12,4 @@ export function instance(what: unknown): string { if (what instanceof Dog) { con
 // What the module makes itself is none of these.
 const own = Symbol("own");
 export function kept(): string { const o: any = { *[Symbol.iterator]() { yield "a"; } }; o[own] = 1; for (const x of o) { const text: string = x; return text; } return ""; }
+// nobody calls: 5:22, 9:1

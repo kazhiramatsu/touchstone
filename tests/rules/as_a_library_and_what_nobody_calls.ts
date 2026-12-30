@@ -19,3 +19,4 @@ const wide = <T extends { a: number }>(x: T, ...rest: T[]): number => x.a + rest
 const parts = ({ a, b: [c] }: { a: string; b: [number] }, d = 1): string => a + String(c + d);
 abstract class Shape { abstract area(): number; twice(): number { return this.area() * 2; } }
 export const all = [cast, none, inner, steps, later, Hidden, literal, Made, Bare, wide, parts, Shape].length;
+// nobody calls: 4:7, 5:7, 5:54, 5:118, 6:7, 7:7, 8:1, 8:43, 8:97, 8:168, 8:216, 8:268, 9:48, 9:90, 11:1, 12:42, 14:1, 14:14, 14:41, 14:75, 14:116, 18:7, 19:7, 20:49

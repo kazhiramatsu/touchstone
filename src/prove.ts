@@ -112,13 +112,17 @@ interface Way {
 interface Refusal { v: number; on: Holder[]; born: number[]; many: number; lacks: boolean; woken: number }
 /** What a step has asked of values, of how many it has, and those of them that have not come through. */
 interface Asked { ask: number; done: number; refused: Refusal[] }
-const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 48, typed: true, room: 40_000_000 },
+const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: false, room: 3_000_000 },
+  // (a class of lists that gives new ones, each of which gives new ones, has so many after three times: once is most often enough)
+  { calls: 1000, depth: 1, sites: 12, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 48, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
 /** (Of what gives something by what it is given each call counts, also in a small program, and also where it is long.) */
 const OPEN = 8000;
 /** A program of so many instructions is large. (Of 180,000 lines it has 770,000, and puts eighteen million values somewhere.) */
 const LARGE = 500_000;
+/** So much room there is for each instruction, where the first ways had too little: a small program that needs more than that has not enough in a large one. */
+const APIECE_OF_ROOM = 200;
 /** The search with calls told apart is given up as well where it only looks again and again at what there is: so many times, and
  *  so many more for each value that it has put somewhere. (Of a program of 180,000 lines it looks at each three times.) */
 const LOOKS = 20_000_000, AGAINST = 50;
@@ -150,9 +154,9 @@ export interface Apart { fns: ReadonlyMap<number, "calls" | "object">; classes: 
 export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number; looks?: readonly [number, number]; endsAt?: string }
 export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity, looks = [LOOKS, AGAINST], endsAt }: Wanted = {}): Proof {
   // (a large program has no room for the first way, and it takes time to find that out)
-  const large = p.fns.reduce((n, f) => n + f.code.length, 0) > LARGE;
+  const size = p.fns.reduce((n, f) => n + f.code.length, 0), large = size > LARGE, least = WAYS[0]!.room;
   try {
-    for (const way of large ? WAYS.slice(1) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? room : most), way.calls === 0 && most === Infinity ? undefined : looks, endsAt); if (found) return found; }
+    for (const way of large ? WAYS.slice(2) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? Math.min(room, Math.max(least, size * APIECE_OF_ROOM)) : most), way.calls === 0 && most === Infinity ? undefined : looks, endsAt); if (found) return found; }
   } catch (e) { if (e !== NO_RULE) throw e; }
   // (nothing is left but to say so)
   return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, undefined, undefined)!, finished: false };

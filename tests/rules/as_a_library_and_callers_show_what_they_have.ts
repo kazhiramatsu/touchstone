@@ -17,3 +17,4 @@ const kept = new Kept();
 export const uses = (): string => typeof kept.n;
 
 console.log(new Known(), new Mine().both(), uses());
+// nobody calls: 15:38

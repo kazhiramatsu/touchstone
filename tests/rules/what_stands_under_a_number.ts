@@ -19,3 +19,4 @@ export function put(o: { [k: number]: () => void }): void { o[1] = Function.prot
 // (a getter is found under any name as well, and what it gives)
 class G { [k: string]: A | string | undefined; t = "x"; get g(): A { return JSON.parse(this.t as string); } }
 export const g: { [k: string]: A | string | undefined } = new G();
+// nobody calls: 6:32

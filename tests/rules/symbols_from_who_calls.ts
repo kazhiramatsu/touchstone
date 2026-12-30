@@ -11,3 +11,4 @@ export function sum(key: symbol): string { const o: any = {}; o[key] = () => 1; 
 
 class Dog { name = "Rex"; }
 export function instance(key: symbol): string { (Dog as any)[key] = () => true; const five: any = 5; if (five instanceof Dog) { const name: string = five.name; return name; } return ""; }
+// nobody calls: 12:1

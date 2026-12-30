@@ -10,3 +10,4 @@ export const told = (): object => new Told();
 // (`name` is asked of errors)
 class Named { n: number | string = 1; get name(): string { const s: string = this.n as string; return s; } }
 export const named = (): { n: number | string } => new Named();
+// nobody calls: 11:43

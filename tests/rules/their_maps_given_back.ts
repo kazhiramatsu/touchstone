@@ -11,3 +11,4 @@ export function object1(x: { m: Map<string, A> }): void { object = x; } export f
 export function object3(cb: (m: Map<string, B>) => void): void { if (object) cb(object.m); }
 export function weak1(x: WeakMap<object, A>): void { weak = x; } export function weak2(): WeakMap<object, B> { return weak; }
 export function right1(x: Map<string, A>): void { right = x; } export function right2(): ReadonlyMap<string, A> | undefined { return right; }
+// nobody calls: 5:1, 5:21

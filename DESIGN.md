@@ -341,6 +341,12 @@ apart are the calls of what its types leave open, a type parameter, `any` or sev
 with type parameters, and what is made in them. For the rest the types say by themselves what comes together, and telling
 it apart cost room and gained nothing. tsc-ts then stays clean four times as long.
 
+**Objects told apart once** (2026-12-30). A class of lists whose `map`, `slice` and `concat` each make a new list has so many of them when objects are told apart by the object whose
+method has made them, and that by the one before it, three times over, that small modules from npm had no room for it. The way by the types then took 45 seconds and gigabytes, for there
+the types leave nearly everything open, and what was left was too rough: of yallist, 400 lines, nothing could be said after 215 seconds. Now objects are told apart once before that, and
+yallist takes one second: 397 of its 408 goals are proved, 5 in part, 4 are open and 2 are never reached. And the way by the types gets no more room than 200 values for
+each instruction, but three millions at least.
+
 In the search a value goes once along each way that leads on from where it is kept, and an instruction that looks at values
 is taken up again for the new ones alone. Before, whoever had read a place went through all of it whenever it grew, and
 tsc-ts ended in five minutes instead of one.
@@ -1824,6 +1830,23 @@ literal, a static method for the class; a class that nobody makes is made; and w
 - What takes a `never` nobody can call, and `assertNever` is not asked for.
 - It finds what is wrong *in* such a function. That it may run between a test and a read elsewhere is not known from it, for nobody knows where the way that was not seen would lead through.
 - A *branch* that never runs is still said to be "never reached".
+- What is wrong in there spreads: where it stores what its types let in, whoever reads that is open too. The random modules therefore have no helpers any more that they do not call.
+- Every fixture of `--library` says at its end what of it nobody calls. Without that a function that callers no longer reach by some way, as when Node shows a thing, would be asked all the
+  same, and 17 faults were no longer seen.
+
+**Types that differ in the names of their type parameters** (2026-12-30, `butForNames` in `src/lower.ts`). Each time that TypeScript reads `map<R>(f: (x: T) => R): List<R>` it makes an R of its
+own, so that a `List` has a `map` that gives another `List`, and so on: four deep, or after 200 of them, `lowerType` took what came next for anything at all, and one `any` among what callers have
+opens everything. neverthrow had 1.5 million types before it was stopped. Now a type is written out but for what its type parameters are called, and types that are written alike are one.
+- What a type parameter extends is written with it, and so is what stands beside it in a union: `Box<Thing | R>` lets callers change a `Thing`, and `Box<R>` does not.
+- An alias is written as its name with its arguments. One that is declared in a function is left as it is: nothing says there what stands for the type parameters of that function.
+- `R extends Ordered<R>` has no end, and is written as "the type so many levels further out".
+- An instance of a class whose type arguments are type parameters was asked for as an instance alone (`this.v = 1 as any` in a `Box<R extends string>` was wrongly not reported where the
+  `Box` was given out). Now its fields are asked for where the type parameter extends something that the class does not say.
+
+**What `instanceof` says of a class with type parameters** (2026-12-30, `untold` in `src/lower.ts`). Callers who have an instance of an exported `List<T>`, by whatever type, can ask
+`x instanceof List`, and TypeScript then says `List<any>`. So they were taken to push anything into any list of the module's, and each `List<number>` that was given out was open. That is
+one more thing that they promise, and the report says so where it matters: where `instanceof` alone tells them of a thing, they do nothing with it that has to do with its type parameters.
+What its type says besides they may do: call `clear()`, and store into a field `n: number | string`.
 
 **A thing of the module's under a type of the library's** (2026-12-30, `backAgain` in `src/lower.ts`). Callers hand over none but the library's own dates, maps, sets, lists, patterns and
 promises, which call nobody of theirs. But the module may have made the thing, with a method of its own, and have given it away: `const e = new Date(0); e.getTime = change; return e`, or an

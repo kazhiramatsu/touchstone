@@ -7,3 +7,4 @@ let saved: any = 1n;
 export function gives(): Set<B> { return saved; }
 export function keeps(x: Set<A>): void { saved = x; }
 export class C { private at(x: ReadonlyMap<string, A>): Map<string, bigint> { return this.at(x as Map<string, A>); } get none(): Set<() => A> { return this.none; } }
+// nobody calls: 4:1, 5:1, 9:26

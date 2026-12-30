@@ -136,6 +136,9 @@ export function judge(h: Held, run?: Shown, want = expected().get(h.name)): { re
   else if ((h.kind === "rules" || h.kind === "joined" || h.kind === "closed") && open.map((g) => position(g.place.node)).join(", ") !== (h.kind !== "closed" ? says("open") : "")) wrong.push(`open at ${open.map((g) => position(g.place.node)).join(", ") || "nothing"}, expected ${says("open") || "nothing"}`);
   // (and in another line what is proved in part)
   if (r.status !== "cannot tell" && (h.kind === "rules" || h.kind === "joined" || h.kind === "closed") && at(part.map((g) => g.place.node)) !== said) wrong.push(`proved in part at ${at(part.map((g) => g.place.node)) || "nothing"}, expected ${said || "nothing"}`);
+  // (and at its end what of it nobody calls, as far as can be seen: that shows whether something is found to be called by whoever imports it, or by the library)
+  const lone = (json(h.name, r) as { alone?: { at: string }[] }).alone?.map((x) => x.at).join(", ") ?? "", unasked = /^\/\/ nobody calls: (.*)$/m.exec(h.text)?.[1] ?? "";
+  if (r.status !== "cannot tell" && lone !== unasked) wrong.push(`nobody calls ${lone || "nothing"}, expected ${unasked || "nothing"}`);
   // a round of the search less than it takes, and the kernel has to see it
   if (r.status !== "cannot tell" && r.proof.size > 2 && checkSource(program, source, r.proof.size >> 1, as).fault === undefined) wrong.push("a certificate that is not finished is accepted");
   // every open goal is told, and the way of every value that stands wrong from where it was made

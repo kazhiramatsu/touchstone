@@ -86,6 +86,8 @@ export interface Lowered {
   unnamed: readonly string[];
   /** by which names the module tells apart the types of a union that callers hand over: `"a" in x` */
   parting: readonly string[];
+  /** Of these classes, which have type parameters, `instanceof` tells callers no more than that something is one. */
+  instanceOnly: readonly string[];
   /** Nor for one of these one that is not the library's own, or that has more than its type tells of. */
   plain: readonly string[];
   /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
@@ -1541,7 +1543,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1634,6 +1636,12 @@ class Lowering {
     this.entering = true;
     const isPrivate = (d: ts.Declaration | undefined): boolean =>
       d !== undefined && modified(d, K.PrivateKeyword);         // (who extends the class gets at what is protected)
+    /** What they hand over by a type of which there is no more to say, and a list of such: the one for all, for what they have got hold of is in each. */
+    const byType = new Map<number, number>(), lists = new Map<number, number>(), typedAs = (id: number, node: ts.Node): number => {
+      let q = byType.get(id);
+      if (q === undefined) { byType.set(id, q = this.place("", "value", node, undefined, 0)); this.writing(0, () => this.emit(["typed", q!, id], node)); }
+      return q;
+    };
     const makeSigArgs = (sig: ts.Signature, node: ts.Node): { selfArg: number; args: number[]; more: number | undefined } => {
       const [, onIt, taken, others] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
       const thisTy = this.contract(onIt), params = taken.map((u) => this.contract(u)), rest = others === null ? null : this.contract(others);
@@ -1642,7 +1650,7 @@ class Lowering {
       if (said) this.emit(["typed", selfArg, thisTy], node);
       const its = sig.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, node));
       const args = params.map((pt, i) => {
-        const a = this.temp(node);
+        let a = this.temp(node);
         const parts = its[i] && this.partsOfAny(sig.getParameters()[i]!, its[i]!);
         if (parts !== undefined) {
           // (what is the module's own it knows by itself)
@@ -1655,16 +1663,13 @@ class Lowering {
           if (back) this.emit(["assume", a, own, ["born", OUT_OF_JSON], false], node);
         }
         else if (its[i] && this.isRemade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
-        else this.emit(["typed", a, pt], node);
+        else a = typedAs(pt, node);
         return a;
       });
       let more: number | undefined;
-      if (rest !== null) {
-        more = this.temp(node);
-        const el = this.temp(node);
-        this.emit(["arr", more], node);
-        this.emit(["typed", el, rest], node);
-        this.emit(["putElem", more, el], node);
+      if (rest !== null && (more = lists.get(rest)) === undefined) {
+        lists.set(rest, more = this.place("", "value", node, undefined, 0));
+        this.writing(0, () => { this.emit(["arr", more!], node); this.emit(["putElem", more!, typedAs(rest, node)], node); });
       }
       return { selfArg, args, more };
     };
@@ -1674,10 +1679,10 @@ class Lowering {
     // What they hand over. A function of theirs keeps to its type too: it does with what it is given what the types let it, and gives what
     // its type says. (Of one that is in an object of theirs nothing is known.)
     const made = new Map<ts.Type, number>(), above = new Map<ts.Type, number>();
-    /** Types of one declaration whose arguments are all type parameters say the same: `map<U>(f: (x: T) => U): List<U>` makes one of itself each time. */
-    const alike = new Map<ts.Type, ts.Type>(), spelled = new Map<ts.Type | string, ts.Type[]>(), first = (t: ts.Type): ts.Type => {
-      const { target } = t as ts.TypeReference, args = t.flags & ts.TypeFlags.Object && target && !this.checker.isTupleType(t) ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
-      if (args.length && args.every((a) => a.flags & ts.TypeFlags.TypeParameter && !this.checker.getBaseConstraintOfType(a))) return alike.get(target) ?? (alike.set(target, t), t);
+    /** Types that differ in nothing but how their type parameters are called say the same: `map<U>(f: (x: T) => U): List<U>` makes one of itself each time. */
+    const alike = new Map<ts.Type | string, ts.Type>(), spelled = new Map<ts.Type | string, ts.Type[]>(), first = (t: ts.Type): ts.Type => {
+      const names = t.flags & ts.TypeFlags.Object ? this.butForNames(t) : undefined;
+      if (names !== undefined) return alike.get(names) ?? (alike.set(names, t), t);
       // (and a type that is written out twice, as `{ readonly x: A }`, is one: what the module gives by it comes back by it. Of a function that says nothing, for it has nothing in it)
       const of = this.instantiated(t);
       if (!(t.flags & ts.TypeFlags.Object) || !of && !this.isWrittenOut(t) || t.getCallSignatures().length || t.getConstructSignatures().length) return t;
@@ -1692,6 +1697,17 @@ class Lowering {
     };
     /** So many types of the same declaration are being looked into, one inside of the other. */
     const within = new Map<ts.Symbol, number>(), around = (t: ts.Type): number => { const s = this.checker.isArrayType(t) ? undefined : t.getSymbol(); return s ? within.get(s) ?? 0 : 0; };
+    /** The class that `instanceof` alone has told them of, while it is looked at what they do with its instances then: nothing by a type that has to do with the type parameters of the
+     *  class (`KEPT`), for of these they know nothing. */
+    let madeFor: ts.InterfaceType | undefined;
+    const untold = (t: ts.Type): boolean => {
+      const has = (u: ts.Type, deep = 0): boolean => madeFor!.typeParameters!.includes(u as ts.TypeParameter) || deep < 6 && (u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
+        : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() ? [] : [...this.checker.getPropertiesOfType(u).map((p) => this.checker.getTypeOfSymbolAtLocation(p, this.file)), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap((g) => [g.getReturnType(), ...g.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, this.file))])])]
+        : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : []).some((v) => v !== u && has(v, deep + 1));
+      const is = madeFor !== undefined && has(t);
+      if (is) this.instanceOnly.add(madeFor!.symbol.name);
+      return is;
+    };
     /** (With `method` it stands in place of a method of the program's, and is called for each thing that has it.) */
     const theirs = (its: ts.Type, node: ts.Node, method = false): number => {
       const t = first(its), known = (method ? above : made).get(t);
@@ -1757,6 +1773,8 @@ class Lowering {
     const under = new Map<"number" | "symbol", number>(), putBy = (kind: "number" | "symbol", node: ts.Node): number => { let q = under.get(kind); if (q === undefined) { under.set(kind, q = this.temp(node)); this.emit(["copy", q, q], node); } return q; };
     const hand = (q: number, t: ts.Type, node: ts.Node): void => { this.emit(["copy", this.handedBack, q], node); goes(q, t, node); };
     const goes = (q: number, its: ts.Type, node: ts.Node, own?: true): void => {
+      // (of the rest they know as much as of any other thing)
+      if (madeFor) { const is = madeFor; if (!untold(its)) { madeFor = undefined; goes(q, its, node, own); madeFor = is; } return; }
       const t = first(its);
       if (t.isUnion()) {
         // (a `{ ok: true }` is never a `{ ok: false }` to them, whatever the other type would let them do with it)
@@ -1853,6 +1871,8 @@ class Lowering {
     const with_ = (more: number | undefined): [number] | [] => (more === undefined ? [] : [more]);
     let prototypes: number | undefined;
     const use = (q: number, t: ts.Type, node: ts.Node): void => {
+      /** A method that takes something of which `instanceof` does not say what it is. */
+      const unsaid = (sig: ts.Signature): boolean => sig.getParameters().some((p) => untold(this.checker.getTypeOfSymbolAtLocation(p, node)));
       const d = (): number => this.temp(node), abstract = t.getSymbol()?.valueDeclaration;
       /** What is so of what they have got hold of. */
       const only = (of: number, test: Test, truth = true): number => { const x = d(); this.emit(["assume", x, of, test, truth], node); return x; };
@@ -2110,11 +2130,11 @@ class Lowering {
         // (what the program has put into a thing of theirs is called as a method of that)
         const put = d();
         this.emit(["own", put, has, k], node);
-        for (const sig of sigs) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
+        for (const sig of sigs) if (!unsaid(sig)) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
         if (p.flags & ts.SymbolFlags.Method) {
           alike();
           hand(put, pt, node);
-          for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
+          for (const sig of sigs) if (!unsaid(sig)) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
           // (one that says what its `this` is may be taken out, and called on whatever is of that type)
           const free = sigs.filter(thisOf), code = d();
           if (free.length) this.emit(["get", code, ours, k], node);
@@ -2132,7 +2152,8 @@ class Lowering {
         // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
         const constant = this.isConstant(p, by);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
-        if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node); else alike();
+        if (untold(st)) alike();
+        else if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node); else alike();
         // (and delete what need not be there)
         if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(this.checker.getUndefinedType(), pt) && !this.program.getCompilerOptions().exactOptionalPropertyTypes)) this.emit(["delete", stores, k], node);
       }
@@ -2148,7 +2169,8 @@ class Lowering {
       const mine = this.temp(by), its = this.temp(by);
       this.emit(["assume", mine, this.handedBack, ["made", "outside"], false], by);
       this.emit(["assume", its, mine, ["inst", q], true], by);
-      goes(its, this.checker.getDeclaredTypeOfSymbol(s), by);
+      const is = this.checker.getDeclaredTypeOfSymbol(s) as ts.InterfaceType;
+      if (is.typeParameters?.length) { madeFor = is; use(its, is, by); madeFor = undefined; } else goes(its, is, by);
     };
     this.writing(0, () => {
       const join = joinOf(this.file);
@@ -2600,6 +2622,7 @@ class Lowering {
   /** Names that the module asks for with `in` where TypeScript tells the types of a union apart by that, and those by which callers have to keep to it. */
   private readonly askedOf = new Set<string>();
   private readonly parting = new Set<string>();
+  private readonly instanceOnly = new Set<string>();
   /** A union of which some have such a name and others do not: what callers hand over as one of the others has none, as TypeScript takes it. */
   private partedIn(id: number): number | undefined {
     const t = this.types[id]!, known = this.partedAs.get(id);
@@ -5233,6 +5256,10 @@ class Lowering {
     //  where several such name each other, there are too many before each has met itself so often)
     if (t.flags & ts.TypeFlags.Intersection) { const id = this.lowerNew(t); this.typeById.set(id, t); return id; }
     if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);
+    // (`map<R>(f: (x: T) => R): List<R>` has an R of its own each time that it is read: a list of the one is a list of the other)
+    const names = this.butForNames(t), alike = names === undefined ? undefined : this.sameButForNames.get(names);
+    if (alike !== undefined && alike !== t) { const id = this.lowerType(alike); if (this.tsTypeIds.get(alike) === id) this.tsTypeIds.set(t, id); return id; }
+    if (names !== undefined) this.sameButForNames.set(names, t);
     const s = t.getSymbol() ?? (t as Partial<ts.TypeReference>).target ?? "nameless";
     const deep = this.nesting.get(s) ?? 0;
     if (deep > 3 || (deep > 0 && ++this.typesAgain > 200)) return this.looseTy(t, ["any"]);
@@ -5245,6 +5272,45 @@ class Lowering {
     return id;
   }
   private readonly nesting = new Map<ts.Symbol | ts.Type | string, number>();
+  /** The first of the types that are the same but for how their type parameters are called, by what `butForNames` says of them. */
+  private readonly sameButForNames = new Map<string, ts.Type>();
+  private readonly typeNumbers = new Map<ts.Type | ts.Symbol, number>();
+  /** How a type is written that a declaration gives for type arguments, but for how its type parameters are called: what TypeScript cannot say yet by no more than what it is
+   *  known to be. Nothing, where there is no such thing in it.
+   *
+   *  (Of one that it cannot say yet TypeScript leaves open too what a condition says that asks it: `T extends string ? A : B` is read as the one or the other, for each of them.) */
+  private butForNames(t: ts.Type): string | undefined {
+    let open = false;
+    const within: ts.Type[] = [];
+    const numbered = (u: ts.Type | ts.Symbol): string => { const n = this.typeNumbers.get(u) ?? this.typeNumbers.size; this.typeNumbers.set(u, n); return String(n); };
+    const says = (u: ts.Type): string => {
+      // (`T extends Node<T>`, and `type Json = string | Json[]`, which has no end: it is the one that stands so far around it)
+      const at = within.indexOf(u);
+      if (at >= 0) return `^${within.length - at}`;
+      within.push(u);
+      const is = spells(u);
+      within.pop();
+      return is;
+    };
+    const spells = (u: ts.Type): string => {
+      if (u.flags & ts.TypeFlags.Instantiable && !(u.flags & (ts.TypeFlags.TemplateLiteral | ts.TypeFlags.StringMapping))) {
+        const is = this.checker.getBaseConstraintOfType(u);
+        open = true;
+        return !is || is.flags & ts.TypeFlags.Unknown ? "?" : `?${says(is)}`;
+      }
+      if (u.isUnion()) return [...new Set(u.types.map(says))].sort().join("|");
+      if (u.flags & ts.TypeFlags.Object && (u as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) {
+        const { target } = u as ts.TypeReference;
+        return `${numbered(target)}<${this.checker.getTypeArguments(u as ts.TypeReference).slice(0, target.typeParameters?.length).map(says).join()}>`;
+      }
+      // (what an alias stands for is what it says of its arguments; but of one that stands in a function it is not said what stands there for the type parameters of that. What
+      //  is written anywhere else is itself alone: this does not see what is in it)
+      if (u.flags & ts.TypeFlags.Object && !u.isClassOrInterface() && u.aliasTypeArguments && u.aliasSymbol!.declarations?.every((d) => ts.isSourceFile(d.parent))) return `${numbered(u.aliasSymbol!)}<${u.aliasTypeArguments.map(says).join()}>`;
+      return numbered(u);
+    };
+    const whole = says(t);
+    return open ? whole : undefined;
+  }
   /** How many types stand inside of one another now, and how many of them inside of another one of the same declaration. */
   private typesUnder = 0;
   private typesAgain = 0;
@@ -5549,7 +5615,7 @@ class Lowering {
           // (what its fields hold is asked where they are, by the types that the class itself writes: with other ones it is asked here)
           const methods = new Set(this.checker.getPropertiesOfType(t).flatMap((p) => (p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Accessor) ? [this.lowerPropName(p)] : [])));
           const fields = (shape as Extract<Ty, ["obj", ...unknown[]]>)[1].filter(([k, , ty]) => ty !== 0 && !methods.has(k));
-          if (fields.length && this.typeArgumentsOf(t).some((a) => !(a.flags & ts.TypeFlags.TypeParameter))) this.types[slot] = ["inter", [this.internTy(["cls", cs, shId], this.checker.typeToString(t)), this.internTy(["obj", fields, null])]];
+          if (fields.length && this.typeArgumentsOf(t).some((a, i) => !(a.flags & ts.TypeFlags.TypeParameter) || this.lowerType(a) !== this.lowerType((t as ts.TypeReference).target.typeParameters?.[i] ?? a))) this.types[slot] = ["inter", [this.internTy(["cls", cs, shId], this.checker.typeToString(t)), this.internTy(["obj", fields, null])]];
           else this.types[slot] = ["cls", cs, shId];
         }
       }

@@ -11,3 +11,4 @@ class Local implements One { a = 1; toLocaleString(): string { const s: string =
 declare const text: any;
 export const all = (): One[] => [new Text(), new Json(), new Value(), new Primitive(), new Awaited(), new Local()];
 export const literal = (): One => { const o = { a: 1, toString: (): string => { const s: string = text; return s; } }; return o; };
+// nobody calls: 10:100

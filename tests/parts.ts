@@ -370,6 +370,19 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     }
     return [...same("what the kernel refuses", refused, []), ...same("some are given up", given > 0, true)];
   },
+  // (each list gives new ones, and each of those: told apart three times over they are many more than told apart once)
+  "a list that gives lists, where there is little room"() {
+    const { program, source } = load("parts.ts", `export class List<T = unknown> {
+  readonly items: T[] = [];
+  push(x: T): this { this.items.push(x); return this; }
+  forEach(f: (x: T, all: this) => void): void { for (const x of this.items) f(x, this); }
+  map<R>(f: (x: T, all: this) => R): List<R> { const all = new List<R>(); this.forEach((x) => { all.push(f(x, this)); }); return all; }
+  only(f: (x: T) => boolean): List<T> { const all = new List<T>(); this.forEach((x) => { if (f(x)) all.push(x); }); return all; }
+  reversed(): List<T> { const all = new List<T>(); for (const x of this.items.slice().reverse()) all.push(x); return all; }
+  joined(other: List<T>): List<T> { const all = this.only(() => true); other.forEach((x) => { all.push(x); }); return all; }
+}`), made = lower(program, source, { library: true }), { way, finished, cert } = prove(made.program, { library: made.library, apart: made.apart, room: 60_000 });
+    return [...same("which way it takes", way, 1), ...same("it comes to an end", finished && ask(made.program, [], cert).accepted, true)];
+  },
   // (each does so for the whole program, so that each needs a program of its own)
   "a program that changes what a function is called"() {
     const says = (text: string): string => { const { program, source } = load("parts.ts", `const f: any = (): number => 1; ${text} const name: string = f.name; const size: number = f.length; void name; void size;`); return checkSource(program, source).goals.slice(-2).map((g) => g.verdict).join(); };

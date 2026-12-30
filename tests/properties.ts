@@ -133,7 +133,7 @@ function ofPrograms(seed: number): void {
       // (whose choices are followed is a matter of what the types leave open: here those of all)
       // (what a type asks is read once more, and how many calls are told apart depends on how much a function does: if the two are alike where
       //  none are, that is all there is to it)
-      return !b || (b.way === all.way && b.way !== 1) ? held(all, b) && coarse() : coarse();
+      return !b || (b.way === all.way && b.way !== 2) ? held(all, b) && coarse() : coarse();
     };
     const e = alike(erased(text), "nodes");
     if (e) fail(`seed ${seed}: with \`any\` for every type ${e}`, plain);

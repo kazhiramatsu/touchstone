@@ -761,6 +761,13 @@ function ofTaken(r: Random, name: string, site: (e: string) => string): string {
   return `type ${U} = ${u};\nfunction ${name}(p: any, q: any): void { "use strict"; const fs: any[] = [], is${name} = (e: any): boolean => ${pick(`e === ${good}`, `e !== ${good}`, "!!e")}, make = (): any => (c() ? ${one()} : c() ? ${one()} : ${one()}); const o: any = make();
 ${Array.from({ length: 2 + r.below(2) }, () => `((): void => { ${way()} })();`).join("\n")} for (const f of fs) f(); }\n${name}(v(), v());`;
 }
+/** The text without those helpers of `name` that nothing in it calls: with --library they would be asked for whoever might, and what they store would be everywhere. */
+function withoutLone(name: string, text: string): string {
+  const lone = (k: string): boolean => text.split(k).length === 2;
+  if (lone(`must${name}`)) text = text.replace(new RegExp(`^function must${name}\\(.*\n`, "m"), "");
+  if (lone(`spoil${name}`)) text = text.replace(new RegExp(`^function spoil${name}\\(.*\n`, "m"), "");
+  return lone(`is${name}`) ? text.replace(new RegExp(`, is${name} = [^;]*;`), ";") : text;
+}
 /** What `JSON.parse` gives out of one of a few texts, and what is asked of the parts of that, there or in functions that are handed it. (`handed`: and of what
  *  whoever calls the module hands over.) */
 function ofParsed(r: Random, name: string, site: (e: string) => string, _from?: number, handed?: { type: string; gets: (x: string) => string }): string {
@@ -780,10 +787,10 @@ function ofParsed(r: Random, name: string, site: (e: string) => string, _from?: 
     () => `try { must${name}(${v}); ${asks(v)} } catch { ${asks(v)} }`, () => `if (${test(v)}) { ${change(v)} ${asks(v)} } else ${asks(v)}`, () => `if (typeof ${v}?.a !== "string") return; ${change(v)} ${asks(v)}`, () => `switch (${v}.b) { case "s": if (typeof ${v}.a === "string") ${asks(v)} break; case ${pick('"t"', "1", "true")}: ${change(v)} ${asks(v)} ${pick("break;", "")} default: ${asks(v)} }`, () => { const x = place(v); return `if (${is(x)}) { ${change(v)} ${site(x)} }`; }, () => { const x = place(v); return `{ const z = ${x}; ${change(v)} if (${is("z")}) ${site("z")} }`; },
     ...(deep ? [] : [() => `for (const z of ${pick(v, `${v}.a`, `[${v}, j()]`)}) { ${pick("", "if (!z) continue;")} ${one("z", 1)} }`, () => `for (const z of (${pick(v, `${v}.a`)} as any[]).filter((e: any) => ${good("e")})) ${asks("z")}`, () => { const x = place(v); return `if (Array.isArray(${x})) for (const z of ${x}) if (is${name}(z)) ${asks("z")}`; }]));
   const must = pick(() => `if (${pick("!", "", "!")}(${good("e")})) throw 1;`, () => `if (typeof e !== "object" || e === null) throw 1; const o = e as Record<string, unknown>; ${pick("", "e.a = 1;", "delete e.b;")} if (typeof o.a !== "string") throw 2; ${pick("", "e.b = 1;")}`, () => `if (!is${name}(e)) throw 1; ${pick("", "e.a = e.b;", `spoil${name}(e);`)}`);
-  return `${handed ? "export " : ""}function ${name}(p: ${handed?.type ?? "any"}, q: ${handed?.type ?? "any"}): void { "use strict"; const j = (): any => ${handed ? `(c() ? ${handed.gets("p")} : ${handed.gets("q")})` : `JSON.parse([${texts.join(", ")}][(Math.random() * ${texts.length}) | 0]!)`}, is${name} = (e: any): boolean => ${good("e")}; let v = ${handed ? handed.gets("p") : "j()"}; const w = ${handed ? handed.gets("q") : "v"}, u: any = ${handed ? "j()" : `JSON.parse(JSON.stringify(${pick("v", "j()", "[v, j()]")}))`};
+  return withoutLone(name, `${handed ? "export " : ""}function ${name}(p: ${handed?.type ?? "any"}, q: ${handed?.type ?? "any"}): void { "use strict"; const j = (): any => ${handed ? `(c() ? ${handed.gets("p")} : ${handed.gets("q")})` : `JSON.parse([${texts.join(", ")}][(Math.random() * ${texts.length}) | 0]!)`}, is${name} = (e: any): boolean => ${good("e")}; let v = ${handed ? handed.gets("p") : "j()"}; const w = ${handed ? handed.gets("q") : "v"}, u: any = ${handed ? "j()" : `JSON.parse(JSON.stringify(${pick("v", "j()", "[v, j()]")}))`};
 function spoil${name}(e: any): void { ${pick("", "e.a = 1;", "delete e.a;", "if (c()) e.a = null;", 'e.b = "t";')} }
 function must${name}(e: any): asserts e { ${must} }
-${Array.from({ length: 3 + r.below(3) }, () => `try { ((): void => { ${one(pick("v", "v", "u", "w"))} })(); } catch { }`).join("\n")} }${handed ? "" : `\n${name}(v(), v());`}`;
+${Array.from({ length: 3 + r.below(3) }, () => `try { ((): void => { ${one(pick("v", "v", "u", "w"))} })(); } catch { }`).join("\n")} }${handed ? "" : `\n${name}(v(), v());`}`);
 }
 /** What comes out of JSON with a tag under a name that no other function asks for: what the tag says is only so until something gives it another, and that something may have got hold of
  *  the object in many ways. (No text of JSON has a function in it. One that has the tag and a function has been given both.) */
@@ -924,12 +931,15 @@ export function wrongGiven(from = 1, many = 60): string[] {
     const asks = (e: string): string => pick(() => `if (${ask(e)}) ${then(e)}`, () => `if (${ask(e)}) ${then(e)}`, () => `if (${ask(e)}) { ${between()} ${then(e)} }`, () => `if (!${ask(e)}) return; ${between()} ${then(e)}`, () => `const ok = ${ask(e)}; ${between()} if (ok) ${then(e)}`, () => `for (let i = 0; i < 2; i++) { if (${ask(e)}) ${then(e)} ${hand()} }`);
     const of = "JSON.parse(t)", way = (): string => pick(() => `const v: any = ${of}, w = v; ${between()} ${asks("v")}`, () => `const v: any = ${of}, w = v; ${between()} ${asks("v")}`, () => `const w: any = ${of}, v = w.d; ${between()} ${asks("v")}`, () => `const v: any = ${of}, w = v.d; ${between()} ${asks("v.d")}`,
       () => `const { d: v }: any = ${of}, w = v; ${between()} ${asks("v")}`, () => `const w: any = ${of}; for (const v of w.l) { ${between()} ${asks("v").replaceAll("return;", "continue;")} ${between()} }`, () => `const w: any = ${of}, v = w.l; ${pick("", "", "give(v[0]);", () => put("v[1]"))} for (const x of v.filter((e: any) => ${pick("", "", stores ? "(set(e, p), true) && " : "", stores ? "(e.c = p) && " : "", "(give(e), true) && ")}${ask("e")})) ${then("x")}`);
-    const program_ = `const c = (): boolean => Math.random() < 0.5; type P = { n: ${theirs} }; type W = { c: { n: string } };
+    let program_ = `const c = (): boolean => Math.random() < 0.5; type P = { n: ${theirs} }; type W = { c: { n: string } };
 let kept: any; export const later = (p: P): void => { ${pick("", "if (kept) kept.c = p;")} void p; };
 const set = (e: any, p: P): void => { ${pick("", "if (c()) ")}e.c = p; }, isPart = (e: any): boolean => typeof e?.n === ${kind()};
 const is = (e: any, p: P): boolean => { ${pick("", "", "", () => put("e"))} ${pick("", () => `if (!e) return false;`)} void p; return typeof e.c?.n === ${kind()}; };
 export function f(t: string, p: P, give: (x: { c: P }) => void, gives: (x: { x: { c: P } }) => void, turn: () => void): void { "use strict"; void [t, p, give, gives, turn, kept, set, is, isPart];
 ${Array.from({ length: 2 + r.below(2) }, () => `try { ((): void => { ${way()} })(); } catch { }`).join("\n")} }`;
+    // (`withoutLone`)
+    if (!/[^.\w]is\((?!e: )/.test(program_)) program_ = program_.replace(/^const is = .*\n/m, "").replace(", set, is, ", ", set, ");
+    if (!/[^.\w]set\((?!e: )/.test(program_)) program_ = program_.replace(/^const set = .*?\}, isPart/m, "const isPart").replace(", set, is", ", is");
     const { program, source } = load("given.ts", program_), result = checkSource(program, source, Infinity, { library: true });
     if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${program_}`); continue; }
     const says = new Map(result.goals.filter((g) => ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)).map((g) => [Number(g.place.name.slice(1)), g.verdict])), got = new Set<number>(), reached = new Set<number>();

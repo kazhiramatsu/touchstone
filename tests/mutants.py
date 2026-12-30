@@ -1649,9 +1649,7 @@ MUTANTS = [
     ('what is asked for less than its type says is proved', 'src/check.ts', '&& lowered.whole.has(tid) && !wholly.has(id) ?', '&& false ?'),
     ('a text of a pattern is any text', 'src/lower.ts', 'return this.looseTy(t, ["prim", "str"]);', 'return this.internTy(["prim", "str"], "string");'),
     ('a type that goes on without an end is gone through', 'src/lower.ts', 'if (deep > 3 || (deep > 0 && ++this.typesAgain > 200))', 'if (deep < 0)'),
-    ('a type without a symbol has an end', 'src/lower.ts', """    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);
-    const s = t.getSymbol()""", """    if (!t.getSymbol()) return this.lowerNew(t);
-    const s = t.getSymbol()"""),
+    ('a type without a symbol has an end', 'src/lower.ts', "    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);\n", "    if (!t.getSymbol()) return this.lowerNew(t);\n"),
     ('a type literal has an end', 'src/lower.ts', '    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);\n', '    if (!(t.flags & ts.TypeFlags.Object) || !((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return this.lowerNew(t);\n'),
     ('a date that is no time gives undefined for its text of JSON', B, '"toISOString", []]); o.emit(["null", d]);', '"toISOString", []]); o.emit(["undef", d]);'),
     ("the name of a class is there in its static blocks also where it is assigned", 'src/lower.ts', """!ts.findAncestor(e, (p) => p === by)) return q;""", """true) return q;"""),
@@ -2555,7 +2553,7 @@ MUTANTS = [
     ('callers catch nothing that is thrown to them', L, '      this.emit(["copy", all, thrown], this.file);\n', ''),
     ('callers find nothing in what they have', L, '      this.emit(["values", all, all], this.file);\n', ''),
     ('`instanceof` tells callers nothing', L, '      if (!(s.flags & ts.SymbolFlags.Class)) return;\n', '      return;\n'),
-    ('a class is looked at as its instances by whoever has no name for it', L, 'goes(its, this.checker.getDeclaredTypeOfSymbol(s), by);', ''),
+    ('a class is looked at as its instances by whoever has no name for it', L, 'else goes(its, is, by);', ''),
     ('callers store in the functions that every program has', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);', 'const stores = ours;'),
     ('callers store in their own things', L, 'const ours = only(q, ["made", "typed"], false);', 'const ours = q;'),
     ('nobody asks for an optional method of an exported object', L, 'sigs = this.checker.getNonNullableType(pt).getCallSignatures();', 'sigs = pt.getCallSignatures();'),
@@ -4479,6 +4477,18 @@ MUTANTS = [
     ('where nothing of ours can come back by a type, that is not said', L, '    return all.length ? all : [test(test(rest, ["arr"]), ["arr"], false)];', '    return all;'),
     ("what callers have put under a symbol of theirs is a function of the module's to them", L, 'this.isTheirs(node) ? test(symbol, ["typeof", "symbol"], false) : symbol]', 'symbol]'),
     ('what the module says is of a type that callers choose is theirs', L, 'return v !== undefined && !ts.isAssertionExpression(v) && (this', 'return v !== undefined && (this'),
+    ('types that differ in what a type parameter is called are two', L, 'if (alike !== undefined && alike !== t) {', 'if (alike !== undefined && alike !== t && names === "") {'),
+    ('what a type parameter extends is all the same', L, '"?" : `?${says(is)}`;', '"?" : "?";'),
+    ('what stands beside a type parameter is all the same', L, 'if (u.isUnion()) return [...new Set(u.types.map(says))].sort().join("|");', 'if (u.isUnion()) return u.types.map(says).find((x) => x === "?") ?? [...new Set(u.types.map(says))].sort().join("|");'),
+    ('an alias in a function is the same for each call', L, 'u.aliasSymbol!.declarations?.every((d) => ts.isSourceFile(d.parent))) return', 'u.aliasSymbol) return'),
+    ('a type that has itself in it is spelled without an end', L, 'if (at >= 0) return `^${within.length - at}`;', ''),
+    ('a class for a type parameter with a constraint is asked for by its name alone', L, '.some((a, i) => !(a.flags & ts.TypeFlags.TypeParameter) || this.lowerType(a) !== this.lowerType((t as ts.TypeReference).target.typeParameters?.[i] ?? a))', '.some((a) => !(a.flags & ts.TypeFlags.TypeParameter))'),
+    ('callers put anything into what `instanceof` alone tells them of', L, 'if (untold(st)) alike();', 'if (untold(st) && st.isUnion()) alike();'),
+    ('callers hand anything to a method of what `instanceof` alone tells them of', L, 'const unsaid = (sig: ts.Signature): boolean => sig', 'const unsaid = (sig: ts.Signature): boolean => sig.declaration === undefined && sig'),
+    ('what comes of what `instanceof` alone tells of is known by its type', L, 'if (!untold(its)) { madeFor = undefined;', '{ untold(its); madeFor = undefined;'),
+    ('`instanceof` tells nothing of a class with type parameters', L, 'madeFor = is; use(its, is, by); madeFor = undefined;', ''),
+    ('it is not told of what callers know nothing', 'src/report.ts', 'l.instanceOnly.length ?', 'l.instanceOnly.length < 0 ?'),
+    ('objects are told apart three times over or by their types', P, '  { calls: 1000, depth: 1, sites: 12, literals: 1000, typed: false, room: 3_000_000 }, ', '  '),
 ]
 
 

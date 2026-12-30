@@ -41,3 +41,4 @@ export class Up { up = "u"; }
 export class Low extends Up { }
 export function low(n: Up): void { if (n instanceof Low) n.up = 3 as any; }
 export function up(n: Up): void { const s9: string = n.up; void s9; }
+// nobody calls: 31:1

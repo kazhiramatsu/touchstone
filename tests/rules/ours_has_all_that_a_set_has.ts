@@ -1,4 +1,4 @@
-// open: 26:1, 26:1, 26:1, 26:1, 26:1, 26:1, 27:1, 27:1
+// open: 26:1, 26:1, 26:1, 26:1, 26:1, 27:1, 27:1
 // in part: 18:12, 19:19, 20:17, 21:26
 // as a library
 // What callers hand over as a set may be a thing of the module's that is none, but has all that the type tells of.

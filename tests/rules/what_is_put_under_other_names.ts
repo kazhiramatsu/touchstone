@@ -20,3 +20,4 @@ export function j(t: readonly [((x: number) => void)?]): void { (t as any)[0] = 
 export type Endless<T> = { of: T; next?: Endless<T[]>; on?: (x: T) => void };
 export function k(e: Endless<number>): void { e.on = (x: any) => { const k1: string = x; void k1; }; if (e.next) e.next.on = (x: any) => { const k2: string = x; void k2; }; e.of = "a" as any; const k3: number = e.of; void k3; }
 export function l(i: Iterator<number>): void { i.next = () => { const l1: string = 1 as any; void l1; return { done: true, value: 1 }; }; }
+// nobody calls: 12:67

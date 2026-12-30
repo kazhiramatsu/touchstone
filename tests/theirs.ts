@@ -19,6 +19,7 @@ const HEAD = `export class A { kind = "a"; one = 1; }
 export class B extends A { num = 1; kid: A = new A1(); }
 class A1 extends A { two = 2; grow(n: number, a: A): number { const q0: 1 = n as any; /*0*/ const q1: A1 = a as any; /*1*/ last = n; return n; } }
 let last = 1;
+new A1().grow(1, new A1());
 `;
 const showParams = (ps: Ty[], rest: Ty | undefined, name = "p"): string => [...ps.map((p, i) => `${name}${i}: ${show(p)}`), ...(rest ? [`...${name}r: ${show(["arr", rest])}`] : [])].join(", ");
 /** What may stand in an object type alone: `k?: T` and `k(x: T): U`. */

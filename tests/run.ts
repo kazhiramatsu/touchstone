@@ -8,7 +8,8 @@
 //                since): each is reported as tests/open/expected.txt has it. --write writes that file anew.
 // tests/closed   the same programs mended: every goal is proved.
 // tests/rules    one program for each thing the rules say, all goals proved or open as their first line says
-//                (and proved in part as `// in part:` says at the end). `// as a library`: checked with --library.
+//                (and proved in part as `// in part:` says at the end). `// as a library`: checked with --library, and `// nobody calls:` at its end says
+//                which of its functions and classes those are.
 // tests/joined   the same for programs of several modules. (bundle.ts: each does what its modules do, with the same types.)
 // tests/refused  programs with something there is no rule for, at the places their first line says. Each refusal that is
 //                written in the lowering has to be met by one of them: one that is lost makes what it stood for invisible.
@@ -236,6 +237,7 @@ piece("tables of whole numbers", () => {
     [["check", "commands/what_speaks_against_it.ts"], 1, /13:7 [^\n]+\n[^\n]+\n +its \[1\] can be undefined\n[^]*13:45 [^\n]+\n[^\n]+\n +its \[1\] can be "a"\n[^]*13:79 [^\n]+\n[^\n]+\n +its \[\.\.\.\] can be 2\n[^]*14:7 [^\n]+\n[^\n]+\n +its \.value can be "x"\n[^]*14:55 [^\n]+\n[^\n]+\n +its \.ok can be false\n/],
     [["check", "commands/what_speaks_against_it.ts"], 1, /16:64 [^\n]+\n[^\n]+\n +its \.n comes from a getter that never gives anything\n[^]*18:7 [^\n]+\n[^\n]+\n +its \[Symbol\.iterator\] can be "x"\n[^]*18:112 [^\n]+\n[^\n]+\n +its \.x can be undefined\n[^]*18:141 [^\n]+\n +it can be "a"\n +made[^]*19:7 [^\n]+\n[^\n]+\n +its \.a can be 5\n/],
     [["check", "--library", "rules/not_told_apart_by_a_name.ts"], 1, /nor as one type of a union something with a name that only another of them has: `a`;/],
+    [["check", "--library", "rules/what_a_box_of_anything_is_made_for.ts"], 1, /,\n +nor uses of one of these, where `instanceof` alone says that it is one, what has to do with its type parameters: `Box`;/],
     [["check", "--library", "rules/listeners_of_what_callers_hand_over.ts"], 0, /nor for one of these one that is not the library's own, or that has more than its type tells of: `Server`[,;]/],
     [["check", "--library", "commands/unions_that_nobody_can_change.ts"], 0, /says it has \(a copy would\s+not have that\);\n +they only look/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /would\s+not have that\),\n +and stores nothing into a thing of one type of a union that only another of them allows;\n/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /3:1 [^\n]+\n[^\n]+\n +its \.ok can be true or false\n[^]*as long as/], [["check", "--library", "commands/what_callers_may_store.ts"], 1, /5:45 [^\n]+\n[^\n]+\n +its \[\.\.\.\] can be a number\n[^]*6:1 [^\n]+\n +it can be an external any\[\]\n +its \[\.\.\.\] can be something from outside the program\n/],
     [["check", "--library", "commands/what_is_looked_for.ts"], 1, /would\s+not have that\),\n +nor hands over, gives back or throws as `unknown` or `any`, by itself or in something else, where\n +`name` or `tags` is looked for, something that is changed afterwards or that has one of the module's own things in it;\n +they only look/],

@@ -10,3 +10,4 @@ export function hidden(): unknown { return new Hidden(); }
 // (what every program has they leave as it is, be it given to them as something else)
 export function method(): { kind: string } { const m: any = new Map(); return m.get; }
 export function each(xs: Iterable<unknown>): void { for (const e of xs) if (e instanceof Square) { const y: 1 = e as any; void y; } }
+// nobody calls: 8:43

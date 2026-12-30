@@ -17,3 +17,4 @@ export function give(): Named { return kept; }
 export function back(x: Named): void { if (x === kept) { const k: string = x.more as any; void k; x.run(3); } }
 export function mine(f: () => void): void { if (f === mine) { const m: string = 1 as any; void m; } }
 export class Own { #k = 1; same(o: Own): number { const u: number = o.#k; return u; } other(o: Own): void { const u: string = o.#k as any; void u; } }
+// nobody calls: 7:1, 7:28

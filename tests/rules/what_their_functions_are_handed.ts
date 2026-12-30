@@ -24,3 +24,4 @@ export function hear(h: Hears): void {
   h.twice((n: string) => { const m: string = n; void m; });
 }
 export function handed(f: (x: { n: number; done?: () => void }) => void): number { const o = { n: 1, done: (): void => { const m: string = o.n as any; void m; } }; f(o); return o.n; }
+// nobody calls: 5:1, 23:11
