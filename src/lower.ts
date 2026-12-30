@@ -6093,6 +6093,18 @@ class Lowering {
     const of = (t as ts.TupleTypeReference).target?.elementFlags;
     return this.checker.isTupleType(t) && of.every((f) => f & ts.ElementFlags.Required) ? of.length : Infinity;
   }
+  /** How many elements a list of the type has to have in front, and how many of those that it may have are told apart. */
+  private leading(t: ts.Type): { least: number; most: number } {
+    if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;
+    if (t.isUnion()) { const each = t.types.map((u) => this.leading(u)); return { least: Math.min(...each.map((l) => l.least)), most: Math.max(...each.map((l) => l.most)) }; }
+    if (!this.checker.isTupleType(t)) return { least: 0, most: 0 };
+    const { elementFlags: of } = (t as ts.TupleTypeReference).target, open = of.findIndex((f) => !(f & ts.ElementFlags.Required));
+    return { least: open < 0 ? of.length : open, most: this.inFront(t) };
+  }
+  /** How many elements an array literal has at least: `...t` of a tuple gives as many as it has to have. */
+  private literalLength(xs: readonly ts.Expression[]): number {
+    return xs.reduce((n, x) => n + (ts.isSpreadElement(x) ? this.leading(this.typeOf(x.expression)).least : 1), 0);
+  }
   /** How many elements the type has before any that stands for several. */
   private inFront(t: ts.Type): number {
     if (t.flags & ts.TypeFlags.Instantiable) t = this.checker.getBaseConstraintOfType(t) ?? t;
@@ -12149,15 +12161,56 @@ class Lowering {
     this.emit(["elem", x, others], at);
     return [[...fixed, ...Array.from({ length: apart }, (_, i) => { const a = this.temp(at); this.emit(["get", a, more, String(i)], at); return a; }), x], x];
   }
-  /** Puts the elements of a literal, or arguments, into the array: each at its index, until there is a spread. */
-  private fill(d: number, xs: readonly ts.Expression[]): void {
+  /** Puts the elements of a literal, or arguments, into the array: each at its index, until there is a spread. (In a `literal` also behind that: there
+   *  the index is that of the first place where it may be, and it may be anywhere where a list before it has more than its type says, or fewer.) */
+  private fill(d: number, xs: readonly ts.Expression[], literal = false): void {
     let index: number | undefined = 0;
-    for (const x of xs) {
+    const others: number[] = [];
+    for (const [i, x] of xs.entries()) {
       if (ts.isOmittedExpression(x)) { this.take(x); const u = this.undef(x); this.emit(index === undefined ? ["putElem", d, u] : ["define", d, String(index++), u], x); continue; }
-      if (ts.isSpreadElement(x)) { this.take(x); this.spread(d, x, index); index = undefined; continue; }
+      if (ts.isSpreadElement(x)) {
+        this.take(x);
+        if (literal) index = this.spreadAt(d, x, index!, others, i === xs.length - 1); else { this.spread(d, x, index); index = undefined; }
+        continue;
+      }
       const q = this.expr(x);
+      this.anywhere(d, others, q, x);
       this.emit(index === undefined ? ["putElem", d, q] : ["define", d, String(index++), q], x);
     }
+  }
+  /** Where something of the `others` is there, `q` may stand at any index of the array. */
+  private anywhere(d: number, others: readonly number[], q: number, at: ts.Node): void {
+    for (const o of others) { const to = this.temp(at); this.emit(["assume", to, d, ["there", o], true], at); this.emit(["putElem", to, q], at); }
+  }
+  /** `...t` in an array literal: what `t` has at each index that its type tells of comes to the one that follows from it. The type is not relied on:
+   *  where `t` lacks one that it has to have, or is no array at all and has an iterator, there may be a hole; and where it has more than those, or
+   *  fewer, what follows in the literal may be anywhere (`others`). Gives the first index at which that may be. */
+  private spreadAt(d: number, x: ts.SpreadElement, index: number, others: number[], last: boolean): number {
+    const e = x.expression, { least, most } = this.leading(this.typeOf(e));
+    if (most === 0 && last && !others.length) { this.spread(d, x, index); return index; }
+    const o = this.receiver(e, "[Symbol.iterator]()"), [list, other, short, more] = [this.temp(x), this.temp(x), this.temp(x), this.temp(x)];
+    this.emit(["assume", list, o, ["arr"], true], x);
+    this.emit(["assume", other, o, ["arr"], false], x);
+    this.emit(["spread", d, ofLists(this.out(x), other), 0, index], x);
+    this.emit(["spread", d, ofLists(this.out(x), list), most, index + most], x);
+    if (others.length) { const each = this.temp(x); this.emit(["elem", each, ofLists(this.out(x), o)], x); this.anywhere(d, others, each, x); }
+    this.emit(["putElem", d, this.iterated(o, [this.typeOf(e)], e, x, byIterator)], x);
+    this.emit(["copy", short, other], x);
+    for (let k = 0; k < most; k++) {
+      const q = this.temp(x), without = this.temp(x);
+      this.emit(["get", q, list, String(k)], x);
+      // (there are no holes in what a spread has made)
+      if (k >= least) { this.emit(["setIndex", d, this.constant("num", String(index + k), x), q, true], x); continue; }
+      this.emit(["define", d, String(index + k), q], x);
+      this.emit(["assume", without, list, ["has", String(k)], false], x);
+      this.emit(["assume", short, without, ["prop", String(k), ["typeof", "undefined"]], true], x);
+    }
+    if (least) { const lacks = this.temp(x); this.emit(["assume", lacks, d, ["there", short], true], x); this.emit(["delete", lacks, null], x); }
+    if (last) return index;
+    this.emit(["assume", more, list, ["has", String(least)], true], x);
+    this.emit(["assume", more, list, ["sparse"], true], x);
+    others.push(short, more);
+    return index + least;
   }
   /** All that `...x` gives comes to the array: from the index on, where that is known. Gives what is gone through. */
   private spread(d: number, x: ts.SpreadElement, index: number | undefined): number {
@@ -12378,12 +12431,9 @@ class Lowering {
       case K.ArrayLiteralExpression: {
         const d = this.temp(e), xs = (e as ts.ArrayLiteralExpression).elements;
         this.makers.set(e, "arr");
-        let len = 0;
-        if (!xs.some(ts.isOmittedExpression)) {
-          for (const x of xs) { if (ts.isSpreadElement(x)) break; len++; }
-        }
+        const holes = xs.some(ts.isOmittedExpression), len = holes ? 0 : this.literalLength(xs);
         this.emit(len > 0 ? ["arr", d, len] : ["arr", d], e);
-        this.fill(d, xs);
+        this.fill(d, xs, !holes);
         return d;
       }
       case K.PropertyAccessExpression: return this.property(e as ts.PropertyAccessExpression);
@@ -15568,6 +15618,7 @@ class Lowering {
     const g = of.parent;
     if ((ts.isCallExpression(g) && g.expression === of) || ts.isTaggedTemplateExpression(g)) return this.isMethod(it.of, k) && this.membersOf(it.of).get(k)!.every((m) => ts.isMethodDeclaration(m) && this.harmlessMethod(m, it, asked ?? new Set()));
     // (`this.constructor` is the class for as long as it has none of its own)
+    if (k === "constructor") this.leadsToClass = true;
     return ((it.names.has(k) || k === "constructor") && !it.holding.has(k)) || (ts.isBinaryExpression(g) && g.left === of && g.operatorToken.kind === K.EqualsToken && !this.isMethod(it.of, k));
   }
   /** The same of what a method does when it is called for that. (Whether a class can have got another one is known at the end.) */
@@ -15614,7 +15665,6 @@ class Lowering {
   /** The decorators of the class, or of one of its members, are worked out where that stands: what is called, and for what (`@a.b` is called for `a`). */
   private decorating(n: ts.Node): readonly Decorating[] {
     const leaves = (e: ts.Node): boolean => e.kind === K.SuperKeyword || ts.isPrivateIdentifier(e) || ts.isIdentifier(e) && e.text === "arguments" || !isFunction(e) && (ts.isAwaitExpression(e) || ts.isYieldExpression(e)) || (ts.forEachChild(e, (c) => leaves(c) || undefined) ?? false);
-    if (k === "constructor") this.leadsToClass = true;
     return decoratorsOf(n).map((at) => {
       this.take(at);
       const e = at.expression, c = bare(e);

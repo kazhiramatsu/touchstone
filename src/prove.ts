@@ -8,7 +8,7 @@
 // truth.
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
-import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
+import { ANY_NAME, ASKS, HOLES, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
 import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isLiteral, isMade, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
@@ -1540,6 +1540,12 @@ class Prover {
     this.flow(this.elemsOf(u), this.elemsOf(t));
     this.follow(u, (k, h) => { if (Number(k) >= drop) this.flow(h, this.slot(t, String(Number(k) - drop + to))); });
   }
+  /** A spread makes undefined of the holes. (Those that a store further out leaves are in front of something: there are none where the array has
+   *  nothing from the index on where it begins.) */
+  private moveHoles(u: number, any: Holder, drop: number): void {
+    const undef = (): void => this.put(any, this.flat[0]!);
+    if ([...this.deleted.get(u)!].some((k) => k !== HOLES) || this.any(this.elemsOf(u))) undef(); else this.follow(u, (k) => { if (Number(k) >= drop) undef(); });
+  }
   /** What it has at the index: what has been stored there, and what may stand anywhere. */
   private at(v: number, k: string): Holder[] { return [...new Set([this.slot(v, k), this.elemsOf(v)])]; }
   /** The contexts in which the class statement runs: they have made its functions. */
@@ -2388,7 +2394,8 @@ class Prover {
           case "elem": {
             let needUndef: boolean;
             if (i[4]) {
-              needUndef = !((a[0] === "const" || a[0] === "prim") && a[1] === "num") || this.isSparse(v);
+              const hit = arrHit(o, a);
+              needUndef = !((a[0] === "const" || a[0] === "prim") && a[1] === "num") || (hit === undefined ? this.isSparse(v) : this.isDeleted(v, hit) || this.isShrunk(v) && this.isSparse(v));
             } else {
               const hit = arrHit(o, a);
               needUndef = hit === undefined || this.isDeleted(v, hit) || this.isShrunk(v);
@@ -2414,7 +2421,7 @@ class Prover {
         const a = this.vals[x]!;
         switch (this.t.index(this.vals[v]!, a)) {
           // (what has been there from the beginning on is replaced, and leaves no hole before it, unless the array has been made shorter)
-          case "elem": if ((!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) && (arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, null); this.flow(this.to(i[3]), a[0] === "const" ? this.keptAt(v, a[2]) : this.elemsOf(v)); break;
+          case "elem": if ((!i[4] || !((a[0] === "const" || a[0] === "prim") && a[1] === "num")) && (arrHit(this.vals[v]!, a) === undefined || this.isShrunk(v))) this.markDeleted(v, this.isShrunk(v) ? null : HOLES); this.flow(this.to(i[3]), a[0] === "const" ? this.keptAt(v, a[2]) : this.elemsOf(v)); break;
           case "key": {
             const ks = keysOf(a);
             this.asks(x, this.to(i[2]));
@@ -2490,7 +2497,7 @@ class Prover {
           if (this.vals[t]![0] !== "arr") return;
           const any = this.elemsOf(t), ua = this.vals[u]!;
           switch (this.t.iterate(ua)) {
-            case "elems": if (this.isSparse(u)) this.put(any, this.flat[0]!); this.move(u, t, i[3], i[4]); break;
+            case "elems": if (this.isSparse(u)) this.moveHoles(u, any, i[3]); this.move(u, t, i[3], i[4]); break;
             case "chars": this.put(any, this.val(["prim", "str"])); break;
             case "numbers": this.put(any, this.flat[2]!); break;
             case "plain": case "library": this.answer(u, any); break;

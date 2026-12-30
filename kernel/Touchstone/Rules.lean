@@ -221,6 +221,10 @@ def Program.protoGives (p : Program) : Value → Value → Prop
   | .outside _, w | .typed _ _, w | .shared _, w => w.foreign = true ∨ w.sort = .shared
   | _, w => w.sort = .shared
 
+/-- Under this name an array has lost none of what it has had from its beginning on, but it may have holes behind that: one who goes through it may
+find nothing at a place. No property has this name. -/
+def holes : Key := "\uE001holes"
+
 /-- What can come to be in a run. -/
 inductive Fact where
   | runs (a : Act)
@@ -525,10 +529,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (deleted v none)
   | deleteArrSet {a n o k s v} : May p (runs a) → p.instr a.fn n = some (.set o k s) → May p (p.holds a o v) →
       v.sort.isArr = true → namesElement k = true → May p (deleted v none)
-  /-- (not under the number of an element that the array has had from its beginning on, unless it has been made shorter) -/
+  /-- (not under the number of an element that the array has had from its beginning on, unless it has been made shorter. What is stored further out
+  leaves what there has been from the beginning where it is, and holes behind that) -/
   | deleteArrSetIndexElem {a n o i s ib but v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
-      (ib = false ∨ x.sort ≠ .prim .num) → Value.arrHit v.sort x = none → May p (deleted v none)
+      (ib = false ∨ x.sort ≠ .prim .num) → Value.arrHit v.sort x = none → May p (deleted v (some holes))
   | deleteArrSetIndexShrunk {a n o i s ib but v x} : May p (runs a) → p.instr a.fn n = some (.setIndex o i s ib but) →
       May p (p.holds a o v) → May p (p.holds a i x) → v.sort.isArr = true → indexOf v.sort x.sort = .elem →
       (ib = false ∨ x.sort ≠ .prim .num) → May p (shrunk v) → May p (deleted v none)
@@ -744,7 +749,7 @@ inductive May (p : Program) : Fact → Prop where
   | indexAbsent {a n d o i v x} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
       May p (p.holds a i x) → Value.arrHit v.sort x = none → indexOf v.sort x.sort ≠ .throws → indexOf v.sort x.sort ≠ .key →
       May p (p.holds a d .undef)
-  | indexDeleted {a n d o i v x k dk} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
+  | indexDeleted {a n d o i ib v x k dk} : May p (runs a) → p.instr a.fn n = some (.index d o i ib) → May p (p.holds a o v) →
       May p (p.holds a i x) → Value.arrHit v.sort x = some k → May p (deleted v dk) → (dk = some k ∨ dk = none) →
       May p (p.holds a d .undef)
   | indexShrunk {a n d o i v x k} : May p (runs a) → p.instr a.fn n = some (.index d o i false) → May p (p.holds a o v) →
@@ -755,7 +760,11 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a i x) → (v.sort.isArr = false ∨ x.sort ≠ .prim .num) → indexOf v.sort x.sort ≠ .throws →
       indexOf v.sort x.sort ≠ .key → indexOf v.sort x.sort ≠ .char → May p (p.holds a d .undef)
   | indexHole {a n d o i v x dk} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
-      May p (p.holds a i x) → v.sort.isArr = true → x.sort = .prim .num → May p (deleted v dk) →
+      May p (p.holds a i x) → v.sort.isArr = true → x.sort = .prim .num → Value.arrHit v.sort x = none → May p (deleted v dk) →
+      May p (p.holds a d .undef)
+  /-- (what is taken from the front of it brings a hole from behind to where something has been from the beginning) -/
+  | indexHoleMoved {a n d o i v x k dk} : May p (runs a) → p.instr a.fn n = some (.index d o i true) → May p (p.holds a o v) →
+      May p (p.holds a i x) → Value.arrHit v.sort x = some k → May p (shrunk v) → May p (deleted v dk) →
       May p (p.holds a d .undef)
   | indexPlain {a n d o i ib v x w} : May p (runs a) → p.instr a.fn n = some (.index d o i ib) → May p (p.holds a o v) →
       May p (p.holds a i x) → indexOf v.sort x.sort = .plain → w.foreign = true → May p (p.holds a d w)
@@ -881,8 +890,12 @@ inductive May (p : Program) : Fact → Prop where
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems →
       May p (field u (toString (drop + i)) w) → v.sort.isArr = true → May p (field v (toString (to + i)) w)
   | spreadHole {a n o s drop to v u dk i} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
-      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → May p (deleted u dk) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → May p (deleted u dk) → dk ≠ some holes →
       v.sort.isArr = true → May p (field v (toString (to + i)) .undef)
+  /-- (a store further out leaves holes in front of what it stores: there is none where the array has nothing from there on) -/
+  | spreadHoles {a n o s drop to v u i j w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
+      May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .elems → May p (deleted u (some holes)) →
+      May p (field u (toString (drop + j)) w) → v.sort.isArr = true → May p (field v (toString (to + i)) .undef)
   | spreadChar {a n o s drop to v u k w} : May p (runs a) → p.instr a.fn n = some (.spread o s drop to) →
       May p (p.holds a o v) → May p (p.holds a s u) → iterOf u.sort = .chars → v.sort.isArr = true → isIndex k = true →
       w.anyOf .str = true → May p (field v k w)

@@ -2026,6 +2026,23 @@ theorem moved_in {u t : AVal} {drop to i j : Nat} {v : Value} (hu : u.sort.isArr
   · rw [hu] at hne; cases hne
   · rw [names_index] at hne; cases hne
 
+/-- An array that has nothing from an index on has nothing there. -/
+theorem nothing_from {u : AVal} {drop j : Nat} {v : Value} (hu : u.sort.isArr = true) (h : nothingFrom c u drop = true)
+    (hj : drop ≤ j) (hv : In c (c.fieldOf u (toString j)) v) : False := by
+  simp only [nothingFrom, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+  obtain ⟨b, hb, _⟩ := hv
+  rcases field_entry hb with ⟨S, hS, hb⟩ | hb | ⟨hne, _⟩ | ⟨_, hne, _⟩ | ⟨ho, _⟩
+  rotate_left 4
+  · cases hs : u.sort <;> rw [hs] at hu ho <;> simp [VSort.isArr, VSort.keepsOthers] at hu ho
+  · have := h.2 _ hS
+    simp only [show toString j = j.repr from rfl, Nat.toNat?_repr, Bool.or_eq_true, decide_eq_true_eq, List.isEmpty_iff] at this
+    rcases this with this | this
+    · omega
+    · rw [this] at hb; cases hb
+  · rw [h.1] at hb; cases hb
+  · rw [hu] at hne; cases hne
+  · rw [names_index] at hne; cases hne
+
 /-- A property kept on an object is one its certificate's entry names, and reading it is not a case without a rule
 unless the read is refused. -/
 theorem read_own {a : AVal} {o v : Value} {k : Key} (hn : Names c a o) (hp : readOf p o.sort k ≠ .proto) (hb : Keeps o.sort k)
@@ -4497,15 +4514,16 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     rw [← hnb.name (arr_ne_prim ha)]
     rw [hnb.sort, hnj.sort, hel] at h
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-    have hd : (c.deletedOf b).contains none = true := by
-      rcases h.1 with (⟨hib, hjs⟩ | ⟨hit, _⟩) | hd
+    have hd : (c.deletedOf b).contains (some holes) = true ∨ (c.deletedOf b).contains none = true := by
+      rcases h.1 with (⟨hib, hjs⟩ | ⟨hit | hh, _⟩) | hd
       · rcases hneed with hnf | hne
         · rw [hnf] at hib; cases hib
         · exact absurd hjs hne
       · obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hit
         rw [arrHit_some hnb hnj hk] at hno; cases hno
-      · exact hd
-    exact ⟨arr_told ha, Or.inr hd⟩
+      · exact Or.inl hh
+      · exact Or.inr hd
+    exact ⟨arr_told ha, hd⟩
   | deleteArrSetIndexShrunk _ hin _ _ ha hel hneed _ ihr iho ihi ihsh =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -5205,7 +5223,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
     · exact put ihr ((answer_own (in_foreign (v := .undef) rfl)).sub h)
     · rename_i ht; exact absurd ht hx
-  | @indexDeleted _ _ _ _ _ v x k dk _ hin _ _ hhit _ hk ihr iho ihi ihd =>
+  | @indexDeleted _ _ _ _ _ ib v x k dk _ hin _ _ hhit _ hk ihr iho ihi ihd =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5214,19 +5232,37 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     have hel : indexOf b.sort j.sort = .elem := by rw [hnb.sort, hnj.sort]; exact arrHit_elem hhit
     rw [hel] at h
     dsimp only at h
-    simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     have hdel := deleted_isDeleted ihd hk
     rw [← hnb.name (told_ne_prim ihd.1)] at hdel
-    cases hh : b.arrHit j with
-    | none =>
-      simp only [hh, Bool.true_eq_false, false_or] at h
-      exact put ihr (contains_in h.1 names_undef)
-    | some k' =>
-      have hk' := arrHit_some hnb hnj hh
-      rw [hhit, Option.some.injEq] at hk'
-      subst hk'
-      simp only [hh, hdel, Bool.true_or, Bool.true_eq_false, false_or] at h
-      exact put ihr (contains_in h.1 names_undef)
+    have hne : (c.deletedOf b).isEmpty = false := by
+      rw [List.isEmpty_eq_false_iff]
+      intro hemp
+      simp [Cert.isDeleted, hemp] at hdel
+    simp only [Bool.and_eq_true] at h
+    cases ib with
+    | false =>
+      simp only [Bool.false_eq_true, ite_false, Bool.or_eq_true, Bool.not_eq_true'] at h
+      cases hh : b.arrHit j with
+      | none =>
+        simp only [hh, Bool.true_eq_false, false_or] at h
+        exact put ihr (contains_in h.1 names_undef)
+      | some k' =>
+        have hk' := arrHit_some hnb hnj hh
+        rw [hhit, Option.some.injEq] at hk'
+        subst hk'
+        simp only [hh, hdel, Bool.true_or, Bool.true_eq_false, false_or] at h
+        exact put ihr (contains_in h.1 names_undef)
+    | true =>
+      cases hh : b.arrHit j with
+      | none =>
+        simp only [ite_true, hh, hne, Bool.not_false, Bool.or_true, Bool.not_true, Bool.false_or] at h
+        exact put ihr (contains_in h.1 names_undef)
+      | some k' =>
+        have hk' := arrHit_some hnb hnj hh
+        rw [hhit, Option.some.injEq] at hk'
+        subst hk'
+        simp only [ite_true, hh, hdel, Bool.true_or, Bool.or_true, Bool.not_true, Bool.false_or] at h
+        exact put ihr (contains_in h.1 names_undef)
   | @indexShrunk _ _ _ _ _ v x k _ hin _ _ hhit _ ihr iho ihi ihsh =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -5272,7 +5308,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     · exact put ihr ((comes_own (v := .undef) rfl).sub h)
     · exact put ihr ((answer_own (in_foreign (v := .undef) rfl)).sub h)
     · rename_i ht; exact absurd ht hx
-  | @indexHole _ _ _ _ _ v _ _ _ hin _ _ ha hnum _ ihr iho ihi ihd =>
+  | @indexHole _ _ _ _ _ v _ _ _ hin _ _ ha hnum hno _ ihr iho ihi ihd =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5287,8 +5323,37 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
     dsimp only at h
-    simp only [ite_true, hne, Bool.not_false, Bool.or_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
-    exact put ihr (contains_in h.1 names_undef)
+    cases hh : b.arrHit j with
+    | none =>
+      simp only [ite_true, hh, hne, Bool.not_false, Bool.or_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+      exact put ihr (contains_in h.1 names_undef)
+    | some k' => rw [arrHit_some hnb hnj hh] at hno; cases hno
+  | @indexHoleMoved _ _ _ _ _ v x k _ _ hin _ _ hhit _ _ ihr iho ihi ihsh ihd =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨j, hj, hnj⟩ := see ihr ihi
+    have h := this b hb j hj
+    have hel : indexOf b.sort j.sort = .elem := by rw [hnb.sort, hnj.sort]; exact arrHit_elem hhit
+    rw [hel] at h
+    have hne : (c.deletedOf b).isEmpty = false := by
+      rw [List.isEmpty_eq_false_iff, hnb.name (told_ne_prim ihd.1)]
+      intro hemp
+      rcases ihd.2 with hd | hd <;> simp [hemp] at hd
+    dsimp only at h
+    cases hh : b.arrHit j with
+    | none =>
+      simp only [ite_true, hh, hne, Bool.not_false, Bool.or_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+      exact put ihr (contains_in h.1 names_undef)
+    | some k' =>
+      rcases ihsh.2 with hsh | hdel
+      · rw [← hnb.name (arr_ne_prim ihsh.1)] at hsh
+        simp only [ite_true, hh, hsh, hne, Bool.not_false, Bool.and_true, Bool.or_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+        exact put ihr (contains_in h.1 names_undef)
+      · rw [← hnb.name (arr_ne_prim ihsh.1)] at hdel
+        have hcd : c.isDeleted b k' = true := by simp only [Cert.isDeleted, hdel, Bool.true_or]
+        simp only [ite_true, hh, hcd, Bool.true_or, Bool.or_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+        exact put ihr (contains_in h.1 names_undef)
   | indexFlat _ hin _ _ hx _ ihr iho ihi ihc =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this
@@ -5853,7 +5918,27 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     refine ⟨Or.inr (Or.inl ⟨hv, names_kept (names_index _)⟩), ?_⟩
     rw [← hnb.name (arr_ne_prim hv)]
     exact moved_in (iterOf_elems (by rw [hnu.sort]; exact hx)) h.2 (by omega) (by omega) hw
-  | spreadHole _ hin _ _ hx _ hv ihr iho ihs ihd =>
+  | spreadHole _ hin _ _ hx _ hdk hv ihr iho ihs ihd =>
+    have := hi ihr hin
+    simp only [instrOk] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    obtain ⟨u, hu, hnu⟩ := see ihr ihs
+    have h := (arrays_all this hb).2
+    simp only [List.all_eq_true] at h
+    have h := h u hu
+    rw [hnu.sort, hx] at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+    have hne : (c.deletedOf u).all (· == some holes) ≠ true := by
+      rw [hnu.name (told_ne_prim ihd.1)]
+      intro hall
+      simp only [List.all_eq_true, beq_iff_eq] at hall
+      rcases ihd.2 with hd | hd
+      · exact hdk (hall _ (List.contains_iff_mem.mp hd))
+      · cases hall _ (List.contains_iff_mem.mp hd)
+    refine ⟨Or.inr (Or.inl ⟨hv, names_kept (names_index _)⟩), ?_⟩
+    rw [← hnb.name (arr_ne_prim hv)]
+    exact in_elems (fun _ => names_index _) (fun _ => names_followed (names_index _)) (contains_in (h.1.resolve_left (fun h => hne h.1)) names_undef)
+  | spreadHoles _ hin _ _ hx _ _ hv ihr iho ihs ihd ihw =>
     have := hi ihr hin
     simp only [instrOk] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
@@ -5867,9 +5952,14 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       rw [hnu.name (told_ne_prim ihd.1)]
       intro hemp
       rcases ihd.2 with hd | hd <;> simp [hemp] at hd
+    have hw := ihw.2
+    rw [← hnu.name (keeps_ne_prim ihw.1)] at hw
     refine ⟨Or.inr (Or.inl ⟨hv, names_kept (names_index _)⟩), ?_⟩
     rw [← hnb.name (arr_ne_prim hv)]
-    exact in_elems (fun _ => names_index _) (fun _ => names_followed (names_index _)) (contains_in (h.1.resolve_left hne) names_undef)
+    refine in_elems (fun _ => names_index _) (fun _ => names_followed (names_index _)) (contains_in (h.1.resolve_left ?_) names_undef)
+    rintro ⟨_, h' | h'⟩
+    · exact hne h'
+    · exact nothing_from (iterOf_elems (by rw [hnu.sort]; exact hx)) h' (by omega) hw
   | spreadChar _ hin _ _ hx hv hk hw ihr iho ihs =>
     have := hi ihr hin
     simp only [instrOk] at this

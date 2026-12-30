@@ -307,6 +307,8 @@ export const NUMBERED = "\ue001#";
 /** Where an array keeps the functions that it was given for accessors, whatever name those have. (No property has one of these names.) */
 export const ARRAY_GETTERS = "\ue0010get", ARRAY_SETTERS = "\ue0010set";
 export const ANY_NAME = "\ue001*";
+/** What an array has lost that may have holes behind what it has had from its beginning on, and none in there. (No property has this name.) */
+export const HOLES = "\ue001holes";
 /** And where what the program has stored on an array under a text of which nothing is known, for the names that an array has from the
  *  library. (Under any other it is among those: `arrayKeeps`.) */
 export const TAKEN = "\ue001+";

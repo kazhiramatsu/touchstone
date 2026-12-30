@@ -415,6 +415,13 @@ def moved (c : Cert) (u t : AVal) (drop to : Nat) : Bool :=
     | some j => decide (j < drop) || sub e.2 (c.fieldOf t (toString (to + (j - drop))))
     | none => true
 
+/-- Has the array nothing from the index `drop` on, for all that the certificate says? -/
+def nothingFrom (c : Cert) (u : AVal) (drop : Nat) : Bool :=
+  (c.elemsOf u).isEmpty && (c.fieldsOf u).all fun e =>
+    match String.toNat? e.1 with
+    | some j => decide (j < drop) || e.2.isEmpty
+    | none => true
+
 /-- A class and those above it, as values. -/
 def classesUp (p : Program) (q : ClassId) : List AVal := .cls q :: (p.chain q).map .cls
 
@@ -1192,7 +1199,9 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
       match indexOf a.sort j.sort with
       | .elem =>
           let needUndef :=
-            if inBounds then j.sort != .prim .num || !(c.deletedOf a).isEmpty
+            if inBounds then j.sort != .prim .num || match a.arrHit j with
+              | some k => c.isDeleted a k || (c.isShrunk a && !(c.deletedOf a).isEmpty)
+              | none => !(c.deletedOf a).isEmpty
             else match a.arrHit j with
               | some k => c.isDeleted a k || c.isShrunk a
               | none => true
@@ -1212,7 +1221,7 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .setIndex o i s inBounds but => (c.seen p x o).all fun a => (c.seen p x i).all fun j =>
       match indexOf a.sort j.sort with
       | .elem =>
-          ((inBounds && j.sort == .prim .num) || ((a.arrHit j).isSome && !c.isShrunk a) || (c.deletedOf a).contains none) &&
+          ((inBounds && j.sort == .prim .num) || (((a.arrHit j).isSome || (c.deletedOf a).contains (some holes)) && !c.isShrunk a) || (c.deletedOf a).contains none) &&
           match j with
           | .const q => sub (c.seen p x s) (c.fieldOf a q.text)
           | _ => sub (c.seen p x s) (c.elemsOf a)
@@ -1267,7 +1276,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .putNamed o s => (c.seen p x o).all fun a => !a.sort.isArr || sub (c.seen p x s) (c.looseOf a false)
   | .spread o s drop to => arrays (c.seen p x o) fun t => (c.seen p x s).all fun u =>
         match iterOf u.sort with
-        | .elems => ((c.deletedOf u).isEmpty || (c.elemsOf t).contains .undef) && moved c u t drop to
+        | .elems => (((c.deletedOf u).all (· == some holes) && ((c.deletedOf u).isEmpty || nothingFrom c u drop)) || (c.elemsOf t).contains .undef) &&
+            moved c u t drop to
         | .chars => (c.elemsOf t).contains (.prim .str)
         | .numbers => (c.elemsOf t).contains (.prim .num)
         | .plain => sub (c.comes p) (c.elemsOf t)

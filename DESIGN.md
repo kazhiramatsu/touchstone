@@ -2368,6 +2368,15 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
    - **Under the number of an element that the array has from its beginning on** (`Value.arrHit`) a store leaves no hole either, without
      anything said by the lowering, wherever it stands: `rows[1] += v` in a function that `rows.forEach` calls. Not where the array may have
      been made shorter (`deleteArrSetIndexShrunk`): with nothing in it, `rows[1] = v` leaves a hole at 0.
+   - **A store further out leaves holes behind the elements that the array has from its beginning on, and none among them** (`holes` in
+     `Rules.lean`, 2026-12-31): `const input: [text: string, size?: number, name?: string] = ["a"]; input[2] = "b"` says nothing of `input[0]`. Such an
+     array is one that may have holes for whoever goes through it. What moves its elements moves the holes too (`moves` in `src/library.ts`), and
+     where it has been made shorter as well, there may be one anywhere. A spread makes undefined of a hole, but only of one that has something
+     behind it (`spreadHoles`).
+   - **What `...t` puts into an array literal stands at its place** (`spreadAt` in `src/lower.ts`, 2026-12-31): `[...t, x]` has at least as many
+     elements as the type of the tuple `t` asks for, and `x`. The type only says where to look. Each element is read from `t` by its index;
+     where `t` lacks one, or is something else than an array, the literal may lack one too, and where it has more or fewer than its type
+     says, all that follows may be at any index.
    - **Lowering conditions for `inBounds = true` (trusted).** Because writing to a negative, fractional, `NaN`, or non-index numeric key
      sets an ordinary property without creating holes in JavaScript arrays, a write `arr[idx] = val` (never optional chaining) only needs
      that no numeric array index `idx > arr.length` can reach the store:
